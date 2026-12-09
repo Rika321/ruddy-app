@@ -92,4 +92,8 @@ npm run tauri build   # make your own .dmg
 
 Tests and every feature in detail: [docs/guide.md](docs/guide.md).
 
+## License
+
+[MIT](LICENSE)
+
 <sub>Early prototype (v0.1.0), macOS only. See what's <a href="docs/guide.md#not-built-yet">not built yet</a>. Screenshots use sample data.</sub>

@@ -4,6 +4,7 @@ default-run = "ruddy"
 version = "0.1.0"
 description = "One composer per project; Ruddy picks the agent thread."
 authors = ["you"]
+license = "MIT"
 edition = "2024"
 
 [lib]
