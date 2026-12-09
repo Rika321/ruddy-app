@@ -1488,6 +1488,12 @@ compiled from `src-tauri/dictate/main.swift` during the Rust build, with the
 Swift compiler from Xcode or its command line tools. Without it Ruddy still
 builds, and the mic says dictation is missing.
 
+In a packaged app (`npm run tauri build`) the helper sits beside Ruddy in
+`Contents/MacOS`: `build.rs` copies it to `src-tauri/binaries/`, and
+`tauri.macos.conf.json` has the bundler take it from there and sign it. The app
+carries the microphone note macOS shows (`src-tauri/Info.plist`) and the
+entitlement the hardened runtime needs for the mic (`src-tauri/Entitlements.plist`).
+
 During `npm run tauri dev`, macOS asks for the microphone on behalf of the app
 that started the dev server (your terminal, or Claude), not Ruddy.
 
@@ -1723,6 +1729,4 @@ System Settings counts at once.
 - Other agents, such as Gemini CLI.
 - Other ways to sign in than the agent's usual one: Anthropic Console or single
   sign-on for Claude Code, a code on another device or an API key for Codex.
-- Dictation in a packaged build: the helper is not added to the app bundle yet,
-  and the bundle has no microphone note for macOS to show.
 - Turning dropped audio files into text.

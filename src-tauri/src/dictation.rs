@@ -26,13 +26,17 @@ pub struct Dictation {
     next_id: Mutex<u64>,
 }
 
-/// The helper sits next to Ruddy's own executable. In a source checkout it is
-/// also found where the build put it, which is what the tests use.
+/// The helper sits next to Ruddy's own executable. A debug build also finds it
+/// where the build put it, which is what the tests use; a release build only
+/// looks beside itself, so the app does not depend on the folder it was built in.
 pub fn helper() -> Option<PathBuf> {
     let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("ruddy-dictate")));
+    #[cfg(debug_assertions)]
     let built = option_env!("RUDDY_DICTATE_BUILT").map(PathBuf::from);
+    #[cfg(not(debug_assertions))]
+    let built: Option<PathBuf> = None;
     [beside, built].into_iter().flatten().find(|path| path.is_file())
 }
 

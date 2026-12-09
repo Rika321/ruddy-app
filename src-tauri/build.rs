@@ -88,14 +88,18 @@ fn main() {
     .expect("failed to run tauri-build");
 }
 
-/// Builds `dictate/main.swift` into `ruddy-dictate`, next to Ruddy's own executable.
-/// Without the Swift compiler (or off macOS) Ruddy still builds; dictation then says it is missing.
+/// Builds `dictate/main.swift` into `ruddy-dictate`, next to Ruddy's own executable, and copies
+/// it to `binaries/ruddy-dictate-<target>`, where `tauri.macos.conf.json` has the bundler put it
+/// inside the app and sign it. Without the Swift compiler Ruddy still builds; the copy is then a
+/// stand-in that says dictation is missing.
 fn build_dictation_helper() {
     println!("cargo:rerun-if-changed=dictate/main.swift");
     println!("cargo:rerun-if-changed=dictate/Info.plist");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }
+    let target = std::env::var("TARGET").expect("cargo sets TARGET");
+    let bundled = PathBuf::from("binaries").join(format!("ruddy-dictate-{target}"));
     let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
         Ok("aarch64") => "arm64",
         Ok("x86_64") => "x86_64",
@@ -117,12 +121,35 @@ fn build_dictation_helper() {
         .args(["-Xlinker", "dictate/Info.plist"])
         .status()
         .is_ok_and(|status| status.success());
-    if built {
+    let bytes = if built {
         println!("cargo:rustc-env=RUDDY_DICTATE_BUILT={}", helper.display());
+        std::fs::read(&helper).expect("read the dictation helper")
     } else {
         println!(
             "cargo:warning=The dictation helper was not built. It needs the Swift compiler from Xcode \
              or its command line tools; Ruddy runs without dictation."
         );
+        STAND_IN.as_bytes().to_vec()
+    };
+    put_for_bundle(&bundled, &bytes);
+}
+
+/// Answers as the helper does when it cannot run, so the window says why.
+const STAND_IN: &str = "#!/bin/sh\n\
+echo '{\"type\":\"error\",\"code\":\"missing\",\"message\":\"Dictation is not part of this build of Ruddy.\"}'\n\
+exit 1\n";
+
+/// Writes the helper where the bundler takes it from. An unchanged copy is left alone, so its
+/// time does not change and Cargo does not run this script again on every build.
+fn put_for_bundle(path: &std::path::Path, bytes: &[u8]) {
+    if std::fs::read(path).is_ok_and(|old| old == bytes) {
+        return;
+    }
+    std::fs::create_dir_all(path.parent().expect("binaries/")).expect("make binaries/");
+    std::fs::write(path, bytes).expect("copy the dictation helper into binaries/");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("make the helper executable");
     }
 }
