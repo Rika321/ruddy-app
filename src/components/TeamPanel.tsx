@@ -1,0 +1,1007 @@
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  ANSWERS_TITLE,
+  CAPABILITIES,
+  PRESETS,
+  answersOf,
+  briefOf,
+  isListed,
+  isOwn,
+  isPreset,
+  presetWords,
+  memberOf,
+  modelWords,
+  readsOf,
+  sameTeam,
+  tagOf,
+  withMember,
+} from "../lib/team";
+import type { Preset, TeamSetup, UsualFor } from "../lib/team";
+import type { Team, TeamMember } from "../lib/types";
+import { api } from "../lib/api";
+import {
+  askingAt,
+  changedBy,
+  keepKind,
+  keepPick,
+  kindAt,
+  kindOf,
+  kindTeam,
+  lastPick,
+  offersOf,
+  ownKinds,
+  presetNamed,
+  sameName,
+  setKindAt,
+  track,
+  withPicks,
+} from "../lib/assemble";
+import type { Lead, OwnKind } from "../lib/assemble";
+import "../team.css";
+import { AgentLogo } from "./AgentLogo";
+import { Icon } from "./Icon";
+import { Logo } from "./Logo";
+import { FullMark, ModelMenuBody } from "./TeamModel";
+import { floatStyle, useFloatPlace } from "../lib/floatMenu";
+
+interface Props {
+  setup: TeamSetup;
+  /** The team as it was changed here. Null while it is the one in force: the thread's own, or the usual one. */
+  draft: Team | null;
+  /** What was changed is for the next message only; after it the thread's team is back. */
+  once: boolean;
+  onDraft(team: Team | null): void;
+  onOnce(once: boolean): void;
+  /** The manager's model chip, put over the workers. */
+  manager: ReactNode;
+  /** The agent and model Ruddy leads with, which Assemble asks. Null until one is picked. */
+  lead: Lead | null;
+  /** The words in the box, which Assemble reads. */
+  message: string;
+  /** The place in the picker's foot for Only this message and Advanced. */
+  foot: HTMLElement | null;
+  /** A composer too narrow for two columns: the texts are listed over their fields. */
+  narrow: boolean;
+}
+
+/** What the panel shows: the agents, every capability for one of them, or the texts. */
+type View = "rows" | "add" | "words";
+
+/** Where Save as usual can keep the team: a folder and a grid of four, drawn on 24 by 24. */
+const FOLDER = "M3.5 6.5h6l2 2h9v10h-17z";
+const EVERY = "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z";
+
+function Drawing({ d, size, className }: { d: string; size: number; className?: string }) {
+  return (
+    <svg className={className ?? "tp-mark"} viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+/** Ruddy's own texts, in the list of the Advanced view. */
+const RUDDY = "ruddy";
+
+/** Assemble's wand, and the mark of a kind of work you wrote. */
+const WAND = "M4 20 15 9M18 3v4M16 5h4M20 11v3M18.5 12.5h3";
+const YOURS = "M7 4h10v16l-5-4-5 4z";
+
+function Mark({ name, size }: { name: "plus" | "close" | "check" | "back"; size: number }) {
+  const paths = { plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6 6 18", check: "m5 12.5 4.5 4.5L19 7.5", back: "m15 6-6 6 6 6" };
+  return (
+    <svg className="tp-mark" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+/**
+ * Ruddy's manager and workers, in the model picker's Ruddy tab (candidate A of the manager mocks;
+ * the workers' part is candidate A of the "set once" mocks, with ready-made teams): the manager's
+ * model and whether it answers requests, over a switch, a model and the tags of each agent that can
+ * be asked. What is changed here stays with the thread, as its model does, unless it is for this
+ * message only; Save as usual makes it the project's usual team, or every project's.
+ */
+export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead, message, foot, narrow }: Props) {
+  /** Whether Save as usual's menu is open, and where the team was last saved, to say so. */
+  const [saveMenu, setSaveMenu] = useState(false);
+  /** Start from's menu of ready-made teams is open, and whether it opens upwards for want of room. */
+  const [startMenu, setStartMenu] = useState(false);
+  const [startUp, setStartUp] = useState(false);
+  const [saved, setSaved] = useState<UsualFor | null>(null);
+  const [view, setView] = useState<View>("rows");
+  /** The agent whose model menu is open. */
+  const [menu, setMenu] = useState<string | null>(null);
+  /** The agent whose capabilities are listed. */
+  const [drill, setDrill] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  /** Whose texts the Advanced view shows. */
+  const [part, setPart] = useState(RUDDY);
+  const panel = useRef<HTMLElement>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  /** How tall Start from's menu may be, in the room on the side it opens to. */
+  const [startRoom, setStartRoom] = useState<number | null>(null);
+  /** The kinds of work you wrote, and the words being written in Start from's field. */
+  const [kinds, setKinds] = useState<OwnKind[]>(ownKinds);
+  const [kindWords, setKindWords] = useState("");
+  /** The kind of work picked here, which Start from is named after. */
+  const [kind, setKind] = useState<string | null>(() => kindAt(setup.key));
+  /** The place Assemble is asking for, while the manager picks, and what went wrong last time. */
+  const [asking, setAsking] = useState<string | null>(() => (askingAt(setup.key) ? setup.key : null));
+  const [askError, setAskError] = useState<string | null>(null);
+  const place = useRef(setup.key);
+  place.current = setup.key;
+
+  const usual = setup.usual;
+  const base = setup.own ?? usual;
+  const team = draft ?? base;
+  const agents = setup.agents ?? [];
+  const asked = agents.filter((a) => memberOf(team, a.id).on);
+  /** Not the usual team: the button says so, and Reset goes back to it. */
+  const changed = !sameTeam(team, usual);
+  const ids = agents.map((a) => a.id);
+  /** The manager's pick, while the workers are still what it gave them: Assemble shows pressed. */
+  const pick = lastPick(setup.key, team);
+
+  // "Saved" is said until the team is changed again.
+  useEffect(() => {
+    if (changed) setSaved(null);
+    else setSaveMenu(false);
+  }, [changed]);
+
+  async function saveAs(where: UsualFor) {
+    setSaveMenu(false);
+    try {
+      await setup.onUsual(team, where);
+      setSaved(where);
+    } catch {
+      // The window says what went wrong; the team is as it was.
+    }
+  }
+
+  /** What a ready-made team asks of each agent that can be asked, for its tooltip. */
+  const presetTitle = (preset: Preset) =>
+    agents
+      .filter((a) => preset.members[a.id])
+      .map((a) => `${a.name}: ${presetWords(preset.members[a.id], setup.offered[a.id])}`)
+      .join("\n");
+  const drilled = view === "add" ? (agents.find((a) => a.id === drill) ?? null) : null;
+  const shown: View = view === "add" && !drilled ? "rows" : view;
+
+  // Another thread, or the project's home: the view is that place's own.
+  useEffect(() => {
+    setMenu(null);
+    setSaveMenu(false);
+    setStartMenu(false);
+    setSaved(null);
+    setView("rows");
+    setQuery("");
+    setPart(RUDDY);
+    setKind(kindAt(setup.key));
+    setKindWords("");
+    setAskError(null);
+    // A pick still on its way to this place shows as it comes.
+    const pending = askingAt(setup.key);
+    setAsking(pending ? setup.key : null);
+    if (!pending) return;
+    let gone = false;
+    const done = () => {
+      if (!gone) setAsking(null);
+    };
+    pending.then(done, done);
+    return () => {
+      gone = true;
+    };
+  }, [setup.key]);
+
+  // The keys go to the search field of the capabilities.
+  useEffect(() => {
+    if (shown === "add") search.current?.focus();
+  }, [shown === "add"]);
+
+  // An agent's model menu is drawn over the page, not inside the picker, which would cut it to the
+  // room left under its chip: over the chip, onto the thread, where the whole menu fits, else under it.
+  const menuPlace = useFloatPlace(
+    menu && shown === "rows" ? menu : null,
+    () => panel.current?.querySelector<HTMLElement>(`[data-model="${menu}"]`),
+    menuBox,
+    "up",
+  );
+
+  // The menu stays by its chip: the rows scrolling under it, or a new window size, closes it. A
+  // thread scrolling as a reply comes in does not.
+  useEffect(() => {
+    if (!menu) return;
+    const chip = () => panel.current?.querySelector<HTMLElement>(`[data-model="${menu}"]`)?.getBoundingClientRect();
+    const at = chip();
+    const onScroll = (event: Event) => {
+      if (menuBox.current?.contains(event.target as Node)) return;
+      const now = chip();
+      if (!at || !now || Math.abs(now.top - at.top) > 1 || Math.abs(now.left - at.left) > 1) setMenu(null);
+    };
+    const onResize = () => setMenu(null);
+    document.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [menu]);
+
+  // The menu opens on what is picked in it.
+  useEffect(() => {
+    if (menu && menuPlace) menuBox.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu, menuPlace === null]);
+
+  const change = (id: string, next: Partial<TeamMember>) => onDraft(withMember(team, id, next));
+
+  function closeMenu() {
+    const from = menu;
+    setMenu(null);
+    if (from) panel.current?.querySelector<HTMLElement>(`[data-model="${from}"]`)?.focus();
+  }
+
+  function back() {
+    const from = drill;
+    setView("rows");
+    setQuery("");
+    // Back to the button that led here, once it is drawn again.
+    requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(`[data-more="${from}"]`)?.focus());
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === "Escape") {
+      // With nothing here to step back from, Esc is the picker's: it closes.
+      if (!menu && !saveMenu && !startMenu && shown !== "add") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (menu) closeMenu();
+      else if (saveMenu) {
+        setSaveMenu(false);
+        panel.current?.querySelector<HTMLElement>(".tp-save")?.focus();
+      } else if (startMenu) {
+        setStartMenu(false);
+        panel.current?.querySelector<HTMLElement>(".tp-start")?.focus();
+      }
+      else if (shown === "add" && query) setQuery("");
+      else back();
+      return;
+    }
+    const target = event.target as HTMLElement;
+    // In a menu, the arrows go through its items.
+    const inMenu = target.closest<HTMLElement>('[role="menu"]');
+    if (inMenu && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const items = [...inMenu.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+      const at = items.indexOf(target);
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      items[at < 0 ? 0 : (at + step + items.length) % items.length]?.focus();
+      return;
+    }
+    // The arrows move within a group of radio buttons or tabs, and pick as they go.
+    const group = target.closest<HTMLElement>('[role="radiogroup"], [role="tablist"]');
+    const arrow = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].indexOf(event.key);
+    if (!group || arrow < 0 || !target.matches('[role="radio"], [role="tab"]')) return;
+    event.preventDefault();
+    // The picker around it moves through radio buttons too: one step is enough.
+    event.stopPropagation();
+    const items = [...group.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')];
+    const next = items[(items.indexOf(target) + (arrow < 2 ? 1 : -1) + items.length) % items.length];
+    next?.focus();
+    next?.click();
+  }
+
+  /** Tab past either end of a model menu closes it, back on its chip. */
+  function onMenuKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Tab") return;
+    const stops = [...(menuBox.current?.querySelectorAll<HTMLElement>("button:not([tabindex='-1'])") ?? [])];
+    const at = stops.indexOf(event.target as HTMLElement);
+    if ((event.shiftKey && at === 0) || (!event.shiftKey && at === stops.length - 1)) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    }
+  }
+
+  /** A press in the panel, outside an open menu and the button it came from, closes the menu. */
+  function onMouseDown(event: MouseEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    if (saveMenu && !target.closest(".tp-save-wrap")) setSaveMenu(false);
+    if (startMenu && !target.closest(".tp-start-wrap")) setStartMenu(false);
+    if (!menu) return;
+    if (menuBox.current?.contains(target) || target.closest(`[data-model="${menu}"]`)) return;
+    setMenu(null);
+  }
+
+  const tabStop = (on: boolean) => (on ? undefined : -1);
+
+  /** One agent: whether it is asked, on which model, and for what. */
+  const rows = agents.map((a) => {
+    const member = memberOf(team, a.id);
+    const usualTags = memberOf(usual, a.id).tags;
+    const words = modelWords(member, setup.offered[a.id]);
+    // One of its usual tags that was taken off, to put back.
+    const dropped = usualTags.filter((tag) => !member.tags.includes(tag)).slice(0, 1);
+    return (
+      <div className="tp-row" key={a.id} data-on={member.on} data-picked={pick ? changedBy(pick, a.id) : undefined}>
+        <div className="tp-line">
+          <button
+            type="button"
+            role="switch"
+            className="tp-switch"
+            aria-checked={member.on}
+            aria-label={`Ask ${a.name}`}
+            onClick={() => {
+              setMenu(null);
+              change(a.id, { on: !member.on });
+            }}
+          />
+          <AgentLogo agent={a.id} size={16} />
+          {/* The manager's reason for this worker, while its pick is in. */}
+          <span className="tp-name" title={pick?.why[a.id] || undefined}>
+            {a.name}
+          </span>
+          {member.on && (
+            <button
+              type="button"
+              className="tp-model"
+              data-model={a.id}
+              data-picked={words !== null}
+              aria-haspopup="dialog"
+              aria-expanded={menu === a.id}
+              aria-label={`Model and reasoning for ${a.name}: ${words ?? "Default"}${member.full ? ", full control" : ""}`}
+              title="Model and reasoning"
+              onClick={() => setMenu(menu === a.id ? null : a.id)}
+            >
+              {member.full && <FullMark />}
+              <span>{words ?? "Default"}</span>
+              <Icon name="down" small />
+            </button>
+          )}
+        </div>
+        {member.on && (
+          <div className="tp-tags">
+            {member.tags.map((tag) => (
+              <span className="tp-tag" key={tag} data-new={!usualTags.includes(tag)}>
+                {tag}
+                <button
+                  type="button"
+                  className="tp-x"
+                  aria-label={`Remove ${tag} from ${a.name}`}
+                  onClick={() => change(a.id, { tags: member.tags.filter((t) => t !== tag) })}
+                >
+                  <Mark name="close" size={10} />
+                </button>
+              </span>
+            ))}
+            {dropped.map((tag) => (
+              <button type="button" className="tp-sugg" key={tag} onClick={() => change(a.id, { tags: [...member.tags, tag] })}>
+                <Mark name="plus" size={11} />
+                {tag}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="tp-more"
+              data-more={a.id}
+              aria-label={`More for ${a.name}`}
+              title="More"
+              onClick={() => {
+                setMenu(null);
+                setDrill(a.id);
+                setQuery("");
+                setView("add");
+              }}
+            >
+              <Mark name="plus" size={15} />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  });
+
+  /** The open model menu: Default and the agent's models, beside the reasoning levels. */
+  const menuAgent = menu ? agents.find((a) => a.id === menu) : undefined;
+  const modelMenu = (() => {
+    if (!menuAgent || shown !== "rows") return null;
+    const member = memberOf(team, menuAgent.id);
+    if (!member.on) return null;
+    const label = `Model and reasoning for ${menuAgent.name}`;
+    // Drawn over the page; the picker counts a press in it as its own (data-picker).
+    return createPortal(
+      <div
+        ref={menuBox}
+        className="tp-menu tp-float"
+        role="dialog"
+        aria-label={label}
+        data-picker=""
+        style={floatStyle(menuPlace)}
+        onKeyDown={onMenuKey}
+      >
+        <ModelMenuBody
+          agent={menuAgent.id}
+          name={menuAgent.name}
+          member={member}
+          offered={setup.offered[menuAgent.id]}
+          onChange={(next) => change(menuAgent.id, next)}
+        />
+      </div>,
+      document.body,
+    );
+  })();
+
+  /** The texts (Advanced): Ruddy's instructions, and for each agent the line Ruddy reads and the start of its briefs. */
+  const parts = [{ id: RUDDY, name: "Ruddy" }, ...asked.map((a) => ({ id: a.id, name: a.name }))];
+  const partNow = parts.some((p) => p.id === part) ? part : RUDDY;
+  const ownTexts = (id: string): boolean => {
+    if (id === RUDDY) return isOwn(team.instructions, setup.words.instructions);
+    const member = memberOf(team, id);
+    return isOwn(member.reads, member.tags.join(" · ")) || isOwn(member.brief, setup.words.briefs[id] ?? "");
+  };
+
+  function field(key: string, label: string, text: string, own: boolean, grow: boolean, set: (value: string | null) => void) {
+    const id = `tp-${key}`;
+    return (
+      <div className={grow ? "tp-field grow" : "tp-field"} key={key}>
+        <div className="tp-field-head">
+          <label htmlFor={id}>{label}</label>
+          {own && (
+            <button type="button" className="tp-reset small" title="Back to Ruddy’s own words" onClick={() => set(null)}>
+              Reset
+            </button>
+          )}
+        </div>
+        {/* A line is one row tall; a longer text takes the room that is left. */}
+        <textarea id={id} rows={grow ? 3 : 1} value={text} spellCheck={false} onChange={(event) => set(event.target.value)} />
+      </div>
+    );
+  }
+
+  const fields = (() => {
+    if (partNow === RUDDY) {
+      const usualText = setup.words.instructions;
+      return [
+        field("ruddy-instructions", "Instructions", team.instructions ?? usualText, isOwn(team.instructions, usualText), true, (value) =>
+          onDraft({ ...team, instructions: value === usualText ? null : value }),
+        ),
+      ];
+    }
+    const member = memberOf(team, partNow);
+    const tags = member.tags.join(" · ");
+    const brief = setup.words.briefs[partNow] ?? "";
+    return [
+      field(`${partNow}-reads`, "Ruddy reads", member.reads ?? tags, isOwn(member.reads, tags), false, (value) =>
+        change(partNow, { reads: value === tags ? null : value }),
+      ),
+      field(`${partNow}-brief`, "Start of every brief", briefOf(member, partNow, setup.words), isOwn(member.brief, brief), true, (value) =>
+        change(partNow, { brief: value === brief ? null : value }),
+      ),
+    ];
+  })();
+
+  /** Every capability, in groups, for one agent: pressed ones are its tags. */
+  const addView = (() => {
+    if (!drilled) return null;
+    const member = memberOf(team, drilled.id);
+    // The words in the field narrow the list, and are a tag of your own once ↩ adds them.
+    const word = tagOf(query);
+    const own = member.tags.filter((tag) => !isListed(tag));
+    const addable = Boolean(word) && !member.tags.includes(word) && !isListed(word);
+    const groups = [...CAPABILITIES, { name: "Yours", caps: own }]
+      .map((group) => ({ name: group.name, caps: group.caps.filter((cap) => !word || cap.includes(word)) }))
+      .filter((group) => group.caps.length > 0 || (group.name === "Yours" && addable));
+    const flip = (cap: string) =>
+      change(drilled.id, { tags: member.tags.includes(cap) ? member.tags.filter((t) => t !== cap) : [...member.tags, cap] });
+    const addWord = () => {
+      // A listed one that was typed out is pressed like any other.
+      if (word && !member.tags.includes(word)) change(drilled.id, { tags: [...member.tags, word] });
+      setQuery("");
+      search.current?.focus();
+    };
+    return (
+      <>
+        <div className="tp-head add">
+          <button type="button" className="tp-back" aria-label="Back to the team" title="Back" onClick={back}>
+            <Mark name="back" size={15} />
+          </button>
+          <AgentLogo agent={drilled.id} size={16} />
+          <strong>{drilled.name}</strong>
+          <span className="tp-count">{member.tags.length}</span>
+          <label className="tp-search">
+            <Icon name="search" small />
+            <input
+              ref={search}
+              type="text"
+              value={query}
+              placeholder="Search, or write your own"
+              aria-label="Search, or write your own"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing || !word) return;
+                event.preventDefault();
+                addWord();
+              }}
+            />
+            {addable && (
+              <kbd className="tp-key" aria-hidden="true">
+                ↩
+              </kbd>
+            )}
+          </label>
+        </div>
+        <div className="tp-groups">
+          {groups.map((group) => (
+            <div className="tp-group" key={group.name}>
+              <h3>{group.name}</h3>
+              <div className="tp-caps">
+                {group.caps.map((cap) => {
+                  const on = member.tags.includes(cap);
+                  return (
+                    <button type="button" className="tp-cap" key={cap} aria-pressed={on} onClick={() => flip(cap)}>
+                      {on && <Mark name="check" size={12} />}
+                      {cap}
+                    </button>
+                  );
+                })}
+                {/* The words being written, to add as they are. */}
+                {group.name === "Yours" && addable && (
+                  <button type="button" className="tp-sugg" title="Add  ↩" onClick={addWord}>
+                    <Mark name="plus" size={11} />
+                    {word}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  })();
+
+  /** Reset and Save as usual, once the team is not the usual one, or the line that says it was saved. */
+  const headControls = (
+    <>
+      {changed && (
+        <button
+          type="button"
+          className="tp-reset"
+          title="Back to your usual team"
+          onClick={() => {
+            setMenu(null);
+            setSaveMenu(false);
+            pickKindHere(null);
+            onDraft(sameTeam(usual, base) ? null : usual);
+          }}
+        >
+          Reset
+        </button>
+      )}
+      {changed && (
+        <div className="tp-save-wrap">
+          <button
+            type="button"
+            className="tp-save"
+            aria-haspopup="menu"
+            aria-expanded={saveMenu}
+            title="Make this your usual team"
+            onClick={() => {
+              setMenu(null);
+              setSaveMenu(!saveMenu);
+            }}
+          >
+            Save as usual
+            <Icon name="down" small />
+          </button>
+          {saveMenu && (
+            <div className="tp-save-menu" role="menu" aria-label="Save as usual for">
+              {setup.project && (
+                <button type="button" role="menuitem" autoFocus onClick={() => void saveAs("project")}>
+                  <Drawing d={FOLDER} size={15} />
+                  <span>This project</span>
+                  <span className="tp-save-sub">{setup.project.name}</span>
+                </button>
+              )}
+              <button type="button" role="menuitem" autoFocus={!setup.project} onClick={() => void saveAs("every")}>
+                <Drawing d={EVERY} size={15} />
+                <span>Every project</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {!changed && saved && (
+        <span className="tp-saved" role="status">
+          <Mark name="check" size={13} />
+          {saved === "project" && setup.project ? `Usual for ${setup.project.name}` : "Usual for every project"}
+        </span>
+      )}
+    </>
+  );
+
+  /** The ready-made team the workers are now, if they are one. */
+  const matched = PRESETS.find((preset) => isPreset(team, preset, ids, setup.offered)) ?? null;
+  /**
+   * The kind of work picked here, while its team is in force (changed here, or the thread's own):
+   * with only the usual team left, the kind was left behind too. One with no team yet stays, for Assemble.
+   */
+  const kindHasTeam = (name: string) => Boolean(presetNamed(name)) || kinds.some((k) => sameName(k.name, name) && k.team);
+  const kindNow = kind && (draft !== null || setup.own !== null || !kindHasTeam(kind)) ? kind : null;
+  /** That kind, or else the ready-made team the workers are: Start from is named after it. */
+  const kindName = kindNow ?? matched?.name ?? null;
+  const kindPreset = presetNamed(kindName);
+  /** Over your usual workers: a ready-made kind's own team is the same whatever was picked before it. */
+  const kindBase: Team = { ...team, members: { ...team.members, ...usual.members } };
+  const ownTeam = kindName ? kindTeam(kindName, kindBase, ids, setup.offered, kinds) : null;
+  const busy = asking === setup.key;
+  /** A kind you wrote that was never given a team: Assemble is the way to one. */
+  const needsAsk = Boolean(kindName) && !ownTeam && !busy && !pick;
+
+  /** Remembers the kind picked here, or forgets it. */
+  function pickKindHere(name: string | null) {
+    setKind(name);
+    setKindAt(setup.key, name);
+    setAskError(null);
+  }
+
+  /** A kind of work picked in Start from: its own team goes in, where it has one. */
+  function pickKind(name: string) {
+    setStartMenu(false);
+    setKindWords("");
+    pickKindHere(name);
+    const preset = presetNamed(name);
+    if (!preset) setKinds(keepKind(name, null));
+    const own = kindTeam(name, kindBase, ids, setup.offered, preset ? kinds : ownKinds());
+    if (own) onDraft(own);
+    // A kind with no team yet waits for Assemble.
+    requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(own ? ".tp-start" : ".tp-assemble")?.focus());
+  }
+
+  /** Has the manager pick the workers again, for the kind and the words in the box. */
+  async function assemble() {
+    const key = setup.key;
+    const projectId = setup.project?.id;
+    if (busy || !projectId) return;
+    setMenu(null);
+    setStartMenu(false);
+    setSaveMenu(false);
+    setAskError(null);
+    setAsking(key);
+    const before = team;
+    const forKind = kindName;
+    try {
+      const answer = await track(
+        key,
+        api.teamAssemble({
+          leadAgent: lead?.agent ?? null,
+          leadModel: lead?.model ?? null,
+          projectId,
+          threadId: key.startsWith("new:") ? null : key,
+          kind: forKind,
+          message: message.trim(),
+          workers: offersOf(before, agents, setup.offered),
+        }),
+      );
+      // Another thread or home by now: the pick was for the place that is gone.
+      if (place.current !== key) return;
+      const next = withPicks(before, answer.workers);
+      keepPick(key, { kind: forKind, team: next, before, why: Object.fromEntries(answer.workers.map((w) => [w.agent, w.why])) });
+      // A kind you wrote keeps the manager's last pick as its own team.
+      if (forKind && !presetNamed(forKind)) setKinds(keepKind(forKind, next));
+      onDraft(next);
+    } catch (err) {
+      if (place.current === key) setAskError(typeof err === "string" ? err : err instanceof Error ? err.message : "The manager could not pick.");
+    } finally {
+      if (place.current === key) setAsking(null);
+    }
+  }
+
+  /** Opens Start from's menu under its button, or over it where the view has no room below. */
+  function toggleStart(button: HTMLElement) {
+    setMenu(null);
+    setSaveMenu(false);
+    setKindWords("");
+    if (!startMenu) {
+      const box = panel.current?.getBoundingClientRect();
+      const at = button.getBoundingClientRect();
+      if (box) {
+        // The field, the five and the kinds you wrote, as far as they fit.
+        const wants = 222 + (kinds.length ? 10 + Math.min(kinds.length, 5) * 34 : 0);
+        const below = box.bottom - at.bottom - 10;
+        const above = at.top - box.top - 10;
+        const up = below < wants && above > below;
+        setStartUp(up);
+        setStartRoom(Math.max(150, up ? above : below));
+      }
+    }
+    setStartMenu(!startMenu);
+  }
+
+  /** The words in Start from's field narrow its list, and are a kind of your own once ↩ adds them. */
+  const typed = kindOf(kindWords);
+  const fits = (name: string) => !typed || name.toLowerCase().includes(typed.toLowerCase());
+  const exact = typed ? ([...PRESETS.map((p) => p.name), ...kinds.map((k) => k.name)].find((name) => sameName(name, typed)) ?? null) : null;
+  const shownPresets = PRESETS.filter((preset) => fits(preset.name));
+  const shownKinds = kinds.filter((k) => fits(k.name));
+
+  /** Kinds of work: one button in the Workers head, and a menu of the ready-made ones and yours. */
+  const startFrom = shown === "rows" && agents.length > 0 && (
+    <div className="tp-start-wrap">
+      <button
+        type="button"
+        className="tp-start"
+        data-preset={kindPreset?.id}
+        data-kind={kindName && !kindPreset ? "yours" : undefined}
+        aria-haspopup="menu"
+        aria-expanded={startMenu}
+        aria-label={kindName ? `Kind of work: ${kindName}` : "Start from"}
+        title="Kind of work"
+        onClick={(event) => toggleStart(event.currentTarget)}
+      >
+        {kindName && <Drawing d={kindPreset ? kindPreset.icon : YOURS} size={14} className="tp-preset-icon" />}
+        <span className="tp-start-name">{kindName ?? "Start from"}</span>
+        <Icon name="down" small />
+      </button>
+      {startMenu && (
+        <div
+          className={startUp ? "tp-start-menu up" : "tp-start-menu"}
+          role="menu"
+          aria-label="Kind of work"
+          style={startRoom ? { maxHeight: startRoom } : undefined}
+        >
+          <label className="tp-kind-field">
+            <Mark name="plus" size={13} />
+            <input
+              type="text"
+              value={kindWords}
+              placeholder="Your own kind of work"
+              aria-label="Your own kind of work"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              onChange={(event) => setKindWords(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing || !typed) return;
+                event.preventDefault();
+                pickKind(exact ?? typed);
+              }}
+            />
+            {typed && !exact && (
+              <kbd className="tp-key" aria-hidden="true">
+                ↩
+              </kbd>
+            )}
+          </label>
+          {shownPresets.map((preset) => {
+            const on = kindPreset?.id === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={on}
+                data-preset={preset.id}
+                title={presetTitle(preset)}
+                onClick={() => pickKind(preset.name)}
+              >
+                <Drawing d={preset.icon} size={15} className="tp-preset-icon" />
+                <span>{preset.name}</span>
+                {on && <Mark name="check" size={13} />}
+              </button>
+            );
+          })}
+          {shownPresets.length > 0 && shownKinds.length > 0 && <div className="tp-start-sep" role="separator" />}
+          {shownKinds.map((own) => {
+            const on = Boolean(kindName) && !kindPreset && sameName(own.name, kindName as string);
+            return (
+              <button
+                key={own.name}
+                type="button"
+                role="menuitemradio"
+                aria-checked={on}
+                data-kind="yours"
+                data-empty={!own.team}
+                title={own.team ? teamTitle(own.team) : "No team yet"}
+                onClick={() => pickKind(own.name)}
+              >
+                <Drawing d={YOURS} size={15} className="tp-preset-icon" />
+                <span>{own.name}</span>
+                {on && <Mark name="check" size={13} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  /** What a kind you wrote was given, for its tooltip. */
+  function teamTitle(kept: Team): string {
+    return agents
+      .filter((a) => memberOf(kept, a.id).on)
+      .map((a) => `${a.name}: ${memberOf(kept, a.id).tags.join(", ")}`)
+      .join("\n");
+  }
+
+  /** Assemble: the manager picks the workers again. Pressed while its pick is in. */
+  const assembleButton = shown === "rows" && agents.length > 0 && setup.project && (
+    <button
+      type="button"
+      className="tp-assemble"
+      aria-label="Assemble"
+      aria-pressed={Boolean(pick) && !busy}
+      aria-busy={busy}
+      data-wants={needsAsk || undefined}
+      data-failed={askError ? true : undefined}
+      title={
+        askError ??
+        (busy
+          ? "The manager is picking"
+          : `${lead ? `${lead.name} picks` : "The manager picks"} the workers${kindName ? ` for ${kindName}` : ""}${message.trim() ? (kindName ? " and this message" : " for this message") : ""}`)
+      }
+      onClick={() => void assemble()}
+    >
+      {busy ? <span className="tp-spin" aria-hidden="true" /> : <Drawing d={WAND} size={14} className="tp-wand" />}
+      <span className="tp-assemble-label">Assemble</span>
+    </button>
+  );
+
+  const rowsBlock = shown === "rows" && (
+    <div className="tp-rows" data-asking={busy || undefined} onScroll={() => menu && setMenu(null)}>
+      {rows}
+      {setup.agents === null && <p className="tp-empty">Asking the agents who is signed in</p>}
+      {setup.agents?.length === 0 && <p className="tp-empty">No agent is signed in and switched on.</p>}
+    </div>
+  );
+
+  const wordsBlock = shown === "words" && (
+    <div className="tp-words">
+      <div className="tp-parts" role="tablist" aria-label="Texts" aria-orientation="vertical">
+        {parts.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="tab"
+            id={`tp-tab-${p.id}`}
+            aria-selected={p.id === partNow}
+            aria-controls="tp-texts"
+            tabIndex={tabStop(p.id === partNow)}
+            onClick={() => setPart(p.id)}
+          >
+            {p.id === RUDDY ? <Logo cell={1} /> : <AgentLogo agent={p.id} size={15} />}
+            <span>{p.name}</span>
+            {ownTexts(p.id) && <span className="team-dot" title="Changed" />}
+          </button>
+        ))}
+      </div>
+      <div className="tp-fields" role="tabpanel" id="tp-texts" aria-labelledby={`tp-tab-${partNow}`}>
+        {fields}
+        {partNow === RUDDY && (
+          <div className="tp-field">
+            <div className="tp-field-head">
+              <h3>Team list</h3>
+            </div>
+            <div className="tp-list">
+              {asked.map((a) => {
+                const member = memberOf(team, a.id);
+                const words = modelWords(member, setup.offered[a.id]);
+                return (
+                  <div key={a.id}>
+                    <span>{words ? `${a.name} · ${words}` : a.name}</span>
+                    <span>{readsOf(member) || "—"}</span>
+                  </div>
+                );
+              })}
+              {asked.length === 0 && (
+                <div>
+                  <span>—</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const onceSwitch = (
+    <label className="tp-adv" title="After this message, back to the thread’s team">
+      <button type="button" role="switch" className="tp-switch" aria-checked={once} onClick={() => onOnce(!once)} />
+      Only this message
+    </label>
+  );
+
+  const advancedSwitch = (
+    <label className="tp-adv" title="The words Ruddy and its agents are given">
+      <button
+        type="button"
+        role="switch"
+        className="tp-switch"
+        aria-checked={shown === "words"}
+        onClick={() => {
+          setMenu(null);
+          setView(shown === "words" ? "rows" : "words");
+        }}
+      />
+      Advanced
+    </label>
+  );
+
+  /** Whether Ruddy answers what the agents it asked want to do; on unless switched off. */
+  const answersSwitch = (
+    <label className="tp-adv tp-answers" title={ANSWERS_TITLE}>
+      <button
+        type="button"
+        role="switch"
+        className="tp-switch"
+        aria-checked={answersOf(team)}
+        onClick={() => {
+          setMenu(null);
+          onDraft({ ...team, answers: !answersOf(team) });
+        }}
+      />
+      Answers requests
+    </label>
+  );
+
+  // The manager over the workers, with no frame of its own: the picker is its frame.
+  return (
+    <section
+      ref={panel}
+      className={narrow ? "tp narrow" : "tp"}
+      aria-label={drilled ? `More for ${drilled.name}` : "Manager and workers"}
+      onKeyDown={onKeyDown}
+      onMouseDown={onMouseDown}
+    >
+      {drilled ? (
+        addView
+      ) : (
+        <>
+          <div className="tp-manager">
+            <div className="tp-line">
+              <h3>Manager</h3>
+              <Logo cell={1} />
+              <span className="tp-manager-name">Ruddy</span>
+              {manager}
+              <span className="tp-fill" />
+              {answersSwitch}
+            </div>
+          </div>
+          <div className="tp-head tp-workers">
+            <h2>Workers</h2>
+            <span className="tp-count">
+              {asked.length} of {agents.length}
+            </span>
+            {startFrom}
+            {assembleButton}
+            <span className="tp-fill" />
+            {headControls}
+          </div>
+          {askError && shown === "rows" && (
+            <p className="tp-ask-error" role="alert">
+              {askError}
+            </p>
+          )}
+          {rowsBlock}
+          {wordsBlock}
+          {modelMenu}
+        </>
+      )}
+      {foot &&
+        createPortal(
+          <>
+            {onceSwitch}
+            {advancedSwitch}
+          </>,
+          foot,
+        )}
+    </section>
+  );
+}

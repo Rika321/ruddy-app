@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-side-clear"
+description = "Enables the side_clear command without any pre-configured scope."
+commands.allow = ["side_clear"]
+
+[[permission]]
+identifier = "deny-side-clear"
+description = "Denies the side_clear command without any pre-configured scope."
+commands.deny = ["side_clear"]

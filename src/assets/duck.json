@@ -1,0 +1,38 @@
+{
+  "rows": [
+    ".....hhccc..........",
+    "....hhcccccc......tt",
+    "...hcccccccc.....ttd",
+    "...ccccccccc.....tdt",
+    ".lllwkwwwccc....ttd.",
+    "bbbbwwwwwwcc....tdt.",
+    "nvvvwwwwwwsc...ttd..",
+    "....swwwwwsc...tdt..",
+    "...qqrrrrrreeeeedd..",
+    "..qqrrrrrrrddddddddd",
+    ".qqrrrrrrrrdaaadddd.",
+    ".qrrrrrrrrrrrrrrrrr.",
+    ".rrrrrrrrrrrrrrrrrp.",
+    "..rrrrrrrrrrrrrrpp..",
+    "...pprrrrrrrrrppp...",
+    ".....pppppppppp....."
+  ],
+  "colors": {
+    "c": "#2e211a",
+    "h": "#4d3a2e",
+    "k": "#120c09",
+    "w": "#fdf5e8",
+    "s": "#e6d7c1",
+    "l": "#b9d7f0",
+    "b": "#8db9df",
+    "v": "#6b98c4",
+    "n": "#3d3d42",
+    "q": "#c9542f",
+    "r": "#ad3b1f",
+    "p": "#86301a",
+    "e": "#6a4433",
+    "d": "#4c2d21",
+    "t": "#3a261d",
+    "a": "#a57a57"
+  }
+}

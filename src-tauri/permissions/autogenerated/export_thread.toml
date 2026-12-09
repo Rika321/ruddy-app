@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-thread"
+description = "Enables the export_thread command without any pre-configured scope."
+commands.allow = ["export_thread"]
+
+[[permission]]
+identifier = "deny-export-thread"
+description = "Denies the export_thread command without any pre-configured scope."
+commands.deny = ["export_thread"]

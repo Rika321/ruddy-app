@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-side-question"
+description = "Enables the side_question command without any pre-configured scope."
+commands.allow = ["side_question"]
+
+[[permission]]
+identifier = "deny-side-question"
+description = "Denies the side_question command without any pre-configured scope."
+commands.deny = ["side_question"]

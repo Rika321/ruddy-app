@@ -1,0 +1,292 @@
+/* Projects as sections (Sidebar.tsx, candidate B of the fold mocks, after Claude Code's
+   folder groups): a header with an arrow folds and opens each project on its own. */
+
+.side-sec {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-top: 4px;
+}
+
+.side-sec-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 8px;
+}
+
+.side-sec-line:hover,
+.side-sec-line.menu-open {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+/* The project's home is on screen. */
+.side-sec-line.here {
+  background: var(--active);
+}
+
+.side-sec-head {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 8px 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.side-sec-line.here .side-sec-head {
+  color: var(--text);
+}
+
+.side-sec-head .caret {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+  transform: rotate(90deg);
+  transition: transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+.side-sec-head[aria-expanded="false"] .caret {
+  transform: none;
+}
+
+.side-sec-head .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A folded project says how many threads it holds. */
+.side-sec-head .count {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-sec-head .side-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 11.5px;
+}
+
+/* + and ⋯, under the pointer, while the header has focus, or while its menu is open. */
+.side-sec-tools {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  padding-right: 3px;
+}
+
+.side-sec-line:hover .side-sec-tools,
+.side-sec-line:focus-within .side-sec-tools,
+.side-sec-line.menu-open .side-sec-tools {
+  display: flex;
+}
+
+.side-sec-tool {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-1);
+}
+
+.side-sec-tool:hover,
+.side-sec-tool[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.side-menu.up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+/* The threads fold away by shrinking their row of the grid to nothing. */
+.side-sec-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.22s ease;
+}
+
+.side-sec-fold.folded {
+  grid-template-rows: 0fr;
+}
+
+/* Reaching into the column's padding keeps the forks' arrows inside what is clipped. */
+.side-sec-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 0 8px;
+  overflow: hidden;
+}
+
+.side-sec-rows::before {
+  flex: none;
+  height: 1px;
+  content: "";
+}
+
+.side-sec-rows::after {
+  flex: none;
+  height: 5px;
+  content: "";
+}
+
+.side-sec .side-thread {
+  padding-left: 12px;
+}
+
+.side-sec .side-more {
+  gap: 5px;
+  padding: 0 10px 0 12px;
+}
+
+/* A thread with forks: under the pointer, or with the arrow focused, its dot gives way to an
+   arrow that folds them, as Claude Code's nested sessions do. */
+.side-line {
+  position: relative;
+}
+
+.side-fold {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  margin-top: -9.5px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-1);
+  opacity: 0;
+}
+
+.side-line:hover .side-fold,
+.side-fold:focus-visible {
+  opacity: 1;
+}
+
+.side-line.has-forks:hover .side-thread > .dot,
+.side-line.has-forks:has(.side-fold:focus-visible) .side-thread > .dot {
+  visibility: hidden;
+}
+
+.side-fold:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.side-fold .caret {
+  width: 9px;
+  height: 9px;
+  fill: currentColor;
+  transform: rotate(90deg);
+  transition: transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+.side-fold[aria-expanded="false"] .caret {
+  transform: none;
+}
+
+/* Folded forks are counted at the end of their thread's row, in red when one waits on you. */
+.side-fork-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-fork-count .i {
+  width: 12px;
+  height: 12px;
+}
+
+.side-fork-count.bad {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+/* Forks hang a step in, on a line down from their thread's dot. */
+.side-forks {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 20px;
+}
+
+.side-forks::before {
+  position: absolute;
+  top: 1px;
+  bottom: 6px;
+  left: 14.5px;
+  width: 2px;
+  background: var(--line-soft);
+  border-radius: 1px;
+  content: "";
+}
+
+/* A thread Ruddy asked for: its agent's mark, the name Ruddy gave it, and at the end a count
+   while it waits on you. It hangs under the thread that asked, as a fork does. */
+.side-thread.asked {
+  gap: 8px;
+}
+
+.side-thread.asked .agent-logo {
+  flex: none;
+}
+
+.side-thread .side-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 11.5px;
+}
+
+/* The fork being written: no thread yet. */
+.side-thread .dot.draft {
+  background: transparent;
+  border: 2px solid var(--line);
+}
+
+.side-thread.draft .title {
+  font-style: italic;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-sec-fold,
+  .side-fold .caret,
+  .side-sec-head .caret {
+    transition: none;
+  }
+}

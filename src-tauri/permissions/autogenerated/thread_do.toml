@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thread-do"
+description = "Enables the thread_do command without any pre-configured scope."
+commands.allow = ["thread_do"]
+
+[[permission]]
+identifier = "deny-thread-do"
+description = "Denies the thread_do command without any pre-configured scope."
+commands.deny = ["thread_do"]

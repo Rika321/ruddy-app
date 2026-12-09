@@ -1,0 +1,167 @@
+/* What waits over the composer: messages queued for the end of the turn, and ones that were
+   never sent. And in the composer, while the agent works: Queue beside Send, and the strip
+   over a waiting message that is being changed. */
+
+.waiting-all {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.waiting {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 14px;
+  font-size: 13px;
+}
+
+.waiting-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.waiting-head > .i {
+  flex: none;
+  color: var(--text-1);
+}
+
+.waiting-head strong {
+  flex: none;
+  font-weight: 700;
+}
+
+/* Four rows show. A longer queue scrolls inside its frame, so the box stays where it is. */
+.waiting ul {
+  max-height: 160px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.waiting-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 6px 0 12px;
+  background: var(--surface);
+  border-top: 2px solid var(--line-soft);
+  font-size: 13.5px;
+}
+
+.waiting-row.editing {
+  background: var(--active);
+}
+
+.waiting-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waiting-files {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.waiting-state {
+  flex: none;
+  padding: 0 8px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.waiting-problem {
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--warn-bg);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.composer .queue-btn,
+.composer .save-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 15px 0 13px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.composer .queue-btn {
+  background: transparent;
+  border-color: var(--line-soft);
+}
+
+.composer .queue-btn:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+.composer .save-btn {
+  padding: 0 16px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+
+.composer .save-btn > .i {
+  margin-left: -3px;
+}
+
+.composer .queue-btn kbd {
+  margin-left: 2px;
+  padding: 1px 5px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.composer .editing-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 4px 0 10px;
+  background: var(--band3);
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.composer .editing-strip > .i {
+  flex: none;
+  color: var(--text-1);
+}
+
+.composer .editing-strip strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+}

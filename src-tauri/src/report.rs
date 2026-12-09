@@ -1,0 +1,716 @@
+//! `/status` and `/usage`: what an agent says of itself and of a thread, shown in a
+//! card over the composer. No message is sent, no model is called, and nothing joins
+//! the thread.
+//!
+//! Claude Code has requests for it (`get_status`, `get_context_usage`, `get_usage`),
+//! which a run that is at work answers between its steps, and an idle thread answers
+//! from a process started for them (`runner::ask`). Codex is asked who is signed in
+//! and how much of the plan is used; how much a thread has used it says by itself
+//! after every reply, and Ruddy keeps the last count with the thread (`Thread::tokens`).
+//! DeepSeek Harness says how full the context is after every reply, which is kept the same
+//! way; who is signed in is what Settings shows of it.
+//! The window puts what Ruddy itself knows in front: the model, level and mode picked.
+
+use crate::model::{GoalState, Thread, Tokens};
+use crate::runner::tokens;
+use crate::{agents, codex, context, dsh, runner, update_thread, AppState};
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, Runtime};
+
+/// One line of a report: a name and what it is, or a sentence on its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub value: String,
+    /// How much of something is used, 0 to 100. Drawn as a bar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+    /// When it starts again from nothing, in milliseconds since 1970.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
+}
+
+impl Row {
+    fn new(label: &str, value: impl Into<String>) -> Self {
+        Self { label: Some(label.to_string()), value: value.into(), ..Default::default() }
+    }
+
+    /// A sentence on its own.
+    fn said(value: &str) -> Self {
+        Self { value: value.to_string(), ..Default::default() }
+    }
+
+    /// So much of a limit used, and when it starts again.
+    fn used(label: String, percent: f64, resets_at: Option<u64>) -> Self {
+        let percent = percent.round().clamp(0.0, 100.0) as u8;
+        Self { label: Some(label), value: format!("{percent}% used"), percent: Some(percent), resets_at }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Section {
+    pub title: String,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    pub sections: Vec<Section>,
+    /// For the Context card: how full the thread's context is, and what fills it where the agent says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<context::Figures>,
+}
+
+fn percent(part: u64, whole: u64) -> u8 {
+    if whole == 0 {
+        return 0;
+    }
+    ((part as f64 / whole as f64) * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+/// A name the agent writes for itself, as words: `weekly_scoped` is "Weekly scoped".
+fn words(name: &str) -> String {
+    let spaced = name.replace(['_', '-'], " ");
+    let mut letters = spaced.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// Dollars as people write them. A cent is the least that is named.
+fn dollars(amount: f64) -> String {
+    if amount < 0.005 {
+        "under $0.01".into()
+    } else {
+        format!("${amount:.2}")
+    }
+}
+
+/// A whole number with its thousands apart: 62,500.
+fn grouped(number: u64) -> String {
+    let digits = number.to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// Milliseconds since 1970 for a time written as `2026-12-04T17:00:00.394331+00:00`.
+fn epoch_ms(written: &str) -> Option<u64> {
+    let (date, time) = written.trim().split_once('T')?;
+    let mut parts = date.split('-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    // The zone: Z, or how far ahead of or behind it the clock is.
+    let (clock, ahead) = match time.strip_suffix('Z') {
+        Some(clock) => (clock, 0),
+        None => {
+            let (clock, zone) = time.split_at(time.rfind(['+', '-'])?);
+            let sign = if zone.starts_with('-') { -1 } else { 1 };
+            let mut parts = zone[1..].split(':').map(|part| part.parse::<i64>().ok());
+            (clock, sign * (parts.next()?? * 3600 + parts.next().flatten().unwrap_or(0) * 60))
+        }
+    };
+    let mut parts = clock.split(':');
+    let hours: i64 = parts.next()?.parse().ok()?;
+    let minutes: i64 = parts.next()?.parse().ok()?;
+    let seconds: f64 = parts.next().unwrap_or("0").parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Days since 1970, counted in years that begin in March so a leap day falls at the end.
+    let year = if month <= 2 { year - 1 } else { year };
+    let (era, of_era) = (year.div_euclid(400), year.rem_euclid(400));
+    let of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
+    let whole = days * 86_400 + hours * 3600 + minutes * 60 - ahead;
+    u64::try_from(whole).ok().map(|secs| secs * 1000 + (seconds * 1000.0) as u64)
+}
+
+/// Rows of Claude Code's own status screen that say nothing in Ruddy: how the process was
+/// reached, and the folder, which the window names itself.
+const PASSED_OVER: [&str; 5] = ["cwd", "Peer address", "Session kind", "Anthropic base URL", "Auto mode server"];
+
+/// Claude Code's status screen, as rows.
+fn claude_status(body: &Value) -> Option<Section> {
+    let rows: Vec<Row> = body["sections"]
+        .as_array()?
+        .iter()
+        .flat_map(|section| section["rows"].as_array().into_iter().flatten())
+        .filter_map(|row| {
+            let value = row["value"].as_str().map(str::trim).filter(|value| !value.is_empty())?;
+            let label = row["label"].as_str().map(str::trim).filter(|label| !label.is_empty());
+            if label.is_some_and(|label| PASSED_OVER.contains(&label)) {
+                return None;
+            }
+            // The terminal ends some rows with the command that says more: "2 failed · /mcp".
+            let value = value.rsplit_once(" · /").filter(|(_, command)| !command.contains(' ')).map_or(value, |(said, _)| said);
+            Some(Row { label: label.map(str::to_string), value: value.to_string(), ..Default::default() })
+        })
+        .collect();
+    (!rows.is_empty()).then(|| Section { title: "Claude Code".into(), rows })
+}
+
+/// How full Claude Code's context is, and what fills it, the largest first.
+fn claude_context(body: &Value) -> Option<Section> {
+    let used = body["totalTokens"].as_u64()?;
+    let most = body["maxTokens"].as_u64().filter(|most| *most > 0)?;
+    let mut rows = vec![Row {
+        label: Some("In use".into()),
+        value: format!("{} of {} tokens", tokens(used), tokens(most)),
+        percent: Some(percent(used, most)),
+        resets_at: None,
+    }];
+    let mut parts: Vec<(&str, u64)> = body["categories"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        // What is held back for later, and the room that is left, fill nothing.
+        .filter(|part| part["kind"] == "used" || (part["kind"].is_null() && part["isDeferred"] != true))
+        .filter_map(|part| Some((part["name"].as_str()?, part["tokens"].as_u64().filter(|count| *count > 0)?)))
+        .filter(|(name, _)| !matches!(*name, "Free space" | "Autocompact buffer"))
+        .collect();
+    parts.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.extend(parts.into_iter().map(|(name, count)| Row::new(name, tokens(count))));
+    Some(Section { title: "Context".into(), rows })
+}
+
+/// What the session has used, as Claude Code counts it over all its turns.
+fn claude_spent(session: &Value) -> Section {
+    let models = session["model_usage"].as_object();
+    let sum = |keys: &[&str]| -> u64 {
+        models.into_iter().flat_map(|models| models.values()).map(|model| keys.iter().map(|key| model[*key].as_u64().unwrap_or(0)).sum::<u64>()).sum()
+    };
+    let read = sum(&["inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"]);
+    let written = sum(&["outputTokens"]);
+    let mut rows = Vec::new();
+    if read + written > 0 {
+        rows.push(Row::new("Tokens", format!("{} read · {} written", tokens(read), tokens(written))));
+    }
+    if let Some(cost) = session["total_cost_usd"].as_f64().filter(|cost| *cost > 0.0) {
+        rows.push(Row::new("Cost at API prices", dollars(cost)));
+    }
+    let lines = |key: &str| session[key].as_u64().unwrap_or(0);
+    if lines("total_lines_added") + lines("total_lines_removed") > 0 {
+        rows.push(Row::new("Lines changed", format!("+{} −{}", lines("total_lines_added"), lines("total_lines_removed"))));
+    }
+    if rows.is_empty() {
+        rows.push(Row::said("Claude Code has counted nothing for this thread yet."));
+    }
+    Section { title: "This thread".into(), rows }
+}
+
+/// How much of the plan is used, window by window, as Claude Code reports it.
+fn claude_limits(body: &Value) -> Section {
+    let limits = &body["rate_limits"];
+    let mut rows: Vec<Row> = limits["limits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|limit| {
+            let used = limit["percent"].as_f64()?;
+            let window = match limit["group"].as_str().or(limit["kind"].as_str()).unwrap_or_default() {
+                "weekly" => "This week".to_string(),
+                "session" | "five_hour" => "5-hour window".to_string(),
+                "daily" => "Today".to_string(),
+                "monthly" => "This month".to_string(),
+                other => words(other),
+            };
+            // A limit of its own for one model: "This week · Opus".
+            let label = match limit["scope"]["model"]["display_name"].as_str().filter(|model| !model.is_empty()) {
+                Some(model) => format!("{window} · {model}"),
+                None => window,
+            };
+            Some(Row::used(label, used, limit["resets_at"].as_str().and_then(epoch_ms)))
+        })
+        .collect();
+    if rows.is_empty() {
+        rows.push(Row::said(if body["rate_limits_available"] == false {
+            "This sign-in has no plan limits: it pays for what it uses."
+        } else {
+            "Claude Code reported no limits just now."
+        }));
+    }
+    let extra = &limits["extra_usage"];
+    if extra["is_enabled"] == true {
+        let unit = 10f64.powi(extra["decimal_places"].as_i64().unwrap_or(2) as i32);
+        let amount = |key: &str| extra[key].as_f64().map(|minor| minor / unit);
+        if let (Some(used), Some(most)) = (amount("used_credits"), amount("monthly_limit")) {
+            rows.push(Row::new("Extra usage this month", format!("${used:.2} of ${most:.2}")));
+        }
+    }
+    Section { title: "Plan limits".into(), rows }
+}
+
+/// Who is signed in to Codex and what the thread runs on.
+fn codex_status(account: &Value, thread: Option<&Thread>, version: Option<String>) -> Vec<Section> {
+    let who = &account["account"];
+    let mut rows = Vec::new();
+    if let Some(version) = version {
+        rows.push(Row::new("Version", version));
+    }
+    if let Some(email) = who["email"].as_str().filter(|email| !email.is_empty()) {
+        rows.push(Row::new("Account", email));
+    }
+    match who["planType"].as_str().filter(|plan| !plan.is_empty()) {
+        Some(plan) => rows.push(Row::new("Plan", words(plan))),
+        None if who["type"] == "apiKey" => rows.push(Row::new("Signed in with", "an API key")),
+        None => {}
+    }
+    if let Some(session) = thread.and_then(|thread| thread.session_id.as_deref()) {
+        rows.push(Row::new("Session ID", session));
+    }
+    if let Some(model) = thread.and_then(|thread| thread.model.as_deref()) {
+        rows.push(Row::new("Model", model));
+    }
+    let mut sections = Vec::new();
+    if !rows.is_empty() {
+        sections.push(Section { title: "Codex".into(), rows });
+    }
+    if let Some(thread) = thread {
+        sections.push(Section { title: "Context".into(), rows: vec![context_row(thread.tokens.as_ref(), NO_COUNT)] });
+    }
+    sections
+}
+
+/// What Codex has not said yet about a thread from before Ruddy kept its count.
+const NO_COUNT: &str = "Codex says what a thread has used after each reply. This one has had none since Ruddy began keeping count.";
+
+/// How much of what the model takes the conversation fills, as the agent last said. `none`
+/// is what to say of a thread it has said nothing about yet.
+fn context_row(count: Option<&Tokens>, none: &str) -> Row {
+    if count.is_some_and(|count| count.context == 0 && count.window.is_some()) {
+        return Row::said(COMPACTED);
+    }
+    match count.filter(|count| count.context > 0) {
+        Some(count) => match count.window.filter(|window| *window > 0) {
+            Some(window) => Row {
+                label: Some("In use".into()),
+                value: format!("{} of {} tokens", tokens(count.context), tokens(window)),
+                percent: Some(percent(count.context, window)),
+                resets_at: None,
+            },
+            None => Row::new("In use", format!("{} tokens", tokens(count.context))),
+        },
+        None => Row::said(none),
+    }
+}
+
+/// What to say between a compaction and the next reply, which counts again.
+const COMPACTED: &str = "The conversation was compacted. How full it is now comes with the next reply.";
+
+/// What Pi has not said yet about a thread.
+const PI_NO_COUNT: &str = "Pi says how full the context is with each reply. This thread has had none since Ruddy began keeping count.";
+
+/// What DeepSeek Harness has not said yet about a thread.
+const DSH_NO_COUNT: &str = "DeepSeek Harness says how full the context is after each reply. This thread has had none since Ruddy began keeping count.";
+
+/// What the harness is, who is signed in to it, and where the thread stands: its session, how
+/// full the context is, and the goal it has.
+fn dsh_status(about: &agents::AgentStatus, thread: Option<&Thread>) -> Vec<Section> {
+    let mut rows = Vec::new();
+    if let Some(version) = &about.version {
+        rows.push(Row::new("Version", version.clone()));
+    }
+    match (about.signed_in, &about.plan) {
+        (Some(true), Some(with)) => {
+            let article = if with.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
+            rows.push(Row::new("Signed in with", format!("{article} {with}")));
+        }
+        (Some(false), _) => rows.push(Row::new("Signed in", "No. Open DeepSeek Harness to sign in.")),
+        _ => {}
+    }
+    if let Some(session) = thread.and_then(|thread| thread.session_id.as_deref()) {
+        rows.push(Row::new("Session ID", session));
+    }
+    if let Some(goal) = thread.and_then(|thread| thread.goal.as_ref()) {
+        let state = match goal.state {
+            GoalState::Active => "Working towards it",
+            GoalState::Paused => "Paused",
+            GoalState::Met => "Met",
+            GoalState::Stuck => "Stopped",
+        };
+        rows.push(Row::new("Goal", format!("{state}: {}", goal.text)));
+    }
+    let mut sections = Vec::new();
+    if !rows.is_empty() {
+        sections.push(Section { title: dsh::NAME.into(), rows });
+    }
+    if let Some(thread) = thread {
+        sections.push(Section { title: "Context".into(), rows: vec![context_row(thread.tokens.as_ref(), DSH_NO_COUNT)] });
+    }
+    sections
+}
+
+/// What a limit's window is called, from how long it is.
+fn window_name(minutes: Option<u64>) -> String {
+    match minutes {
+        Some(300) => "5-hour window".into(),
+        Some(1440) => "Today".into(),
+        Some(10080) => "This week".into(),
+        Some(long) if long % 1440 == 0 => format!("{}-day window", long / 1440),
+        Some(long) if long % 60 == 0 => format!("{}-hour window", long / 60),
+        Some(long) => format!("{long}-minute window"),
+        None => "Limit".into(),
+    }
+}
+
+/// What a Codex thread has used, and how much of the plan is.
+fn codex_usage(limits: &Value, thread: Option<&Thread>) -> Vec<Section> {
+    let mut sections = Vec::new();
+    if let Some(thread) = thread {
+        let row = match &thread.tokens {
+            Some(count) => {
+                let cached = if count.cached > 0 { format!(" ({} from the cache)", tokens(count.cached)) } else { String::new() };
+                Row::new("Tokens", format!("{} read{cached} · {} written", tokens(count.input), tokens(count.output)))
+            }
+            None => Row::said(NO_COUNT),
+        };
+        sections.push(Section { title: "This thread".into(), rows: vec![row] });
+    }
+    let plan = &limits["rateLimits"];
+    let mut rows: Vec<Row> = ["primary", "secondary"]
+        .iter()
+        .filter_map(|which| {
+            let window = &plan[*which];
+            let used = window["usedPercent"].as_f64()?;
+            Some(Row::used(window_name(window["windowDurationMins"].as_u64()), used, window["resetsAt"].as_u64().map(|secs| secs * 1000)))
+        })
+        .collect();
+    let credits = &plan["credits"];
+    if credits["unlimited"] == true {
+        rows.push(Row::new("Credits", "Unlimited"));
+    } else if credits["hasCredits"] == true {
+        if let Some(balance) = credits["balance"].as_str().and_then(|balance| balance.parse::<f64>().ok()) {
+            rows.push(Row::new("Credits", grouped(balance.max(0.0).round() as u64)));
+        }
+    }
+    if rows.is_empty() {
+        rows.push(Row::said("Codex reported no limits for this sign-in."));
+    }
+    sections.push(Section { title: "Plan limits".into(), rows });
+    sections
+}
+
+/// What the agent says of itself and of a thread: `status` (who is signed in, the session, how
+/// full the context is) or `usage` (what the thread has used, and how much of the plan is).
+/// At a project's home there is no thread, and the agent picked there is asked.
+#[tauri::command(async)]
+pub fn report<R: Runtime>(
+    app: AppHandle<R>,
+    kind: String,
+    project_id: String,
+    agent: Option<String>,
+    thread_id: Option<String>,
+    model: Option<String>,
+) -> Result<Report, String> {
+    let usage = match kind.as_str() {
+        "status" | "context" => false,
+        "usage" => true,
+        _ => return Err("Ruddy does not know that.".into()),
+    };
+    let (thread, cwd) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let cwd = store.data.projects.iter().find(|p| p.id == project_id).map(|p| p.path.clone()).ok_or("That project is no longer in Ruddy.")?;
+        let thread = match &thread_id {
+            Some(id) => Some(store.data.threads.iter().find(|t| &t.id == id && t.project_id == project_id).cloned().ok_or("That thread is no longer there.")?),
+            None => None,
+        };
+        (thread, cwd)
+    };
+    if kind == "context" {
+        return context_of(&app, thread.as_ref(), &cwd);
+    }
+    let agent = thread.as_ref().map(|thread| thread.agent.clone()).or(agent).unwrap_or_else(|| "claude".into());
+    let unanswered = || Err("Claude Code did not answer.".to_string());
+    let sections = match agent.as_str() {
+        "claude" => {
+            let id = thread.as_ref().map(|thread| thread.id.as_str());
+            let session = thread.as_ref().and_then(|thread| thread.session_id.as_deref());
+            let model = thread.as_ref().and_then(|thread| thread.model.as_deref()).or(model.as_deref());
+            if usage {
+                let asked = [json!({ "subtype": "get_usage", "skip_behaviors": true })];
+                let said = runner::ask(&app, id, &cwd, session, model, &asked).pop().unwrap_or_else(unanswered)?;
+                let mut sections = Vec::new();
+                if session.is_some() {
+                    sections.push(claude_spent(&said["session"]));
+                }
+                sections.push(claude_limits(&said));
+                sections
+            } else {
+                let asked = [json!({ "subtype": "get_status" }), json!({ "subtype": "get_context_usage" })];
+                let mut said = runner::ask(&app, id, &cwd, session, model, &asked).into_iter();
+                let status = said.next().unwrap_or_else(unanswered)?;
+                // Without the context the rest is shown all the same. With it, the thread's count is brought up to date.
+                let context = said.next().and_then(Result::ok);
+                if let (Some(id), Some(count)) = (id, context.as_ref().and_then(context::from_claude_report)) {
+                    update_thread(&app, id, false, |thread| context::keep(thread, &count));
+                }
+                claude_status(&status).into_iter().chain(context.as_ref().and_then(claude_context)).collect()
+            }
+        }
+        "codex" => {
+            let (account, limits) = codex::account(&cwd)?;
+            if usage {
+                codex_usage(&limits, thread.as_ref())
+            } else {
+                let version = agents::find_bin("codex").and_then(|bin| agents::version(&bin));
+                codex_status(&account, thread.as_ref(), version)
+            }
+        }
+        // The harness has no plan limits to ask for: only Status says something of it.
+        dsh::ID if !usage => dsh_status(&dsh::status(), thread.as_ref()),
+        "pi" if !usage => thread
+            .as_ref()
+            .map(|thread| vec![Section { title: "Context".into(), rows: vec![context_row(thread.tokens.as_ref(), PI_NO_COUNT)] }])
+            .unwrap_or_default(),
+        // The other agents have nothing to ask yet: the window shows what Ruddy knows.
+        _ => Vec::new(),
+    };
+    Ok(Report { sections, ..Default::default() })
+}
+
+/// How full a thread's context is, for the Context card. Claude Code is asked what fills it,
+/// which costs nothing and brings the thread's count up to date; another agent's last count is shown.
+fn context_of<R: Runtime>(app: &AppHandle<R>, thread: Option<&Thread>, cwd: &str) -> Result<Report, String> {
+    let Some(thread) = thread else { return Ok(Report::default()) };
+    if let (true, Some(session)) = (thread.agent == "claude", thread.session_id.as_deref()) {
+        let asked = [json!({ "subtype": "get_context_usage" })];
+        let said = runner::ask(app, Some(&thread.id), cwd, Some(session), thread.model.as_deref(), &asked)
+            .pop()
+            .unwrap_or_else(|| Err("Claude Code did not answer.".into()))?;
+        if let Some(count) = context::from_claude_report(&said) {
+            update_thread(app, &thread.id, false, |thread| context::keep(thread, &count));
+            let source = said["autocompactSource"].as_str().map(str::to_string);
+            let figures = context::Figures { parts: context::claude_parts(&said), source, ..context::Figures::of(&count) };
+            return Ok(Report { context: Some(figures), ..Default::default() });
+        }
+    }
+    Ok(Report { context: thread.tokens.as_ref().map(context::Figures::of), ..Default::default() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Goal;
+
+    #[test]
+    fn the_harness_says_what_it_is_and_where_a_thread_stands() {
+        let about = agents::AgentStatus { version: Some("0.2.2-rc.5".into()), signed_in: Some(true), plan: Some("DeepSeek account".into()), ..Default::default() };
+        let mut thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "t", "agent": "dsh", "sessionId": "9874f2e8", "model": "deepseek-account/deepseek-v4-pro", "parentId": null,
+            "createdAt": 0, "lastActiveAt": 0, "status": "idle", "items": [],
+        }))
+        .unwrap();
+        // Before the harness has said anything of the thread.
+        let sections = dsh_status(&about, Some(&thread));
+        assert_eq!(sections[0].title, "DeepSeek Harness");
+        let said = |label: &str, value: &str| (label.to_string(), value.to_string());
+        assert_eq!(labels(&sections[0]), [said("Version", "0.2.2-rc.5"), said("Signed in with", "a DeepSeek account"), said("Session ID", "9874f2e8")]);
+        assert_eq!((sections[1].title.as_str(), sections[1].rows[0].value.as_str()), ("Context", DSH_NO_COUNT));
+
+        // After a reply it has said how full the context is, and the goal is named with where it stands.
+        thread.tokens = Some(Tokens { context: 6125, window: Some(1_000_000), ..Default::default() });
+        thread.goal = Some(Goal { text: "all tests pass".into(), state: GoalState::Paused, since: 0, tokens: 0, secs: 0, note: None, options: Default::default() });
+        let sections = dsh_status(&about, Some(&thread));
+        assert_eq!(labels(&sections[0]).last(), Some(&said("Goal", "Paused: all tests pass")));
+        let context = &sections[1].rows[0];
+        assert_eq!((context.label.as_deref(), context.value.as_str(), context.percent), (Some("In use"), "6.1k of 1m tokens", Some(1)));
+
+        // At a project's home there is no thread to speak of. Signed in with a key, or not at all.
+        let with_key = agents::AgentStatus { plan: Some("API key".into()), ..about.clone() };
+        let home = dsh_status(&with_key, None);
+        assert_eq!(home.len(), 1);
+        assert_eq!(labels(&home[0]), [said("Version", "0.2.2-rc.5"), said("Signed in with", "an API key")]);
+        let out = agents::AgentStatus { signed_in: Some(false), plan: None, ..about };
+        assert_eq!(labels(&dsh_status(&out, None)[0]).last(), Some(&said("Signed in", "No. Open DeepSeek Harness to sign in.")));
+    }
+
+    fn labels(section: &Section) -> Vec<(String, String)> {
+        section.rows.iter().map(|row| (row.label.clone().unwrap_or_default(), row.value.clone())).collect()
+    }
+
+    #[test]
+    fn a_written_time_is_the_same_moment_in_any_zone() {
+        assert_eq!(epoch_ms("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(epoch_ms("2000-01-01T00:00:00+00:00"), Some(946_684_800_000));
+        assert_eq!(epoch_ms("2000-01-01T01:00:00+01:00"), Some(946_684_800_000));
+        assert_eq!(epoch_ms("1999-12-31T19:00:00.250-05:00"), Some(946_684_800_250));
+        // A leap day, and the day after it.
+        assert_eq!(epoch_ms("2024-02-29T00:00:00Z"), Some(1_709_164_800_000));
+        assert_eq!(epoch_ms("2024-03-01T00:00:00Z"), Some(1_709_251_200_000));
+        // What Claude Code 2.1.326 wrote for a weekly limit.
+        assert_eq!(epoch_ms("2026-12-04T17:00:00.394331+00:00"), Some(1_796_403_600_394));
+        assert_eq!(epoch_ms("next week"), None);
+        assert_eq!(epoch_ms("2026-13-04T17:00:00Z"), None);
+        assert_eq!(epoch_ms("2026-12-04T17:00:00"), None);
+    }
+
+    #[test]
+    fn claude_codes_status_keeps_what_says_something_here() {
+        // The shape Claude Code 2.1.326 answered `get_status` with.
+        let body = json!({ "sections": [
+            { "title": "Session", "rows": [
+                { "label": "Version", "value": "2.1.326" },
+                { "label": "Session ID", "value": "ea5a74ba" },
+                { "label": "Session kind", "value": "interactive" },
+                { "label": "Peer address", "value": "uds:/tmp/cc-socks/1.sock" },
+                { "label": "cwd", "value": "/work/project" },
+                { "label": "Login method", "value": "Claude Max account" },
+                { "label": "Email", "value": "someone@example.com" },
+                { "label": "Anthropic base URL", "value": "https://api.anthropic.com" },
+            ] },
+            { "title": "Environment", "rows": [
+                { "label": "Model", "value": "claude-haiku-5-5" },
+                { "label": "MCP servers", "value": "6 need auth, 2 failed · /mcp" },
+                { "label": "Auto mode server", "value": "Disabled" },
+                { "value": "A row that is a sentence · and stays whole." },
+                { "label": "Empty", "value": " " },
+            ] },
+        ] });
+        let section = claude_status(&body).unwrap();
+        assert_eq!(section.title, "Claude Code");
+        let rows = labels(&section);
+        let named: Vec<&str> = rows.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(named, ["Version", "Session ID", "Login method", "Email", "Model", "MCP servers", ""]);
+        assert_eq!(rows[5].1, "6 need auth, 2 failed");
+        assert_eq!(rows[6].1, "A row that is a sentence · and stays whole.");
+        assert_eq!(claude_status(&json!({})), None);
+        assert_eq!(claude_status(&json!({ "sections": [] })), None);
+    }
+
+    #[test]
+    fn the_context_says_how_full_it_is_and_what_fills_it() {
+        let body = json!({ "totalTokens": 36978, "maxTokens": 1_000_000, "percentage": 4, "categories": [
+            { "name": "System prompt", "tokens": 3758, "kind": "used" },
+            { "name": "System tools", "tokens": 16740, "kind": "used" },
+            { "name": "System tools (deferred)", "tokens": 20636, "kind": "deferred", "isDeferred": true },
+            { "name": "MCP tools", "tokens": 0, "kind": "used" },
+            { "name": "Messages", "tokens": 9860, "kind": "used" },
+            { "name": "Autocompact buffer", "tokens": 33000, "kind": "buffer" },
+            { "name": "Free space", "tokens": 930_022, "kind": "free" },
+        ] });
+        let section = claude_context(&body).unwrap();
+        assert_eq!(section.rows[0], Row { label: Some("In use".into()), value: "37k of 1m tokens".into(), percent: Some(4), resets_at: None });
+        assert_eq!(labels(&section)[1..], [("System tools".into(), "16.7k".into()), ("Messages".into(), "9.9k".into()), ("System prompt".into(), "3.8k".into())]);
+        // An older answer names no kinds: what is held back and what is free still fill nothing.
+        let older = json!({ "totalTokens": 10, "maxTokens": 200, "categories": [
+            { "name": "Messages", "tokens": 10 },
+            { "name": "Tools (deferred)", "tokens": 50, "isDeferred": true },
+            { "name": "Free space", "tokens": 190 },
+        ] });
+        assert_eq!(labels(&claude_context(&older).unwrap()), [("In use".into(), "10 of 200 tokens".into()), ("Messages".into(), "10".into())]);
+        assert_eq!(claude_context(&json!({ "totalTokens": 10 })), None);
+    }
+
+    #[test]
+    fn claude_codes_usage_is_the_thread_and_the_plan() {
+        let body = json!({
+            "session": { "total_cost_usd": 0.00504539, "total_lines_added": 12, "total_lines_removed": 3, "model_usage": {
+                "claude-haiku-5-5": { "inputTokens": 4, "outputTokens": 85, "cacheReadInputTokens": 50_000, "cacheCreationInputTokens": 1_996 },
+                "claude-opus-5-5": { "inputTokens": 1000, "outputTokens": 915 },
+            } },
+            "subscription_type": "max", "rate_limits_available": true,
+            "rate_limits": {
+                "limits": [
+                    { "kind": "weekly_all", "group": "weekly", "percent": 27, "resets_at": "2026-12-04T17:00:00.394331+00:00", "scope": null },
+                    { "kind": "weekly_scoped", "group": "weekly", "percent": 42.6, "resets_at": "2026-12-04T17:00:00+00:00", "scope": { "model": { "id": null, "display_name": "Opus" } } },
+                    { "kind": "five_hour", "group": "session", "percent": 140, "resets_at": "soon" },
+                    { "kind": "burst_window", "percent": 1 },
+                    { "kind": "broken" },
+                ],
+                "extra_usage": { "is_enabled": true, "monthly_limit": 3000, "used_credits": 125, "decimal_places": 2, "currency": "USD" },
+            },
+        });
+        let spent = claude_spent(&body["session"]);
+        assert_eq!(labels(&spent), [
+            ("Tokens".into(), "53k read · 1k written".into()),
+            ("Cost at API prices".into(), "$0.01".into()),
+            ("Lines changed".into(), "+12 −3".into()),
+        ]);
+        let limits = claude_limits(&body);
+        assert_eq!(limits.rows[0], Row { label: Some("This week".into()), value: "27% used".into(), percent: Some(27), resets_at: Some(1_796_403_600_394) });
+        assert_eq!((limits.rows[1].label.as_deref(), limits.rows[1].percent), (Some("This week · Opus"), Some(43)));
+        // More than all of it is all of it, and a time that cannot be read is left out.
+        assert_eq!(limits.rows[2], Row { label: Some("5-hour window".into()), value: "100% used".into(), percent: Some(100), resets_at: None });
+        assert_eq!(limits.rows[3].label.as_deref(), Some("Burst window"));
+        assert_eq!(labels(&limits)[4], ("Extra usage this month".into(), "$1.25 of $30.00".into()));
+        assert_eq!(limits.rows.len(), 5);
+
+        // A thread with nothing counted, and a sign-in with no plan, say so.
+        assert_eq!(labels(&claude_spent(&json!({ "total_cost_usd": 0, "model_usage": {} }))), [(String::new(), "Claude Code has counted nothing for this thread yet.".into())]);
+        assert_eq!(claude_spent(&json!({ "total_cost_usd": 0.001, "model_usage": { "m": { "inputTokens": 5, "outputTokens": 1 } } })).rows[1].value, "under $0.01");
+        let none = claude_limits(&json!({ "rate_limits_available": false, "rate_limits": null }));
+        assert_eq!(none.rows, [Row::said("This sign-in has no plan limits: it pays for what it uses.")]);
+        assert_eq!(claude_limits(&json!({ "rate_limits": { "limits": [] } })).rows, [Row::said("Claude Code reported no limits just now.")]);
+    }
+
+    fn a_codex_thread(count: Option<Tokens>) -> Thread {
+        let mut thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "t", "agent": "codex", "sessionId": "01a22b07", "model": "gpt-6-luna", "parentId": null,
+            "createdAt": 0, "lastActiveAt": 0, "status": "idle", "items": [],
+        }))
+        .unwrap();
+        thread.tokens = count;
+        thread
+    }
+
+    #[test]
+    fn codex_says_who_is_signed_in_and_how_full_the_thread_is() {
+        // The shapes Codex 0.171 answered `account/read` and `thread/tokenUsage/updated` with.
+        let account = json!({ "account": { "type": "chatgpt", "email": "someone@example.com", "planType": "pro", "workspaceName": null }, "requiresOpenaiAuth": true });
+        let count = Tokens { input: 39_896, cached: 32_768, output: 10, context: 19_977, window: Some(258_400), compacts_at: None };
+        let thread = a_codex_thread(Some(count.clone()));
+        let sections = codex_status(&account, Some(&thread), Some("0.171.0".into()));
+        assert_eq!(labels(&sections[0]), [
+            ("Version".into(), "0.171.0".into()),
+            ("Account".into(), "someone@example.com".into()),
+            ("Plan".into(), "Pro".into()),
+            ("Session ID".into(), "01a22b07".into()),
+            ("Model".into(), "gpt-6-luna".into()),
+        ]);
+        assert_eq!(sections[1].title, "Context");
+        assert_eq!(sections[1].rows, [Row { label: Some("In use".into()), value: "20k of 258.4k tokens".into(), percent: Some(8), resets_at: None }]);
+
+        // A thread from before the count was kept says so, and a project's home has no thread to speak of.
+        assert_eq!(codex_status(&account, Some(&a_codex_thread(None)), None)[1].rows, [Row::said(NO_COUNT)]);
+        let home = codex_status(&json!({ "account": { "type": "apiKey" } }), None, None);
+        assert_eq!((home.len(), labels(&home[0])), (1, vec![("Signed in with".to_string(), "an API key".to_string())]));
+        assert!(codex_status(&Value::Null, None, None).is_empty());
+        assert_eq!(context_row(Some(&Tokens { window: None, ..count }), NO_COUNT).value, "20k tokens");
+    }
+
+    #[test]
+    fn codexs_usage_is_the_thread_and_the_plan() {
+        let limits = json!({ "rateLimits": {
+            "primary": { "usedPercent": 9, "windowDurationMins": 10080, "resetsAt": 1_796_256_554u64 },
+            "secondary": null,
+            "credits": { "hasCredits": true, "unlimited": false, "balance": "62500.0000000000" },
+            "planType": "pro",
+        } });
+        let thread = a_codex_thread(Some(Tokens { input: 39_896, cached: 32_768, output: 10, context: 19_977, window: Some(258_400), compacts_at: None }));
+        let sections = codex_usage(&limits, Some(&thread));
+        assert_eq!(labels(&sections[0]), [("Tokens".into(), "39.9k read (32.8k from the cache) · 10 written".into())]);
+        assert_eq!(sections[1].rows[0], Row { label: Some("This week".into()), value: "9% used".into(), percent: Some(9), resets_at: Some(1_796_256_554_000) });
+        assert_eq!(labels(&sections[1])[1], ("Credits".into(), "62,500".into()));
+
+        // At a project's home there is no thread, and a sign-in without a plan says so.
+        let home = codex_usage(&Value::Null, None);
+        assert_eq!((home.len(), home[0].rows.clone()), (1, vec![Row::said("Codex reported no limits for this sign-in.")]));
+        assert_eq!(codex_usage(&Value::Null, Some(&a_codex_thread(None)))[0].rows, [Row::said(NO_COUNT)]);
+        assert_eq!(codex_usage(&json!({ "rateLimits": { "credits": { "unlimited": true } } }), None)[0].rows, [Row::new("Credits", "Unlimited")]);
+        let windows: Vec<String> = [Some(300), Some(1440), Some(4320), Some(120), Some(45), None].into_iter().map(window_name).collect();
+        assert_eq!(windows, ["5-hour window", "Today", "3-day window", "2-hour window", "45-minute window", "Limit"]);
+        assert_eq!((grouped(0), grouped(999), grouped(1000), grouped(1_234_567)), ("0".into(), "999".into(), "1,000".into(), "1,234,567".into()));
+    }
+}

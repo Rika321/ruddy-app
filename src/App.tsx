@@ -1,0 +1,1800 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { UIEvent } from "react";
+import { CardHead } from "./components/CardHead";
+import type { OpenThread } from "./components/CardHead";
+import { Home } from "./components/Home";
+import { Icon } from "./components/Icon";
+import { ModelPicker } from "./components/ModelPicker";
+import { ModeButton } from "./components/ModeButton";
+import { PagePane } from "./components/PagePane";
+import { ReviewPanel } from "./components/ReviewPanel";
+import type { RowAction } from "./components/RowMenu";
+import { NEW_FILES_AT_ONCE } from "./lib/diff";
+import { ReportCard } from "./components/RunStrip";
+import { ContextCard, ContextNote, ContextRing, autoWindowOf } from "./components/ContextMeter";
+import type { ReportAsked } from "./components/RunStrip";
+import { copy } from "./components/CopyButton";
+import { Settings } from "./components/Settings";
+import { EdgeStrip } from "./components/ResizeHandle";
+import type { Showing } from "./components/ResizeHandle";
+import { SavedLine } from "./components/SavedLine";
+import { SidePane } from "./components/SidePane";
+import { Sidebar } from "./components/Sidebar";
+import type { SideMark } from "./components/Sidebar";
+import { ThreadView } from "./components/ThreadView";
+import { storeOff, storedOff } from "./lib/agents";
+import { buildCommands, commandWords } from "./lib/commands";
+import { ownStatus } from "./lib/report";
+import { canCompact, contextOf } from "./lib/context";
+import { discardDraft, flushDrafts, loadDrafts, restoreDraft } from "./lib/drafts";
+import { api, inApp, openLink } from "./lib/api";
+import { showSidebarInMenu } from "./lib/chrome";
+import { AGENT_NAMES, isBusy } from "./lib/format";
+import { keepLevel, levelFor, storeThreadPicks, storedThreadPicks, threadOptions } from "./lib/keep";
+import type { Kept } from "./lib/keep";
+import { NOTHING_PICKED, fit, modelName, storeAgent, storeOptions, storeRuddy, storedAgent, storedOptions, storedRuddy } from "./lib/options";
+import { newestPublished, onShowPage, setShowing, showPage } from "./lib/pages";
+import type { PageTarget } from "./lib/pages";
+import { NARROW, REVIEW as REVIEW_PANEL, SIDEBAR as SIDEBAR_PANEL } from "./lib/panels";
+import { usePhone } from "./lib/phone";
+import { onPiChanged, openPiProviders } from "./lib/pi";
+import { onSignInDone } from "./lib/signin";
+import { answering, asMessage, canAnswerAside, unseen, useSideChats, useSideSeen } from "./lib/side";
+import { askable, sameTeam, withRuddy } from "./lib/team";
+import type { TeamSetup } from "./lib/team";
+import { useTheme } from "./lib/theme";
+import type { How } from "./lib/types";
+import type {
+  AgentOptions,
+  AgentStatus,
+  Answer,
+  Attachment,
+  Project,
+  Review,
+  RunOptions,
+  Saved,
+  Team,
+  TeamWords,
+  Thread,
+  ThreadSummary,
+} from "./lib/types";
+
+const LAST_PROJECT = "ruddy:last-project";
+const SIDEBAR = "ruddy:sidebar";
+const REVIEW = "ruddy:review";
+
+function remembered(): string | null {
+  try {
+    return localStorage.getItem(LAST_PROJECT);
+  } catch {
+    return null;
+  }
+}
+
+/** A remembered on/off switch, or `fallback` if there is none. */
+function rememberedSwitch(key: string, fallback: boolean): boolean {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved === null ? fallback : saved === "on";
+  } catch {
+    return fallback;
+  }
+}
+
+function rememberSwitch(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? "on" : "off");
+  } catch {
+    // Remembering is a nicety; the switch still works for this run.
+  }
+}
+
+/** A screen you can go back or forward to: a project's home, or one of its threads. */
+interface Place {
+  projectId: string;
+  threadId: string | null;
+}
+
+interface History {
+  places: Place[];
+  at: number;
+}
+
+function message(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  return "Something went wrong.";
+}
+
+function byId(threads: ThreadSummary[]): Record<string, ThreadSummary> {
+  return Object.fromEntries(threads.map((t) => [t.id, t]));
+}
+
+export default function App() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [summaries, setSummaries] = useState<Record<string, ThreadSummary>>({});
+  const [agents, setAgents] = useState<AgentStatus[] | null>(null);
+  /** When the agents last said who is signed in, and whether they are being asked now. */
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [checking, setChecking] = useState(false);
+  /** Agents switched off in Settings: they stay out of the model picker. */
+  const [agentsOff, setAgentsOff] = useState<string[]>(storedOff);
+  /** Settings takes the card, in place of the project's home or a thread. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Where Settings opens, when it opens somewhere other than its top. */
+  const [settingsAt, setSettingsAt] = useState<"apps" | "phone" | null>(null);
+  useEffect(() => {
+    if (!settingsOpen) setSettingsAt(null);
+  }, [settingsOpen]);
+  /** What the pickers can offer for each agent, once it has listed it. Null for one that did not answer. */
+  const [offered, setOffered] = useState<Record<string, AgentOptions | null>>({});
+  /** Each agent's model, thinking level and mode for the next message, in any project. */
+  const [picks, setPicks] = useState<Record<string, RunOptions>>(() => ({
+    claude: storedOptions("claude"),
+    codex: storedOptions("codex"),
+    dsh: storedOptions("dsh"),
+    pi: storedOptions("pi"),
+  }));
+  /** The agent whose model was picked last. A new thread starts on it. */
+  const [agentPicked, setAgentPicked] = useState<string>(storedAgent);
+  /** Whether that model was picked for Ruddy to lead with. A new thread starts the same way. */
+  const [ruddyPicked, setRuddyPicked] = useState<boolean>(storedRuddy);
+  /** Each thread's own model, level, speed and mode, by thread id: a thread keeps what it was given. */
+  const [threadPicks, setThreadPicks] = useState<Record<string, Kept>>(storedThreadPicks);
+  /** The usual team, as Settings has it, and Ruddy's usual words. Null until they have loaded. */
+  const [team, setTeam] = useState<Team | null>(null);
+  /** The projects with a usual team of their own, by project id. */
+  const [projectTeams, setProjectTeams] = useState<Record<string, Team>>({});
+  const [teamWords, setTeamWords] = useState<TeamWords | null>(null);
+  /** A model picked to start a separate thread, on another agent or as a lead from a worker thread. */
+  const [elsewhere, setElsewhere] = useState<{ threadId: string; agent: string; ruddy: boolean } | null>(null);
+  /** A fork that is being written: what it would start with, shown in its thread's place until it is sent. */
+  const [forkDraft, setForkDraft] = useState<{
+    parentId: string;
+    at: string | null;
+    thread: Thread;
+    text: string;
+    attachments: Attachment[];
+  } | null>(null);
+  const [theme, toggleTheme, themeChoice, chooseTheme] = useTheme();
+  const [loaded, setLoaded] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  /** The open thread, or null for the project's home. */
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [thread, setThread] = useState<Thread | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  // On a narrow window the review covers the conversation, so it starts closed there.
+  const [reviewOpen, setReviewOpen] = useState(
+    () => !window.matchMedia(NARROW).matches && rememberedSwitch(REVIEW, true),
+  );
+  /** While a drag takes the right pane away or brings it back: whether it shows. Null otherwise. */
+  const [reviewDrag, setReviewDrag] = useState<boolean | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(() => rememberedSwitch(SIDEBAR, true));
+  /** While a drag takes the sidebar away or brings it back: whether it shows. Null otherwise. */
+  const [sidebarDrag, setSidebarDrag] = useState<boolean | null>(null);
+  /** The review covers the whole card, with the files beside the changes. */
+  const [reviewWide, setReviewWide] = useState(false);
+  /** Where Page is selected. Elsewhere the pane shows Review (or the thread's side chat). */
+  const [pageAt, setPageAt] = useState<Place | null>(null);
+  /**
+   * The threads whose side chat the right pane shows, in place of the tab above, as mock A has
+   * it: the side chat goes with its thread, and comes back with it. It opens the pane by itself,
+   * so other threads keep the pane as it was; closing it closes the pane.
+   */
+  const [sideOn, setSideOn] = useState<ReadonlySet<string>>(() => new Set());
+  /** What had the keys before the side chat opened, to give them back when it closes. */
+  const sideBack = useRef<Element | null>(null);
+  /** Every thread's side chat (side.rs), and when each was last on screen. */
+  const [sideChats, putSide] = useSideChats();
+  const [sideSeen, markSideSeen] = useSideSeen();
+  /** Bumped when the side chat is opened on purpose, so its box takes the keys. */
+  const [sideFocus, setSideFocus] = useState(0);
+  const [page, setPage] = useState<PageTarget | null>(null);
+  /** Bumped to read the page again, when the agent publishes it once more. */
+  const [pageReload, setPageReload] = useState(0);
+  const [pageWide, setPageWide] = useState(false);
+  const [history, setHistory] = useState<History>({ places: [], at: -1 });
+  const [error, setError] = useState<string | null>(null);
+  /**
+   * Something that was done and is worth a line: "Copied the last reply." goes by itself. What an
+   * export saved stays, since the file opens from it, until it is dismissed or a message is sent.
+   */
+  const [said, setSaid] = useState<string | Saved | null>(null);
+  /** A line about what was just done to threads in the column, with Undo when it can be undone. */
+  const [undo, setUndo] = useState<{ text: string; run?: () => void } | null>(null);
+  /** A thread to fork once it is open: Fork on a thread in the column that is not on screen. */
+  const forkWhenOpen = useRef<string | null>(null);
+  /** Threads stopped from the column: their turn ending is the user's doing, not news. */
+  const stoppedHere = useRef(new Set<string>());
+  /** The Status or Usage card over the composer. It is the view's own: no thread keeps it. */
+  const [card, setCard] = useState<ReportAsked | null>(null);
+
+  // Event handlers are registered once, so they read the current selection from refs.
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const threadIdRef = useRef(threadId);
+  threadIdRef.current = threadId;
+  const summariesRef = useRef(summaries);
+  summariesRef.current = summaries;
+  const reviewTimer = useRef<number | undefined>(undefined);
+  /** How many of the project's own new files Review lists; its "Show 500 more" raises it. */
+  const reviewLimit = useRef(NEW_FILES_AT_ONCE);
+  /** The card never scrolls: its parts scroll inside it. Hiding its overflow doesn't stop a
+   * scrollIntoView inside it from moving it, which slid everything up, so a slide is undone. */
+  const cardRef = useRef<HTMLDivElement>(null);
+  const pinCard = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const box = event.currentTarget;
+    if (box.scrollTop || box.scrollLeft) box.scrollTo(0, 0);
+  }, []);
+  useEffect(() => {
+    cardRef.current?.scrollTo(0, 0);
+  }, []);
+
+  const fail = useCallback((err: unknown) => setError(message(err)), []);
+
+  const refreshAgents = useCallback(() => {
+    setChecking(true);
+    api
+      .agentsStatus()
+      .then((next) => {
+        setAgents(next);
+        setCheckedAt(Date.now());
+      })
+      .catch(fail)
+      .finally(() => setChecking(false));
+  }, [fail]);
+
+  const askingOptions = useRef(new Map<string, Promise<AgentOptions>>());
+  const refreshOptions = useCallback(async (agent: string, serverChanged = false) => {
+    if (!serverChanged && askingOptions.current.has(agent)) return;
+    const request = api.agentOptions(agent);
+    askingOptions.current.set(agent, request);
+    const next = await request.catch(() => null);
+    // An answer from before a server switch must not replace the new server's models.
+    if (askingOptions.current.get(agent) !== request) return;
+    askingOptions.current.delete(agent);
+    setOffered((was) => ({ ...was, [agent]: next }));
+    if (next) setPicks((was) => ({ ...was, [agent]: fit(was[agent] ?? NOTHING_PICKED, next) }));
+  }, []);
+
+  const refreshReview = useCallback(() => {
+    const id = projectIdRef.current;
+    if (!id) return;
+    api
+      .review(id, reviewLimit.current)
+      .then((next) => {
+        if (projectIdRef.current === id) setReview(next);
+      })
+      .catch(fail);
+  }, [fail]);
+
+  const showMoreFiles = useCallback(() => {
+    reviewLimit.current += NEW_FILES_AT_ONCE;
+    refreshReview();
+  }, [refreshReview]);
+
+  useEffect(() => {
+    api
+      .load()
+      .then((data) => {
+        setProjects(data.projects);
+        setSummaries(byId(data.threads));
+        setTeam(data.team);
+        setProjectTeams(data.projectTeams ?? {});
+        setTeamWords(data.teamWords);
+        const last = remembered();
+        const first = data.projects.find((p) => p.id === last)?.id ?? data.projects[0]?.id ?? null;
+        setProjectId(first);
+        if (first) setHistory({ places: [{ projectId: first, threadId: null }], at: 0 });
+        setLoaded(true);
+      })
+      .catch(fail);
+    refreshAgents();
+    // Claude Code is asked at once. Any other agent is asked once it is known to be signed in.
+    refreshOptions("claude");
+  }, [fail, refreshAgents, refreshOptions]);
+
+  useEffect(() => {
+    const offThread = api.onThread(({ summary, thread: next }) => {
+      const before = summariesRef.current[summary.id];
+      const settled = (status: string | undefined) => status === "idle" || status === "failed";
+      const ended = !!before && !settled(before.status) && settled(summary.status);
+      const ownDoing = ended && (stoppedHere.current.delete(summary.id) || !!summary.archived);
+      setSummaries((prev) => ({ ...prev, [summary.id]: summary }));
+      // After the thread's new state is kept, so the mark is not written over by it.
+      // A thread Ruddy asked for that ends while the thread that asked is on screen was seen to end, on its card there.
+      const seen = summary.id === threadIdRef.current || (!!summary.asked && summary.asked.by === threadIdRef.current);
+      if (ended && !ownDoing && !seen && !summary.unread) api.markUnread([summary.id], true).catch(() => {});
+      if (next.id === threadIdRef.current) setThread(next);
+      // Agents change files as they go; refresh the review, at most about once a second.
+      if (summary.projectId === projectIdRef.current && reviewTimer.current === undefined) {
+        reviewTimer.current = window.setTimeout(() => {
+          reviewTimer.current = undefined;
+          refreshReview();
+        }, 900);
+      }
+    });
+    const onFocus = () => {
+      refreshAgents();
+      refreshReview();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      offThread();
+      window.removeEventListener("focus", onFocus);
+      window.clearTimeout(reviewTimer.current);
+      reviewTimer.current = undefined;
+    };
+  }, [refreshAgents, refreshReview]);
+
+  useEffect(() => {
+    setReview(null);
+    setReviewWide(false);
+    reviewLimit.current = NEW_FILES_AT_ONCE;
+    if (!projectId) return;
+    try {
+      localStorage.setItem(LAST_PROJECT, projectId);
+    } catch {
+      // Remembering the last project is a nicety; carry on without it.
+    }
+    refreshReview();
+  }, [projectId, refreshReview]);
+
+  useEffect(() => {
+    setThread(null);
+    // A thread's pages belong to it: moving on puts the page away.
+    setPage(null);
+    setPageWide(false);
+    setPageAt(null);
+    if (!threadId) return;
+    let stale = false;
+    api
+      .getThread(threadId)
+      .then((loadedThread) => {
+        if (stale) return;
+        // An event may already have delivered a newer copy.
+        setThread((current) =>
+          current?.id === loadedThread.id && current.items.length >= loadedThread.items.length
+            ? current
+            : loadedThread,
+        );
+      })
+      .catch((err) => {
+        if (stale) return;
+        fail(err);
+        setThreadId(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [projectId, threadId, fail]);
+
+  // A thread whose side chat was showing when you left it shows it again, but not over the
+  // conversation of a narrow window: there the pane covers it, and moving on put it away.
+  // Before paint, so it never flashes up.
+  useLayoutEffect(() => {
+    if (threadId && window.matchMedia(NARROW).matches) showSideIn(threadId, false);
+  }, [threadId]);
+
+  // A link, a step's Open or a card asks for a page: show it in the Page tab.
+  useEffect(
+    () =>
+      onShowPage((target, reload) => {
+        if (!projectIdRef.current) return;
+        setPage(target);
+        if (reload) setPageReload((count) => count + 1);
+        setPageAt({ projectId: projectIdRef.current, threadId: threadIdRef.current });
+        showSideIn(threadIdRef.current, false);
+        setReviewOpen(true);
+        setError(null);
+      }),
+    [],
+  );
+
+  // Native link actions can arrive even while the Page tab is closed.
+  useEffect(() => api.onLink(openLink), []);
+
+  // An artifact the agent publishes while its thread is on screen opens by itself.
+  // Ones that were already there when the thread was opened wait for a click.
+  const published = useRef<{ thread: string | null; step: string | null }>({ thread: null, step: null });
+  useEffect(() => {
+    if (!thread) return;
+    const newest = newestPublished(thread);
+    if (published.current.thread !== thread.id) {
+      published.current = { thread: thread.id, step: newest?.id ?? null };
+    } else if (newest && newest.id !== published.current.step) {
+      published.current.step = newest.id;
+      showPage(newest.target, true);
+    }
+  }, [thread]);
+
+  // With pages living in the window, ⌘. reaches Ruddy as a menu choice, not a key press.
+  // Settings… (⌘,) is a menu choice too, in the app's own menu, and so is View › Hide
+  // Sidebar (⌘B), which then works while a page in the Page tab has the keys.
+  useEffect(
+    () =>
+      api.onMenu((id) => {
+        const open = threadIdRef.current;
+        const status = open ? summariesRef.current[open]?.status : undefined;
+        if (id === "stop" && open && (status === "working" || status === "waiting")) api.stop(open).catch(fail);
+        if (id === "settings") setSettingsOpen(true);
+        if (id === "sidebar") toggleSidebar();
+        // View › Side Chat (⌘;): the open thread's side chat.
+        if (id === "side-chat") actions.current.toggleSide();
+        // Thread › New Thread (⌘N) and Fork Thread.
+        if (id === "new-thread") actions.current.newThread();
+        if (id === "fork-thread" && open) void actions.current.startFork(null);
+        const summary = open ? summariesRef.current[open] : undefined;
+        if (!open || !summary) return;
+        const act = (action: RowAction) => void actions.current.rowAction(action, [open]);
+        if (id === "rename-thread") actions.current.renameOpen(open);
+        if (id === "pin-thread") act(summary.pinned ? "unpin" : "pin");
+        if (id === "unread-thread") act(summary.unread ? "read" : "unread");
+        if (id === "terminal-thread") act("terminal");
+        if (id === "copy-session") act("copy-id");
+        if (id === "export-thread") act("export");
+        if (id === "archive-thread") act(summary.archived ? "unarchive" : "archive");
+        if (id === "delete-thread") act("delete");
+      }),
+    [fail],
+  );
+
+  // A sign-in that ends, well or not, changes what that agent says: ask it again.
+  useEffect(
+    () =>
+      onSignInDone((agent) => {
+        refreshAgents();
+        refreshOptions(agent);
+      }),
+    [refreshAgents, refreshOptions],
+  );
+
+  // Pi with a provider more, or one less, is ready or not and lists other models: both are asked again.
+  useEffect(
+    () =>
+      onPiChanged(() => {
+        refreshAgents();
+        refreshOptions("pi");
+      }),
+    [refreshAgents, refreshOptions],
+  );
+
+  // Esc leaves Settings, unless something on the page (a menu, a field) has a use for it.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen]);
+
+  const project = projects.find((p) => p.id === projectId) ?? null;
+  const allThreads = useMemo(() => Object.values(summaries), [summaries]);
+  const projectThreads = useMemo(
+    () => allThreads.filter((t) => t.projectId === projectId).sort((a, b) => b.lastActiveAt - a.lastActiveAt),
+    [allThreads, projectId],
+  );
+
+  /** Picks for one agent. Choosing a model also makes that agent the one the next message goes to. */
+  function pick(forAgent: string, next: RunOptions, chose: boolean) {
+    // Whether Ruddy leads comes with the pick; it is not one of the agent's own settings.
+    const { ruddy, ...asked } = next;
+    // The level goes with the model: the model left keeps its level, and a model come back to gets its own.
+    const was = shownPicks[forAgent] ?? NOTHING_PICKED;
+    let options: RunOptions = asked;
+    if (asked.model !== was.model) {
+      keepLevel(forAgent, was.model, was.effort);
+      const back = levelFor(forAgent, asked.model);
+      const theirs = offered[forAgent];
+      if (back !== undefined && theirs) options = fit({ ...asked, effort: back }, theirs);
+    }
+    keepLevel(forAgent, options.model, options.effort);
+    // The last pick is where a new thread starts. A model on this thread's agent also belongs
+    // to this thread, unless a worker thread is being used to start a separate team.
+    const staysHere = forAgent === threadAgent && !(ruddy && threadAsked);
+    setPicks((all) => ({ ...all, [forAgent]: options }));
+    storeOptions(options, forAgent);
+    const own = chose ? staysHere : forAgent === threadAgent && !picked;
+    if (own && threadId) {
+      const withTeam = chose ? threadLed || ruddy : led;
+      keepThread(threadId, { ...options, agent: forAgent, ...(withTeam ? { ruddy: true } : {}) });
+    }
+    if (!chose) return;
+    setAgentPicked(forAgent);
+    storeAgent(forAgent);
+    setRuddyPicked(Boolean(ruddy));
+    storeRuddy(Boolean(ruddy));
+    if (threadId) {
+      const apart = Boolean(threadAgent) && !staysHere;
+      setElsewhere(apart ? { threadId, agent: forAgent, ruddy: Boolean(ruddy) } : null);
+    }
+  }
+
+  /** Back to the open thread's own agent, and to Ruddy if it leads the thread, for the next message and for new threads. */
+  function stay() {
+    setElsewhere(null);
+    if (!threadAgent) return;
+    setAgentPicked(threadAgent);
+    storeAgent(threadAgent);
+    setRuddyPicked(ledHere);
+    storeRuddy(ledHere);
+  }
+
+  /** Keeps a thread's own picks, so it shows them again whenever it is opened. */
+  function keepThread(id: string, kept: Kept) {
+    setThreadPicks((all) => ({ ...all, [id]: kept }));
+  }
+
+  /** A message that went out leaves its thread with what it went with. */
+  function keepSent(id: string) {
+    const { agent: _agent, ruddy: _ruddy, ...options } = outgoing;
+    keepThread(id, { ...options, agent, ...(led ? { ruddy: true } : {}) });
+  }
+
+  /** Keeps the usual team for every project: Settings changes it at once, and so does Save as usual. */
+  async function saveTeam(next: Team) {
+    const before = team;
+    setTeam(next);
+    try {
+      await api.setTeam(next);
+    } catch (err) {
+      setTeam(before);
+      throw err;
+    }
+  }
+
+  /** Keeps a project's own usual team, or (null) takes it away: the project follows every project's again. */
+  async function saveProjectTeam(id: string, next: Team | null) {
+    const before = projectTeams;
+    setProjectTeams((was) => {
+      const now = { ...was };
+      // One the same as every project's is not kept, as the app does not keep it either.
+      if (next && !(team && sameTeam(next, team))) now[id] = next;
+      else delete now[id];
+      return now;
+    });
+    try {
+      await api.setTeam(next, id);
+    } catch (err) {
+      setProjectTeams(before);
+      throw err;
+    }
+  }
+
+  /** Save as usual in the Team panel: for this project, or for every project (this one included). */
+  async function saveUsual(next: Team, where: "project" | "every") {
+    try {
+      if (where === "project" && projectId) await saveProjectTeam(projectId, next);
+      else {
+        await saveTeam(next);
+        if (projectId && projectTeams[projectId]) await saveProjectTeam(projectId, null);
+      }
+    } catch (err) {
+      fail(err);
+      throw err;
+    }
+  }
+
+  /** Opens a project's home or one of its threads, and adds it to the back and forward history. */
+  function visit(place: Place) {
+    setProjectId(place.projectId);
+    setThreadId(place.threadId);
+    setForkDraft(null);
+    setSettingsOpen(false);
+    setError(null);
+    // On a narrow window the review covers the conversation; moving on closes it.
+    if (window.matchMedia(NARROW).matches) setReviewOpen(false);
+    setHistory((was) => {
+      const here = was.places[was.at];
+      if (here && here.projectId === place.projectId && here.threadId === place.threadId) return was;
+      const places = [...was.places.slice(0, was.at + 1), place].slice(-50);
+      return { places, at: places.length - 1 };
+    });
+  }
+
+  /** The nearest place back (-1) or forward (+1) whose project is still here. */
+  function neighbour(direction: -1 | 1): number | null {
+    for (let at = history.at + direction; at >= 0 && at < history.places.length; at += direction) {
+      if (projects.some((p) => p.id === history.places[at].projectId)) return at;
+    }
+    return null;
+  }
+
+  function step(direction: -1 | 1) {
+    const at = neighbour(direction);
+    if (at === null) return;
+    const place = history.places[at];
+    setHistory({ ...history, at });
+    setProjectId(place.projectId);
+    // A thread removed since shows its project's home instead.
+    setThreadId(place.threadId && summaries[place.threadId] ? place.threadId : null);
+    setForkDraft(null);
+    setSettingsOpen(false);
+    setError(null);
+  }
+
+  function toggleAgent(id: string) {
+    setAgentsOff((was) => {
+      const next = was.includes(id) ? was.filter((off) => off !== id) : [...was, id];
+      storeOff(next);
+      return next;
+    });
+  }
+
+  function selectProject(id: string | null) {
+    if (id) {
+      visit({ projectId: id, threadId: null });
+    } else {
+      setProjectId(null);
+      setThreadId(null);
+      setForkDraft(null);
+    }
+  }
+
+  function toggleSidebar() {
+    setSidebarOpen((was) => {
+      rememberSwitch(SIDEBAR, !was);
+      return !was;
+    });
+  }
+
+  /** A drag closed the sidebar, or brought it back from the window's edge, as in Claude. */
+  function settleSidebar(open: boolean) {
+    rememberSwitch(SIDEBAR, open);
+    setSidebarOpen(open);
+  }
+
+  // The View menu's item says what choosing it would do: Hide Sidebar, or Show Sidebar.
+  useEffect(() => showSidebarInMenu(sidebarOpen), [sidebarOpen]);
+
+  function toggleReview() {
+    // Over the side chat, Review shows the changes in its place.
+    if (showSideTab) return paneTo("review");
+    setReviewOpen((was) => {
+      // A narrow window's overlay is not a lasting choice, so only wide ones are remembered.
+      if (!window.matchMedia(NARROW).matches) rememberSwitch(REVIEW, !was);
+      return !was;
+    });
+    setReviewWide(false);
+    setPageWide(false);
+  }
+
+  /** Close the right pane or bring it back from the card's edge. */
+  function settleReview(open: boolean) {
+    if (!window.matchMedia(NARROW).matches) rememberSwitch(REVIEW, open);
+    setReviewOpen(open);
+    setReviewWide(false);
+    setPageWide(false);
+    // A side chat dragged away is closed, and stays closed when its thread comes back.
+    if (!open) showSideIn(threadIdRef.current, false);
+  }
+
+  /** Review or Page in the right pane, in place of the side chat if it was showing. */
+  function paneTo(tab: "review" | "page") {
+    setPageAt(tab === "page" && projectId ? { projectId, threadId } : null);
+    showSideIn(threadIdRef.current, false);
+    if (!reviewOpen && !window.matchMedia(NARROW).matches) rememberSwitch(REVIEW, true);
+    setReviewOpen(true);
+  }
+
+  /** Whether the right pane shows a thread's side chat when that thread is open. */
+  function showSideIn(id: string | null, on: boolean) {
+    if (!id) return;
+    setSideOn((was) => {
+      if (was.has(id) === on) return was;
+      const next = new Set(was);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /**
+   * Shows the open thread's side chat in the right pane. It opens the pane if it was closed,
+   * without making that the pane's lasting state: closing the side chat closes it again.
+   */
+  function openSide(focus: boolean) {
+    const here = document.activeElement;
+    if (!here?.closest(".side-pane")) sideBack.current = here;
+    showSideIn(threadIdRef.current, true);
+    setReviewWide(false);
+    setPageWide(false);
+    if (focus) setSideFocus((count) => count + 1);
+  }
+
+  /**
+   * Puts the open thread's side chat away, as Claude's Close side chat does, and the right pane
+   * with it. What is typed and asked stays for next time.
+   * Keys that were in the side chat go back to where they were before it opened, else the box.
+   */
+  function closeSide() {
+    const inside = Boolean(document.activeElement?.closest(".side-pane"));
+    const back = sideBack.current;
+    sideBack.current = null;
+    showSideIn(threadIdRef.current, false);
+    // Closing closes the pane, whatever it showed before the side chat: putting Review back
+    // in its place looked as if the X had done nothing (seen 2026-12-03).
+    if (reviewOpen) {
+      if (!window.matchMedia(NARROW).matches) rememberSwitch(REVIEW, false);
+      setReviewOpen(false);
+    }
+    if (!inside) return;
+    window.requestAnimationFrame(() => {
+      if (back instanceof HTMLElement && back !== document.body && back.isConnected && !back.closest(".side-pane")) back.focus();
+      else window.dispatchEvent(new Event("ruddy:focus-box"));
+    });
+  }
+
+  /** The head's Side chat button and ⌘;: shows the open thread's side chat, or puts it away. */
+  function toggleSide() {
+    if (!sideHere) return;
+    if (!showSideTab) return openSide(true);
+    closeSide();
+  }
+
+  /** `/btw` and the side chat's box: a question for the open thread's side chat. With none, it opens. */
+  function askSide(question: string) {
+    const at = threadIdRef.current;
+    if (!at) return;
+    openSide(!question);
+    if (question) api.sideAsk(at, question).then(putSide, fail);
+  }
+
+  /** Comments from the review go to the open thread, or start a new one from a project's home. */
+  function sendComments(text: string): Promise<boolean> {
+    if (draft) return sendFork(text, []);
+    return threadId ? reply(text, [], false) : send(text, []);
+  }
+
+  // ⌘[ and ⌘] go back and forward, as in a browser. ⌘B shows or hides the sidebar, as in
+  // Claude, T3 Code and VS Code, and so does ⌃⌘S, the key Mail and Notes use for it.
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (event.metaKey && event.ctrlKey) {
+        if (key !== "s") return;
+        toggleSidebar();
+      } else if (event.key === "[") stepRef.current(-1);
+      else if (event.key === "]") stepRef.current(1);
+      // In the app ⌘, and ⌘B are the menu's; these are for the browser preview.
+      else if (event.key === ",") setSettingsOpen(true);
+      else if (key === "b" && !inApp) toggleSidebar();
+      else if (key === "n" && !inApp) actions.current.newThread();
+      else if (event.key === ";" && !inApp) actions.current.toggleSide();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  /** A message from a project's home starts a new thread, and the view opens it. */
+  async function send(text: string, attachments: Attachment[], how?: How): Promise<boolean> {
+    if (!projectId) return false;
+    setError(null);
+    try {
+      const sent = await api.send(projectId, text, outgoing, attachments, how);
+      keepSent(sent.threadId);
+      visit({ projectId, threadId: sent.threadId });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
+  /** A message in the open thread carries it on, or (`inFork`, ⌘⌥↩) starts a fork of all of it. */
+  async function reply(text: string, attachments: Attachment[], inFork: boolean, how?: How): Promise<boolean> {
+    if (!threadId) return false;
+    setError(null);
+    setSaid(null);
+    try {
+      // Starting a team from a worker requires a separate thread, including on the same agent.
+      const apart = picked !== null && picked === threadAgent ? projectId : null;
+      const sent = inFork
+        ? await api.fork(threadId, null, text, outgoing, attachments)
+        : apart
+          ? await api.send(apart, text, outgoing, attachments, how)
+          : await api.reply(threadId, text, outgoing, attachments, how);
+      keepSent(sent.threadId);
+      const was = summariesRef.current[threadId];
+      if (was?.archived) api.archiveThreads([was], false).catch(fail);
+      // Sent with another agent's model, it started a thread of its own: the view follows it there.
+      if (sent.threadId !== threadId && projectId) {
+        setElsewhere(null);
+        visit({ projectId, threadId: sent.threadId });
+      }
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
+  /** Starts a fork of the open thread, to be sent: all of it, or what came before one message. */
+  /** Starts a fork of the open thread, from a message or the end. `words` go in its box, after any already kept there. */
+  async function startFork(at: string | null, words?: string) {
+    const from = threadIdRef.current;
+    if (!from) return;
+    setError(null);
+    try {
+      const made = await api.forkDraft(from, at);
+      // The answer is for the thread it was asked about.
+      if (threadIdRef.current !== from) return;
+      setSettingsOpen(false);
+      const text = words ? (made.text.trim() ? `${made.text}\n\n${words}` : words) : made.text;
+      setForkDraft({ parentId: from, at: made.at, thread: made.thread, text, attachments: made.attachments });
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  /** The first message of the fork being written makes it a thread, and the view opens it. */
+  async function sendFork(text: string, attachments: Attachment[]): Promise<boolean> {
+    if (!draft || !projectId) return false;
+    setError(null);
+    try {
+      const sent = await api.fork(draft.parentId, draft.at, text, outgoing, attachments);
+      keepSent(sent.threadId);
+      setElsewhere(null);
+      visit({ projectId, threadId: sent.threadId });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
+  /** New thread (⌘N): the open project's home, where a thread starts, with the box ready to type in. */
+  function newThread() {
+    const to = projectIdRef.current;
+    if (!to) return;
+    visit({ projectId: to, threadId: null });
+    // The box is there once the home is drawn.
+    window.setTimeout(() => window.dispatchEvent(new Event("ruddy:focus-box")), 60);
+  }
+
+  /** Leaves a thread that was put away or deleted, for its project's home. */
+  function leave(ids: string[]) {
+    const open = threadIdRef.current;
+    if (open && ids.includes(open)) visit({ projectId: summariesRef.current[open]?.projectId ?? projectIdRef.current ?? "", threadId: null });
+    setForkDraft((draft) => (draft && ids.includes(draft.parentId) ? null : draft));
+  }
+
+  /** What the thread menu in the column does, and the menu bar's Thread menu for the open thread. */
+  async function rowAction(action: RowAction, ids: string[]) {
+    const list = ids.map((id) => summariesRef.current[id]).filter((t): t is ThreadSummary => !!t);
+    const [one] = list;
+    if (!one) return;
+    setError(null);
+    try {
+      switch (action) {
+        case "stop":
+          for (const t of list) {
+            stoppedHere.current.add(t.id);
+            await api.stop(t.id);
+          }
+          break;
+        case "rename":
+          renameOpen(one.id);
+          break;
+        case "pin":
+        case "unpin":
+          await api.pinThreads(ids, action === "pin");
+          break;
+        case "unread":
+        case "read":
+          await api.markUnread(ids, action === "unread");
+          break;
+        case "fork":
+          // A fork starts from the thread on screen: one not on screen is opened first.
+          if (one.id === threadIdRef.current) await startFork(null);
+          else {
+            forkWhenOpen.current = one.id;
+            visit({ projectId: one.projectId, threadId: one.id });
+          }
+          break;
+        case "terminal":
+          await api.openInTerminal(one.id);
+          break;
+        case "copy-id":
+          await api.copySessionId(one.id);
+          setUndo({ text: "Session ID copied" });
+          break;
+        case "export": {
+          const saved = await api.exportThread(one.id);
+          if (saved) setSaid(saved);
+          break;
+        }
+        case "archive":
+          if (await api.archiveThreads(list, true)) {
+            leave(ids);
+            setUndo({
+              text: list.length > 1 ? `Archived ${list.length}` : "Archived",
+              run: () => void api.archiveThreads(list, false).catch(fail),
+            });
+          }
+          break;
+        case "unarchive":
+          await api.archiveThreads(list, false);
+          break;
+        case "delete":
+          if (await api.deleteThreads(list)) {
+            leave(ids);
+            setSummaries((was) => Object.fromEntries(Object.entries(was).filter(([id]) => !ids.includes(id))));
+          }
+          break;
+      }
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  /** Renames the open thread in its row, showing the projects first if they are hidden. */
+  function renameOpen(id: string) {
+    const ask = () => window.dispatchEvent(new CustomEvent("ruddy:rename-thread", { detail: id }));
+    if (sidebarOpen) ask();
+    else {
+      settleSidebar(true);
+      window.setTimeout(ask, 120);
+    }
+  }
+
+  // The menu's and the keyboard's handlers are set up once: they reach these as they are now.
+  const actions = useRef({ newThread, startFork, rowAction, renameOpen, toggleSide });
+  actions.current = { newThread, startFork, rowAction, renameOpen, toggleSide };
+
+  // Fork, from the column, on a thread that was not on screen: once it is open, the fork is started.
+  useEffect(() => {
+    if (!threadId || forkWhenOpen.current !== threadId || !thread || thread.id !== threadId) return;
+    forkWhenOpen.current = null;
+    void actions.current.startFork(null);
+  }, [threadId, thread]);
+
+  // Opening a thread reads it. One marked unread while it is open stays so until it is opened again.
+  useEffect(() => {
+    if (threadId && summariesRef.current[threadId]?.unread) api.markUnread([threadId], false).catch(() => {});
+  }, [threadId]);
+
+  // The menu bar's Thread menu greys what cannot be done to the open thread, and names Pin, Mark as Unread and Archive.
+  const inMenu = threadId && !settingsOpen ? summaries[threadId] : undefined;
+  const menuState = inMenu
+    ? {
+        pinned: !!inMenu.pinned,
+        unread: !!inMenu.unread,
+        archived: !!inMenu.archived,
+        busy: inMenu.status === "working" || inMenu.status === "waiting",
+        session: !!inMenu.session,
+        terminal: !!inMenu.terminal,
+      }
+    : null;
+  const menuKey = JSON.stringify(menuState);
+  useEffect(() => {
+    api.threadMenu(menuKey === "null" ? null : JSON.parse(menuKey)).catch(() => {});
+  }, [menuKey]);
+
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+
+  // What was typed in each box and not sent comes back from the last run; what is
+  // waiting for a pause in typing is written as the window goes.
+  useEffect(() => {
+    loadDrafts().catch((err) => console.warn("ruddy: the drafts were not read", err));
+    const flush = () => flushDrafts();
+    const hidden = () => document.visibilityState === "hidden" && flushDrafts();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
+
+  /** The × on a new thread's draft in the column. It can be put back. */
+  function discardDraftAt(key: string) {
+    const was = discardDraft(key);
+    if (was) setUndo({ text: "Draft discarded", run: () => restoreDraft(key, was) });
+  }
+
+  /** What the strip over the composer does to the open thread's loop or goal. */
+  function threadDo(action: string) {
+    if (threadId) api.threadDo(threadId, action).catch(fail);
+  }
+
+  // A card is about the place it was asked in, and a line about what was just done there.
+  useEffect(() => {
+    setCard(null);
+    setSaid(null);
+  }, [projectId, threadId]);
+  useEffect(() => {
+    if (typeof said !== "string") return;
+    const timer = window.setTimeout(() => setSaid(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [said]);
+
+  function answer(approvalId: string, choice: Answer) {
+    if (threadId) api.answerApproval(threadId, approvalId, choice).catch(fail);
+  }
+
+  function stop(id: string) {
+    // Stopped from the card of the thread that asked for it, its ending is the user's doing too.
+    if (id !== threadIdRef.current) stoppedHere.current.add(id);
+    api.stop(id).catch(fail);
+  }
+
+  async function addProject() {
+    try {
+      const added = await api.pickProject();
+      if (!added) return;
+      setProjects((prev) => (prev.some((p) => p.id === added.id) ? prev : [...prev, added]));
+      selectProject(added.id);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function removeProject() {
+    if (!project) return;
+    try {
+      if (!(await api.removeProject(project))) return;
+      const data = await api.load();
+      setProjects(data.projects);
+      setSummaries(byId(data.threads));
+      selectProject(data.projects[0]?.id ?? null);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  // The bar shows the open thread as soon as it is picked, before the whole thread has loaded.
+  const openSummary = threadId ? summaries[threadId] : undefined;
+  const openLoaded = thread && thread.id === threadId ? thread : null;
+  /** The fork being written, while its thread is the one on screen. */
+  const draft = forkDraft && forkDraft.parentId === threadId && openLoaded ? forkDraft : null;
+  /** The agent the open thread runs on. */
+  const threadAgent = threadId ? (openSummary?.agent ?? openLoaded?.agent ?? null) : null;
+  const threadAsked = openSummary?.asked ?? openLoaded?.asked;
+
+  /** Whether a message can go to this agent now. Until the agents have answered it is taken to be there; the backend says so if not. */
+  const canUse = (id: string) => {
+    if (agentsOff.includes(id)) return false;
+    if (agents === null) return true;
+    const status = agents.find((a) => a.id === id);
+    return Boolean(status?.supported && status.installed && status.signedIn !== false);
+  };
+  // The agent the next message goes to. In a thread it is the thread's own, unless a model of
+  // another agent was picked for it. At a project's home it is the one picked last, or one
+  // that is ready when that one is not.
+  const homeAgent = canUse(agentPicked) ? agentPicked : (agents?.find((a) => canUse(a.id))?.id ?? agentPicked);
+  const picked = threadId && elsewhere?.threadId === threadId ? elsewhere.agent : null;
+  const agent = threadId ? (picked ?? threadAgent ?? homeAgent) : homeAgent;
+  /** Ruddy leads the open thread. */
+  const threadLed = threadId ? Boolean(openSummary?.ruddy ?? openLoaded?.team) : false;
+  const threadPick = threadId ? threadPicks[threadId] : undefined;
+  // A same-agent Ruddy pick takes effect when a message starts a run.
+  const ledHere = threadLed || (!threadAsked && threadPick?.agent === threadAgent && threadPick?.ruddy === true);
+  const led = threadId ? (picked ? Boolean(elsewhere?.ruddy) : ledHere) : ruddyPicked;
+  const agentStatus = agents?.find((a) => a.id === agent);
+  const agentName = agentStatus?.name ?? AGENT_NAMES[agent] ?? agent;
+  const ready = canUse(agent);
+  /** What the agent in use lacks, when it is not ready. */
+  const lack = agentsOff.includes(agent) ? "off" : agentStatus?.installed === false ? "missing" : "out";
+  /**
+   * What the box shows and a message goes with. The open thread has its own picks for its own agent;
+   * a model picked to start another thread shows the last pick instead.
+   */
+  const ownPicks =
+    threadId && threadAgent && !picked
+      ? threadOptions(threadPick, threadAgent, openSummary?.model ?? openLoaded?.model, picks[threadAgent] ?? NOTHING_PICKED, offered[threadAgent])
+      : null;
+  const shownPicks: Record<string, RunOptions> = ownPicks && threadAgent ? { ...picks, [threadAgent]: ownPicks } : picks;
+  /** What goes with a message: the agent in use, and what is picked for it. */
+  const outgoing: RunOptions = { ...(shownPicks[agent] ?? NOTHING_PICKED), agent, ...(led ? { ruddy: true } : {}) };
+
+  useEffect(() => storeThreadPicks(threadPicks), [threadPicks]);
+
+  // A thread opened for the first time keeps what it shows, so picks made elsewhere later leave it as it is.
+  const keepShown = threadId && threadAgent && ownPicks && !threadPicks[threadId] && offered[threadAgent] ? threadId : null;
+  useEffect(() => {
+    if (!keepShown || !threadAgent || !ownPicks) return;
+    keepThread(keepShown, { ...ownPicks, agent: threadAgent, ...(threadLed ? { ruddy: true } : {}) });
+    // Only when a thread with nothing kept comes up; what it shows is read then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keepShown]);
+
+  // The picks of threads that are gone are let go, once the threads have loaded.
+  const pruned = useRef(false);
+  useEffect(() => {
+    if (pruned.current || !Object.keys(summaries).length) return;
+    pruned.current = true;
+    setThreadPicks((all) => {
+      const gone = Object.keys(all).filter((id) => !summaries[id]);
+      if (!gone.length) return all;
+      const left = { ...all };
+      for (const id of gone) delete left[id];
+      return left;
+    });
+  }, [summaries]);
+
+  // Changing the phone setting, reconnecting or updating the server can change the Codex catalog.
+  const phone = usePhone();
+  const codexState = phone?.codex ? phone.codexState : "off";
+  const codexServerVersion = phone?.codex ? phone.serverVersion : null;
+  const codexReady = agents?.some((agent) => agent.id === "codex" && agent.supported && agent.signedIn === true);
+  useEffect(() => {
+    if (codexReady) void refreshOptions("codex", true);
+  }, [codexReady, codexState, codexServerVersion, refreshOptions]);
+
+  // An agent that is signed in and has not listed its models is asked for them. This is how an
+  // agent other than Claude Code gets asked at all, and how signing in outside Ruddy (in a
+  // terminal, say) brings the models back when the window is next looked at.
+  const lacking = (agents ?? [])
+    .filter((a) => a.id !== "codex" && a.supported && a.signedIn === true && !offered[a.id])
+    .map((a) => a.id)
+    .join(" ");
+  useEffect(() => {
+    for (const id of lacking.split(" ").filter(Boolean)) refreshOptions(id);
+  }, [lacking, refreshOptions]);
+
+  /** How many threads are running on each agent now; signing an agent out stops them. */
+  const runningByAgent = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const t of allThreads) if (isBusy(t)) counts[t.agent] = (counts[t.agent] ?? 0) + 1;
+    return counts;
+  }, [allThreads]);
+
+  /** A thread is open and the next message goes to it: not a fork being written, nor a message for another agent. */
+  const inThread = Boolean(threadId) && !draft && !picked;
+
+  /** Opens the card that says what the agent and the thread are, or what has been used, and asks the agent for its part. */
+  function openReport(kind: "status" | "usage" | "context") {
+    if (!project) return;
+    const id = Date.now();
+    const own =
+      kind === "status"
+        ? [
+            ownStatus({
+              thread: inThread ? (openSummary?.title ?? openLoaded?.title ?? null) : null,
+              agentName,
+              version: agentStatus?.version ?? null,
+              offered: offered[agent] ?? null,
+              picked: shownPicks[agent] ?? NOTHING_PICKED,
+              ranOn: inThread ? (openLoaded?.model ?? null) : null,
+              folder: project.path,
+            }),
+          ]
+        : kind === "context"
+          ? [{ title: "This thread", rows: [{ value: `${agentName} says how full the context is with its replies. This thread has no count yet.` }] }]
+          : [];
+    setError(null);
+    setSaid(null);
+    setCard({ id, kind, agentName, pending: true, own });
+    // An answer for a card that was dismissed, or asked for again since, is dropped.
+    const settle = (news: Partial<ReportAsked>) => setCard((was) => (was?.id === id ? { ...was, pending: false, ...news } : was));
+    api.report(kind, project.id, agent, inThread ? threadId : null, outgoing.model ?? null).then(
+      (report) => settle({ report }),
+      (err) => settle({ error: message(err) }),
+    );
+  }
+
+  function renameThread(title: string) {
+    if (threadId) api.renameThread(threadId, title).catch(fail);
+  }
+
+  /** Copies the open thread's last reply, as the agent wrote it. */
+  function copyLastReply() {
+    const last = openLoaded?.items.filter((item) => item.kind === "text").pop();
+    if (last?.kind !== "text") return;
+    void copy(last.text).then((done) => (done ? setSaid("Copied the last reply.") : fail("The reply could not be copied.")));
+  }
+
+  function exportThread() {
+    if (!threadId) return;
+    api.exportThread(threadId).then((saved) => saved && setSaid(saved), fail);
+  }
+
+  /** The words that start a command for the open thread's agent, so a sent one is shown as one. */
+  const sentWords = useMemo(() => commandWords(threadAgent ? (offered[threadAgent] ?? null) : null), [offered, threadAgent]);
+
+  /** The models each agent has listed, by name, for Settings. */
+  const modelsByAgent = useMemo(() => {
+    const names: Record<string, string[]> = {};
+    for (const [id, options] of Object.entries(offered)) {
+      if (options) names[id] = options.models.filter((model) => model.value !== null).map((model) => model.name);
+    }
+    return names;
+  }, [offered]);
+
+  // What stands between the user and sending, and the way to Settings, which puts it right.
+  const alert = !ready ? (
+    <div className="alert" role="status">
+      <span>
+        {lack === "off"
+          ? `${agentName} is switched off.`
+          : lack === "out"
+            ? agentStatus?.providers
+              ? `${agentName} has no provider yet.`
+              : `${agentName} is not signed in.`
+            : `${agentName} is not installed.`}
+      </span>
+      <button
+        type="button"
+        className="pill tap"
+        onClick={() => {
+          // An agent that runs on providers is put right on their page.
+          if (lack === "out" && agentStatus?.providers) openPiProviders();
+          setSettingsOpen(true);
+        }}
+      >
+        {lack === "off" ? "Open Settings" : lack === "out" ? (agentStatus?.providers ? "Add a provider" : "Sign in") : "How to install"}
+      </button>
+    </div>
+  ) : (
+    error ? (
+      <div className="alert" role="alert">
+        <span>{error}</span>
+        <button type="button" className="round plain" aria-label="Dismiss" onClick={() => setError(null)}>
+          <Icon name="close" />
+        </button>
+      </div>
+    ) : (
+      said &&
+      (typeof said === "string" ? (
+        <div className="alert said" role="status">
+          <span>{said}</span>
+          <button type="button" className="round plain" aria-label="Dismiss" onClick={() => setSaid(null)}>
+            <Icon name="close" />
+          </button>
+        </div>
+      ) : (
+        <SavedLine
+          saved={said}
+          onDismiss={() => setSaid(null)}
+          onFail={(err) => {
+            setSaid(null);
+            fail(err);
+          }}
+        />
+      ))
+    )
+  );
+
+  // An agent switched off stays out of the picker; with the agent in use off there is nothing to pick.
+  // In the box's row (candidate A of the box mocks): the mode at the left after + and /, then a gap,
+  // then the model as plain words, followed by the team, the ring, the mic and send.
+  const controls = !agentsOff.includes(agent) ? (
+    <>
+      <ModeButton
+        offered={offered[agent]}
+        picked={shownPicks[agent] ?? NOTHING_PICKED}
+        agentName={agentName}
+        onMode={(mode) => {
+          const theirs = offered[agent];
+          if (theirs) pick(agent, fit({ ...(shownPicks[agent] ?? NOTHING_PICKED), mode }, theirs), false);
+        }}
+      />
+      <span className="ctl-gap" aria-hidden="true" />
+      <ModelPicker
+        // An agent Ruddy cannot run yet has no switch; its tab stays, to say why.
+        agents={agents?.filter((a) => !a.supported || !agentsOff.includes(a.id)) ?? null}
+        offered={offered}
+        picks={shownPicks}
+        agent={agent}
+        threadAgent={threadAgent}
+        ruddy={led}
+        threadRuddy={threadLed}
+        startsNewThread={picked !== null}
+        onPick={pick}
+        onStay={stay}
+        onSettings={() => setSettingsOpen(true)}
+      />
+    </>
+  ) : null;
+
+  const openStatus = openSummary?.status ?? openLoaded?.status;
+  const openBusy = openStatus === "working" || openStatus === "waiting";
+  // Codex has finished its run while it waits for its plan to be approved.
+  const waitsForCodexPlan = threadAgent === "codex" && openStatus === "waiting"
+    && openLoaded?.items.some((item) => item.kind === "approval" && item.plan && item.state === "pending");
+  const hasActiveRun = openBusy && !waitsForCodexPlan;
+
+  // A message to Ruddy can change who it may ask: the thread keeps it, unless it is for that
+  // message only. Save as usual keeps it for the project or for every project.
+  // A fork that is being written starts from its thread's team, and carries none. The team shows in
+  // the model picker's Ruddy tab also before Ruddy leads, and goes with a message only once it does.
+  const teamSetup: TeamSetup | null =
+    ready && team && teamWords && !draft
+      ? {
+          // The box's place: picking a model for Ruddy to lead with, here or for a thread of its
+          // own, keeps what was set before it.
+          key: threadId ? threadId : `new:${projectId}`,
+          usual: (projectId ? projectTeams[projectId] : undefined) ?? team,
+          project: project ? { id: project.id, name: project.name } : null,
+          own: inThread ? (openLoaded?.team?.own ?? null) : null,
+          words: teamWords,
+          agents: askable(agents, agentsOff),
+          offered,
+          onUsual: saveUsual,
+          // Keep a newly selected team's edits for the next run while a follow-up joins the current run.
+          leads: led && (!inThread || threadLed || !hasActiveRun),
+        }
+      : null;
+
+  // What "/" lists in the composer: Ruddy's own actions, the picks a message goes with, and
+  // what the agent in use lists for itself. An agent switched off has nothing to be asked.
+  const commands =
+    project && !agentsOff.includes(agent)
+      ? buildCommands({
+          agent,
+          agentName,
+          offered: offered[agent] ?? null,
+          picked: shownPicks[agent] ?? NOTHING_PICKED,
+          inThread,
+          canCopy: Boolean(openLoaded?.items.some((item) => item.kind === "text")),
+          loop: (!draft && openLoaded?.repeat) || null,
+          busy: Boolean(threadId) && !draft && openBusy,
+          canFork: Boolean(openLoaded) && !draft && !picked,
+          theme: themeChoice,
+          reviewOpen,
+          sidebarOpen,
+          onPick: (next) => pick(agent, next, false),
+          onNewThread: newThread,
+          onFork: () => void startFork(null),
+          onStop: () => threadId && stop(threadId),
+          onSettings: () => setSettingsOpen(true),
+          onReview: toggleReview,
+          onSidebar: toggleSidebar,
+          onTheme: chooseTheme,
+          onStatus: () => openReport("status"),
+          onUsage: () => openReport("usage"),
+          onContext: () => openReport("context"),
+          onRename: renameThread,
+          onCopy: copyLastReply,
+          onExport: exportThread,
+        })
+      : undefined;
+  // How full the open thread's context is: the ring beside the mic, the line under the box
+  // close to compacting, and the card the ring and /context open.
+  const counted = inThread ? contextOf(openLoaded?.tokens) : null;
+  const threadAgentName = threadAgent ? (agents?.find((a) => a.id === threadAgent)?.name ?? AGENT_NAMES[threadAgent] ?? threadAgent) : agentName;
+  const compactable = Boolean(threadAgent && canCompact(threadAgent));
+  const threadBusy = Boolean(threadId) && !draft && (openStatus === "working" || openStatus === "waiting");
+  const contextOpen = card?.kind === "context";
+  // While the agent works, Compact is queued for the end of the turn: sent now it would be plain words.
+  const compactQueued = Boolean(openLoaded?.items.some((item) => item.kind === "user" && item.followUp === "held" && item.text.trim() === "/compact"));
+  const compactNow = () => {
+    setCard(null);
+    void reply("/compact", [], false, threadBusy ? { queue: true } : undefined);
+  };
+  // Claude Code's auto-compact window, offered in the card as Claude's app offers it.
+  const autoWindow =
+    card?.kind === "context" && threadAgent === "claude" && counted
+      ? autoWindowOf(card.report?.context ?? null, counted.used, (value) => {
+          setCard(null);
+          void reply(`/autocompact ${value}`, [], false);
+        })
+      : null;
+  const meterNote =
+    counted && threadAgent ? <ContextNote count={counted} agentName={threadAgentName} canCompact={compactable} busy={threadBusy} queued={compactQueued} onCompact={compactNow} /> : null;
+  const reportCard =
+    card &&
+    (card.kind === "context" && counted ? (
+      <ContextCard
+        count={counted}
+        agentName={threadAgentName}
+        modelName={openLoaded?.model ? (modelName(openLoaded.model, threadAgent ? (offered[threadAgent] ?? null) : null) ?? openLoaded.model) : null}
+        asked={{ pending: card.pending, figures: card.report?.context ?? null, error: card.error }}
+        busy={threadBusy}
+        queued={compactQueued}
+        canCompact={compactable}
+        autoWindow={autoWindow}
+        onCompact={compactNow}
+        onNewThread={() => {
+          setCard(null);
+          newThread();
+        }}
+        onDismiss={() => setCard(null)}
+      />
+    ) : (
+      <ReportCard asked={card} onDismiss={() => setCard(null)} />
+    ));
+  // With the ring there, the Context card floats over the thread from it, as the model's panel does,
+  // instead of joining the cards over the box and pushing the thread up.
+  const contextPops = Boolean(contextOpen && counted && threadAgent);
+  const meter =
+    counted && threadAgent ? (
+      <ContextRing
+        count={counted}
+        agentName={threadAgentName}
+        named={threadAgent === "claude"}
+        open={contextOpen}
+        onToggle={() => (contextOpen ? setCard(null) : openReport("context"))}
+        card={contextPops ? reportCard : null}
+        onClose={() => setCard(null)}
+      />
+    ) : null;
+
+  // A thread Ruddy asked for: what it goes by, and the thread that asked while it is still here.
+  const askedOpen = openSummary?.asked ?? openLoaded?.asked ?? null;
+  const asker = askedOpen ? summaries[askedOpen.by] : undefined;
+  const openThread: OpenThread | null =
+    threadId && (openLoaded || openSummary)
+      ? {
+          id: threadId,
+          title: openSummary?.title ?? openLoaded?.title ?? "",
+          agent: openSummary?.agent ?? openLoaded?.agent ?? "",
+          status: openSummary?.status ?? openLoaded?.status ?? "idle",
+          lastActiveAt: openSummary?.lastActiveAt ?? openLoaded?.lastActiveAt ?? 0,
+          parentTitle: openSummary?.parentTitle ?? null,
+          modelName: openLoaded ? modelName(openLoaded.model, offered[openLoaded.agent] ?? null) : null,
+          ruddy: Boolean(openSummary?.ruddy ?? openLoaded?.team),
+          asked: askedOpen ? { name: askedOpen.name, by: asker ? { id: asker.id, title: asker.title } : null } : null,
+          withRuddy: openSummary ? withRuddy(openSummary) : false,
+          apps: openLoaded?.apps ?? [],
+        }
+      : null;
+  // A fork that is being written is named after its thread, and is no thread yet.
+  const headThread: OpenThread | null =
+    openThread && draft ? { ...openThread, title: `Fork of ${openThread.title}`, status: "idle", draft: true } : openThread;
+
+  let main;
+  if (settingsOpen) {
+    main = (
+      <Settings
+        agents={agents}
+        checkedAt={checkedAt}
+        checking={checking}
+        off={agentsOff}
+        running={runningByAgent}
+        models={modelsByAgent}
+        theme={themeChoice}
+        team={team}
+        onTeam={(next) => void saveTeam(next).catch(fail)}
+        offered={offered}
+        project={project ? { id: project.id, name: project.name } : null}
+        projectTeam={project ? (projectTeams[project.id] ?? null) : null}
+        onProjectTeam={(next) => {
+          if (project) void saveProjectTeam(project.id, next).catch(fail);
+        }}
+        onToggle={toggleAgent}
+        onTheme={chooseTheme}
+        onCheck={() => {
+          refreshAgents();
+          for (const a of agents ?? []) if (a.supported && a.signedIn !== false) refreshOptions(a.id);
+        }}
+        focus={settingsAt}
+      />
+    );
+  } else if (!project) {
+    main = (
+      <main className="col main">
+        {loaded && (
+          <div className="empty">
+            <h2>Add a project folder</h2>
+            <p>
+              Ruddy gives each folder one place to ask for work, and drives the Claude Code you are already signed in
+              to. There is nothing else to set up.
+            </p>
+            {alert}
+            <button type="button" className="pill primary tap" onClick={addProject}>
+              Add a project folder
+            </button>
+          </div>
+        )}
+      </main>
+    );
+  } else if (threadId) {
+    main = thread ? (
+      <ThreadView
+        project={project}
+        thread={draft ? draft.thread : thread}
+        error={alert}
+        controls={controls}
+        teamSetup={teamSetup}
+        elsewhere={elsewhere?.threadId === thread.id ? (led ? "Ruddy" : agentName) : null}
+        parent={
+          draft
+            ? { id: thread.id, title: thread.title }
+            : thread.parentId && summaries[thread.parentId]
+              ? { id: thread.parentId, title: summaries[thread.parentId].title }
+              : null
+        }
+        forks={projectThreads.filter((t) => t.parentId === thread.id)}
+        draft={draft ? { text: draft.text, attachments: draft.attachments } : null}
+        onReply={draft ? sendFork : reply}
+        onAnswer={answer}
+        onStop={stop}
+        onFork={(messageId) => void startFork(messageId)}
+        onOpenThread={(id) => visit({ projectId: project.id, threadId: id })}
+        threads={summaries}
+        modelLabel={(agentId, model) => modelName(model, offered[agentId] ?? null)}
+        onAnswerIn={(id, approvalId, choice) => void api.answerApproval(id, approvalId, choice).catch(fail)}
+        commands={commands}
+        agentName={agentName}
+        commandWords={sentWords}
+        onDo={threadDo}
+        card={card && reportCard && !contextPops ? { id: card.id, node: reportCard } : null}
+        meter={meter}
+        meterNote={meterNote}
+        onSide={askSide}
+      />
+    ) : (
+      <main className="col main" aria-busy="true" />
+    );
+  } else {
+    main = (
+      <Home
+        project={project}
+        threads={projectThreads}
+        ready={ready}
+        blocked={`${lack === "off" ? "Switch on" : lack === "out" ? "Sign in to" : "Install"} ${agentName} to start`}
+        error={alert}
+        controls={controls}
+        teamSetup={teamSetup}
+        onOpen={(id) => visit({ projectId: project.id, threadId: id })}
+        onSend={send}
+        commands={commands}
+        agentName={agentName}
+        card={reportCard}
+      />
+    );
+  }
+
+  // Settings has the card to itself. While a drag takes the right pane away or brings
+  // it back, the card lays out as the drag has it, and the pane stays in the page for it.
+  // The side chat is the open thread's, on an agent that can answer on the side. On another
+  // thread the pane shows what it would have, and the side chat comes back with its thread.
+  const sideHere = Boolean(threadId && !draft && threadAgent && canAnswerAside(threadAgent) && !settingsOpen);
+  const sideWanted = Boolean(sideHere && threadId && sideOn.has(threadId));
+  const paneOpen = reviewOpen || sideWanted;
+  const showReview = Boolean(project && !settingsOpen && (paneOpen || reviewDrag));
+  const reviewShown = Boolean(project && !settingsOpen && (reviewDrag ?? paneOpen));
+  const reviewShowing: Showing = { onDrag: setReviewDrag, onEnd: settleReview };
+  const showSideTab = Boolean(showReview && sideWanted);
+  // Check before mounting: changing projects used to open the previous thread's
+  // native page again in the new project before the thread effect cleared it.
+  const showPageTab = showReview && !showSideTab && pageAt?.projectId === projectId && pageAt.threadId === threadId;
+  const hereSide = threadId ? sideChats[threadId] : undefined;
+  const hereFresh = threadId ? unseen(hereSide, sideSeen[threadId]) : false;
+  const rightWide = showPageTab ? pageWide : showSideTab ? false : reviewWide;
+
+  // A side chat on screen is seen, answers and all.
+  useEffect(() => {
+    if (showSideTab && threadId) markSideSeen(threadId);
+  }, [showSideTab, threadId, hereSide, markSideSeen]);
+
+  // A thread's row says when its side chat is answering, or has an answer not seen yet.
+  const sideMarks = useMemo(() => {
+    const marks: Record<string, SideMark> = {};
+    for (const [id, exchanges] of Object.entries(sideChats)) {
+      if (unseen(exchanges, sideSeen[id])) marks[id] = "new";
+      else if (exchanges.some(answering)) marks[id] = "answering";
+    }
+    return marks;
+  }, [sideChats, sideSeen]);
+
+  // The buttons that open a page say when it is the one showing.
+  useEffect(() => {
+    setShowing(showPageTab ? page : null);
+  }, [showPageTab, page]);
+
+  // A native page can outlive the interface, e.g. if WebKit reloads it. Also
+  // put both views away on startup and when closing a different tab.
+  useLayoutEffect(() => {
+    if (!showPageTab || !page) void api.pageClose().catch(fail);
+  }, [showPageTab, page, paneOpen, fail]);
+
+  const changed = review ? review.files.length : 0;
+  const tabs = (
+    <div className="pane-tabs" role="tablist" aria-label="Right pane">
+      <button
+        type="button"
+        role="tab"
+        className="pane-tab"
+        aria-selected={!showPageTab && !showSideTab}
+        onClick={() => paneTo("review")}
+      >
+        Review
+        {changed > 0 && <span className="pane-count">{changed}</span>}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        className="pane-tab"
+        aria-selected={showPageTab}
+        onClick={() => paneTo("page")}
+      >
+        Page
+      </button>
+      {sideHere && (
+        <button type="button" role="tab" className="pane-tab" aria-selected={showSideTab} onClick={() => openSide(false)}>
+          Side chat
+          {hereFresh && !showSideTab && (
+            <>
+              <span className="pane-new" aria-hidden="true" />
+              <span className="sr-only">, a new answer</span>
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  );
+
+  // Layout A: the projects (with the open project's threads) beside one card holding
+  // the head, the conversation and the right pane. There is no bar across the top:
+  // the projects' top row and the card's head are what you drag the window by.
+  // The sidebar button sits beside the window buttons, in the same place whether the
+  // projects show or not (Apple puts it at the toolbar's leading edge).
+  // While a drag takes the projects away or brings them back, the window follows it.
+  const sidebarShown = sidebarDrag ?? sidebarOpen;
+  const sidebarShowing: Showing = { onDrag: setSidebarDrag, onEnd: settleSidebar };
+  return (
+    <div className={sidebarShown ? "app" : "app no-side"}>
+      {undo && (
+        <div className="undo-toast" role="status">
+          <span>{undo.text}</span>
+          {undo.run && (
+            <button
+              type="button"
+              onClick={() => {
+                undo.run?.();
+                setUndo(null);
+              }}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        className="rb side-toggle"
+        aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+        aria-expanded={sidebarOpen}
+        aria-controls={sidebarOpen ? "sidebar" : undefined}
+        aria-keyshortcuts="Meta+B"
+        onClick={toggleSidebar}
+      >
+        <Icon name="sidebar" />
+        <span className="tip" aria-hidden="true">
+          {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+          <kbd>⌘B</kbd>
+        </span>
+      </button>
+      <div className="body" data-tauri-drag-region>
+        {/* With the projects hidden, the window's left edge drags them back out, as in Claude. */}
+        {!sidebarOpen && (
+          <EdgeStrip panel={SIDEBAR_PANEL} side="left" showing={sidebarShowing} onOpen={() => settleSidebar(true)} />
+        )}
+        {(sidebarOpen || sidebarDrag) && (
+          <Sidebar
+            projects={projects}
+            threads={allThreads}
+            activeId={projectId}
+            threadId={threadId}
+            agents={agents}
+            off={agentsOff}
+            theme={theme}
+            settingsOpen={settingsOpen}
+            forkDraft={draft ? { parentId: draft.parentId } : null}
+            onNew={newThread}
+            onSelect={selectProject}
+            onOpen={(toProject, toThread) => visit({ projectId: toProject, threadId: toThread })}
+            onAdd={addProject}
+            onToggleTheme={toggleTheme}
+            onSettings={() => setSettingsOpen((was) => !was)}
+            onPhone={() => {
+              setSettingsAt("phone");
+              setSettingsOpen(true);
+            }}
+            onRowAction={(action, ids) => void rowAction(action, ids)}
+            onRename={(id, title) => void api.renameThread(id, title).catch(fail)}
+            onDiscardDraft={discardDraftAt}
+            sideMarks={sideMarks}
+            showing={sidebarShowing}
+          />
+        )}
+        <div
+          ref={cardRef}
+          className={reviewShown ? (rightWide ? "card with-review review-wide" : "card with-review") : "card"}
+          onScroll={pinCard}
+        >
+          <CardHead
+            project={project}
+            thread={headThread}
+            sidebarOpen={sidebarShown}
+            reviewOpen={reviewShown && !showSideTab}
+            changes={review ? review.files.length : null}
+            settings={settingsOpen}
+            onCloseSettings={() => setSettingsOpen(false)}
+            onToggleReview={toggleReview}
+            onStop={stop}
+            onRemoveProject={removeProject}
+            onFork={() => void startFork(null)}
+            onNew={newThread}
+            onOpenThread={(id) => summaries[id] && visit({ projectId: summaries[id].projectId, threadId: id })}
+            onAlwaysApps={() => {
+              setSettingsAt("apps");
+              setSettingsOpen(true);
+            }}
+            side={
+              openThread?.agent && !draft
+                ? {
+                    count: hereSide?.length ?? 0,
+                    unseen: hereFresh,
+                    open: showSideTab,
+                    off: canAnswerAside(openThread.agent) ? null : `${AGENT_NAMES[openThread.agent] ?? openThread.agent} can’t answer on the side yet`,
+                  }
+                : null
+            }
+            onToggleSide={toggleSide}
+          />
+          {main}
+          {/* With the right pane closed, the card's right edge drags it back out. */}
+          {project && !settingsOpen && !paneOpen && (
+            <EdgeStrip panel={REVIEW_PANEL} side="right" showing={reviewShowing} onOpen={() => settleReview(true)} />
+          )}
+          {project && showPageTab && (
+            <PagePane
+              key={project.id}
+              project={project}
+              thread={openLoaded}
+              target={page}
+              reloadKey={pageReload}
+              lead={tabs}
+              wide={pageWide}
+              onWide={setPageWide}
+              showing={reviewShowing}
+              onPick={setPage}
+              onClose={() => settleReview(false)}
+              onError={setError}
+            />
+          )}
+          {project && showSideTab && threadId && threadAgent && (
+            <SidePane
+              lead={tabs}
+              thread={{ id: threadId, title: openThread?.title ?? "" }}
+              agent={threadAgent}
+              agentName={AGENT_NAMES[threadAgent] ?? threadAgent}
+              exchanges={hereSide ?? []}
+              focusKey={sideFocus}
+              showing={reviewShowing}
+              onAsk={askSide}
+              onClear={() => {
+                const at = threadId;
+                api.sideClear(at).then(() => putSide({ threadId: at, exchanges: [] }), fail);
+              }}
+              onOpenAsThread={() => void startFork(null, asMessage(hereSide ?? []))}
+              onClose={closeSide}
+            />
+          )}
+          {project && showReview && !showPageTab && !showSideTab && (
+            <ReviewPanel
+              key={project.id}
+              lead={tabs}
+              review={review}
+              projectId={project.id}
+              projectPath={project.path}
+              target={openThread?.title || null}
+              wide={reviewWide}
+              onWide={setReviewWide}
+              showing={reviewShowing}
+              onClose={() => settleReview(false)}
+              onMore={showMoreFiles}
+              onSendComments={sendComments}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

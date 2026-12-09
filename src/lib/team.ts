@@ -1,0 +1,415 @@
+// Ruddy's team: who it may ask, and for what. The usual team is the one Settings has, for every
+// project or for one. A thread keeps the one it was last given, and a message can carry one for
+// its turn alone.
+
+import { EFFORT_NAMES, SECTION_AT, isOlder } from "./options";
+import type { AgentOptions, AgentStatus, How, ModelOption, Team, TeamMember, TeamWords, ThreadSummary } from "./types";
+
+/** Whether the request a thread waits on is with Ruddy: it was asked to answer for its agents. */
+export function withRuddy(thread: Pick<ThreadSummary, "status" | "wants">): boolean {
+  return thread.status === "waiting" && thread.wants?.with === "ruddy";
+}
+
+/** Whether a thread waits on you. One whose request is with Ruddy does not, until Ruddy leaves it. */
+export function needsYou(thread: Pick<ThreadSummary, "status" | "wants">): boolean {
+  return thread.status === "waiting" && !withRuddy(thread);
+}
+
+/** What an agent can be asked for, in the groups the Team panel's "+" lists them in. */
+export const CAPABILITIES: { name: string; caps: string[] }[] = [
+  { name: "Code", caps: ["writes code", "fixes bugs", "writes tests", "reviews code", "refactors"] },
+  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound"] },
+  { name: "Look up", caps: ["searches the web", "reads long files", "analyses data"] },
+  { name: "Computer", caps: ["uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types"] },
+  { name: "Words", caps: ["writes docs", "plans the work", "translates"] },
+  { name: "Manner", caps: ["fast", "cheap", "careful"] },
+];
+
+const LISTED = new Set(CAPABILITIES.flatMap((group) => group.caps));
+
+/** Whether a tag is one of the listed ones. Any other is the user's own words. */
+export function isListed(tag: string): boolean {
+  return LISTED.has(tag);
+}
+
+/** The ones Settings offers before any is asked for. */
+export const COMMON = ["writes code", "makes pictures", "uses the computer", "writes tests", "reviews code", "searches the web", "writes docs"];
+
+/** Where Save as usual keeps a team: as the project's own, or for every project. */
+export type UsualFor = "project" | "every";
+
+/** What a ready-made team asks of one agent, and on what. */
+export interface PresetMember {
+  tags: string[];
+  /** A model and reasoning it is given, where the agent lists that model. Left out, it keeps its own. */
+  model?: string;
+  effort?: string;
+  /** Full control: its own Full access, and on Codex any app without asking. */
+  full?: boolean;
+}
+
+/** A ready-made team for a kind of work: who is asked, for what, and on what. */
+export interface Preset {
+  id: string;
+  name: string;
+  /** A line drawing on a 24 by 24 grid. */
+  icon: string;
+  /** By agent. An agent that is not named is not asked. */
+  members: Record<string, PresetMember>;
+}
+
+/**
+ * The Team panel's Start from row. A tag only says whom Ruddy asks: it gives no agent a power it
+ * lacks. One that names a model gives it; the others keep each agent's model, reasoning and words.
+ * Full control is the preset's to say, so picking another takes it away.
+ */
+export const PRESETS: Preset[] = [
+  {
+    id: "code",
+    name: "Code",
+    icon: "M9 7 4 12l5 5M15 7l5 5-5 5",
+    members: { claude: { tags: ["writes code", "reviews code"] }, codex: { tags: ["writes code", "fixes bugs"] }, dsh: { tags: ["writes tests"] } },
+  },
+  {
+    id: "game",
+    name: "Game maker",
+    icon: "M7 8h10a4 4 0 0 1 4 4v1.5a2.5 2.5 0 0 1-4.6 1.4L15 13H9l-1.4 1.9A2.5 2.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4zM8 10.5v3M6.5 12h3M15.5 11.2v.1M17.5 12.8v.1",
+    members: { claude: { tags: ["writes code", "plans the work"] }, codex: { tags: ["makes pictures", "makes sound"] }, dsh: { tags: ["writes tests"] } },
+  },
+  {
+    // Claude Code writes the code, cuts the video and the rest; Codex draws, with the computer to
+    // itself. DeepSeek Harness is not asked.
+    id: "movie",
+    name: "Movie maker",
+    icon: "M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 10l-.6-3.4a1 1 0 0 1 .8-1.2l13.8-2.4a1 1 0 0 1 1.2.8L19.6 6zM8.6 4.6l2 4M13.6 3.7l2 4",
+    members: {
+      claude: { tags: ["writes code", "makes video", "makes sound", "plans the work"], model: "opus", effort: "max" },
+      codex: { tags: ["makes pictures", "uses the computer", "uses apps"], model: "gpt-6.2-astra", effort: "max", full: true },
+    },
+  },
+  {
+    id: "research",
+    name: "Research",
+    icon: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20",
+    members: { claude: { tags: ["searches the web", "reads long files"] }, dsh: { tags: ["analyses data"] } },
+  },
+  {
+    id: "review",
+    name: "Review",
+    icon: "M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6zM9 12l2.2 2.2L15.5 10",
+    members: { claude: { tags: ["reviews code", "careful"] }, codex: { tags: ["reviews code"] } },
+  },
+];
+
+/**
+ * The model and reasoning a preset gives an agent: the one it names, where the agent lists it (or
+ * has not said yet), at the level it names where the model takes it. Nothing, where it names none.
+ */
+function presetModel(wants: PresetMember, offered: AgentOptions | null | undefined): Partial<TeamMember> {
+  if (!wants.model) return {};
+  const model = offered ? modelsFor(offered).find((one) => one.value === wants.model) : undefined;
+  if (offered && !model) return {};
+  const effort = wants.effort && (!model || model.efforts.includes(wants.effort)) ? wants.effort : null;
+  return { model: wants.model, effort };
+}
+
+/** A team made a ready-made one, over the agents `ids` and the ones it names. */
+export function withPreset(team: Team, preset: Preset, ids: string[], offered: Offered = {}): Team {
+  const members = { ...team.members };
+  for (const id of new Set([...ids, ...Object.keys(preset.members)])) {
+    const wants = preset.members[id];
+    members[id] = wants
+      ? { ...memberOf(team, id), on: true, tags: [...wants.tags], ...presetModel(wants, offered[id]), full: wants.full === true }
+      : { ...memberOf(team, id), on: false, full: false };
+  }
+  return { ...team, members };
+}
+
+/** Whether a team is a ready-made one, as far as the agents that can be asked go. */
+export function isPreset(team: Team, preset: Preset, ids: string[], offered: Offered = {}): boolean {
+  if (ids.length === 0) return false;
+  return ids.every((id) => {
+    const member = memberOf(team, id);
+    const wants = preset.members[id];
+    if (!wants) return !member.on;
+    const given = presetModel(wants, offered[id]);
+    const onModel = !("model" in given) || (member.model === given.model && (member.effort ?? null) === (given.effort ?? null));
+    return member.on && sameTags(member.tags, wants.tags) && onModel && Boolean(member.full) === (wants.full === true);
+  });
+}
+
+/** What a ready-made team asks of an agent, for its tooltip: "writes code · makes video · Opus 5.5 · Max". */
+export function presetWords(wants: PresetMember, offered: AgentOptions | null | undefined): string {
+  const given = presetModel(wants, offered);
+  const model = "model" in given ? modelWords(given as TeamMember, offered) : null;
+  return [...wants.tags, ...(model ? [model] : []), ...(wants.full ? [FULL_LABEL.toLowerCase()] : [])].join(" · ");
+}
+
+/** What the switch for full control is called, and what it does on this agent. */
+export const FULL_LABEL = "Full control";
+export function fullTitle(agent: string): string {
+  return agent === "codex" ? "Full access, and any app on the computer without asking" : "Full access, whatever Ruddy’s own mode";
+}
+
+/** The note a message keeps when it changed that: `codex:full control`, `codex:full control off`. */
+export const FULL_NOTE = "full control";
+
+export type Offered = Record<string, AgentOptions | null | undefined>;
+
+/** What the composer is given when its message goes to Ruddy. */
+export interface TeamSetup {
+  /** Tells one place a message goes from another. Changes made for one are not carried to the next. */
+  key: string;
+  /** The usual team here: the project's own, or the one for every project. */
+  usual: Team;
+  /** The project the message goes to, which Save as usual can keep a team for. */
+  project: { id: string; name: string } | null;
+  /** The thread's own team, when one was set for it. */
+  own: Team | null;
+  /** Ruddy's usual words: what a text is until the user writes one. */
+  words: TeamWords;
+  /** The agents Ruddy can ask now: installed, signed in and switched on. Null until they have said. */
+  agents: AgentStatus[] | null;
+  /** What each agent has listed, for the model and reasoning it is given. */
+  offered: Offered;
+  /** Saves a team as the usual one, for this project or every project. */
+  onUsual(team: Team, where: UsualFor): Promise<void>;
+  /**
+   * Ruddy leads the next message, so it takes the team along. The team shows in the model picker's
+   * Ruddy tab either way, to be set before a model is picked for Ruddy to lead with.
+   */
+  leads: boolean;
+}
+
+const NOBODY: TeamMember = { on: false, tags: [] };
+
+/** Whether Ruddy may answer what the agents it asked want allowed. It may unless the team says no. */
+export function answersOf(team: Team): boolean {
+  return team.answers !== false;
+}
+
+/** What the switch for it is called, and what it does, for the places that show it. */
+export const ANSWERS_LABEL = "Ruddy answers requests";
+export const ANSWERS_TITLE = "Ruddy may allow or deny what the agents it asked want to do. You see every request and can answer first.";
+
+/** The note a message keeps when it changed that: `ruddy:answers`, `ruddy:answers off`. */
+export const ANSWERS_NOTE = "answers";
+
+/** An agent's place on a team. One that is not named is not asked. */
+export function memberOf(team: Team, id: string): TeamMember {
+  return team.members[id] ?? NOBODY;
+}
+
+export function withMember(team: Team, id: string, change: Partial<TeamMember>): Team {
+  return { ...team, members: { ...team.members, [id]: { ...memberOf(team, id), ...change } } };
+}
+
+/** The agents that can be asked now, in the order Ruddy lists them. Null until they have said who is signed in. */
+export function askable(agents: AgentStatus[] | null, off: string[]): AgentStatus[] | null {
+  return agents?.filter((a) => a.supported && a.installed && a.signedIn !== false && !off.includes(a.id)) ?? null;
+}
+
+/** A tag as it is kept: lower case, single spaces, no longer than a few words. */
+export function tagOf(words: string): string {
+  return words.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 48);
+}
+
+/** A text the user wrote, or null for one left as it comes: an emptied field is left as it comes. */
+function written(text: string | null | undefined): string | null {
+  return text && text.trim() ? text : null;
+}
+
+function sameTags(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((tag) => b.includes(tag));
+}
+
+function sameMember(a: TeamMember, b: TeamMember): boolean {
+  return (
+    a.on === b.on &&
+    sameTags(a.tags, b.tags) &&
+    (a.model ?? null) === (b.model ?? null) &&
+    (a.effort ?? null) === (b.effort ?? null) &&
+    written(a.reads) === written(b.reads) &&
+    written(a.brief) === written(b.brief) &&
+    Boolean(a.full) === Boolean(b.full) &&
+    isFast(a) === isFast(b)
+  );
+}
+
+export function sameTeam(a: Team, b: Team): boolean {
+  const ids = new Set([...Object.keys(a.members), ...Object.keys(b.members)]);
+  for (const id of ids) if (!sameMember(memberOf(a, id), memberOf(b, id))) return false;
+  return written(a.instructions) === written(b.instructions) && answersOf(a) === answersOf(b);
+}
+
+/** A team as it is sent and saved: emptied texts are left out. */
+function tidy(team: Team): Team {
+  const members: Record<string, TeamMember> = {};
+  for (const [id, member] of Object.entries(team.members)) {
+    members[id] = {
+      ...member,
+      reads: written(member.reads),
+      brief: written(member.brief),
+      full: member.full || undefined,
+      speed: isFast(member) ? "fast" : undefined,
+    };
+  }
+  // Said only where it is not so, as the app keeps it.
+  return { ...team, members, instructions: written(team.instructions), answers: answersOf(team) ? undefined : false };
+}
+
+/** A team with only these agents on it. What is kept of the others stays, switched off. */
+function onlyThose(team: Team, ids: string[]): Team {
+  const members: Record<string, TeamMember> = {};
+  for (const [id, member] of Object.entries(team.members)) {
+    members[id] = member.on && !ids.includes(id) ? { ...member, on: false } : member;
+  }
+  return { ...team, members };
+}
+
+export function levelName(level: string): string {
+  return EFFORT_NAMES[level] ?? level;
+}
+
+/** The models a member can be given: the agent's own, without the entry that stands for its default. */
+export function modelsFor(offered: AgentOptions | null | undefined): ModelOption[] {
+  return offered?.models.filter((model) => model.value !== null) ?? [];
+}
+
+/**
+ * An older model, to fold away in a long list: a dated one Claude Code lists beside its alias, or one
+ * Codex itself calls legacy or previous generation.
+ */
+export function isOlderModel(model: ModelOption, all: ModelOption[]): boolean {
+  return isOlder(model, all) || /^(legacy|previous generation)\b/i.test(model.description ?? "");
+}
+
+/** A long list of an agent's models, the newer apart from the older ones that fold away. A short list keeps them all. */
+export function foldModels(models: ModelOption[]): { newer: ModelOption[]; older: ModelOption[] } {
+  if (models.length <= SECTION_AT) return { newer: models, older: [] };
+  const older = models.filter((model) => isOlderModel(model, models));
+  return { newer: models.filter((model) => !older.includes(model)), older };
+}
+
+/** The reasoning levels to pick from: the given model's, or the first model's while none is given. */
+export function levelsFor(member: TeamMember, models: ModelOption[]): string[] {
+  return (models.find((model) => model.value === member.model) ?? models[0])?.efforts ?? [];
+}
+
+/** Whether a member is given its agent's fast output. */
+export function isFast(member: TeamMember): boolean {
+  return member.speed === "fast";
+}
+
+/** Whether the model a member runs on has a fast output: the one it is given, or else its agent's default. */
+export function canBeFast(member: TeamMember, offered: AgentOptions | null | undefined): boolean {
+  return Boolean(offered?.models.find((model) => model.value === (member.model ?? null))?.fast);
+}
+
+/** "V4.1 Pro · High · Fast": the model, reasoning and speed a member is given. Null while it is left on its own settings. */
+export function modelWords(member: TeamMember, offered: AgentOptions | null | undefined): string | null {
+  const fast = isFast(member) ? " · Fast" : "";
+  if (!member.model) return member.effort ? `Default · ${levelName(member.effort)}${fast}` : fast ? `Default${fast}` : null;
+  const name = offered?.models.find((model) => model.value === member.model)?.name ?? member.model;
+  return (member.effort ? `${name} · ${levelName(member.effort)}` : name) + fast;
+}
+
+/**
+ * A model for a member, with the level it had where the model takes it, or High, or the model's
+ * middle one. Fast stays where the new model has a fast output (`offered` says it of the default).
+ */
+export function withModel(member: TeamMember, model: ModelOption | null, offered?: AgentOptions | null): Partial<TeamMember> {
+  const speed = isFast(member) ? { speed: (model ? model.fast : canBeFast({ ...member, model: null }, offered)) ? ("fast" as const) : null } : {};
+  if (!model) return { model: null, effort: null, ...speed };
+  const levels = model.efforts;
+  const effort =
+    member.effort && levels.includes(member.effort)
+      ? member.effort
+      : levels.includes("high")
+        ? "high"
+        : (levels[Math.floor(levels.length / 2)] ?? null);
+  return { model: model.value, effort, ...speed };
+}
+
+/** A reasoning level for a member. With no model given yet, it comes with the agent's first. */
+export function withLevel(member: TeamMember, level: string, models: ModelOption[]): Partial<TeamMember> {
+  return { model: member.model ?? models[0]?.value ?? null, effort: level };
+}
+
+/** The line Ruddy reads about a member: the user's, or its tags. */
+export function readsOf(member: TeamMember): string {
+  return written(member.reads) ?? member.tags.join(" · ");
+}
+
+/** What is put before every brief for an agent: the user's, or Ruddy's usual words. */
+export function briefOf(member: TeamMember, id: string, words: TeamWords): string {
+  return member.brief ?? words.briefs[id] ?? "";
+}
+
+/** Whether a text of the team is the user's own, and not what it would be anyway. */
+export function isOwn(text: string | null | undefined, usual: string): boolean {
+  return text !== null && text !== undefined && text !== usual;
+}
+
+/**
+ * What is different about a team, a few words each, to show with the message that carries it:
+ * `dsh:+ makes pictures`, `codex:off`, `dsh:V4.1 Pro · High`. Every change is kept: one cut
+ * short hides an agent's changes from the message that made them.
+ */
+export function teamNote(edited: Team, base: Team, ids: string[], offered: Offered): string[] {
+  const out: string[] = [];
+  // Who answers a request comes first: it is kept whatever else changed.
+  if (answersOf(edited) !== answersOf(base)) out.push(`ruddy:${ANSWERS_NOTE}${answersOf(edited) ? "" : " off"}`);
+  for (const id of ids) {
+    const now = memberOf(edited, id);
+    const was = memberOf(base, id);
+    if (now.on !== was.on) out.push(`${id}:${now.on ? "on" : "off"}`);
+    // What an agent that is not asked would have done is not news.
+    if (!now.on) continue;
+    for (const tag of now.tags) if (!was.tags.includes(tag)) out.push(`${id}:+ ${tag}`);
+    for (const tag of was.tags) if (!now.tags.includes(tag)) out.push(`${id}:− ${tag}`);
+    if ((now.model ?? null) !== (was.model ?? null) || (now.effort ?? null) !== (was.effort ?? null) || isFast(now) !== isFast(was)) {
+      out.push(`${id}:${modelWords(now, offered[id]) ?? "Default"}`);
+    }
+    if (Boolean(now.full) !== Boolean(was.full)) out.push(`${id}:${FULL_NOTE}${now.full ? "" : " off"}`);
+    if (written(now.reads) !== written(was.reads)) out.push(`${id}:reads`);
+    if (written(now.brief) !== written(was.brief)) out.push(`${id}:brief`);
+  }
+  if (written(edited.instructions) !== written(base.instructions)) out.push("ruddy:instructions");
+  return out;
+}
+
+/**
+ * The note that says how long a message's changes last, when it is longer than its turn:
+ * `ruddy:@thread`, `ruddy:@always`. Kept with the others, as the message has no other place for it.
+ */
+export const SCOPE_NOTE = "ruddy:@";
+
+export interface Outgoing {
+  /** What the message carries of the team. Empty when the team in force is the one to use. */
+  how: Pick<How, "team" | "teamScope" | "teamNote">;
+}
+
+/**
+ * What a message to Ruddy takes along. `draft` is the team as the panel has it, or null while
+ * nothing was changed there. The team in force is the thread's own, or else the usual one.
+ * What was changed stays with the thread, as its model does, unless it is for `once` this message.
+ */
+export function outgoingTeam(setup: TeamSetup, draft: Team | null, once: boolean): Outgoing {
+  const base = setup.own ?? setup.usual;
+  const edited = tidy(draft ?? base);
+  const changed = !sameTeam(edited, base);
+  // An agent that cannot be asked now is not on the team that goes out, whatever is kept of it.
+  const ids = setup.agents?.map((a) => a.id) ?? null;
+  const sent = ids ? onlyThose(edited, ids) : edited;
+  // A thread whose team is the usual one again has none of its own from now on: it follows the
+  // usual one as that changes. One saved as the usual team gets there too.
+  const usualAgain = !once && setup.own !== null && sameTeam(edited, tidy(setup.usual));
+  if (!usualAgain && sameTeam(sent, base)) return { how: {} };
+  const changes = changed ? teamNote(edited, base, ids ?? Object.keys(edited.members), setup.offered) : [];
+  const lasting = changed && !once;
+  // A change kept for longer than the turn says so first.
+  const note = lasting && changes.length ? [`${SCOPE_NOTE}thread`, ...changes] : changes;
+  const teamScope = usualAgain ? "usual" : lasting ? "thread" : "turn";
+  return { how: { team: sent, teamScope, ...(note.length ? { teamNote: note } : {}) } };
+}

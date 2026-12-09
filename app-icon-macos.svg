@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The Dock tile uses the desktop artwork exported by npm run icons. -->
+  <defs>
+    <clipPath id="tile">
+      <path d="M360 100 H664
+        C768 100 821 102 869 150 S924 251 924 360 V664
+        C924 768 922 821 874 869 S773 924 664 924 H360
+        C256 924 203 922 155 874 S100 773 100 664 V360
+        C100 256 102 203 150 155 S251 100 360 100 Z"/>
+    </clipPath>
+  </defs>
+  <image x="100" y="100" width="824" height="824" image-rendering="pixelated" xlink:href="app-icon.png" clip-path="url(#tile)"/>
+</svg>

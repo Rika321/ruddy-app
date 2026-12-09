@@ -1,0 +1,895 @@
+/* A thread Ruddy leads (TeamCards.tsx, candidate A of the Team mocks): the card where it asked
+   an agent, the tray over the box, the line where a report came back, and what marks an asked
+   agent's own thread. */
+
+/* The agents asked one after another, as a short stack. */
+.team-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.team-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px 9px 10px 13px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 14px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* The one that needs you has the darker line, and says so in its badge. */
+.team-card[data-state="waiting"] {
+  border-color: var(--line);
+}
+
+.team-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+}
+
+/* The name stays whole; the agent and its model give way first. */
+.team-card-head strong {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-card-head .who {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-card-head .grow {
+  flex: 1 0 0;
+}
+
+.team-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.team-state .i {
+  color: var(--good-text);
+  stroke-width: 2.6;
+}
+
+.team-state.bad,
+.team-state.bad .i {
+  color: var(--bad-text);
+}
+
+.team-card[data-state="gone"] .team-state,
+.team-card[data-state="gone"] strong {
+  color: var(--text-2);
+}
+
+/* A card a fork copied: its agent works for the thread the fork came from, which stops and answers it. */
+.team-elsewhere {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.team-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.team-dots i {
+  width: 5px;
+  height: 5px;
+  background: var(--good);
+  border-radius: 50%;
+  animation: bob 1.2s ease-in-out infinite;
+}
+
+.team-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.team-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* "Needs you", on a card and in the tray: the red of the count at the end of a project's row. */
+.team-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  background: var(--bad-text);
+  border-radius: 999px;
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* On a request Ruddy has, where "Needs you" would be: quiet, since nothing is asked of you. */
+.team-with {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 6px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.team-with .logo {
+  flex: none;
+}
+
+/* A request that is with Ruddy does not call for you: its card keeps the lighter line. */
+.team-card[data-state="waiting"][data-with="ruddy"] {
+  border-color: var(--line-soft);
+}
+
+/* How its last request was answered, and what Ruddy said when it denied. */
+.team-trace {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+.team-trace .words {
+  flex: none;
+}
+
+.team-trace .i {
+  flex: none;
+  color: var(--good-text);
+  stroke-width: 2.6;
+}
+
+.team-trace[data-allowed="false"] .i {
+  color: var(--bad-text);
+}
+
+.team-trace code,
+.team-report-line code {
+  min-width: 0;
+  padding: 2px 7px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-why {
+  margin: 0;
+  padding-left: 23px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Where Ruddy answered, among its own steps. */
+.step.team-answer > .i {
+  color: var(--good-text);
+  stroke-width: 2.6;
+}
+
+.step.team-answer[data-allowed="false"] > .i {
+  color: var(--bad-text);
+}
+
+.step.team-answer strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A request with Ruddy, in the asking agent's own thread: the card stays, without its call for you. */
+.approval.with-ruddy {
+  background: var(--band3);
+  border-color: var(--line-soft);
+}
+
+.approval .head .grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.team-stop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.team-stop .i {
+  fill: currentColor;
+  stroke: none;
+}
+
+.team-stop:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.team-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.team-open .i {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.4;
+}
+
+.team-open:hover,
+.team-btn:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+/* The first line of what the agent was asked. The whole brief opens its own thread. */
+.team-brief {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-now {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.team-now .what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-now code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+/* The pictures of an agent's last turn: square tiles, since they are as often drawings as screenshots. */
+.team-shots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.team-shots .tile {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+}
+
+.team-count {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-shot-head {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+
+.team-shot-head strong {
+  flex: none;
+  font-weight: 600;
+}
+
+.team-shot-head .file {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What the agent waits on, and its three answers. In a narrow thread the answers take a row of their own. */
+.team-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.team-wants {
+  display: flex;
+  flex: 1 1 11rem;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+.team-wants .words {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-wants code {
+  min-width: 0;
+  padding: 2px 7px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-answers {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.team-btn.primary {
+  padding: 0 12px;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+
+/* The tray over the box: one of the strips for loops and goals (commands.css). */
+.team-strip-count {
+  flex: none;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Where a report came back to Ruddy: a quiet line, not a message of yours. */
+.team-report {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-family: var(--sans);
+}
+
+.team-report-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Reports that came one after another, with nothing said between them, sit close. */
+.turn:has(> .team-report:only-child) + .turn:has(> .team-report:first-child) {
+  margin-top: -16px;
+}
+
+.team-report-line .agent-logo {
+  flex: none;
+  color: var(--text-1);
+}
+
+.team-report-line strong {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.team-report-line time {
+  font-variant-numeric: tabular-nums;
+}
+
+.team-report-more {
+  width: 24px;
+  height: 24px;
+}
+
+.team-report-text {
+  max-height: 14rem;
+  margin: 2px 0 0;
+  padding: 2px 0 2px 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-left: 2px solid var(--line-soft);
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* Over the brief Ruddy wrote, in the asked agent's own thread. */
+.by-ruddy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Under a message: what was different about the team for its turn (TurnNotes). One line with
+   each agent's mark and a tile per change, in its capability group's colour; it opens to a list. */
+:root {
+  --note-chip: rgba(51, 39, 27, 0.07);
+  --cap-code: #dbe8fb;
+  --cap-code-text: #2f5d9e;
+  --cap-make: #fbdde6;
+  --cap-make-text: #a8395e;
+  --cap-lookup: #d9f0de;
+  --cap-lookup-text: #2a6b3d;
+  --cap-computer: #e7defa;
+  --cap-computer-text: #6542a8;
+  --cap-words: #fde3cc;
+  --cap-words-text: #8f4815;
+  --cap-manner: #fbefc4;
+  --cap-manner-text: #765510;
+  --cap-yours: rgba(51, 39, 27, 0.07);
+  --cap-yours-text: #4c3d2c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --note-chip: rgba(251, 243, 221, 0.08);
+    --cap-code: rgba(120, 160, 230, 0.2);
+    --cap-code-text: #b3cff7;
+    --cap-make: rgba(230, 120, 160, 0.2);
+    --cap-make-text: #f4b3c8;
+    --cap-lookup: rgba(110, 190, 130, 0.2);
+    --cap-lookup-text: #a8dcb5;
+    --cap-computer: rgba(170, 140, 240, 0.22);
+    --cap-computer-text: #cdbdf5;
+    --cap-words: rgba(240, 150, 90, 0.2);
+    --cap-words-text: #f5c19b;
+    --cap-manner: rgba(230, 195, 90, 0.2);
+    --cap-manner-text: #eed78e;
+    --cap-yours: rgba(251, 243, 221, 0.1);
+    --cap-yours-text: #e3d6b9;
+  }
+}
+
+:root[data-theme="dark"] {
+  --note-chip: rgba(251, 243, 221, 0.08);
+  --cap-code: rgba(120, 160, 230, 0.2);
+  --cap-code-text: #b3cff7;
+  --cap-make: rgba(230, 120, 160, 0.2);
+  --cap-make-text: #f4b3c8;
+  --cap-lookup: rgba(110, 190, 130, 0.2);
+  --cap-lookup-text: #a8dcb5;
+  --cap-computer: rgba(170, 140, 240, 0.22);
+  --cap-computer-text: #cdbdf5;
+  --cap-words: rgba(240, 150, 90, 0.2);
+  --cap-words-text: #f5c19b;
+  --cap-manner: rgba(230, 195, 90, 0.2);
+  --cap-manner-text: #eed78e;
+  --cap-yours: rgba(251, 243, 221, 0.1);
+  --cap-yours-text: #e3d6b9;
+}
+
+.turn-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  width: 100%;
+  margin-top: 2px;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  container-type: inline-size;
+}
+
+.turn-notes-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.turn-notes-scope {
+  flex: none;
+  padding-top: 2px;
+  font-family: var(--display);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.turn-notes-button {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 11px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px 4px 10px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 16px;
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.turn-notes-button:hover {
+  border-color: var(--line);
+}
+
+.turn-notes-button[aria-expanded="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.turn-notes-button > .i.small {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.4;
+  color: var(--text-2);
+}
+
+.turn-notes-button[aria-expanded="true"] > .i.small {
+  transform: rotate(180deg);
+}
+
+.turn-notes-agent {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.turn-notes-agent > .agent-logo,
+.turn-notes-name > .agent-logo {
+  flex: none;
+  color: var(--text);
+}
+
+.turn-notes-agent > .agent-logo,
+.turn-notes-agent > .logo {
+  margin-right: 2px;
+}
+
+.turn-notes .logo {
+  flex: none;
+  width: 17px;
+  height: 14px;
+}
+
+.turn-notes-agent[data-off] > .agent-logo,
+.turn-notes-agent[data-off] > .logo {
+  opacity: 0.45;
+}
+
+.cap-icon {
+  display: block;
+  flex: none;
+  shape-rendering: crispEdges;
+}
+
+.turn-tile,
+.turn-chip {
+  box-sizing: border-box;
+  background: var(--tile-bg, var(--note-chip));
+  border: 1.5px solid transparent;
+  color: var(--tile-fg, var(--text-1));
+}
+
+.turn-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+}
+
+:is(.turn-tile, .turn-chip)[data-look="code"] { --tile-bg: var(--cap-code); --tile-fg: var(--cap-code-text); }
+:is(.turn-tile, .turn-chip)[data-look="make"] { --tile-bg: var(--cap-make); --tile-fg: var(--cap-make-text); }
+:is(.turn-tile, .turn-chip)[data-look="lookup"] { --tile-bg: var(--cap-lookup); --tile-fg: var(--cap-lookup-text); }
+:is(.turn-tile, .turn-chip)[data-look="computer"] { --tile-bg: var(--cap-computer); --tile-fg: var(--cap-computer-text); }
+:is(.turn-tile, .turn-chip)[data-look="words"] { --tile-bg: var(--cap-words); --tile-fg: var(--cap-words-text); }
+:is(.turn-tile, .turn-chip)[data-look="manner"] { --tile-bg: var(--cap-manner); --tile-fg: var(--cap-manner-text); }
+:is(.turn-tile, .turn-chip)[data-look="yours"] { --tile-bg: var(--cap-yours); --tile-fg: var(--cap-yours-text); }
+:is(.turn-tile, .turn-chip)[data-look="off"] { --tile-fg: var(--text-2); }
+
+/* Taken away: an outline only, dashed, as the Team panel shows a tag that is not on. */
+.turn-tile[data-look="gone"],
+.turn-chip[data-look="gone"] {
+  background: transparent;
+  border: 1.5px dashed var(--line);
+  color: var(--text-2);
+}
+
+.turn-notes-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 8px 6px;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+/* The bubble's tail, under the line's arrow. */
+.turn-notes-list::before {
+  position: absolute;
+  top: -8px;
+  right: 26px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  background: var(--band3);
+  border-top: 2px solid var(--line-soft);
+  border-left: 2px solid var(--line-soft);
+  border-radius: 3px 0 0 0;
+  transform: rotate(45deg);
+  content: "";
+}
+
+.turn-notes-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 4px 8px;
+}
+
+.turn-notes-name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  width: 136px;
+  max-width: 100%;
+  min-width: 0;
+  height: 24px;
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.turn-notes-name > span {
+  overflow: hidden;
+  padding-top: 2px;
+  text-overflow: ellipsis;
+}
+
+.turn-notes-row[data-off] .turn-notes-name {
+  color: var(--text-2);
+}
+
+.turn-notes-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.turn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.turn-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-chip[data-kind="drop"] .turn-chip-text {
+  text-decoration: line-through;
+}
+
+/* Where the thread is narrow, each agent's name sits over its changes. */
+@container (max-width: 420px) {
+  .turn-notes-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .turn-notes-name {
+    width: auto;
+  }
+
+  .turn-notes-chips {
+    padding-left: 20px;
+  }
+}
+
+/* The card's head (CardHead.tsx). In an asked agent's thread: the way back to the thread that asked.
+   Where the head is short of room, that thread's title is cut short before anything else is. */
+.head-crumb {
+  display: inline-flex;
+  flex: 0 20 auto;
+  align-items: center;
+  gap: 6px;
+  /* The arrow and the duck: never less. */
+  min-width: 59px;
+  max-width: 15rem;
+  height: 30px;
+  margin: 0 -2px 0 -8px;
+  padding: 0 10px 0 6px;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.head-crumb:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.head-crumb .i {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.4;
+}
+
+.head-crumb .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* An asked agent's name is short, and stays whole: the thread that asked gives way to it. */
+.head-crumb + .head-title {
+  flex: none;
+  max-width: 40%;
+}
+
+/* A thread Ruddy leads: the duck where an agent's mark would be. */
+.head-agent.ruddy {
+  gap: 7px;
+  padding-left: 7px;
+}
+
+/* A narrower head (the right pane open): the agent goes by its mark alone, and while the thread
+   is at work or waits on you the way back is the arrow and the duck. Screen readers keep the words. */
+@container (max-width: 640px) {
+  .head-crumb ~ .head-agent .name,
+  .head-crumb:has(~ .head-state) .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .head-crumb ~ .head-agent {
+    padding-right: 8px;
+  }
+}
+
+@container (max-width: 440px) {
+  .head-crumb .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

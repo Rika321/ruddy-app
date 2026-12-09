@@ -1,0 +1,719 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../lib/pages";
+import { shotsOf } from "../lib/pictures";
+import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, stepLabel, summarize, takesScreenshots } from "../lib/turns";
+import type { ApprovalItem, AskedItem, BackgroundItem, NoticeItem, TextItem, ToolItem, Turn, UserItem } from "../lib/turns";
+import type { Answer, Project, ThreadSummary } from "../lib/types";
+import "../phone.css";
+import { copiedMessage, keptOf } from "../lib/kept";
+import { CommandIcon, Sent } from "./CommandMenu";
+import { CopyButton } from "./CopyButton";
+import { ForkMark } from "./ForkMark";
+import { SentText } from "./PasteCard";
+import { AppTile } from "./AppTile";
+import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
+import { Markdown } from "./Markdown";
+import { WithMedia } from "./Media";
+import { Tiles } from "./Pictures";
+import { AskedCard, AskedCards, ByRuddy, TeamReport, TurnNotes, WithRuddy } from "./TeamCards";
+import { BackgroundCard, BackgroundCards } from "./BackgroundCard";
+
+interface Props {
+  turn: Turn;
+  project: Project;
+  /** The agent is running on this turn right now, not waiting on an answer. */
+  working: boolean;
+  /** Since when the agent has been compacting the conversation, while it does. */
+  compacting?: number | null;
+  /** The thread stopped with an error on this turn. */
+  failed: boolean;
+  /** Whether a finished turn's steps are shown. */
+  open: boolean;
+  onToggle(): void;
+  onAnswer(approvalId: string, answer: Answer): void;
+  /** In a thread Ruddy asked for: the requests Ruddy answered, and the one that is with it now. */
+  answeredByRuddy?: string[];
+  withRuddy?: string | null;
+  /** Forks that were cut before this turn's message. */
+  forks?: ThreadSummary[];
+  /** Starts a fork cut before this turn's message, where one can be. */
+  onFork?(): void;
+  onOpenFork?(threadId: string): void;
+  /** Stops something the agent left running in the background, by the agent's id for it. */
+  onStopBackground?(task: string): Promise<void>;
+  /** The phone is asked along with Ruddy in this thread (`phone.rs`). */
+  alsoOnPhone?: boolean;
+}
+
+const OUTCOMES = {
+  allowed: "Allowed once",
+  alwaysAllowed: "Always allowed here",
+  denied: "Denied",
+  expired: "Not answered",
+  elsewhere: "Answered on your phone",
+} as const;
+
+/** An app is allowed for the thread, or for every thread: never just once. */
+const APP_OUTCOMES = {
+  allowed: "Allowed in this thread",
+  alwaysAllowed: "Always allowed",
+  denied: "Denied",
+  expired: "Not answered",
+  elsewhere: "Answered on your phone",
+} as const;
+
+const PLAN_OUTCOMES = {
+  allowed: "Approved",
+  alwaysAllowed: "Approved",
+  denied: "Not approved",
+  expired: "Not answered",
+  elsewhere: "Answered on your phone",
+} as const;
+
+const TOOL_ICONS: Record<string, IconName> = {
+  Read: "file",
+  Edit: "pencil",
+  MultiEdit: "pencil",
+  Write: "pencil",
+  NotebookEdit: "pencil",
+  Bash: "terminal",
+  Grep: "search",
+  Glob: "search",
+  WebFetch: "globe",
+  WebSearch: "globe",
+  Task: "helper",
+  Agent: "helper",
+  TodoWrite: "list",
+  ExitPlanMode: "list",
+  Artifact: "window",
+  ToolSearch: "search",
+  App: "pointer",
+};
+
+/** The browser's steps that act on the page or run something in it. Its other steps look, or go somewhere. */
+const BROWSER_ICONS: Record<string, IconName> = {
+  click: "pointer",
+  type: "pointer",
+  fill_form: "pointer",
+  press_key: "pointer",
+  hover: "pointer",
+  select_option: "pointer",
+  drag: "pointer",
+  drop: "pointer",
+  file_upload: "pointer",
+  console_messages: "terminal",
+  evaluate: "terminal",
+  run_code_unsafe: "terminal",
+};
+
+function iconFor(name: string): IconName {
+  if (TOOL_ICONS[name]) return TOOL_ICONS[name];
+  if (takesScreenshots(name)) return "screenshot";
+  const step = browserStep(name);
+  return step ? (BROWSER_ICONS[step] ?? "globe") : "tool";
+}
+
+/** Where a message the agent has not read stands, in a word. What that means is said when it is pointed at. */
+const FOLLOW_UPS = { queued: "Sent", held: "Queued", notSent: "Not sent" } as const;
+const FOLLOW_UP_TIPS = {
+  queued: "The agent has not read it yet",
+  held: "Sent when this turn ends",
+  notSent: "The turn ended before the agent read it",
+} as const;
+
+/** A user message taller than this is clipped until asked for. Matches `.bubble.clipped` in the stylesheet. */
+const CLIP_PX = 176;
+
+function Stamp({ at }: { at: number }) {
+  const date = new Date(at);
+  return (
+    <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+      {clock(at)}
+    </time>
+  );
+}
+
+interface MessageProps {
+  item: UserItem;
+  forks?: ThreadSummary[];
+  onFork?(): void;
+  onOpenFork?(threadId: string): void;
+}
+
+export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
+  const body = useRef<HTMLParagraphElement>(null);
+  const [tall, setTall] = useState(false);
+  const [full, setFull] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = body.current;
+    // A little slack, so a message is never clipped to hide a single line.
+    if (el) setTall(el.scrollHeight > CLIP_PX + 32);
+  }, [item.text]);
+
+  const look = [
+    "bubble",
+    item.followUp && "held",
+    item.followUp === "notSent" && "unsent",
+    tall && !full && "clipped",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const attached = item.attachments ?? [];
+  // What the thread's loop sent again is no new message of yours: a line marks where it went.
+  if (item.by === "loop") {
+    return (
+      <div className="by-loop" title={item.text}>
+        <span className="by-loop-rule" aria-hidden="true" />
+        <span className="by-loop-words">
+          <CommandIcon name="loop" />
+          Sent again by the loop · <Stamp at={item.at} />
+        </span>
+        <span className="by-loop-rule" aria-hidden="true" />
+      </div>
+    );
+  }
+  // The reports of agents Ruddy asked are for Ruddy to read: a line says which came, and when.
+  if (item.by === "team") return <TeamReport item={item} />;
+  return (
+    <div className="mine">
+      {/* The brief Ruddy wrote the agent it asked: on your side of the thread, under its name. */}
+      {item.by === "ruddy" && <ByRuddy />}
+      {attached.length > 0 && (
+        <div className="sent-files" aria-label="Attached">
+          {attached.map((file, index) =>
+            file.kind === "image" && file.thumb ? (
+              <img key={index} className="sent-image" src={file.thumb} alt={file.name} title={file.name} />
+            ) : file.kind === "text" ? (
+              <SentText key={index} messageId={item.id} index={index} file={file} at={item.at} />
+            ) : (
+              <span key={index} className="sent-file" title={file.detail || file.name}>
+                <Icon name="paperclip" small />
+                {file.name}
+              </span>
+            ),
+          )}
+        </div>
+      )}
+      {/* Claude Code says what a message from the phone says a moment after it begins on it. */}
+      {!item.text && item.by === "phone" && attached.length === 0 && (
+        <div className={`${look} waiting-words`}>
+          <p>…</p>
+        </div>
+      )}
+      {item.text && (
+        <div className={look}>
+          <p ref={body}>
+            {item.lead && (
+              <>
+                <span className="cmd-word">{item.lead}</span>{" "}
+              </>
+            )}
+            <Sent text={item.text} />
+          </p>
+        </div>
+      )}
+      {tall && (
+        <button type="button" className="more" aria-expanded={full} onClick={() => setFull(!full)}>
+          {full ? "Show less" : "Show full message"}
+        </button>
+      )}
+      {item.teamNote && <TurnNotes notes={item.teamNote} />}
+      <div className="mine-foot">
+        {forks && forks.length > 0 && onOpenFork && <ForkMark forks={forks} onOpen={onOpenFork} />}
+        {item.by === "phone" && (
+          <span className="from-phone" title={`Sent from ${item.device ?? "your phone"}`}>
+            <Icon name="phone" small />
+            {item.device ?? "Phone"}
+          </span>
+        )}
+        <span className="meta">
+          <Stamp at={item.at} />
+          <CopyButton
+            text={
+              attached.some((file) => file.kind === "text")
+                ? () => keptOf(item.id).then((kept) => copiedMessage(item.text, kept), () => item.text)
+                : item.text
+            }
+            label="Copy message"
+          />
+          {onFork && (
+            <button
+              type="button"
+              className="mini"
+              aria-label="Fork from here"
+              title="Fork from here: a new thread from this point, with this message in the box. This thread stays as it is."
+              onClick={onFork}
+            >
+              <Icon name="fork" small />
+            </button>
+          )}
+        </span>
+        {item.followUp && (
+          <span className="follow-note" title={FOLLOW_UP_TIPS[item.followUp]}>
+            {item.followUp !== "notSent" && <span className="spinner small" aria-hidden="true" />}
+            {FOLLOW_UPS[item.followUp]}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StepText({ summary, shine }: { summary: string; shine?: boolean }) {
+  const { verb, detail, code, after } = stepLabel(summary);
+  return (
+    <span className="what" title={summary}>
+      <span className={shine ? "shine" : undefined}>{verb}</span>
+      {detail && " "}
+      {detail && (code ? <code>{detail}</code> : <span className="detail">{detail}</span>)}
+      {after && ` ${after}`}
+    </span>
+  );
+}
+
+/** A step's icon: the app's tile, for a step taken in an app on the computer. */
+function StepIcon({ tool }: { tool: ToolItem }) {
+  return tool.app ? <AppTile name={tool.app} /> : <Icon name={iconFor(tool.name)} small />;
+}
+
+/** What a step did. A step in an app says it whole: "Pressed a key in Preview". */
+function StepWords({ tool, shine }: { tool: ToolItem; shine?: boolean }) {
+  if (!tool.app) return <StepText summary={tool.summary} shine={shine} />;
+  return (
+    <span className="what" title={tool.summary}>
+      <span className={shine ? "shine" : undefined}>{tool.summary}</span>
+    </span>
+  );
+}
+
+/** A step as the thread words it: its icon and what it did. */
+export function StepLine({ tool }: { tool: ToolItem }) {
+  return (
+    <div className="step">
+      <StepIcon tool={tool} />
+      <StepWords tool={tool} />
+    </div>
+  );
+}
+
+function Step({ tool }: { tool: ToolItem }) {
+  // Where Ruddy answered an agent's request, the step says the answer, not the command.
+  const answer = answerStep(tool);
+  if (answer) {
+    const allowed = answer[1] === "Allowed";
+    return (
+      <div className="step team-answer" data-allowed={allowed}>
+        <Icon name={allowed ? "check" : "close"} small />
+        <span className="what" title={tool.summary}>
+          <span>{answer[1]}</span> <strong>{answer[2]}</strong> <code>{answer[3]}</code>
+        </span>
+      </div>
+    );
+  }
+  const failed = tool.state === "error";
+  const shots = shotsOf([tool]);
+  const look = ["step", failed && "bad", shots.length > 0 && "seen"].filter(Boolean).join(" ");
+  return (
+    <div className={look}>
+      <StepIcon tool={tool} />
+      <StepWords tool={tool} shine={tool.state === "running"} />
+      {failed && <span className="minus">did not finish</span>}
+      <Tiles shots={shots} />
+      <OpenPage tool={tool} />
+    </div>
+  );
+}
+
+/** A step that published or wrote a page offers it for the Page tab, once the step is done. */
+function OpenPage({ tool }: { tool: ToolItem }) {
+  const showing = useShowing();
+  if (!tool.page || tool.state !== "ok") return null;
+  const target = targetOfPage(tool.page);
+  const on = sameTarget(showing, target);
+  return (
+    <button
+      type="button"
+      className="open-page"
+      aria-pressed={on}
+      title="Show it in the Page tab"
+      onClick={() => showPage(target)}
+    >
+      {on ? "Showing" : "Open"}
+    </button>
+  );
+}
+
+/** What the turn published, each artifact once, where it stays in sight after the steps fold away. */
+function PageCards({ work }: { work: Turn["work"] }) {
+  const showing = useShowing();
+  const cards = publishedIn(work);
+  if (cards.length === 0) return null;
+  return (
+    <div className="page-cards">
+      {cards.map((card) => {
+        const on = sameTarget(showing, card.target);
+        return (
+          <div key={card.target.url} className={on ? "page-card on" : "page-card"}>
+            <span className="page-tile" aria-hidden="true">
+              <Icon name="window" />
+            </span>
+            <span className="page-words">
+              <span className="page-title">{card.title}</span>
+              <span className="page-meta">
+                {card.times > 1 ? "Updated on claude.ai" : "Published to claude.ai"}
+                {card.version ? ` · Version ${card.version}` : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              className="open-page"
+              aria-pressed={on}
+              title="Show this artifact in the Page tab"
+              onClick={() => showPage(card.target)}
+            >
+              {on ? "Showing" : "Open"}
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A run of steps: one row that opens into the list. While the agent is on it, the row shows the newest step. */
+function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (tools.length === 1) return <Step tool={tools[0]} />;
+
+  const failed = tools.filter((tool) => tool.state === "error").length;
+  const newest = tools[tools.length - 1];
+  const shots = shotsOf(tools);
+  return (
+    <div className="steps">
+      {/* A press anywhere on the row opens the steps. Their pictures sit above it and open themselves. */}
+      <div className={shots.length > 0 ? "step group seen" : "step group"}>
+        <button type="button" className="toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {live ? <StepIcon tool={newest} /> : <Icon name="list" small />}
+          {live ? (
+            <StepWords tool={newest} shine={newest.state === "running"} />
+          ) : (
+            <span className="what">{summarize(tools)}</span>
+          )}
+          {failed > 0 && <span className="minus">{failed} did not finish</span>}
+        </button>
+        <Tiles shots={shots} />
+        <span className="count">{tools.length} steps</span>
+        <Icon name={open ? "down" : "right"} small />
+      </div>
+      {open && (
+        <div className="steps-list">
+          {tools.map((tool) => (
+            <Step key={tool.id} tool={tool} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlanCard({ item, onAnswer }: { item: ApprovalItem; onAnswer: Props["onAnswer"] }) {
+  const long = item.detail.length > 900 || item.detail.split("\n").length > 20;
+  const [full, setFull] = useState(false);
+  const pending = item.state === "pending";
+
+  return (
+    <section className={pending ? "plan pending" : "plan"} aria-label={pending ? "Plan to approve" : "Plan"}>
+      <div className="plan-head">
+        <span className="tag">Plan</span>
+        <span className="title">{pending ? item.title : PLAN_OUTCOMES[item.state as keyof typeof PLAN_OUTCOMES]}</span>
+        <CopyButton text={item.detail} label="Copy plan" />
+      </div>
+      <div className={long && !full ? "plan-body clipped" : "plan-body"}>
+        <Markdown text={item.detail} />
+      </div>
+      {(long || pending) && (
+        <div className="actions">
+          {pending && (
+            <>
+              <button type="button" className="pill primary tap" onClick={() => onAnswer(item.id, "once")}>
+                Approve plan
+              </button>
+              <button type="button" className="link" onClick={() => onAnswer(item.id, "deny")}>
+                Not yet
+              </button>
+            </>
+          )}
+          {long && (
+            <button type="button" className="link push" aria-expanded={full} onClick={() => setFull(!full)}>
+              {full ? "Collapse plan" : "Expand plan"}
+            </button>
+          )}
+        </div>
+      )}
+      {pending && item.note && <p className="note">{withCode(item.note)}</p>}
+    </section>
+  );
+}
+
+/** Words between backticks are set as code. */
+function withCode(text: string): ReactNode[] {
+  return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+}
+
+interface ApprovalProps {
+  item: ApprovalItem;
+  project: Project;
+  onAnswer: Props["onAnswer"];
+  /** Ruddy answered it, for the thread that asked for this one. */
+  byRuddy?: boolean;
+  /** It is with Ruddy now: it may answer, and so may you. */
+  withRuddy?: boolean;
+  /** The phone was asked as well: the first answer counts. */
+  alsoOnPhone?: boolean;
+}
+
+function Approval({ item, project, onAnswer, byRuddy, withRuddy, alsoOnPhone }: ApprovalProps) {
+  if (item.plan) return <PlanCard item={item} onAnswer={onAnswer} />;
+  if (item.app) return <AppAsk item={item} app={item.app} onAnswer={onAnswer} byRuddy={byRuddy} withRuddy={withRuddy} />;
+
+  if (item.state !== "pending") {
+    // An "always" the agent keeps for itself is not kept here, in the project.
+    const own = item.state === "alwaysAllowed" && item.alwaysLabel ? "Always allowed" : OUTCOMES[item.state];
+    const outcome = byRuddy && item.state === "allowed" ? "Allowed by Ruddy" : byRuddy && item.state === "denied" ? "Denied by Ruddy" : own;
+    return (
+      <div className="step">
+        <Icon name={item.state === "denied" ? "close" : item.state === "expired" ? "alert" : item.state === "elsewhere" ? "phone" : "check"} small />
+        <span className="what" title={item.detail}>
+          <span>{outcome}</span> <code>{item.detail}</code>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <section className={withRuddy ? "approval with-ruddy" : "approval"} aria-label={withRuddy ? "Approval, with Ruddy" : "Approval needed"}>
+      <div className="head">
+        <span className={withRuddy ? "dot off" : "dot bad live"} aria-hidden="true" />
+        <span className="grow">{item.title}</span>
+        {withRuddy && <WithRuddy />}
+        {alsoOnPhone && !withRuddy && (
+          <span className="also-phone" title="Your phone was asked too. The first answer counts.">
+            <Icon name="phone" small />
+            Also on your phone
+          </span>
+        )}
+      </div>
+      <pre>
+        <code>{item.detail}</code>
+      </pre>
+      <div className="actions">
+        <button type="button" className={withRuddy ? "pill tap" : "pill primary tap"} onClick={() => onAnswer(item.id, "once")}>
+          Allow once
+        </button>
+        {item.canAlways && (
+          <button type="button" className="pill tap" title={item.alwaysLabel} onClick={() => onAnswer(item.id, "always")}>
+            {item.alwaysLabel ?? `Always allow in ${project.name}`}
+          </button>
+        )}
+        <button type="button" className="link" onClick={() => onAnswer(item.id, "deny")}>
+          Deny
+        </button>
+      </div>
+      {item.canAlways && item.alwaysNote && <p className="note">{withCode(item.alwaysNote)}</p>}
+      {item.note && <p className="note">{withCode(item.note)}</p>}
+    </section>
+  );
+}
+
+/**
+ * An agent asks to use an app on the computer. Yes lets it use the app for the thread, or for
+ * every thread, and Ruddy answers the app's later steps itself (apps.rs).
+ */
+function AppAsk({ item, app, onAnswer, byRuddy, withRuddy }: Omit<ApprovalProps, "project"> & { app: string }) {
+  if (item.state !== "pending") {
+    const outcome = byRuddy && item.state === "allowed" ? "Allowed by Ruddy" : byRuddy && item.state === "denied" ? "Denied by Ruddy" : APP_OUTCOMES[item.state];
+    return (
+      <div className="step app-answer">
+        <Icon name={item.state === "denied" ? "close" : item.state === "expired" ? "alert" : item.state === "elsewhere" ? "phone" : "check"} small />
+        <span className="what" title={`${item.title}\n${item.detail}`}>
+          {outcome}
+        </span>
+        <AppTile name={app} />
+        <span className="app-name">{app}</span>
+      </div>
+    );
+  }
+  return (
+    <section className={withRuddy ? "approval app-ask with-ruddy" : "approval app-ask"} aria-label={item.title}>
+      <div className="head">
+        <AppTile name={app} size={38} />
+        <span className="grow app-words">
+          <strong>{item.title}</strong>
+          <span className="app-step" title={item.tool}>
+            {item.detail}
+          </span>
+        </span>
+        {withRuddy && <WithRuddy />}
+      </div>
+      <div className="actions">
+        <button type="button" className={withRuddy ? "pill tap" : "pill primary tap"} onClick={() => onAnswer(item.id, "once")}>
+          Allow for this thread
+        </button>
+        <button type="button" className="pill tap" title="Every thread, until you remove it in Settings" onClick={() => onAnswer(item.id, "always")}>
+          Always allow {app}
+        </button>
+        <button type="button" className="link" onClick={() => onAnswer(item.id, "deny")}>
+          Deny
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function Notice({ item, bad }: { item: NoticeItem; bad?: boolean }) {
+  return (
+    <div className={bad ? "notice bad" : "notice"}>
+      {bad ? <Icon name="alert" small /> : <span className="dot off" aria-hidden="true" />}
+      <p>{item.text}</p>
+    </div>
+  );
+}
+
+function Reply({ items, sentPaths }: { items: TextItem[]; sentPaths?: string[] }) {
+  const text = items.map((item) => item.text).join("\n\n");
+  return (
+    <div className="reply">
+      <WithMedia text={text} sentPaths={sentPaths}>
+        {items.map((item) => (
+          <Markdown key={item.id} text={item.text} />
+        ))}
+      </WithMedia>
+      <div className="meta">
+        <CopyButton text={text} label="Copy reply" />
+        <Stamp at={items[items.length - 1].at} />
+      </div>
+    </div>
+  );
+}
+
+/** The live line under a running turn. It ticks on its own, so the thread does not redraw each second. */
+function Working({ since, compacting }: { since: number; compacting?: number | null }) {
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  return (
+    // The count is not read out each second; the reply is announced when it lands.
+    <div className="working" aria-live="off">
+      <span className="shine">{compacting ? `Compacting for ${elapsed(now - compacting)}` : `Working for ${elapsed(now - since)}`}</span>
+    </div>
+  );
+}
+
+/** One prompt and everything the agent did about it. */
+export function TurnView(props: Props) {
+  const { turn, project, working, open } = props;
+  const rows = groupWork(turn.work);
+  const closing = groupClosing(turn.closing);
+  const replyIndex = closing.findIndex((row) => row.kind === "text");
+  const sentPaths = turn.work.flatMap((item) => item.kind === "tool" ? (item.sentFiles ?? []) : []);
+  // An agent Ruddy asked along the way is not a step: folded away, the steps leave its card in sight.
+  const asked = turn.work.filter((item): item is AskedItem => item.kind === "asked");
+  // Nor is what it left running in the background: its card stays in sight too.
+  const left = turn.work.filter((item): item is BackgroundItem => item.kind === "background");
+  const folds = rows.length > asked.length + left.length;
+  const shown = turn.live || open;
+  const chromeRunning = turn.live && turn.work.some((item) =>
+    item.kind === "tool" && item.state === "running" && /^mcp__claude-in-chrome__(navigate|browser_batch)$/.test(item.name)
+  );
+  const took = turn.endedAt - turn.startedAt;
+
+  return (
+    <section className={turn.live ? "turn live" : "turn"}>
+      {turn.user && <UserMessage item={turn.user} forks={props.forks} onFork={props.onFork} onOpenFork={props.onOpenFork} />}
+
+      {!turn.live && folds && (
+        <div className="fold">
+          <button type="button" className="toggle" aria-expanded={open} onClick={props.onToggle}>
+            <span>{took >= 1000 ? `Worked for ${elapsed(took)}` : "Worked"}</span>
+            <Icon name={open ? "down" : "right"} small />
+          </button>
+          {/* Folded away, the turn's pictures stay in sight here. Opened, each row shows its own. */}
+          {!open && <Tiles shots={shotsOf(turn.work.filter((item): item is ToolItem => item.kind === "tool"))} />}
+        </div>
+      )}
+
+      {shown && rows.length > 0 && (
+        // Opening a finished turn's steps should not read all of them aloud.
+        <div className="work" aria-live={turn.live ? undefined : "off"}>
+          {rows.map((row, index) => {
+            if (row.kind === "tools") {
+              return <Steps key={row.key} tools={row.tools} live={working && index === rows.length - 1} />;
+            }
+            const item = row.item;
+            if (item.kind === "text") {
+              // What it says between steps: its links work as a reply's do, without a strip of tiles.
+              return (
+                <WithMedia key={row.key} text={item.text} quiet>
+                  <Markdown text={item.text} />
+                </WithMedia>
+              );
+            }
+            if (item.kind === "approval") {
+              return (
+                <Approval
+                  key={row.key}
+                  item={item}
+                  project={project}
+                  onAnswer={props.onAnswer}
+                  byRuddy={props.answeredByRuddy?.includes(item.id)}
+                  withRuddy={props.withRuddy === item.id}
+                  alsoOnPhone={props.alsoOnPhone}
+                />
+              );
+            }
+            if (item.kind === "notice") return <Notice key={row.key} item={item} />;
+            if (item.kind === "asked") return <AskedCard key={row.key} item={item} />;
+            if (item.kind === "background") return <BackgroundCard key={row.key} item={item} onStop={props.onStopBackground} />;
+            return null;
+          })}
+        </div>
+      )}
+
+      {chromeRunning && (
+        <div className="notice" role="status">If Claude asks for site access, choose Allow in Chrome to continue.</div>
+      )}
+
+      {!shown && asked.length > 0 && <AskedCards items={asked} />}
+      {!shown && left.length > 0 && <BackgroundCards items={left} onStop={props.onStopBackground} />}
+
+      {turn.plan && <Approval item={turn.plan} project={project} onAnswer={props.onAnswer} />}
+
+      {closing.map((row, index) =>
+        row.kind === "text" ? (
+          <Reply key={row.key} items={row.items} sentPaths={index === replyIndex ? sentPaths : undefined} />
+        ) : row.kind === "asked" ? (
+          <AskedCards key={row.key} items={row.items} />
+        ) : (
+          <BackgroundCards key={row.key} items={row.items} onStop={props.onStopBackground} />
+        ),
+      )}
+
+      {replyIndex === -1 && sentPaths.length > 0 && <WithMedia sentPaths={sentPaths} />}
+
+      <PageCards work={turn.work} />
+
+      {turn.tail.map((item, index) => (
+        <Notice key={item.id} item={item} bad={props.failed && index === turn.tail.length - 1} />
+      ))}
+
+      {working && <Working since={turn.since} compacting={props.compacting} />}
+    </section>
+  );
+}

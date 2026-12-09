@@ -1,0 +1,710 @@
+/* Model picker, candidate A of the smaller mocks: one chip opens a panel about T3 Code's size, with a
+   rail of agents, one-line model rows, a reasoning column, and speed and access in its foot. In a
+   composer too narrow for that, the panel is one column and the reasoning levels are a menu in the foot. */
+
+/* The panel is placed against the composer box, so it sits just above it whatever the text height. */
+.composer {
+  position: relative;
+}
+
+.mp-wrap {
+  display: flex;
+  min-width: 0;
+}
+
+.agent-logo {
+  flex: none;
+  color: var(--text);
+}
+
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-chip:hover,
+.mp-chip[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.mp-chip.risky {
+  border-color: var(--bad);
+  color: var(--bad-text);
+}
+
+.mp-chip .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Ruddy leads: its name first, then the model it leads with. */
+.mp-chip .lead {
+  color: var(--text);
+}
+
+.mp-chip .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mp-chip .sep {
+  color: var(--text-2);
+}
+
+.glyph {
+  flex: none;
+}
+
+.mp {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 556px;
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* No room for the reasoning column: one column, as wide as candidate B's. */
+.mp.narrow {
+  width: 364px;
+}
+
+/* Under the composer, where one sits too high on the page to have room above it. */
+.mp.below {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.mp > * {
+  flex: none;
+}
+
+.mp button {
+  color: inherit;
+}
+
+/* The thread runs on another agent than the one picked. */
+
+.mp-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 3px 6px 3px 12px;
+  background: var(--warn-bg);
+  border-bottom: 2px solid var(--line-soft);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.mp-notice span {
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-notice button {
+  flex: none;
+  min-height: 28px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* Rail, models and reasoning keep their height, as T3 Code's do; only a short window squeezes them. */
+.mp > .mp-body {
+  flex: 0 1 328px;
+  min-height: 120px;
+  display: flex;
+}
+
+/* Agents: their logos in a rail, starred models first. */
+
+.mp-rail {
+  flex: none;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  overflow-y: auto;
+  background: var(--band3);
+  border-right: 2px solid var(--line-soft);
+}
+
+.mp-agent {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+}
+
+.mp-agent:hover {
+  background: var(--inset);
+}
+
+.mp-agent[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.mp-agent.off > .agent-logo {
+  opacity: 0.55;
+}
+
+/* Not installed, not signed in, or not listing models: a hollow dot on the logo's corner. */
+.mp-unavailable {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 10px;
+  height: 10px;
+  background: var(--band3);
+  border: 2px solid var(--text-2);
+  border-radius: 50%;
+}
+
+/* Models */
+
+.mp-models {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin: 8px 8px 4px;
+  padding: 0 4px 0 10px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+  color: var(--text-2);
+}
+
+.mp-search.on,
+.mp-search:focus-within {
+  border-color: var(--line);
+}
+
+.mp-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.mp-search input::placeholder {
+  color: var(--text-2);
+}
+
+.mp-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.mp-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 6px 8px;
+  overflow-y: auto;
+}
+
+.mp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Only search results have heads: one per agent. */
+.mp-sec-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 2px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mp-sec-head .n {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.mp-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding-right: 4px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+}
+
+.mp-row:hover {
+  background: var(--inset);
+}
+
+.mp-row[data-cursor="true"] {
+  background: var(--inset);
+  border-color: var(--text-2);
+}
+
+.mp-row[data-on="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.mp-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+
+.mp-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The agent's name gives way first. */
+.mp-sub {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-older {
+  flex: none;
+  padding: 0 5px;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mp-fill {
+  flex: 1;
+}
+
+/* A star shows when it is on, and on the row being pointed at, moved to, or in use. */
+.mp-starbtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--line) !important;
+  opacity: 0;
+}
+
+.mp-row:hover .mp-starbtn,
+.mp-row:focus-within .mp-starbtn,
+.mp-row[data-cursor="true"] .mp-starbtn,
+.mp-row[data-on="true"] .mp-starbtn,
+.mp-starbtn[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.mp-starbtn[aria-pressed="true"] {
+  color: var(--text) !important;
+}
+
+.mp-kbd {
+  flex: none;
+  min-width: 22px;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: right;
+}
+
+.mp-fold {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text-2) !important;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.mp-fold:hover {
+  background: var(--inset);
+  color: var(--text-1) !important;
+}
+
+.mp-empty {
+  margin: 8px 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.mp-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 2px;
+  padding: 12px;
+  background: var(--inset);
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+}
+
+.mp-blocked h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.mp-blocked p {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+/* Sign in, or Open Settings: the button's own look is Settings' (settings.css). */
+.mp-blocked .set-btn {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+/* Reasoning: Default and the model's levels, beside the list. */
+
+.mp-levels {
+  flex: none;
+  width: 192px;
+  display: flex;
+  flex-direction: column;
+  background: var(--band3);
+  border-left: 2px solid var(--line-soft);
+}
+
+.mp-levels-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 6px 12px 0;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.mp-levels-head h3 {
+  flex: none;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-levels-head .of,
+.mp-menu-head .of {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-level-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  overflow-y: auto;
+}
+
+.mp-level {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.mp-level:hover {
+  background: var(--inset);
+}
+
+.mp-level[aria-checked="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  font-weight: 700;
+}
+
+.mp-level .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-none {
+  margin: 10px 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Speed and access, and reasoning in a narrow panel */
+
+.mp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 8px;
+  background: var(--band3);
+  border-top: 2px solid var(--line-soft);
+}
+
+.mp-speed {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+
+.mp-speed button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mp-speed button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.mp-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-foot-btn:hover,
+.mp-foot-btn[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.mp-fast[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.mp-access {
+  margin-left: auto;
+}
+
+.mp-access.risky {
+  border-color: var(--bad);
+  color: var(--bad-text) !important;
+}
+
+/* Menus open upwards from the foot, over the list. They are placed against the panel, not the foot,
+   so they can be kept inside it in a short window: 44 px of foot below, a gap above. */
+.mp-menu {
+  position: absolute;
+  z-index: 5;
+  right: 8px;
+  bottom: 50px;
+  width: min(320px, calc(100% - 16px));
+  max-height: calc(100% - 58px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.mp.narrow .mp-menu {
+  width: min(300px, calc(100% - 16px));
+}
+
+.mp.narrow .mp-menu.reasoning {
+  right: auto;
+  left: 8px;
+  width: 210px;
+}
+
+.mp-menu > * {
+  flex: none;
+}
+
+.mp-menu-head {
+  display: flex;
+  gap: 6px;
+  padding: 2px 8px 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mp-mode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.mp-mode:hover {
+  background: var(--inset);
+}
+
+.mp-mode[aria-checked="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.mp-mode .text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.mp-mode .name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mp-mode.risky .name {
+  color: var(--bad-text);
+}
+
+.mp-mode .desc {
+  color: var(--text-2);
+  font-size: 12px;
+}

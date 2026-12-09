@@ -1,0 +1,421 @@
+// Sample data for a thread Ruddy leads, for the browser preview: the duck-dash project, a thread
+// that asked three agents for parts of the work, and what Stop and an approval's answer do to
+// them. demo.ts joins these to its own projects, threads and api.
+
+import { sample } from "./demoPictures";
+import type { Answer, Item, Project, Thread, ThreadSummary } from "./types";
+
+const MIN = 60_000;
+
+type Tool = Extract<Item, { kind: "tool" }>;
+type Approval = Extract<Item, { kind: "approval" }>;
+
+/** A thread as demo.ts's own `thread()` takes it. */
+type Sketch = Partial<Thread> & Pick<Thread, "id" | "projectId" | "title">;
+
+export function duckProject(now: number): Project {
+  return { id: "p-duck", name: "duck-dash", path: "/Users/you/code/duck-dash", addedAt: now };
+}
+
+const LOOP_BRIEF =
+  "Build the game loop in src/loop.ts: a fixed 60 Hz step, keyboard and touch input, and collisions with reeds. Sprite names are in PLAN.md.";
+const ART_BRIEF =
+  "Draw six sprites for a pixel-art endless runner, 64×64 PNG with a clear background: duck-run-1, duck-run-2, duck-jump, reed, coin, cloud. Save them in assets/.";
+const TESTS_BRIEF = "Write tests for the scoring rules in src/score.ts and run them.";
+
+const SPRITES = ["duck-run-1.png", "duck-run-2.png", "duck-jump.png", "reed.png", "coin.png", "cloud.png"].map((file) => sample(file, 2, 64, 64));
+
+/** As the app names a thread: after the first words it was sent. */
+const titled = (brief: string) => brief.slice(0, 48);
+
+/**
+ * The sample threads: "Duck Dash: first playable", led by Ruddy, with `loop` on Claude Code at
+ * work on a step, `art` on Codex done with six pictures, and `tests` on DeepSeek Harness
+ * waiting on an approval; and an older thread whose asked agent's thread has been deleted since.
+ */
+export function duckThreads(now: number, id: () => string): Sketch[] {
+  /** When Ruddy asked the three. */
+  const asked = now - 6 * MIN - 30_000;
+  const artDone = asked + 4 * MIN + 5_000;
+  const began = asked - 2 * MIN;
+  const older = now - 2 * 60 * MIN;
+  return [
+    {
+      id: "t-duck",
+      projectId: "p-duck",
+      title: "Duck Dash: first playable",
+      model: "claude-opus-5-5",
+      team: {},
+      createdAt: began,
+      lastActiveAt: artDone + 12_000,
+      items: [
+        { kind: "user", id: id(), at: began, text: "Make a small endless runner: a duck dodging reeds. Pixel art, plays in the browser." },
+        { kind: "tool", id: id(), at: began + 9_000, name: "Bash", summary: "Ran npm create vite@latest . -- --template vanilla-ts", state: "ok" },
+        { kind: "tool", id: id(), at: began + 48_000, name: "Write", summary: "Wrote PLAN.md", state: "ok" },
+        {
+          kind: "text",
+          id: id(),
+          at: asked - 4_000,
+          text: "The plan is in `PLAN.md`. I’ll keep the setup and the scoring myself and hand off three parts.",
+        },
+        { kind: "asked", id: id(), at: asked, thread: "t-duck-loop", name: "loop", agent: "claude" },
+        { kind: "asked", id: id(), at: asked + 2_000, thread: "t-duck-art", name: "art", agent: "codex" },
+        { kind: "asked", id: id(), at: asked + 4_000, thread: "t-duck-tests", name: "tests", agent: "dsh" },
+        {
+          kind: "user",
+          id: id(),
+          at: artDone + 3_000,
+          by: "team",
+          about: ["t-duck-art"],
+          text: "art (Codex) finished.\n\nSix sprites are in assets/, each 64×64 with a clear background.",
+        },
+        { kind: "text", id: id(), at: artDone + 12_000, text: "The sprites are in. I’ll wire them into the loop when it lands." },
+      ],
+    },
+    {
+      id: "t-duck-loop",
+      projectId: "p-duck",
+      title: titled(LOOP_BRIEF),
+      model: "claude-sonnet-5-5",
+      status: "working",
+      asked: { by: "t-duck", name: "loop", brief: LOOP_BRIEF },
+      createdAt: asked,
+      lastActiveAt: now - 20_000,
+      items: [
+        { kind: "user", id: id(), at: asked, by: "ruddy", text: LOOP_BRIEF },
+        { kind: "tool", id: id(), at: asked + 5_000, name: "Read", summary: "Read PLAN.md", state: "ok" },
+        { kind: "tool", id: id(), at: asked + 2 * MIN, name: "Write", summary: "Wrote src/loop.ts", state: "ok" },
+        { kind: "tool", id: id(), at: asked + 3 * MIN, name: "Bash", summary: "Ran npm run build", state: "ok" },
+        { kind: "tool", id: id(), at: now - 20_000, name: "Edit", summary: "Edited src/input.ts", state: "running" },
+      ],
+    },
+    {
+      id: "t-duck-art",
+      projectId: "p-duck",
+      title: titled(ART_BRIEF),
+      agent: "codex",
+      model: "gpt-6.2-sol",
+      asked: { by: "t-duck", name: "art", brief: ART_BRIEF },
+      createdAt: asked + 2_000,
+      lastActiveAt: artDone + 2_000,
+      items: [
+        { kind: "user", id: id(), at: asked + 2_000, by: "ruddy", text: ART_BRIEF },
+        { kind: "tool", id: id(), at: asked + 8_000, name: "Read", summary: "Read PLAN.md", state: "ok" },
+        { kind: "tool", id: id(), at: asked + 3 * MIN, name: "image_generation", summary: "Made 6 pictures", state: "ok", pictures: SPRITES },
+        { kind: "tool", id: id(), at: asked + 4 * MIN - 10_000, name: "Bash", summary: "Ran sips -Z 64 assets/*.png", state: "ok" },
+        { kind: "text", id: id(), at: artDone + 2_000, text: "Six sprites are in assets/, each 64×64 with a clear background." },
+      ],
+    },
+    {
+      id: "t-duck-tests",
+      projectId: "p-duck",
+      title: titled(TESTS_BRIEF),
+      agent: "dsh",
+      model: "deepseek-account/deepseek-flash",
+      status: "waiting",
+      asked: { by: "t-duck", name: "tests", brief: TESTS_BRIEF },
+      createdAt: asked + 4_000,
+      lastActiveAt: now - MIN - 40_000,
+      items: [
+        { kind: "user", id: id(), at: asked + 4_000, by: "ruddy", text: TESTS_BRIEF },
+        { kind: "tool", id: id(), at: asked + 12_000, name: "Read", summary: "Read src/score.ts", state: "ok" },
+        { kind: "tool", id: id(), at: now - 2 * MIN, name: "Write", summary: "Wrote src/score.test.ts", state: "ok" },
+        {
+          kind: "approval",
+          id: id(),
+          at: now - MIN - 40_000,
+          tool: "Bash",
+          title: "DeepSeek Harness wants to run a command",
+          detail: "npm test",
+          canAlways: true,
+          plan: false,
+          state: "pending",
+        },
+      ],
+    },
+    // Ruddy answers what its agents ask here: one request is with it, one it left to you, and
+    // two it has answered.
+    ...awayThreads(now, id),
+    // The team was changed for one turn here, and the thread of the agent that was asked has been deleted since.
+    {
+      id: "t-duck-title",
+      projectId: "p-duck",
+      title: "Title screen ideas",
+      model: "claude-opus-5-5",
+      team: {},
+      createdAt: older - 5 * MIN,
+      lastActiveAt: older,
+      items: [
+        {
+          kind: "user",
+          id: id(),
+          at: older - 5 * MIN,
+          text: "Three takes on the title screen, flat colours.",
+          teamNote: ["dsh:+ makes pictures", "dsh:V4.1 Pro · High", "codex:− makes pictures"],
+        },
+        { kind: "text", id: id(), at: older - 5 * MIN + 6_000, text: "Asking DeepSeek Harness for three, at the game’s size." },
+        { kind: "asked", id: id(), at: older - 5 * MIN + 8_000, thread: "t-duck-titles", name: "titles", agent: "dsh" },
+        {
+          kind: "user",
+          id: id(),
+          at: older - MIN,
+          by: "team",
+          about: ["t-duck-titles"],
+          text: "titles (DeepSeek Harness) finished.\n\nThree title screens are in ideas/: title-a.png, title-b.png and title-c.png, each 320×180.",
+        },
+        { kind: "text", id: id(), at: older, text: "Three takes are in `ideas/`. `title-b.png` reads best small." },
+      ],
+    },
+  ];
+}
+
+const CHECKS_BRIEF = "Write tests for collisions and scoring, in src/collide.test.ts and src/score.test.ts, and run them.";
+const FRAME_BRIEF = "Draw duck-hit.png, the duck as a reed hits it: 64×64 with a clear background, like the others in assets/.";
+const SCORES_BRIEF = "Keep the best score between runs, in src/score.ts. Run the tests there when you are done.";
+const SOUND_BRIEF = "Make a short quack for a jump and a thud for a hit, as WAV files in assets/sound/.";
+const DENIED_WHY = "Not needed for one sprite. Save the PNG as it is.";
+
+/** "Duck Dash: tests and a hit frame": the thread in which Ruddy answers for its agents. */
+function awayThreads(now: number, id: () => string): Sketch[] {
+  const began = now - 9 * MIN;
+  const asked = began + 20_000;
+  const request = (title: string, detail: string, state: Approval["state"], at: number): Approval => ({
+    kind: "approval",
+    id: id(),
+    at,
+    tool: "Bash",
+    title,
+    detail,
+    canAlways: true,
+    plan: false,
+    state,
+  });
+  const checks = request("DeepSeek Harness wants to run a command", "npm install -D vitest", "pending", now - 25_000);
+  const frame = request("Codex wants to run a command", "brew install pngquant", "denied", now - 3 * MIN);
+  const scores = request("Claude Code wants to run a command", "npm test", "allowed", now - 2 * MIN);
+  const sound = request("Pi wants to run a command", "brew install sox", "pending", now - 4 * MIN);
+  return [
+    {
+      id: "t-away",
+      projectId: "p-duck",
+      title: "Duck Dash: tests and a hit frame",
+      model: "claude-opus-5-5",
+      status: "working",
+      team: {
+        own: {
+          answers: true,
+          members: {
+            claude: { on: true, tags: ["writes code", "reviews code"] },
+            codex: { on: true, tags: ["writes code", "makes pictures"] },
+            dsh: { on: true, tags: ["writes code", "writes tests"] },
+            pi: { on: true, tags: ["makes sound"] },
+          },
+        },
+      },
+      createdAt: began,
+      lastActiveAt: now - 20_000,
+      items: [
+        {
+          kind: "user",
+          id: id(),
+          at: began,
+          text: "Add tests for collisions and scoring, a hit frame for the duck, and two sounds. I’m out for an hour.",
+          teamNote: ["ruddy:@thread", "ruddy:answers"],
+        },
+        { kind: "text", id: id(), at: asked - 4_000, text: "Four parts, one for each agent." },
+        { kind: "asked", id: id(), at: asked, thread: "t-away-checks", name: "checks", agent: "dsh" },
+        { kind: "asked", id: id(), at: asked + 2_000, thread: "t-away-frame", name: "frame", agent: "codex" },
+        { kind: "asked", id: id(), at: asked + 4_000, thread: "t-away-scores", name: "scores", agent: "claude" },
+        { kind: "asked", id: id(), at: asked + 6_000, thread: "t-away-sound", name: "sound", agent: "pi" },
+        { kind: "tool", id: id(), at: asked + 8_000, name: "Bash", summary: "Ran ruddy wait --timeout 60", state: "ok" },
+        { kind: "tool", id: id(), at: now - 3 * MIN, name: "Bash", summary: "Denied frame: brew install pngquant", state: "ok" },
+        { kind: "tool", id: id(), at: now - 2 * MIN, name: "Bash", summary: "Allowed scores: npm test", state: "ok" },
+        { kind: "text", id: id(), at: now - 2 * MIN + 5_000, text: "The frame needs no new tool, and the tests may run. I left the sound tool to you." },
+        {
+          kind: "user",
+          id: id(),
+          at: now - 22_000,
+          by: "team",
+          about: ["t-away-checks"],
+          text: "[Request from checks, on DeepSeek Harness: DeepSeek Harness wants to run a command]\nnpm install -D vitest\nAnswer with the command: `allow checks`, or `deny checks '<why>'`. Left alone, it waits for the user.",
+        },
+        { kind: "tool", id: id(), at: now - 20_000, name: "Bash", summary: "Ran ruddy read checks", state: "running" },
+      ],
+    },
+    {
+      id: "t-away-checks",
+      projectId: "p-duck",
+      title: titled(CHECKS_BRIEF),
+      agent: "dsh",
+      model: "deepseek-account/deepseek-flash",
+      status: "waiting",
+      asked: { by: "t-away", name: "checks", brief: CHECKS_BRIEF, told: checks.id },
+      createdAt: asked,
+      lastActiveAt: now - 25_000,
+      items: [
+        { kind: "user", id: id(), at: asked, by: "ruddy", text: CHECKS_BRIEF },
+        { kind: "tool", id: id(), at: asked + 9_000, name: "Read", summary: "Read src/collide.ts", state: "ok" },
+        { kind: "tool", id: id(), at: now - MIN, name: "Write", summary: "Wrote src/collide.test.ts", state: "ok" },
+        checks,
+      ],
+    },
+    {
+      id: "t-away-frame",
+      projectId: "p-duck",
+      title: titled(FRAME_BRIEF),
+      agent: "codex",
+      model: "gpt-6.2-sol",
+      status: "working",
+      asked: {
+        by: "t-away",
+        name: "frame",
+        brief: FRAME_BRIEF,
+        ruddy: [frame.id],
+        // As in the app: kept once the message that says why has been sent.
+        last: { id: frame.id, what: frame.detail, allowed: false, by: "ruddy", why: DENIED_WHY, at: now - 3 * MIN + 2_000 },
+      },
+      createdAt: asked + 2_000,
+      lastActiveAt: now - 30_000,
+      items: [
+        { kind: "user", id: id(), at: asked + 2_000, by: "ruddy", text: FRAME_BRIEF },
+        { kind: "tool", id: id(), at: asked + 10_000, name: "Read", summary: "Read assets/duck-run-1.png", state: "ok" },
+        frame,
+        { kind: "user", id: id(), at: now - 3 * MIN + 1_000, by: "ruddy", text: `That was denied: ${DENIED_WHY}` },
+        { kind: "tool", id: id(), at: now - 30_000, name: "image_generation", summary: "Made 1 picture", state: "running" },
+      ],
+    },
+    {
+      id: "t-away-scores",
+      projectId: "p-duck",
+      title: titled(SCORES_BRIEF),
+      model: "claude-sonnet-5-5",
+      status: "working",
+      asked: {
+        by: "t-away",
+        name: "scores",
+        brief: SCORES_BRIEF,
+        ruddy: [scores.id],
+        last: { id: scores.id, what: scores.detail, allowed: true, by: "ruddy", at: now - 2 * MIN },
+      },
+      createdAt: asked + 4_000,
+      lastActiveAt: now - 15_000,
+      items: [
+        { kind: "user", id: id(), at: asked + 4_000, by: "ruddy", text: SCORES_BRIEF },
+        { kind: "tool", id: id(), at: asked + 11_000, name: "Edit", summary: "Edited src/score.ts", state: "ok" },
+        scores,
+        { kind: "tool", id: id(), at: now - 15_000, name: "Bash", summary: "Ran npm test", state: "running" },
+      ],
+    },
+    {
+      id: "t-away-sound",
+      projectId: "p-duck",
+      title: titled(SOUND_BRIEF),
+      agent: "pi",
+      model: "deepseek/deepseek-v4.1-flash",
+      status: "waiting",
+      asked: { by: "t-away", name: "sound", brief: SOUND_BRIEF, told: sound.id, left: sound.id },
+      createdAt: asked + 6_000,
+      lastActiveAt: now - 4 * MIN,
+      items: [{ kind: "user", id: id(), at: asked + 6_000, by: "ruddy", text: SOUND_BRIEF }, sound],
+    },
+  ];
+}
+
+/** Where a request stands when the thread that asked may answer it, as the app works it out (team.rs). */
+function standing(t: Thread, pending: Approval, all: Thread[]): "ruddy" | "left" | undefined {
+  const lead = all.find((thread) => thread.id === t.asked?.by);
+  if (!lead?.team?.own || lead.team.own.answers === false) return undefined;
+  if (t.asked?.left === pending.id) return "left";
+  const told = t.asked?.told === pending.id;
+  if (lead.status === "working" || lead.status === "waiting" || (!told && lead.status === "idle")) return "ruddy";
+  return told ? "left" : undefined;
+}
+
+/**
+ * What a summary says of a thread for the team, worked out as the app does: who leads it or
+ * asked for it, the model it ran on, and where its turn stands (the step it is on, the approval
+ * it waits on, since when, how long its last turn took, the pictures of that turn).
+ */
+export function teamFields(t: Thread, all: Thread[] = []): Partial<ThreadSummary> {
+  const asks = t.items.flatMap((item, index) => (item.kind === "user" && !item.followUp ? [index] : []));
+  const from = asks.length > 0 ? asks[asks.length - 1] : 0;
+  const turn = t.items.slice(from);
+  const began = turn[0]?.at ?? t.createdAt;
+  const ended = turn[turn.length - 1]?.at ?? began;
+  const busy = t.status === "working" || t.status === "waiting";
+  const steps = turn.filter((item): item is Tool => item.kind === "tool");
+  const pending = turn.find((item): item is Approval => item.kind === "approval" && item.state === "pending" && !item.plan);
+  const wants = t.status === "waiting" && pending ? { id: pending.id, title: pending.title, detail: pending.detail, canAlways: pending.canAlways } : null;
+  const where = wants && pending ? standing(t, pending, all) : undefined;
+  return {
+    ruddy: Boolean(t.team),
+    asked: t.asked ? { by: t.asked.by, name: t.asked.name, brief: t.asked.brief, last: t.asked.last ?? null } : null,
+    model: t.model,
+    now: t.status === "working" ? (steps[steps.length - 1]?.summary ?? null) : null,
+    wants: wants && where ? { ...wants, with: where } : wants,
+    since: busy ? began : null,
+    took: !busy && turn.length > 1 ? Math.max(0, ended - began) : null,
+    shots: steps.flatMap((step) => step.pictures ?? []).slice(-6),
+  };
+}
+
+interface Deps {
+  id(): string;
+  threads: Thread[];
+  /** Tells the window a thread changed. */
+  changed(thread: Thread): void;
+}
+
+/** What the sample api does besides its usual to a thread Ruddy asked for. */
+export function teamSample({ id, threads, changed }: Deps) {
+  /** As in the app: when an asked agent's turn ends, a report goes into the thread that asked. */
+  function report(target: Thread, ending: string, said: string) {
+    const lead = threads.find((thread) => thread.id === target.asked?.by);
+    if (!lead || !target.asked) return;
+    const at = Date.now();
+    const text = `${target.asked.name} ${ending}.${said ? `\n\n${said}` : ""}`;
+    lead.items.push({ kind: "user", id: id(), at, by: "team", about: [target.id], text, after: `${lead.id}-${at}` });
+    lead.lastActiveAt = at;
+    changed(lead);
+  }
+
+  return {
+    /**
+     * An approval was answered in a thread Ruddy asked for: its agent carries on, ends its turn
+     * and reports. False for any other thread, which the sample api handles as it always has.
+     */
+    answered(target: Thread, answer: Answer, request?: { id: string; detail: string }): boolean {
+      if (!target.asked) return false;
+      if (request) target.asked.last = { id: request.id, what: request.detail.split("\n")[0], allowed: answer !== "deny", by: "you", at: Date.now() };
+      const working = () => target.status === "working";
+      target.status = "working";
+      target.lastActiveAt = Date.now();
+      const end = (said: string) => {
+        target.items.push({ kind: "text", id: id(), at: Date.now(), text: said });
+        target.status = "idle";
+        target.lastActiveAt = Date.now();
+        changed(target);
+        report(target, "finished", said);
+      };
+      if (answer === "deny") {
+        changed(target);
+        setTimeout(() => working() && end("The tests are written in src/score.test.ts. I did not run them."), 900);
+        return true;
+      }
+      const step: Tool = { kind: "tool", id: id(), at: Date.now(), name: "Bash", summary: "Ran npm test", state: "running" };
+      target.items.push(step);
+      changed(target);
+      setTimeout(() => {
+        // Stopped meanwhile, the step is left unfinished and nothing more is said.
+        step.state = working() ? "ok" : "error";
+        if (working()) end("The scoring tests pass: 12 of 12.");
+        else changed(target);
+      }, 2600);
+      return true;
+    },
+    /** A thread Ruddy asked for was stopped: that is how its turn ended, and the thread that asked is told. */
+    stopped(target: Thread) {
+      if (target.asked) report(target, "was stopped", "");
+    },
+  };
+}

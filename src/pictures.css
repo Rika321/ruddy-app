@@ -1,0 +1,215 @@
+/* Pictures a step returned: a screenshot a tool took, or an image file the agent read. */
+
+/* The lane tells its rows how much room they have. */
+.items {
+  container: thread / inline-size;
+}
+
+/* Small tiles at the right of a step's row: the newest three, and a count that opens the earlier ones. */
+
+.tiles {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.step > .tiles {
+  margin-left: auto;
+}
+
+.tile {
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 28px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 7px;
+}
+
+.tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+button.tile:hover {
+  border-color: var(--line);
+}
+
+/* A picture that has just come in keeps a darker outline for a moment. */
+.turn.live .tile {
+  animation: fresh 1.6s ease-out;
+}
+
+@keyframes fresh {
+  from {
+    border-color: var(--line);
+  }
+}
+
+/* A picture that is no longer kept. */
+.tile.gone {
+  position: relative;
+  border-style: dashed;
+}
+
+.tile.gone::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 14%;
+  left: 14%;
+  height: 2px;
+  background: var(--line-soft);
+  border-radius: 2px;
+  transform: rotate(-32deg);
+}
+
+.tiles .earlier {
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tiles .earlier:hover {
+  color: var(--text);
+}
+
+.tiles .earlier.tight {
+  display: none;
+}
+
+/* A row with pictures is as tall as its tiles. */
+.step.seen {
+  min-height: 32px;
+}
+
+/* In a narrow conversation a row keeps its newest picture and counts the rest. */
+@container thread (max-width: 460px) {
+  .tiles .tile:not(:last-child),
+  .tiles .earlier.wide {
+    display: none;
+  }
+
+  .tiles .earlier.tight {
+    display: inline;
+  }
+}
+
+/* A picture opened: over the whole window, with the step it came from and arrows to the others. */
+
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 48px;
+  animation: arrive 0.15s ease-out;
+}
+
+.viewer-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: rgba(28, 22, 13, 0.6);
+  border: 0;
+  cursor: default;
+}
+
+.viewer-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  min-width: min(100%, 26rem);
+  max-width: min(100%, 68rem);
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  outline: none;
+}
+
+.viewer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.viewer-head > .step {
+  flex: 1 1 auto;
+}
+
+.viewer-count {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-well {
+  display: grid;
+  place-items: center;
+  min-height: 8rem;
+  padding: 14px;
+  background: var(--inset);
+}
+
+/* Never taller than the window leaves room for, and never bigger than the picture is. */
+.viewer-well img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: calc(100vh - 244px);
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.viewer-gone {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.viewer-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.viewer-foot .round {
+  width: 36px;
+  height: 36px;
+}
+
+.viewer-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-foot .mini {
+  margin-left: auto;
+}

@@ -1,0 +1,1461 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import { api } from "../lib/api";
+import { NEW_FILES_AT_ONCE, buildRows, foldNewFile, isPicture, lineKey, normalize, signature, toSplit } from "../lib/diff";
+import type { ChangedFile, GapRow, LineRow, Row, Token } from "../lib/diff";
+import { NARROW, REVIEW } from "../lib/panels";
+import type { FileStatus, InstalledPackage, PackageFolder, Review } from "../lib/types";
+import { Icon } from "./Icon";
+import { ResizeHandle } from "./ResizeHandle";
+import type { Showing } from "./ResizeHandle";
+import "../review.css";
+
+interface Props {
+  review: Review | null;
+  projectId?: string;
+  /** The project folder, for Show in Finder. */
+  projectPath?: string;
+  /** Where comments go: the open thread's title, or null when Ruddy will pick the thread. */
+  target?: string | null;
+  /** The review covers the whole card, with the files listed beside the diffs (mock D). */
+  wide?: boolean;
+  onWide?(wide: boolean): void;
+  /** Lets a drag of the panel's edge take it away, and close it. */
+  showing?: Showing;
+  /** Shown in place of the panel's title: the tabs it shares the right pane with. */
+  lead?: ReactNode;
+  /** Narrow windows show the panel over the conversation, with a close button. */
+  onClose(): void;
+  /** Lists more of the project's own new files, past the ones left out. */
+  onMore?(): void;
+  /** Sends the comments as one message. Resolves to whether it went. */
+  onSendComments?(text: string): Promise<boolean>;
+}
+
+/** A note on one line, sent to the agent with the others. */
+interface Comment {
+  id: number;
+  path: string;
+  /** Which line: `n12` for line 12 now, `o12` for line 12 of the old version (a removed line). */
+  key: string;
+  line: number;
+  removed: boolean;
+  /** The line itself, so the agent can find it even if the numbers move. */
+  quote: string;
+  text: string;
+}
+
+type Draft = Omit<Comment, "id">;
+
+const TAGS: Record<FileStatus, string> = { added: "New", modified: "Edited", deleted: "Deleted", renamed: "Renamed" };
+const STATUS_WORDS: Record<FileStatus, string> = {
+  added: "New file",
+  modified: "Edited file",
+  deleted: "Deleted file",
+  renamed: "Renamed file",
+};
+const WRAP = "ruddy:review-wrap";
+const LAYOUT = "ruddy:review-layout";
+/** Below this width the panel shows one column; side by side opens the wide review instead. */
+const ROOM_FOR_SPLIT = 680;
+/** Files with more changed lines than this start folded. */
+const FOLD_OVER = 400;
+/** How many unchanged lines one click opens. */
+const OPEN_AT_ONCE = 200;
+
+/** An opened package: its files once read, or why they could not be. */
+interface PackageLoad {
+  /** How many files it had when it was read, so a change reads it again. */
+  count: number;
+  files?: ChangedFile[];
+  more?: number;
+  error?: string;
+}
+
+function pkgKey(folder: string, name: string): string {
+  return `${folder}\u0000${name}`;
+}
+
+/** 12480 → "12,480". */
+function count(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+function counted(n: number, word: string): string {
+  return `${count(n)} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** Where a package's file sits in its folder of packages, past Python's site-packages: "cairosvg/", "bin/". */
+function packageDir(path: string, folder: string): string {
+  const inner = path.startsWith(folder) ? path.slice(folder.length) : path;
+  const dir = folderOf(inner.replace(/^(lib\/python[^/]*|Lib)\/(site|dist)-packages\//, ""));
+  return dir ? `${dir}/` : "";
+}
+
+/** "153 new files · 8 packages", or "5,000+ new files" when Ruddy stopped counting. */
+function groupSummary(folder: PackageFolder): string {
+  if (folder.capped) return `${count(folder.files)}+ new files`;
+  return `${counted(folder.files, "new file")} · ${counted(folder.packages.length, "package")}`;
+}
+
+/** The count bar's words for the folders of packages: "153 more in .venv". */
+function packageWords(folders: PackageFolder[], more: boolean): string {
+  const files = folders.reduce((sum, f) => sum + f.files, 0);
+  const total = `${count(files)}${folders.some((f) => f.capped) ? "+" : ""}`;
+  const where = folders.length === 1 ? folders[0].path.replace(/\/$/, "") : "installed packages";
+  return more ? `${total} more in ${where}` : `${total} new files in ${where}`;
+}
+
+function stored(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Remembering is a nicety; the switch still works for this run.
+  }
+}
+
+function message(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  return "Something went wrong.";
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function nameOf(path: string): string {
+  return path.split("/").pop() ?? path;
+}
+
+function folderOf(path: string): string {
+  const at = path.lastIndexOf("/");
+  return at > 0 ? path.slice(0, at) : "";
+}
+
+/** Folders in order, the project's own files last; files by name within. */
+function byFolder(a: ChangedFile, b: ChangedFile): number {
+  const fa = folderOf(a.path);
+  const fb = folderOf(b.path);
+  if (fa !== fb) {
+    if (!fa) return 1;
+    if (!fb) return -1;
+    return fa.localeCompare(fb);
+  }
+  return nameOf(a.path).localeCompare(nameOf(b.path));
+}
+
+/** The message the comments become: where each one is, the line it is on, and what to do. */
+function commentsMessage(comments: Comment[]): string {
+  const parts = comments.map((c) => {
+    const where = c.removed ? `${c.path}, line ${c.line} before the change` : `${c.path}, line ${c.line}`;
+    const quote = c.quote.trim() ? `> ${c.quote.trim()}\n` : "";
+    return `${where}\n${quote}${c.text.trim()}`;
+  });
+  return `Comments on the changes in Review:\n\n${parts.join("\n\n")}`;
+}
+
+function Counts({ added, removed }: { added: number; removed: number }) {
+  return (
+    <span className="rv-counts">
+      {added > 0 && <span className="plus">+{added}</span>}
+      {added > 0 && removed > 0 && " "}
+      {removed > 0 && <span className="minus">−{removed}</span>}
+    </span>
+  );
+}
+
+/** A small status mark for lists: a square with a plus, a dot, a minus or an arrow. */
+function StatusMark({ status }: { status: FileStatus }) {
+  return (
+    <svg className={`rv-status ${status}`} viewBox="0 0 24 24" role="img" aria-label={STATUS_WORDS[status]}>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
+      {status === "added" && <path d="M12 8v8M8 12h8" />}
+      {status === "deleted" && <path d="M8 12h8" />}
+      {status === "renamed" && <path d="M8 12h8m-3-3 3 3-3 3" />}
+      {status === "modified" && <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />}
+    </svg>
+  );
+}
+
+function Code({ tokens, className }: { tokens: Token[]; className: string }) {
+  return (
+    <span className={className}>
+      {tokens.map((token, index) => (
+        <span key={index} className={token.className || undefined}>
+          {token.text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** True once the element has come near the screen. Pictures load only then. */
+function useSeen(ref: RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (seen || !el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setSeen(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+      },
+      { rootMargin: "300px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, seen]);
+  return seen;
+}
+
+/** Pictures already asked for, so redraws while an agent works do not fetch them again. */
+const pictureCache = new Map<string, Promise<string>>();
+
+function Picture(props: {
+  projectId: string;
+  path: string;
+  before: boolean;
+  /** Changes when the file changes, so a stale picture is fetched again. */
+  version: string;
+  label: string | null;
+  gone?: boolean;
+}) {
+  const { projectId, path, before, version, label, gone } = props;
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
+  const [shown, setShown] = useState<{ url?: string; error?: string }>({});
+  useEffect(() => {
+    if (!seen) return;
+    let live = true;
+    const key = `${projectId}|${path}|${before}|${version}`;
+    let pending = pictureCache.get(key);
+    if (!pending) {
+      pending = api.reviewImage(projectId, path, before);
+      pictureCache.set(key, pending);
+      pending.catch(() => pictureCache.delete(key));
+    }
+    pending.then(
+      (url) => live && setShown({ url }),
+      (err) => live && setShown({ error: message(err) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [seen, projectId, path, before, version]);
+
+  return (
+    <div className={gone ? "rv-pic gone" : "rv-pic"} ref={box}>
+      {label && <span className="rv-pic-label">{label}</span>}
+      <div className="rv-frame">
+        {shown.url ? (
+          <img src={shown.url} alt={label ? `${nameOf(path)}, ${label.toLowerCase()}` : nameOf(path)} />
+        ) : (
+          <span>{shown.error ?? "Loading the picture…"}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Before and after, or the one side a new or deleted picture has. */
+function Pictures({ file, projectId }: { file: ChangedFile; projectId: string }) {
+  const version = signature(file);
+  if (file.status === "added") {
+    return (
+      <div className="rv-pics">
+        <Picture projectId={projectId} path={file.path} before={false} version={version} label={null} />
+      </div>
+    );
+  }
+  if (file.status === "deleted") {
+    return (
+      <div className="rv-pics">
+        <Picture projectId={projectId} path={file.path} before version={version} label="Before" gone />
+      </div>
+    );
+  }
+  return (
+    <div className="rv-pics">
+      <Picture projectId={projectId} path={file.oldPath ?? file.path} before version={version} label="Before" />
+      <Picture projectId={projectId} path={file.path} before={false} version={version} label="After" />
+    </div>
+  );
+}
+
+interface FileActions {
+  toggle(path: string): void;
+  openGap(file: ChangedFile, gap: GapRow): void;
+  showAll(path: string): void;
+  setMode(path: string, mode: "picture" | "source"): void;
+  menu(path: string | null): void;
+  reveal(file: ChangedFile): void;
+  copy(path: string): void;
+  ask(path: string): void;
+  startComment(file: ChangedFile, row: LineRow): void;
+  editDraft(text: string): void;
+  saveDraft(): void;
+  cancelDraft(): void;
+  removeComment(id: number): void;
+}
+
+interface FileProps {
+  file: ChangedFile;
+  projectId: string;
+  open: boolean;
+  split: boolean;
+  showAll: boolean;
+  revealed: ReadonlyMap<number, string> | undefined;
+  loadingGap: number | null;
+  gapError: string | undefined;
+  mode: "picture" | "source";
+  menuOpen: boolean;
+  copied: boolean;
+  comments: Comment[] | undefined;
+  draft: Draft | null;
+  actions: FileActions;
+}
+
+const EMPTY: ReadonlyMap<number, string> = new Map();
+
+/** One changed file: a header that stays at the top while you read it, then its changes. */
+const FileCard = memo(function FileCard(props: FileProps) {
+  const { file, open, split, actions, comments, draft } = props;
+  const name = nameOf(file.path);
+  const folder = folderOf(file.path);
+  const svg = /\.svg$/i.test(file.path) && !file.binary;
+  const picture = (file.binary && isPicture(file.path)) || (svg && props.mode === "picture");
+  const hasLines = !file.binary && file.lines.length > 0;
+
+  const rows = useMemo(() => {
+    if (!open || !hasLines || picture) return [] as Row[];
+    return foldNewFile(buildRows(file, props.revealed ?? EMPTY), file, props.showAll);
+  }, [open, hasLines, picture, file, props.revealed, props.showAll]);
+
+  // Comments sit under their line, keyed by its number now (or before, for a removed line).
+  const byLine = useMemo(() => {
+    const map = new Map<string, Comment[]>();
+    for (const comment of comments ?? []) map.set(comment.key, [...(map.get(comment.key) ?? []), comment]);
+    return map;
+  }, [comments]);
+
+  function notes(row: LineRow | null) {
+    if (!row) return null;
+    const key = lineKey(row);
+    const here = byLine.get(key);
+    const writing = draft && draft.key === key ? draft : null;
+    if (!here && !writing) return null;
+    return (
+      <>
+        {here?.map((comment) => (
+          <div key={comment.id} className="rv-comment" role="note" aria-label={`Your comment on line ${comment.line}`}>
+            <span className="rv-you" aria-hidden="true">
+              You
+            </span>
+            <div className="rv-comment-body">
+              <span className="rv-comment-meta">Line {comment.line} · goes to the agent when you send</span>
+              <p>{comment.text}</p>
+            </div>
+            <button
+              type="button"
+              className="mini"
+              aria-label="Delete this comment"
+              title="Delete"
+              onClick={() => actions.removeComment(comment.id)}
+            >
+              <Icon name="remove" small />
+            </button>
+          </div>
+        ))}
+        {writing && (
+          <div className="rv-comment draft">
+            <span className="rv-you" aria-hidden="true">
+              You
+            </span>
+            <div className="rv-comment-body">
+              <label className="rv-comment-meta">
+                Comment on line {writing.line}
+                <textarea
+                  autoFocus
+                  value={writing.text}
+                  placeholder="Ask the agent to change something here"
+                  onChange={(event) => actions.editDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      actions.cancelDraft();
+                    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                      event.preventDefault();
+                      actions.saveDraft();
+                    }
+                  }}
+                  style={{ marginTop: 6 }}
+                />
+              </label>
+              <div className="rv-comment-actions">
+                <button type="button" className="pill" onClick={actions.cancelDraft}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="pill primary"
+                  disabled={!writing.text.trim()}
+                  title="Add comment  ⌘↩"
+                  onClick={actions.saveDraft}
+                >
+                  Add comment
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  function addButton(row: LineRow) {
+    const line = row.new ?? row.old ?? 0;
+    return (
+      <button
+        type="button"
+        className="rv-add"
+        aria-label={`Comment on line ${line}`}
+        title={`Comment on line ${line}`}
+        onClick={() => actions.startComment(file, row)}
+      >
+        +
+      </button>
+    );
+  }
+
+  function gapButton(gap: GapRow, key: string) {
+    const count = gap.to - gap.from + 1;
+    const loading = props.loadingGap === gap.from;
+    let label = "Unchanged lines";
+    if (gap.known) {
+      if (loading) label = "Opening…";
+      else if (count > OPEN_AT_ONCE) label = `${count} unmodified lines · show ${OPEN_AT_ONCE}`;
+      else label = plural(count, "unmodified line");
+    }
+    return (
+      <button
+        key={key}
+        type="button"
+        className="rv-fold"
+        disabled={!gap.known || loading}
+        onClick={() => actions.openGap(file, gap)}
+        title={gap.known ? "Show these lines" : undefined}
+      >
+        <Icon name="unfold" small />
+        {label}
+      </button>
+    );
+  }
+
+  function moreButton(count: number, key: string) {
+    return (
+      <button key={key} type="button" className="rv-fold" onClick={() => actions.showAll(file.path)}>
+        <Icon name="unfold" small />
+        Show {plural(count, "more line")}
+      </button>
+    );
+  }
+
+  let body = null;
+  if (open) {
+    const parts = [];
+    if (svg) {
+      parts.push(
+        <div key="bar" className="rv-picbar">
+          <span className="rv-seg" role="group" aria-label="Show">
+            <button
+              type="button"
+              aria-pressed={props.mode === "picture"}
+              onClick={() => actions.setMode(file.path, "picture")}
+            >
+              Picture
+            </button>
+            <button
+              type="button"
+              aria-pressed={props.mode === "source"}
+              onClick={() => actions.setMode(file.path, "source")}
+            >
+              Source
+            </button>
+          </span>
+        </div>,
+      );
+    }
+    if (picture) {
+      parts.push(<Pictures key="pics" file={file} projectId={props.projectId} />);
+    } else if (file.binary) {
+      parts.push(
+        <p key="binary" className="rv-caption">
+          A binary file. There are no lines to show.
+        </p>,
+      );
+    } else if (file.note) {
+      parts.push(
+        <p key="note" className="rv-caption">
+          {file.note}
+        </p>,
+      );
+    } else if (rows.length === 0) {
+      parts.push(
+        <p key="empty" className="rv-caption">
+          {file.status === "renamed"
+            ? `Moved from ${file.oldPath ?? "elsewhere"}, with nothing changed inside.`
+            : "No changes to show."}
+        </p>,
+      );
+    } else if (split) {
+      parts.push(
+        <div key="rows" className="rv-rows">
+          {toSplit(rows).map((row, index) => {
+            if (row.type === "gap") return gapButton(row, `g${index}`);
+            if (row.type === "more") return moreButton(row.count, `m${index}`);
+            const { left, right } = row;
+            const anchor = right ?? left;
+            return (
+              <div key={`p${index}`}>
+                <div className="rv-pair">
+                  <span className={`rv-num rv-cell ${left ? left.kind : "empty"}`}>
+                    {anchor && addButton(anchor)}
+                    {left?.old}
+                  </span>
+                  {left ? (
+                    <Code tokens={left.tokens} className={`rv-code rv-cell ${left.kind}`} />
+                  ) : (
+                    <span className="rv-code rv-cell empty" />
+                  )}
+                  <span className={`rv-num right rv-cell ${right ? right.kind : "empty"}`}>{right?.new}</span>
+                  {right ? (
+                    <Code tokens={right.tokens} className={`rv-code rv-cell ${right.kind}`} />
+                  ) : (
+                    <span className="rv-code rv-cell empty" />
+                  )}
+                </div>
+                {notes(left && left !== right && left.kind === "del" ? left : null)}
+                {notes(right)}
+              </div>
+            );
+          })}
+        </div>,
+      );
+    } else {
+      parts.push(
+        <div key="rows" className="rv-rows">
+          {rows.map((row, index) => {
+            if (row.type === "gap") return gapButton(row, `g${index}`);
+            if (row.type === "more") return moreButton(row.count, `m${index}`);
+            return (
+              <div key={`l${index}`}>
+                <div className={`rv-line ${row.kind}`}>
+                  <span className="rv-num">
+                    {addButton(row)}
+                    {row.kind === "del" ? row.old : row.new}
+                  </span>
+                  <span className="rv-mark">{row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""}</span>
+                  <Code tokens={row.tokens} className="rv-code" />
+                </div>
+                {notes(row)}
+              </div>
+            );
+          })}
+        </div>,
+      );
+    }
+    if (props.gapError) {
+      parts.push(
+        <p key="gap-error" className="rv-caption">
+          {props.gapError}
+        </p>,
+      );
+    }
+    if (file.truncated && !picture) {
+      parts.push(
+        <p key="truncated" className="rv-caption">
+          The rest of this change is too long to show here.
+        </p>,
+      );
+    }
+    body = <div className="rv-fbody">{parts}</div>;
+  }
+
+  const commentCount = comments?.length ?? 0;
+  const where = file.status === "renamed" && file.oldPath ? `from ${file.oldPath}` : folder ? `${folder}/` : "";
+
+  return (
+    <section className={open ? "rv-file open" : "rv-file"} data-path={file.path} aria-label={file.path}>
+      <div className={props.menuOpen ? "rv-fhead menu-open" : "rv-fhead"}>
+        <button
+          type="button"
+          className="mini rv-chev"
+          aria-expanded={open}
+          aria-label={`${open ? "Fold" : "Unfold"} ${name}`}
+          title={open ? "Fold" : "Unfold"}
+          onClick={() => actions.toggle(file.path)}
+        >
+          <Icon name="right" small />
+        </button>
+        <span className={`rv-tag ${file.status}`}>{TAGS[file.status]}</span>
+        <span className="rv-name" title={file.path}>
+          {name}
+        </span>
+        <span className="rv-dir" title={file.status === "renamed" ? `Renamed from ${file.oldPath}` : file.path}>
+          {/* The bidi marks keep the path's own order, trailing slash included, while the box trims it from the left. */}
+          &lrm;{where}&lrm;
+        </span>
+        {commentCount > 0 && (
+          <span className="rv-count" title={plural(commentCount, "comment")}>
+            <Icon name="comment" small />
+            {commentCount}
+          </span>
+        )}
+        <Counts added={file.added} removed={file.removed} />
+        <button
+          type="button"
+          className="mini"
+          aria-haspopup="menu"
+          aria-expanded={props.menuOpen}
+          aria-label={`More for ${name}`}
+          title="More"
+          data-menu-toggle
+          onClick={() => actions.menu(props.menuOpen ? null : file.path)}
+        >
+          <Icon name="more" small />
+        </button>
+        {props.menuOpen && (
+          <div className="rv-pop rv-menu" role="menu" aria-label={name}>
+            {file.status !== "deleted" && (
+              <button type="button" role="menuitem" className="rv-item" onClick={() => actions.reveal(file)}>
+                <Icon name="folder" />
+                Show in Finder
+              </button>
+            )}
+            <button type="button" role="menuitem" className="rv-item" onClick={() => actions.copy(file.path)}>
+              <Icon name={props.copied ? "check" : "copy"} />
+              {props.copied ? "Copied" : "Copy path"}
+            </button>
+            {file.status !== "deleted" && (
+              <button type="button" role="menuitem" className="rv-item" onClick={() => actions.ask(file.path)}>
+                <Icon name="mention" />
+                <span>
+                  Ask about this file
+                  <small>Puts @{name} in your message</small>
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {body}
+    </section>
+  );
+});
+
+/** What has changed in the project folder since the last commit: every file in one scroll. */
+export function ReviewPanel(props: Props) {
+  const { review, onClose } = props;
+  const projectId = props.projectId ?? "";
+  const wide = props.wide ?? false;
+  const files = useMemo(() => (review?.files ?? []).map(normalize).sort(byFolder), [review]);
+
+  const [wrap, setWrap] = useState(() => stored(WRAP, "on") === "on");
+  const [layout, setLayout] = useState<"unified" | "split">(() =>
+    stored(LAYOUT, "unified") === "split" ? "split" : "unified",
+  );
+  /** Files folded or unfolded by hand; the rest follow their size. */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
+  /** Unchanged lines fetched to fill gaps, by file version and line number. */
+  const [revealed, setRevealed] = useState<Record<string, Map<number, string>>>({});
+  const [loadingGap, setLoadingGap] = useState<{ version: string; from: number } | null>(null);
+  const [gapErrors, setGapErrors] = useState<Record<string, string>>({});
+  const [modes, setModes] = useState<Record<string, "picture" | "source">>({});
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  /** A folder of packages' ⋯ menu opens upward when the list has little room below its row. */
+  const [menuUp, setMenuUp] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [sending, setSending] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [roomy, setRoomy] = useState(false);
+  /** Folders of installed packages opened, by path. They start folded. */
+  const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>({});
+  /** Packages opened, by folder and name, with their files once read. */
+  const [pkgs, setPkgs] = useState<Record<string, PackageLoad>>({});
+  /** Files of opened packages shown as cards; the rest show as one-line rows. */
+  const [pkgCards, setPkgCards] = useState<Record<string, boolean>>({});
+  const packages = useMemo(() => review?.packages ?? [], [review]);
+  const panel = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const nextId = useRef(1);
+
+  // Side by side needs room: the wide review, or a panel dragged wide enough.
+  useEffect(() => {
+    const el = panel.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setRoomy(el.getBoundingClientRect().width >= ROOM_FOR_SPLIT));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const split = layout === "split" && (wide || roomy);
+
+  const isOpen = useCallback((file: ChangedFile) => toggled[file.path] ?? file.lines.length <= FOLD_OVER, [toggled]);
+
+  // The latest values, for handlers that stay the same between renders.
+  const latest = useRef({ props, files, draft, jumpOpen, packages, pkgs });
+  latest.current = { props, files, draft, jumpOpen, packages, pkgs };
+
+  const actions = useMemo<FileActions>(
+    () => ({
+      toggle(path) {
+        // A package's file folds back into its one-line row.
+        if (latest.current.packages.some((folder) => path.startsWith(folder.path))) {
+          setPkgCards((was) => ({ ...was, [path]: !was[path] }));
+          return;
+        }
+        setToggled((was) => {
+          const file = latest.current.files.find((f) => f.path === path);
+          const open = was[path] ?? (file ? file.lines.length <= FOLD_OVER : true);
+          return { ...was, [path]: !open };
+        });
+      },
+      async openGap(file, gap) {
+        const version = signature(file);
+        const to = Math.min(gap.to, gap.from + OPEN_AT_ONCE - 1);
+        setLoadingGap({ version, from: gap.from });
+        try {
+          const lines = await api.reviewLines(latest.current.props.projectId ?? "", file.path, gap.from, to);
+          if (lines.length === 0) throw new Error("they have changed since. Wait for the review to refresh.");
+          setRevealed((was) => {
+            const map = new Map(was[version] ?? []);
+            lines.forEach((text, index) => map.set(gap.from + index, text));
+            return { ...was, [version]: map };
+          });
+          setGapErrors(({ [version]: _gone, ...rest }) => rest);
+        } catch (err) {
+          setGapErrors((was) => ({ ...was, [version]: `Could not open those lines: ${message(err)}` }));
+        } finally {
+          setLoadingGap(null);
+        }
+      },
+      showAll: (path) => setShowAll((was) => ({ ...was, [path]: true })),
+      setMode: (path, mode) => setModes((was) => ({ ...was, [path]: mode })),
+      menu: (path) => {
+        setMenuFor(path);
+        setCopied(null);
+      },
+      reveal(file) {
+        setMenuFor(null);
+        const root = (latest.current.props.projectPath ?? "").replace(/\/+$/, "");
+        if (root) api.revealFile(`${root}/${file.path}`).catch(() => {});
+      },
+      copy(path) {
+        void navigator.clipboard?.writeText(path).then(
+          () => setCopied(path),
+          () => setCopied(null),
+        );
+      },
+      ask(path) {
+        setMenuFor(null);
+        // The open composer listens for this and adds @path where its cursor is.
+        window.dispatchEvent(new CustomEvent("ruddy:mention", { detail: path }));
+        const now = latest.current.props;
+        if (now.wide) now.onWide?.(false);
+        if (window.matchMedia(NARROW).matches) now.onClose();
+      },
+      startComment(file, row) {
+        const key = lineKey(row);
+        const removed = row.new == null;
+        setDraft((was) =>
+          was && was.path === file.path && was.key === key
+            ? was
+            : { path: file.path, key, line: (removed ? row.old : row.new) ?? 0, removed, quote: row.text, text: "" },
+        );
+        setToast(null);
+      },
+      editDraft: (text) => setDraft((was) => (was ? { ...was, text } : was)),
+      saveDraft() {
+        const writing = latest.current.draft;
+        if (!writing || !writing.text.trim()) return;
+        setComments((was) => [...was, { ...writing, text: writing.text.trim(), id: nextId.current++ }]);
+        setDraft(null);
+      },
+      cancelDraft: () => setDraft(null),
+      removeComment: (id) => setComments((was) => was.filter((c) => c.id !== id)),
+    }),
+    [],
+  );
+
+  // Menus close on a click anywhere else, or on Escape; Escape also leaves the wide review.
+  useEffect(() => {
+    // The jump list and the wide review's list share one search; closing the jump list clears it.
+    const closeJump = () => {
+      if (!latest.current.jumpOpen) return;
+      setJumpOpen(false);
+      setQuery("");
+    };
+    const onDown = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest(".rv-menu, [data-menu-toggle]")) setMenuFor(null);
+      if (!target?.closest(".rv-jump, [data-jump-toggle]")) closeJump();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || latest.current.draft) return;
+      setMenuFor(null);
+      closeJump();
+      if (latest.current.props.wide) latest.current.props.onWide?.(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  // The file at the top of the scroll, to mark in the wide review's list.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || !wide) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const top = box.getBoundingClientRect().top + 8;
+        const cards = Array.from(box.querySelectorAll<HTMLElement>(".rv-file"));
+        const first = cards.find((card) => card.getBoundingClientRect().bottom > top);
+        setCurrent(first?.dataset.path ?? null);
+      });
+    };
+    onScroll();
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      box.removeEventListener("scroll", onScroll);
+    };
+  }, [wide, files]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  function goTo(path: string) {
+    setJumpOpen(false);
+    setQuery("");
+    setToggled((was) => ({ ...was, [path]: true }));
+    setCurrent(path);
+    requestAnimationFrame(() => scrollListTo(`[data-path="${CSS.escape(path)}"]`));
+  }
+
+  /** Opens a folder of packages and brings its row into view, from the count bar or the file list. */
+  function openGroup(path: string) {
+    setJumpOpen(false);
+    setQuery("");
+    setGroupsOpen((was) => ({ ...was, [path]: true }));
+    requestAnimationFrame(() => scrollListTo(`[data-group="${CSS.escape(path)}"]`));
+  }
+
+  /** Scrolls the list alone so what `selector` finds sits at its top. Not scrollIntoView: that
+   * scrolls every box around it too, and the card, which hides its overflow, would slide. */
+  function scrollListTo(selector: string) {
+    const list = scroller.current;
+    const target = list?.querySelector(selector);
+    if (!list || !target) return;
+    list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  }
+
+  /** Reads an opened package's files, keeping what it showed until they arrive. */
+  const loadPackage = useCallback(
+    (folder: PackageFolder, pkg: InstalledPackage) => {
+      const key = pkgKey(folder.path, pkg.name);
+      setPkgs((was) => ({ ...was, [key]: { ...was[key], count: pkg.files, error: undefined } }));
+      api.reviewPackage(projectId, folder.path, pkg.name).then(
+        (got) =>
+          setPkgs((was) =>
+            key in was ? { ...was, [key]: { count: pkg.files, files: got.files.map(normalize), more: got.more } } : was,
+          ),
+        (err) => setPkgs((was) => (key in was ? { ...was, [key]: { count: pkg.files, error: message(err) } } : was)),
+      );
+    },
+    [projectId],
+  );
+
+  function togglePackage(folder: PackageFolder, pkg: InstalledPackage) {
+    const key = pkgKey(folder.path, pkg.name);
+    if (pkgs[key]) setPkgs(({ [key]: _closed, ...rest }) => rest);
+    else loadPackage(folder, pkg);
+  }
+
+  // An open package whose files changed (an agent installing more) is read again.
+  useEffect(() => {
+    for (const folder of packages) {
+      for (const pkg of folder.packages) {
+        const load = latest.current.pkgs[pkgKey(folder.path, pkg.name)];
+        if (load && load.count !== pkg.files) loadPackage(folder, pkg);
+      }
+    }
+  }, [packages, loadPackage]);
+
+  function revealFolder(path: string) {
+    setMenuFor(null);
+    const root = (props.projectPath ?? "").replace(/\/+$/, "");
+    if (root) api.revealFile(`${root}/${path.replace(/\/+$/, "")}`).catch(() => {});
+  }
+
+  function pickLayout(next: "unified" | "split") {
+    setLayout(next);
+    store(LAYOUT, next);
+    // A narrow panel has no room for two columns: the wide review opens for them.
+    if (next === "split" && !wide && !roomy) props.onWide?.(true);
+  }
+
+  function toggleWrap() {
+    setWrap((was) => {
+      store(WRAP, was ? "off" : "on");
+      return !was;
+    });
+  }
+
+  const anyOpen = files.some(isOpen);
+  function foldAll() {
+    setToggled(Object.fromEntries(files.map((f) => [f.path, !anyOpen])));
+  }
+
+  async function send() {
+    if (comments.length === 0 || !props.onSendComments) return;
+    setSending(true);
+    try {
+      const ok = await props.onSendComments(commentsMessage(comments));
+      if (ok) {
+        setToast(`Sent ${plural(comments.length, "comment")} ${props.target ? `to ${props.target}` : "to the agent"}.`);
+        setComments([]);
+        setDraft(null);
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const added = files.reduce((sum, f) => sum + f.added, 0);
+  const removed = files.reduce((sum, f) => sum + f.removed, 0);
+  const commentsByPath = useMemo(() => {
+    const map: Record<string, Comment[]> = {};
+    for (const c of comments) (map[c.path] ??= []).push(c);
+    return map;
+  }, [comments]);
+
+  const needle = query.trim().toLowerCase();
+  const listed = needle ? files.filter((f) => f.path.toLowerCase().includes(needle)) : files;
+  const folders: { name: string; files: ChangedFile[] }[] = [];
+  for (const file of listed) {
+    const name = folderOf(file.path) || "Project folder";
+    const last = folders[folders.length - 1];
+    if (last && last.name === name) last.files.push(file);
+    else folders.push({ name, files: [file] });
+  }
+  const listedPackages = needle
+    ? packages.filter(
+        (folder) =>
+          folder.path.toLowerCase().includes(needle) || folder.packages.some((p) => p.name.toLowerCase().includes(needle)),
+      )
+    : packages;
+
+  const list = (
+    <>
+      {folders.map((folder) => (
+        <div key={folder.name}>
+          <p className="rv-folder" title={folder.name}>
+            <Icon name="folder" small />
+            {folder.name}
+          </p>
+          {folder.files.map((file) => {
+            const count = commentsByPath[file.path]?.length ?? 0;
+            return (
+              <button
+                key={file.path}
+                type="button"
+                className="rv-tree-file"
+                aria-current={wide && current === file.path}
+                title={file.path}
+                onClick={() => goTo(file.path)}
+              >
+                <StatusMark status={file.status} />
+                <span className="rv-tree-name">{nameOf(file.path)}</span>
+                {count > 0 && (
+                  <span className="rv-count" title={plural(count, "comment")}>
+                    <Icon name="comment" small />
+                    {count}
+                  </span>
+                )}
+                <Counts added={file.added} removed={file.removed} />
+              </button>
+            );
+          })}
+        </div>
+      ))}
+      {listedPackages.length > 0 && (
+        <div className="rv-tree-packages">
+          <p className="rv-folder">
+            <Icon name="box" small />
+            Installed packages
+          </p>
+          {listedPackages.map((folder) => (
+            <button
+              key={folder.path}
+              type="button"
+              className="rv-tree-file"
+              title={folder.path}
+              onClick={() => openGroup(folder.path)}
+            >
+              <Icon name="box" small />
+              <span className="rv-tree-name">{folder.path}</span>
+              <span className="rv-pkg-files">
+                {folder.capped ? `${count(folder.files)}+ files` : counted(folder.files, "file")}
+              </span>
+              {folder.added != null && <Counts added={folder.added} removed={0} />}
+            </button>
+          ))}
+        </div>
+      )}
+      {folders.length === 0 && listedPackages.length === 0 && <p className="rv-note">No matching files.</p>}
+    </>
+  );
+
+  const find = (
+    <label className="rv-find">
+      <Icon name="search" small />
+      <input
+        type="text"
+        value={query}
+        placeholder={`Find in ${plural(files.length, "changed file")}`}
+        aria-label="Find a changed file"
+        autoFocus={!wide}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          if (listed[0]) goTo(listed[0].path);
+          else if (listedPackages[0]) openGroup(listedPackages[0].path);
+        }}
+      />
+    </label>
+  );
+
+  const layoutSwitch = (
+    <span className="rv-seg" role="group" aria-label="Diff layout">
+      <button type="button" aria-pressed={!split} title="One column" onClick={() => pickLayout("unified")}>
+        <Icon name="rows" small />
+        {wide && <span className="rv-seg-label">One column</span>}
+      </button>
+      <button
+        type="button"
+        aria-pressed={split}
+        title={wide || roomy ? "Side by side" : "Side by side opens the wide review"}
+        onClick={() => pickLayout("split")}
+      >
+        <Icon name="columns" small />
+        {wide && <span className="rv-seg-label">Side by side</span>}
+      </button>
+    </span>
+  );
+
+  const wrapButton = (
+    <button
+      type="button"
+      className="mini"
+      aria-pressed={wrap}
+      aria-label="Wrap long lines"
+      title={wrap ? "Stop wrapping long lines" : "Wrap long lines"}
+      onClick={toggleWrap}
+    >
+      <Icon name="wrap" small />
+    </button>
+  );
+
+  const closeButton = (
+    <button type="button" className="mini rv-close" aria-label="Close review" title="Close" onClick={onClose}>
+      <Icon name="close" small />
+    </button>
+  );
+
+  const hasFiles = files.length > 0;
+  const hasChanges = hasFiles || packages.length > 0;
+  let notice = null;
+  if (review === null) notice = "Checking for changes…";
+  else if (!review.isRepo) notice = "This folder is not a git repository, so there are no changes to review.";
+  else if (!hasChanges) notice = "No changes since the last commit.";
+
+  function cardFor(file: ChangedFile, open: boolean) {
+    const version = signature(file);
+    return (
+      <FileCard
+        key={file.path}
+        file={file}
+        projectId={projectId}
+        open={open}
+        split={split}
+        showAll={showAll[file.path] ?? false}
+        revealed={revealed[version]}
+        loadingGap={loadingGap && loadingGap.version === version ? loadingGap.from : null}
+        gapError={gapErrors[version]}
+        mode={modes[file.path] ?? (file.status === "added" ? "picture" : "source")}
+        menuOpen={menuFor === file.path}
+        copied={copied === file.path}
+        comments={commentsByPath[file.path]}
+        draft={draft && draft.path === file.path ? draft : null}
+        actions={actions}
+      />
+    );
+  }
+
+  /** One package in an opened folder of packages; opened, its files as one-line rows that open as cards. */
+  function packageRow(folder: PackageFolder, pkg: InstalledPackage) {
+    const key = pkgKey(folder.path, pkg.name);
+    const load = pkgs[key];
+    return (
+      <div key={key} className="rv-pkg-item">
+        <button
+          type="button"
+          className={load ? "rv-pkg open" : "rv-pkg"}
+          aria-expanded={Boolean(load)}
+          onClick={() => togglePackage(folder, pkg)}
+        >
+          <Icon name="right" small />
+          <span className="rv-pkg-name">{pkg.name}</span>
+          {pkg.version && <span className="rv-pkg-version">{pkg.version}</span>}
+          <span className="rv-gap-fill" />
+          <span className="rv-pkg-files">{counted(pkg.files, "file")}</span>
+          {pkg.added != null && <Counts added={pkg.added} removed={0} />}
+        </button>
+        {load && (
+          <div className="rv-pkg-body">
+            {!load.files && !load.error && <p className="rv-group-note">Reading its files…</p>}
+            {load.error && <p className="rv-group-note">Could not read its files: {load.error}</p>}
+            {load.files?.map((file) =>
+              pkgCards[file.path] ? (
+                cardFor(file, true)
+              ) : (
+                <button
+                  key={file.path}
+                  type="button"
+                  className="rv-pkg-file"
+                  title={file.path}
+                  onClick={() => setPkgCards((was) => ({ ...was, [file.path]: true }))}
+                >
+                  <StatusMark status={file.status} />
+                  <span className="rv-pkg-fname">{nameOf(file.path)}</span>
+                  <span className="rv-pkg-dir">{packageDir(file.path, folder.path)}</span>
+                  <Counts added={file.added} removed={file.removed} />
+                </button>
+              ),
+            )}
+            {Boolean(load.more) && (
+              <p className="rv-group-note">
+                {counted(load.more ?? 0, "more file")} in {pkg.name} {load.more === 1 ? "isn’t" : "aren’t"} shown.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const left = review?.more;
+  const moreLine = left && left.count > 0 && (
+    <div className="rv-more">
+      <span>
+        {counted(left.count, "more new file")}
+        {left.folder ? ` in ${left.folder}` : ""} {left.count === 1 ? "isn’t" : "aren’t"} shown.
+      </span>
+      {props.onMore && (
+        <button type="button" className="pill" onClick={props.onMore}>
+          Show {count(Math.min(left.count, NEW_FILES_AT_ONCE))} more
+        </button>
+      )}
+    </div>
+  );
+
+  // Each folder of installed packages: one row after the project's own files, folded.
+  const groups = packages.map((folder) => {
+    const name = folder.path.replace(/\/+$/, "");
+    const open = !folder.capped && (groupsOpen[folder.path] ?? false);
+    const menuOpen = menuFor === folder.path;
+    return (
+      <section
+        key={folder.path}
+        className={open ? "rv-file rv-group open" : "rv-file rv-group"}
+        data-group={folder.path}
+        aria-label={`Installed packages in ${name}`}
+      >
+        <div className={menuOpen ? "rv-fhead menu-open" : "rv-fhead"}>
+          {folder.capped ? (
+            <span className="rv-group-pad" />
+          ) : (
+            <button
+              type="button"
+              className="mini rv-chev"
+              aria-expanded={open}
+              aria-label={`${open ? "Fold" : "Unfold"} ${name}`}
+              title={open ? "Fold" : "Unfold"}
+              onClick={() => setGroupsOpen((was) => ({ ...was, [folder.path]: !open }))}
+            >
+              <Icon name="right" small />
+            </button>
+          )}
+          <span className="rv-tag packages">Packages</span>
+          <span className="rv-name" title={folder.path}>
+            {folder.path}
+          </span>
+          <span className="rv-group-sum">{groupSummary(folder)}</span>
+          {folder.added != null && <Counts added={folder.added} removed={0} />}
+          <button
+            type="button"
+            className="mini"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label={`More for ${name}`}
+            title="More"
+            data-menu-toggle
+            onClick={(event) => {
+              const row = event.currentTarget.getBoundingClientRect();
+              const list = scroller.current?.getBoundingClientRect();
+              setMenuUp(Boolean(list && list.bottom - row.bottom < 150));
+              actions.menu(menuOpen ? null : folder.path);
+            }}
+          >
+            <Icon name="more" small />
+          </button>
+          {menuOpen && (
+            <div className={menuUp ? "rv-pop rv-menu up" : "rv-pop rv-menu"} role="menu" aria-label={name}>
+              <button type="button" role="menuitem" className="rv-item" onClick={() => revealFolder(folder.path)}>
+                <Icon name="folder" />
+                Show in Finder
+              </button>
+              <button type="button" role="menuitem" className="rv-item" onClick={() => actions.copy(folder.path)}>
+                <Icon name={copied === folder.path ? "check" : "copy"} />
+                {copied === folder.path ? "Copied" : "Copy path"}
+              </button>
+            </div>
+          )}
+        </div>
+        {folder.capped && (
+          <p className="rv-group-note">
+            Too many to list, so none are shown here. Ruddy stopped counting at {count(folder.files)}. To leave them out
+            for good, add {folder.path} to .gitignore.
+          </p>
+        )}
+        {open && (
+          <div className="rv-group-body">
+            {folder.packages.map((pkg) => packageRow(folder, pkg))}
+            <p className="rv-group-note">
+              Folded because {name} holds installed packages. A package’s files are read when you open it.
+            </p>
+          </div>
+        )}
+      </section>
+    );
+  });
+
+  const packagesLink = packages.length > 0 && (
+    <button type="button" className="rv-link" onClick={() => openGroup(packages[0].path)}>
+      {packageWords(packages, hasFiles)}
+    </button>
+  );
+
+  const cards = (
+    <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scroller}>
+      {notice && <p className="rv-note">{notice}</p>}
+      {files.map((file) => cardFor(file, isOpen(file)))}
+      {moreLine}
+      {groups}
+    </div>
+  );
+
+  const toastNote = toast && (
+    <div className="rv-toast" role="status">
+      <Icon name="check" small />
+      {toast}
+    </div>
+  );
+
+  const tray = comments.length > 0 && (
+    <div className="rv-tray" role="region" aria-label="Comments to send">
+      <Icon name="comment" />
+      <span>
+        <strong>{plural(comments.length, "comment")}</strong> will go to {props.target ?? "the thread Ruddy picks"} as
+        one message, with the file and line for each.
+      </span>
+      <button type="button" className="pill" onClick={() => setComments([])} disabled={sending}>
+        Discard
+      </button>
+      <button
+        type="button"
+        className="pill primary"
+        onClick={() => void send()}
+        disabled={sending || !props.onSendComments}
+      >
+        {sending ? "Sending…" : "Send"}
+      </button>
+    </div>
+  );
+
+  const foot = (
+    <div className="rv-foot">
+      <span className="rv-branch" title={review?.branch ? `On ${review.branch}` : undefined}>
+        {review?.branch && (
+          <>
+            <Icon name="branch" small />
+            {review.branch}
+          </>
+        )}
+      </span>
+      <button type="button" className="pill" disabled title="Not built yet">
+        Commit
+      </button>
+      <button type="button" className="pill primary" disabled title="Not built yet">
+        Create PR
+      </button>
+    </div>
+  );
+
+  if (wide) {
+    return (
+      <aside className="col review wide" aria-label="Review changes" ref={panel}>
+        <ResizeHandle panel={REVIEW} edge="left" label="Resize review" showing={props.showing} />
+        <div className="rv-head">
+          <button
+            type="button"
+            className="rv-chip rv-back"
+            onClick={() => props.onWide?.(false)}
+            title="Back to the conversation  Esc"
+          >
+            <Icon name="back" small />
+            Conversation
+          </button>
+          <h2>Review</h2>
+          {hasFiles && (
+            <span className="rv-totals">
+              {plural(files.length, "file")} · <Counts added={added} removed={removed} />
+            </span>
+          )}
+          {packagesLink}
+          <span className="rv-gap-fill" />
+          {wrapButton}
+          {layoutSwitch}
+          {hasFiles && (
+            <button type="button" className="rv-text-btn" onClick={foldAll}>
+              {anyOpen ? "Fold all" : "Unfold all"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="mini"
+            aria-label="Back to the side panel"
+            title="Back to the side panel"
+            onClick={() => props.onWide?.(false)}
+          >
+            <Icon name="shrink" small />
+          </button>
+          {closeButton}
+        </div>
+        <div className="rv-main">
+          {hasChanges && (
+            <nav className="rv-tree" aria-label="Changed files">
+              {find}
+              {list}
+            </nav>
+          )}
+          <div className="rv-files">
+            {cards}
+            {tray}
+            {toastNote}
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="col review" aria-label="Review changes" ref={panel}>
+      <ResizeHandle panel={REVIEW} edge="left" label="Resize review" showing={props.showing} />
+      <div className="rv-head">
+        {props.lead ?? <h2>Review</h2>}
+        {hasChanges && (
+          <div className="rv-tools">
+            {wrapButton}
+            {layoutSwitch}
+            <button
+              type="button"
+              className="mini"
+              aria-label="Open the wide review"
+              title="Wide review: the files beside the changes"
+              onClick={() => props.onWide?.(true)}
+            >
+              <Icon name="expand" small />
+            </button>
+          </div>
+        )}
+        {closeButton}
+      </div>
+      {hasChanges && (
+        <div className="rv-sub">
+          {hasFiles && (
+            <button
+              type="button"
+              className="rv-chip"
+              aria-haspopup="dialog"
+              aria-expanded={jumpOpen}
+              data-jump-toggle
+              onClick={() => {
+                if (jumpOpen) setQuery("");
+                setJumpOpen(!jumpOpen);
+              }}
+            >
+              <Icon name="file" small />
+              {plural(files.length, "file")}
+              <Icon name="down" small />
+            </button>
+          )}
+          {hasFiles && <Counts added={added} removed={removed} />}
+          {packagesLink}
+          <span className="rv-gap-fill" />
+          {hasFiles && (
+            <button type="button" className="rv-text-btn" onClick={foldAll}>
+              {anyOpen ? "Fold all" : "Unfold all"}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="rv-files">
+        {cards}
+        {toastNote}
+      </div>
+      {tray || (hasChanges && foot)}
+      {jumpOpen && (
+        <div className="rv-pop rv-jump" role="dialog" aria-label="Go to a changed file">
+          {find}
+          <div className="rv-jump-list">{list}</div>
+        </div>
+      )}
+    </aside>
+  );
+}

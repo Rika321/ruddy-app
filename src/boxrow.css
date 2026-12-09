@@ -1,0 +1,155 @@
+/* The box's controls, candidate A of the box mocks: plain words in one row that gives way instead of
+   breaking. +, / and the mode on the left; the model (with the workers' marks while Ruddy leads), the
+   ring, the mic and send on the right. The box's own width decides what gives way: the level first,
+   then "/", the mode's name and all but one of the workers' marks. The widths below are inside the box's padding and border (16 px less). */
+
+.composer {
+  container: box / inline-size;
+}
+
+div.composer .controls {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+/* Between the left group and the right one. */
+.composer .controls > .ctl-gap {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+/* The gap above parts the two groups, so the mic no longer pushes itself right (in a wrapped row that
+   left a hole between the team and the mic). */
+.composer .controls:has(> .ctl-gap) > .mic {
+  margin-left: 0;
+}
+
+/* The model: words, not a chip. */
+.composer .controls .mp-wrap {
+  flex: 0 1 auto;
+}
+
+.composer .controls .mp-chip {
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 8px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+}
+
+.composer .controls .mp-chip:hover,
+.composer .controls .mp-chip[aria-expanded="true"],
+.mode-btn:hover,
+.mode-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: transparent;
+}
+
+.mp-chip .level {
+  margin-left: 5px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* The mode: what the agent may do without asking. */
+.mode-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mode-btn.risky {
+  color: var(--bad-text);
+}
+
+.mode-btn:disabled {
+  opacity: 0.45;
+}
+
+.mode-menu {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+/* What gives way. */
+@container box (max-width: 523px) {
+  .composer .mp-chip .level {
+    display: none;
+  }
+}
+
+@container box (max-width: 403px) {
+  .composer .controls .slash,
+  .composer .mode-name {
+    display: none;
+  }
+
+  .composer .mp-marks > .agent-logo:not(:first-child) {
+    display: none;
+  }
+
+  .composer .mp-count {
+    display: inline;
+  }
+}
+
+/* While dictation, Queue or Save takes room in the row, the same words give way in a box of the usual
+   width or less. */
+@container box (max-width: 703px) {
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-chip .level,
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mode-name,
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-marks > .agent-logo:not(:first-child),
+  .composer .controls:has(> .queue-btn) .queue-btn kbd {
+    display: none;
+  }
+
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-count {
+    display: inline;
+  }
+}
+
+@container box (max-width: 623px) {
+  .composer .controls:has(> .recorder) .rec-bars {
+    display: none;
+  }
+}
+
+/* Only in a box too narrow for them all does the row wrap, and only while one of those is there: "/"
+   goes first (typing it does the same), and what wraps keeps to the right, so Send stays at the end. */
+@container box (max-width: 543px) {
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .slash {
+    display: none;
+  }
+
+  div.composer .controls:has(> .recorder, > .queue-btn, > .save-btn) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+}

@@ -1,0 +1,160 @@
+/* What the agent left running when its turn ended: a card under the turn's reply for each
+   command or helper (BackgroundCard.tsx), and a mark on the thread's row in the sidebar. */
+
+.bg-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 8px 8px 8px 12px;
+  background: var(--page);
+  border: 2px solid var(--line-soft);
+  border-radius: 14px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.bg-cards .bg-card {
+  margin-top: 0;
+}
+
+.bg-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+}
+
+.bg-card-head > .i {
+  width: 14px;
+  height: 14px;
+}
+
+.bg-card[data-state="done"] .bg-card-head > .i {
+  color: var(--good-text);
+}
+
+.bg-card[data-state="failed"] .bg-card-head > .i {
+  color: var(--bad-text);
+}
+
+.bg-card[data-state="stopped"] .bg-card-head > .i {
+  width: 12px;
+  height: 12px;
+  color: var(--text-2);
+}
+
+.bg-card-head strong {
+  flex: none;
+  font-weight: 600;
+}
+
+/* What it is gives way first. */
+.bg-what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bg-time {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-spin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--line-soft);
+  border-top-color: var(--text-1);
+  border-radius: 50%;
+  animation: bg-spin 1s linear infinite;
+}
+
+@keyframes bg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-spin {
+    animation: none;
+    border-color: var(--text-2);
+  }
+}
+
+.bg-stop {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px 0 8px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bg-stop:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+.bg-stop:disabled {
+  color: var(--text-2);
+  cursor: default;
+}
+
+.bg-stop .i {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.bg-command {
+  display: block;
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On the thread's row: something it left runs on, with a count when there is more than one. */
+.row-bg {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-bg .i {
+  width: 14px;
+  height: 14px;
+}

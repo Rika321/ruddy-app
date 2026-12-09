@@ -1,0 +1,1523 @@
+/* Ruddy's team. In the model picker's Ruddy tab (candidate A of the manager mocks, manager.css): the
+   manager over the workers, with a switch, a model and the tags of each agent that can be asked. In
+   Settings (candidate A of the roles mocks): "Who does what", a row of tags for each agent. */
+
+/* This message's team is not the usual one; in the texts, one that was changed. */
+.team-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--text-1);
+  border-radius: 50%;
+}
+
+/* The manager and workers, drawn in the model picker's Ruddy tab: the picker is its frame. Only a
+   short window makes the rows scroll. */
+.tp {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tp > * {
+  flex: none;
+}
+
+.tp h2,
+.tp h3 {
+  margin: 0;
+  font-family: var(--sans);
+}
+
+.tp-mark {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 48px;
+  padding: 7px 10px 7px 16px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.tp-head h2 {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tp-reset {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tp-reset.small {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.tp-reset:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+/* One of two or three to pick: in Settings, every project's usual team or this project's. */
+.tp-scope {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+
+.tp-scope button {
+  height: 24px;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tp-scope button[aria-checked="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* The agents. Only a short window makes them scroll. */
+.tp > .tp-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.tp-row {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px 10px 14px;
+}
+
+.tp-row + .tp-row {
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.tp-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  background: var(--line);
+  border: 0;
+  border-radius: 999px;
+  transition: background 0.15s;
+}
+
+.tp-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  background: var(--surface);
+  border-radius: 50%;
+  content: "";
+  transition: transform 0.15s;
+}
+
+.tp-switch[aria-checked="true"] {
+  background: var(--good);
+}
+
+.tp-switch[aria-checked="true"]::after {
+  transform: translateX(12px);
+}
+
+.tp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-row[data-on="false"] .tp-name {
+  color: var(--text-2);
+}
+
+/* The model and reasoning an agent is given: "Default" until one is picked. */
+.tp-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px 0 10px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-model > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-model:hover,
+.tp-model[data-picked="true"] {
+  border-color: var(--line);
+}
+
+.tp-model[data-picked="true"] {
+  color: var(--text);
+}
+
+.tp-model[aria-expanded="true"] {
+  background: var(--active);
+}
+
+/* What an agent is asked for. A tag that is not one of its usual ones has a line round it. */
+.tp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-left: 40px;
+}
+
+.tp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 26px;
+  padding: 0 3px 0 9px;
+  background: var(--active);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tp-tag[data-new="true"] {
+  border-color: var(--line);
+}
+
+.tp-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-1);
+}
+
+.tp-x .tp-mark {
+  stroke-width: 3;
+}
+
+.tp-x:hover {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text);
+}
+
+/* A usual tag that was taken off, to put back. */
+.tp-sugg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 9px 0 6px;
+  background: transparent;
+  border: 2px dashed var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tp-sugg:hover {
+  border-color: var(--line);
+  color: var(--text-1);
+}
+
+.tp-more,
+.tp-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.tp-more .tp-mark {
+  stroke-width: 2.2;
+}
+
+.tp-more:hover,
+.tp-back:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.tp-empty {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* An agent's models beside the reasoning levels, over its chip or under it. */
+.tp-menu {
+  position: absolute;
+  z-index: 6;
+  right: 10px;
+  width: min(330px, calc(100% - 20px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+/* The models beside the levels, over the switch for full control. */
+.tp-cols {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tp-access {
+  flex: none;
+  padding: 5px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-full {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text-1);
+  font-size: 13px;
+  text-align: left;
+}
+
+.tp-full:hover {
+  background: var(--inset);
+}
+
+.tp-full .tp-switch {
+  display: block;
+}
+
+.tp-full[aria-checked="true"] {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+.tp-full[aria-checked="true"] .tp-switch {
+  background: var(--bad);
+}
+
+.tp-full[aria-checked="true"] .tp-switch::after {
+  transform: translateX(12px);
+}
+
+.tp-full-mark {
+  flex: none;
+  fill: none;
+  stroke: var(--bad-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tp-models,
+.tp-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px;
+  overflow-y: auto;
+}
+
+.tp-models {
+  flex: 1;
+  min-width: 0;
+}
+
+.tp-levels {
+  flex: none;
+  width: 124px;
+  border-left: 2px solid var(--line-soft);
+}
+
+.tp-levels h3 {
+  flex: none;
+  padding: 3px 8px 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-levels p {
+  margin: 0;
+  padding: 2px 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.tp-menu [role="radio"] {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.tp-levels [role="radio"] {
+  height: 28px;
+}
+
+.tp-menu [role="radio"] > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-menu [role="radio"]:hover {
+  background: var(--inset);
+}
+
+.tp-menu [role="radio"][aria-checked="true"] {
+  background: var(--active);
+  font-weight: 600;
+}
+
+/* Every capability for one agent, in groups. */
+.tp-head.add {
+  flex-wrap: nowrap;
+  padding-left: 8px;
+}
+
+.tp-head.add .agent-logo {
+  margin-left: 2px;
+}
+
+.tp-head.add strong {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-back {
+  width: 30px;
+  height: 30px;
+}
+
+.tp-back .tp-mark {
+  stroke-width: 2.4;
+}
+
+.tp-count {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin-left: 6px;
+  padding: 0 5px 0 10px;
+  background: var(--band3);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+.tp-search:focus-within {
+  border-color: var(--line);
+}
+
+.tp-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* A key cap: ↩ adds the words. */
+.tp-key {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tp > .tp-groups {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+}
+
+.tp-group {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tp-group h3 {
+  flex: none;
+  width: 60px;
+  padding-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-caps {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tp-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tp-cap .tp-mark {
+  stroke-width: 3;
+}
+
+.tp-cap:hover {
+  border-color: var(--line);
+}
+
+.tp-cap[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  font-weight: 600;
+}
+
+/* The texts (Advanced): whose on the left, the fields on the right. */
+.tp > .tp-words {
+  flex: 0 1 336px;
+  min-height: 190px;
+  display: flex;
+}
+
+.tp-parts {
+  flex: none;
+  width: 178px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow-y: auto;
+  border-right: 2px solid var(--line-soft);
+}
+
+.tp-parts [role="tab"] {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.tp-parts [role="tab"]:hover {
+  background: var(--inset);
+}
+
+.tp-parts [role="tab"][aria-selected="true"] {
+  background: var(--active);
+  font-weight: 600;
+}
+
+.tp-parts [role="tab"] > span:not(.team-dot) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An agent's mark stands in the middle of the room the duck takes. */
+.tp-parts .agent-logo {
+  margin: 0 3px 0 4px;
+}
+
+.tp-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  overflow-y: auto;
+}
+
+.tp-field {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tp-field.grow {
+  flex: 1 0 auto;
+}
+
+.tp-field-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.tp-field-head label,
+.tp-field-head h3 {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-field textarea {
+  flex: 1;
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 11px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+  outline: none;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: none;
+}
+
+.tp-field.grow textarea {
+  min-height: 96px;
+}
+
+.tp-field textarea:focus-visible {
+  border-color: var(--line);
+}
+
+/* What Ruddy is told of the team: read only, it follows the rows. */
+.tp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  background: var(--band3);
+  border-radius: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.tp-list > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tp-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-list span + span {
+  color: var(--text-1);
+}
+
+.tp-adv {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Whether Ruddy answers its workers' requests: beside the manager's model. */
+.tp-answers {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* The same in Settings, under the rows. */
+.who-answers {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  padding-left: 2px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* In a composer too narrow for two columns, the texts are listed over their fields. */
+.tp.narrow > .tp-words {
+  flex-direction: column;
+}
+
+.tp.narrow .tp-parts {
+  flex-direction: row;
+  width: auto;
+  padding: 6px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-right: 0;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.tp.narrow .tp-parts [role="tab"] > span:not(.team-dot) {
+  flex: none;
+}
+
+.tp.narrow .tp-tags {
+  padding-left: 0;
+}
+
+.tp.narrow .tp-head.add strong,
+.tp.narrow .tp-head.add .tp-count {
+  display: none;
+}
+
+/* Settings: who does what. One row for each agent: its tags, common ones to add, and a pencil for your own words. */
+
+.who-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 64px;
+  padding: 12px 12px 12px 16px;
+}
+
+.who-row .set-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+
+.who-row h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 16.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who-row[data-on="false"] h3 {
+  color: var(--text-2);
+}
+
+.who-off {
+  display: inline-flex;
+  justify-self: end;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.who-tags {
+  grid-column: 2 / -1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.who-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 4px 0 11px;
+  background: var(--active);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.who-tag .tp-x {
+  width: 20px;
+  height: 20px;
+}
+
+.who-sugg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px 0 7px;
+  background: transparent;
+  border: 2px dashed var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.who-sugg:hover {
+  border-color: var(--line);
+  color: var(--text-1);
+}
+
+.who-own {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.who-own:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.who-own .i {
+  width: 15px;
+  height: 15px;
+}
+
+.who-input {
+  width: 150px;
+  height: 28px;
+  padding: 0 11px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.who-reads {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.who-reads h3 {
+  margin: 0;
+  padding-left: 2px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* What Ruddy is told of the team: one line for each agent it may ask. */
+.who-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 16px;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 14px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  user-select: text;
+}
+
+.who-list > div {
+  display: grid;
+  grid-template-columns: 58px 136px minmax(0, 1fr);
+  column-gap: 14px;
+}
+
+.who-list span:first-child {
+  color: var(--text-2);
+}
+
+.who-list span:last-child {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.who-list span.none {
+  color: var(--text-2);
+}
+
+/* In a narrow card a row's tags take the whole width under it. */
+@container (max-width: 560px) {
+  .who-tags {
+    grid-column: 1 / -1;
+  }
+
+  .who-list > div {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .who-list span:last-child {
+    grid-column: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-switch,
+  .tp-switch::after {
+    transition: none;
+  }
+}
+
+/* "Set once" A with ready-made teams: Save as usual and what it says once saved, the teams to
+   start from, and in Settings a model on each agent and a usual team for this project. */
+
+:root {
+  --preset-code: #3f6fc4;
+  --preset-game: #b8620f;
+  --preset-movie: #a24684;
+  --preset-research: #2b8273;
+  --preset-review: #5f7322;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --preset-code: #8fb0f0;
+    --preset-game: #f0a860;
+    --preset-movie: #e79acb;
+    --preset-research: #7fd0c0;
+    --preset-review: #bcd47a;
+  }
+}
+
+:root[data-theme="dark"] {
+  --preset-code: #8fb0f0;
+  --preset-game: #f0a860;
+  --preset-movie: #e79acb;
+  --preset-research: #7fd0c0;
+  --preset-review: #bcd47a;
+}
+
+.tp-save-wrap {
+  position: relative;
+  flex: none;
+}
+
+.tp-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 7px 0 11px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-save:hover,
+.tp-save[aria-expanded="true"] {
+  background: var(--active);
+}
+
+.tp-save-menu {
+  position: absolute;
+  z-index: 7;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.tp-save-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tp-save-menu [role="menuitem"]:hover,
+.tp-save-menu [role="menuitem"]:focus-visible {
+  background: var(--inset);
+}
+
+.tp-save-sub {
+  min-width: 0;
+  max-width: 150px;
+  margin-left: auto;
+  padding-left: 14px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+
+.tp-saved {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 4px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Ready-made teams: one button in the Workers head, named after the team the workers match, and a
+   menu of them under it (over it where the view has no room below). */
+.tp-start-wrap {
+  position: relative;
+  flex: none;
+}
+
+.tp-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-start[data-preset] {
+  padding-left: 7px;
+}
+
+.tp-start:hover,
+.tp-start[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.tp-start[aria-expanded="true"] {
+  background: var(--active);
+}
+
+.tp-start-menu {
+  position: absolute;
+  z-index: 7;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+}
+
+.tp-start-menu.up {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+
+.tp-start-menu [role="menuitemradio"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.tp-start-menu [role="menuitemradio"] > span {
+  flex: 1;
+}
+
+.tp-start-menu [role="menuitemradio"]:hover,
+.tp-start-menu [role="menuitemradio"]:focus-visible {
+  background: var(--inset);
+}
+
+.tp-start-menu [role="menuitemradio"][aria-checked="true"] {
+  background: var(--active);
+}
+
+.tp-preset-icon {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: var(--preset, currentColor);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-preset="code"] {
+  --preset: var(--preset-code);
+}
+
+[data-preset="game"] {
+  --preset: var(--preset-game);
+}
+
+[data-preset="movie"] {
+  --preset: var(--preset-movie);
+}
+
+[data-preset="research"] {
+  --preset: var(--preset-research);
+}
+
+[data-preset="review"] {
+  --preset: var(--preset-review);
+}
+
+/* Settings: every project's usual team, or the open project's. */
+.who-for button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+}
+
+.who-for span {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A tag the project has and every project's team does not. */
+.who-tag[data-new="true"] {
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+
+/* The model an agent is given, at the end of its name's line. */
+.who-row .who-model {
+  justify-self: end;
+  max-width: 220px;
+  height: 28px;
+}
+
+/* Drawn over the page, not inside what holds the chip (the picker, a card in Settings): over the
+   chip or under it, as tall as its lists. */
+.tp-menu.tp-float {
+  position: fixed;
+  z-index: 60;
+  right: auto;
+  width: min(330px, calc(100vw - 16px));
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tp-float h3 {
+  margin: 0;
+  font-family: var(--sans);
+}
+
+/* Under the newer models of a long list: the older ones, folded. */
+.tp-older {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.tp-older:hover {
+  background: var(--inset);
+  color: var(--text);
+}
+
+/* Speed and full control, on one line under the lists. */
+.tp-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 7px 5px 7px 9px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-foot .tp-speed {
+  padding: 0;
+  border-top: 0;
+}
+
+.tp-foot .tp-access {
+  margin-left: auto;
+  padding: 0;
+  border-top: 0;
+}
+
+.tp-foot .tp-full {
+  width: auto;
+  padding: 0 6px;
+  font-size: 12.5px;
+}
+
+/* A worker's speed, over full control in its model menu: where its model has a fast output. */
+.tp-speed {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 7px 9px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-speed button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 11px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tp-speed button:hover {
+  border-color: var(--line);
+}
+
+.tp-speed button[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* Kinds of work in Start from: a field for your own over the ready-made ones and yours. The kind's
+   name on the button is cut short where it is long. */
+.tp-start-name {
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-start-menu {
+  overflow-y: auto;
+}
+
+.tp-kind-field {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-bottom: 2px;
+  padding: 0 6px 0 9px;
+  background: var(--page);
+  border: 2px solid var(--line-soft);
+  border-radius: 8px;
+  color: var(--text-1);
+}
+
+.tp-kind-field:focus-within {
+  border-color: var(--line);
+}
+
+.tp-kind-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.tp-start-sep {
+  flex: none;
+  height: 2px;
+  margin: 3px 4px;
+  background: var(--line-soft);
+}
+
+[data-kind="yours"] {
+  --preset: var(--primary);
+}
+
+/* A kind you wrote that has no team yet. */
+.tp-start-menu [data-empty="true"] > span {
+  color: var(--text-1);
+}
+
+/* Assemble: the manager picks the workers again. Pressed while its pick is in; filled where a kind
+   you wrote waits for its first team. */
+.tp-assemble {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-assemble:hover {
+  border-color: var(--line);
+}
+
+.tp-assemble[aria-pressed="true"],
+.tp-assemble[aria-busy="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.tp-assemble[data-wants="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+/* Beside Reset and Save as usual the head has no room for the word: the wand alone, named in its
+   tooltip. */
+.tp-workers:has(.tp-reset, .tp-saved) .tp-assemble-label {
+  display: none;
+}
+
+.tp-workers:has(.tp-reset, .tp-saved) .tp-assemble {
+  padding: 0 7px;
+}
+
+.tp-assemble[data-failed="true"] {
+  border-color: var(--bad);
+}
+
+.tp-wand {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tp-assemble[data-wants="true"] .tp-wand {
+  stroke: currentColor;
+}
+
+.tp-spin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--line-soft);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: tp-spin 0.9s linear infinite;
+}
+
+@keyframes tp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-spin {
+    animation-duration: 2.4s;
+  }
+}
+
+/* While the manager picks, the rows wait; once it has, the ones it changed are tinted, and its
+   reason is on each name. */
+.tp-rows[data-asking="true"] > .tp-row {
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+
+.tp-row[data-picked="true"] {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.tp-ask-error {
+  margin: 0 10px 6px 16px;
+  color: var(--bad-text);
+  font-size: 12.5px;
+}

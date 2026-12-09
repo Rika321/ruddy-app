@@ -1,0 +1,441 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { api, inApp, openExternal } from "../lib/api";
+import { editStamp, nameOf, pagesOf, sameTarget } from "../lib/pages";
+import type { PageTarget, Rect } from "../lib/pages";
+import { REVIEW } from "../lib/panels";
+import type { Project, Thread } from "../lib/types";
+import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
+import { ResizeHandle } from "./ResizeHandle";
+import type { Showing } from "./ResizeHandle";
+import "../pane.css";
+
+interface Props {
+  project: Project;
+  thread: Thread | null;
+  /** The page to show, or null when none is open. */
+  target: PageTarget | null;
+  /** Bumped to read the page again, when the agent has published it once more. */
+  reloadKey: number;
+  /** The tabs this pane shares the right side with. */
+  lead: ReactNode;
+  /** The page covers the conversation too. */
+  wide: boolean;
+  onWide(wide: boolean): void;
+  /** Lets a drag of the pane's edge take it away, and close it. */
+  showing?: Showing;
+  onPick(target: PageTarget): void;
+  onClose(): void;
+  onError(message: string): void;
+}
+
+const ICONS: Record<PageTarget["kind"], IconName> = { artifact: "window", file: "file", address: "globe" };
+/** Tauri does not report a page that failed to load, so a page still loading after this long is called failed. */
+const GIVE_UP_MS = 25_000;
+/** Things of Ruddy's that may open over the page. The page is a separate view on top of the window, so it steps aside for them. */
+const OVERLAYS = '[role="menu"], [role="dialog"], [role="listbox"]';
+
+function rectOf(element: Element): Rect {
+  const box = element.getBoundingClientRect();
+  return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
+}
+
+function sameRect(a: Rect | null, b: Rect): boolean {
+  return a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+function overlaps(a: DOMRect, b: DOMRect): boolean {
+  return a.width > 0 && a.height > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf("/") + 1);
+}
+
+/** The Page tab: a toolbar of Ruddy's, and under it the place where the backend lays the page (pane.rs). */
+export function PagePane(props: Props) {
+  const { project, thread, target, reloadKey, wide, onError } = props;
+  const slot = useRef<HTMLDivElement>(null);
+  const sent = useRef<Rect | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+  const [title, setTitle] = useState("");
+  /** Where a local server's page is now, which changes as the user follows its links. */
+  const [address, setAddress] = useState("");
+  const [typed, setTyped] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [covered, setCovered] = useState(false);
+  // A drag from the card's edge brings this tab in with the pointer already down.
+  const [dragging, setDragging] = useState(() => document.documentElement.classList.contains("resizing"));
+  const [left, setLeft] = useState<string | null>(null);
+
+  const pages = useMemo(() => pagesOf(thread), [thread]);
+  const key = target ? `${target.kind}:${target.kind === "file" ? target.path : target.url}` : "";
+  const hidden = !target || state === "failed" || covered || dragging;
+
+  // Open the page, and read it again when asked to.
+  const asked = useRef({ key: "", reloadKey });
+  useEffect(() => {
+    if (!target || !slot.current) return;
+    const again = asked.current.key === key && asked.current.reloadKey !== reloadKey;
+    asked.current = { key, reloadKey };
+    const rect = rectOf(slot.current);
+    sent.current = rect;
+    setState("loading");
+    setTyped(null);
+    if (!again) {
+      setTitle("");
+      setAddress(target.kind === "address" ? target.url : "");
+    }
+    let stale = false;
+    api
+      .pageOpen(target, rect, again)
+      .then((shown) => {
+        if (stale) return;
+        if (shown.address) setAddress(shown.address);
+        if (shown.loaded) setState("ready");
+      })
+      .catch((err) => {
+        if (stale) return;
+        setState("failed");
+        onError(typeof err === "string" ? err : "That page could not be opened.");
+      });
+    return () => {
+      stale = true;
+    };
+    // `target` is read through `key`: a new object for the same page is not a new page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, reloadKey, onError]);
+
+  // The other view stays loaded in the background and may still send events.
+  const kind = !target ? null : target.kind === "artifact" ? "artifact" : "local";
+  useEffect(() => {
+    return api.onPage((event) => {
+      if (!kind || (event.event !== "sent" && event.kind !== kind)) return;
+      if (event.event === "loading") {
+        setState("loading");
+        if (event.address) setAddress(event.address);
+      } else if (event.event === "loaded") {
+        setState("ready");
+        if (event.address) setAddress(event.address);
+      } else if (event.event === "title") {
+        setTitle(event.title);
+      } else {
+        setLeft(event.address);
+      }
+    });
+  }, [kind]);
+
+  useEffect(() => {
+    if (state !== "loading") return;
+    const timer = window.setTimeout(() => setState("failed"), GIVE_UP_MS);
+    return () => window.clearTimeout(timer);
+  }, [state, key, reloadKey]);
+
+  useEffect(() => {
+    if (!left) return;
+    const timer = window.setTimeout(() => setLeft(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [left]);
+
+  // A file the agent edits again is read again.
+  const stamp = target?.kind === "file" ? editStamp(thread, folderOf(target.path)) : "";
+  const lastStamp = useRef({ key, stamp });
+  useEffect(() => {
+    const was = lastStamp.current;
+    lastStamp.current = { key, stamp };
+    if (was.key === key && was.stamp !== stamp && stamp) void api.pageReload().catch(() => {});
+  }, [key, stamp]);
+
+  // Keep the page on the tab's rectangle as the layout moves under it.
+  const place = useCallback(() => {
+    if (!slot.current) return;
+    const rect = rectOf(slot.current);
+    if (sameRect(sent.current, rect) || rect.width < 2 || rect.height < 2) return;
+    sent.current = rect;
+    void api.pageBounds(rect).catch(() => {});
+  }, []);
+
+  useLayoutEffect(() => {
+    const element = slot.current;
+    if (!element) return;
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    // The slot can move without changing size, when the projects list is dragged or hidden.
+    observer.observe(document.body);
+    const card = element.closest(".card");
+    if (card) observer.observe(card);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [place]);
+  useLayoutEffect(place);
+
+  // Step aside for menus and dialogs that open over the page.
+  useLayoutEffect(() => {
+    const check = () => {
+      const box = slot.current?.getBoundingClientRect();
+      if (!box) return;
+      const over = [...document.querySelectorAll(OVERLAYS)].some((element) => overlaps(element.getBoundingClientRect(), box));
+      // Told to the backend straight away, ahead of the redraw: the menu is already on screen.
+      if (over) void api.pageShow(false).catch(() => {});
+      setCovered(over);
+    };
+    const isOverlay = (node: Node) => node instanceof Element && (node.matches(OVERLAYS) || node.querySelector(OVERLAYS) !== null);
+    // Checked as the menu is added, not on a timer or a frame: both are held
+    // back while the window is in the background, and the page would stay on top.
+    const observer = new MutationObserver((changes) => {
+      if (changes.some((change) => [...change.addedNodes, ...change.removedNodes].some(isOverlay))) check();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    check();
+    return () => observer.disconnect();
+  }, []);
+
+  // And while an edge is dragged: the pointer would otherwise be lost to the page.
+  useEffect(() => {
+    const down = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest(".resize")) setDragging(true);
+    };
+    const up = () => setDragging(false);
+    document.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    void api.pageShow(!hidden).catch(() => {});
+    if (!hidden) place();
+  }, [hidden, place, key, reloadKey]);
+
+  // Menus close on a click anywhere else, or on Escape; Escape also leaves the wide page.
+  const pickBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (menu) setMenu(false);
+      else if (wide) props.onWide(false);
+    };
+    const onDown = (event: PointerEvent) => {
+      if (menu && event.target instanceof Node && !pickBox.current?.contains(event.target)) setMenu(false);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  });
+
+  const name = target ? (target.kind === "artifact" ? target.title?.trim() || title || "Artifact" : nameOf(target, project.path)) : "";
+  const version = target?.kind === "artifact" ? target.version : null;
+  // claude.ai names its sign-in screens this way, whether or not the address changes.
+  const signIn = target?.kind === "artifact" && /^sign in\b/i.test(title);
+  const web = target?.kind === "artifact" ? target.url : target?.kind === "address" ? address || target.url : null;
+
+  function retry() {
+    setState("loading");
+    void api.pageReload().catch(() => setState("failed"));
+  }
+
+  const picker = (
+    <div className="pg-pick-box" ref={pickBox}>
+      <button
+        type="button"
+        className="pg-pick"
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        aria-label="Pages in this thread"
+        disabled={pages.length === 0}
+        onClick={() => setMenu(!menu)}
+      >
+        {target ? <Icon name={ICONS[target.kind]} small /> : null}
+        <span className={target?.kind === "file" ? "pg-name code" : "pg-name"}>{target ? name : "No page open"}</span>
+        {pages.length > 0 && <Icon name="down" small />}
+      </button>
+      {menu && (
+        <div className="pg-menu" role="menu" aria-label="Pages in this thread">
+          <p className="pg-menu-head">Pages in this thread</p>
+          {pages.map((page) => {
+            const on = sameTarget(page, target);
+            return (
+              <button
+                key={`${page.kind}:${page.kind === "file" ? page.path : page.url}`}
+                type="button"
+                role="menuitemradio"
+                aria-checked={on}
+                className="pg-item"
+                onClick={() => {
+                  setMenu(false);
+                  props.onPick(page);
+                }}
+              >
+                <Icon name={ICONS[page.kind]} small />
+                <span className={page.kind === "artifact" ? "pg-name" : "pg-name code"}>{nameOf(page, project.path)}</span>
+                {page.kind === "artifact" && page.version ? <span className="pg-ver">v{page.version}</span> : null}
+                {on && <Icon name="check" small />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <aside className={wide ? "col review page wide" : "col review page"} aria-label="Page" aria-busy={state === "loading"}>
+      <ResizeHandle panel={REVIEW} edge="left" label="Resize the page" showing={props.showing} />
+      <div className="rv-head">
+        {wide && (
+          <button type="button" className="pg-back" title="Back to the conversation  Esc" onClick={() => props.onWide(false)}>
+            <Icon name="back" small />
+            Conversation
+          </button>
+        )}
+        {props.lead}
+        <span className="rv-gap-fill" />
+        <button
+          type="button"
+          className="mini"
+          aria-pressed={wide}
+          aria-label={wide ? "Show the conversation beside the page" : "Widen the page over the conversation"}
+          title={wide ? "Narrow" : "Widen"}
+          onClick={() => props.onWide(!wide)}
+        >
+          <Icon name={wide ? "shrink" : "expand"} small />
+        </button>
+        <button type="button" className="mini rv-close" aria-label="Close the page" title="Close" onClick={props.onClose}>
+          <Icon name="close" small />
+        </button>
+      </div>
+
+      <div className="pg-bar">
+        {target?.kind === "address" ? (
+          <form
+            className="pg-address"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = (typed ?? "").trim();
+              if (next) props.onPick({ kind: "address", url: /^https?:\/\//i.test(next) ? next : `http://${next}` });
+            }}
+          >
+            <Icon name="globe" small />
+            <input
+              type="text"
+              aria-label="Address on this computer"
+              spellCheck={false}
+              value={typed ?? (address || target.url).replace(/^https?:\/\//, "")}
+              onChange={(event) => setTyped(event.target.value)}
+              onBlur={() => setTyped(null)}
+            />
+          </form>
+        ) : (
+          picker
+        )}
+        {target?.kind === "address" && pages.length > 1 && picker}
+        {version ? <span className="pg-ver">v{version}</span> : null}
+        {target?.kind === "file" && <span className="pg-note">Reloads when the agent edits it</span>}
+        <span className="rv-gap-fill" />
+        {target && state === "loading" && <span className="spinner small" role="img" aria-label="Loading" />}
+        {target && state !== "loading" && (
+          <button type="button" className="mini" aria-label="Refresh" title="Refresh" onClick={retry}>
+            <Icon name="refresh" small />
+          </button>
+        )}
+        {target?.kind === "artifact" && (
+          <button
+            type="button"
+            className="mini"
+            aria-label="Copy link"
+            title="Copy link"
+            onClick={() => void navigator.clipboard.writeText(target.url).catch(() => {})}
+          >
+            <Icon name="link" small />
+          </button>
+        )}
+        {web && (
+          <button
+            type="button"
+            className="mini"
+            aria-label="Open in your browser"
+            title="Open in your browser"
+            onClick={() => openExternal(web)}
+          >
+            <Icon name="external" small />
+          </button>
+        )}
+        {target?.kind === "file" && (
+          <button
+            type="button"
+            className="mini"
+            aria-label="Show in Finder"
+            title="Show in Finder"
+            onClick={() => void api.revealFile(target.path).catch(() => {})}
+          >
+            <Icon name="folder" small />
+          </button>
+        )}
+      </div>
+
+      {signIn && (
+        <p className="pg-hint">
+          <Icon name="lock" small />
+          <span>
+            Artifacts are private. Sign in to claude.ai here once and Ruddy keeps you signed in. Passkeys don't work in
+            this window: if Google asks for one, choose Try another way.
+          </span>
+        </p>
+      )}
+      {left && (
+        <p className="pg-hint" role="status">
+          <Icon name="external" small />
+          <span>Opened in your browser: {left.replace(/^https?:\/\//, "")}</span>
+        </p>
+      )}
+
+      {/* The page itself is laid over this box by the backend. What is drawn here shows when the page is away. */}
+      <div className="pg-slot" ref={slot}>
+        {!target && (
+          <div className="pg-mid">
+            <p className="pg-mid-head">No page is open</p>
+            <p>Pages the agent publishes or writes in this thread appear here.</p>
+          </div>
+        )}
+        {target && state === "failed" && (
+          <div className="pg-mid">
+            <p className="pg-mid-head">This page didn't load</p>
+            <p>{target.kind === "artifact" ? "claude.ai did not answer. Your sign-in is kept." : "Nothing answered at that address."}</p>
+            <div className="pg-row">
+              <button type="button" className="pill primary tap" onClick={retry}>
+                Try again
+              </button>
+              {web && (
+                <button type="button" className="pill tap" onClick={() => openExternal(web)}>
+                  Open in your browser
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {target && state !== "failed" && covered && (
+          <div className="pg-mid">
+            <p>The page is hidden while this menu is open.</p>
+          </div>
+        )}
+        {target && state !== "failed" && !covered && !inApp && (
+          <div className="pg-mid">
+            <p className="pg-mid-head">{name}</p>
+            <p>The page shows here in the desktop app. This browser preview has no page under the tab.</p>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

@@ -1,0 +1,213 @@
+/* The pictures, videos and sound files a reply names, shown under it as themselves. */
+
+.media-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.media-tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+/* The picture, or the video's first frame, at one height whatever its shape. */
+.media-frame {
+  position: relative;
+  display: block;
+  height: 96px;
+  min-width: 64px;
+  max-width: 220px;
+  overflow: hidden;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.media-tile:hover .media-frame,
+.media-tile:is(.sound, .file):hover {
+  border-color: var(--line);
+}
+
+.media-frame img,
+.media-frame video {
+  display: block;
+  width: auto;
+  min-width: 100%;
+  max-width: 216px;
+  height: 100%;
+  object-fit: cover;
+}
+
+.media-tile .media-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-tile.image .media-name,
+.media-tile.video .media-name {
+  /* No wider than the frame above it. */
+  width: 0;
+  min-width: 100%;
+}
+
+.media-tile:hover .media-name {
+  color: var(--text);
+}
+
+.media-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+}
+
+.media-play .i {
+  /* A triangle sits a little left of where its box does. */
+  margin-left: 2px;
+}
+
+.media-frame .media-play {
+  position: absolute;
+  top: calc(50% - 16px);
+  left: calc(50% - 16px);
+}
+
+.media-length {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 0 5px;
+  background: var(--surface);
+  border-radius: 5px;
+  color: var(--text-1);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+}
+
+/* Sound files and files without a preview use a card with the filename. */
+.media-tile:is(.sound, .file) {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 14px 8px 8px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.media-tile.sound audio {
+  display: none;
+}
+
+.media-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.media-tile:is(.sound, .file) .media-name {
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.media-note {
+  font-variant-numeric: tabular-nums;
+}
+
+.media-more {
+  align-self: flex-start;
+  height: 100px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-more:hover {
+  color: var(--text);
+}
+
+/* A name in the reply's text that is one of those files: pressed, the file opens. */
+.md button.media-link {
+  display: inline;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.md button.media-link > code {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.md button.media-link:hover > code {
+  text-decoration-color: currentColor;
+}
+
+/* Opened: the viewer's card, with a player where a picture would be. */
+.viewer-well.media-stage video {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: calc(100vh - 244px);
+  background: #000;
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.viewer-well.media-stage.audio {
+  min-width: min(100%, 30rem);
+  padding: 28px 20px;
+}
+
+.viewer-well.media-stage audio {
+  display: block;
+  width: 100%;
+}
+
+.media-stage .viewer-gone {
+  max-width: 26rem;
+  text-align: center;
+}
+
+.viewer-foot .media-acts {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.viewer-foot .media-acts .mini {
+  margin-left: 0;
+}

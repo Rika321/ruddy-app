@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-keep-going"
+description = "Enables the phone_keep_going command without any pre-configured scope."
+commands.allow = ["phone_keep_going"]
+
+[[permission]]
+identifier = "deny-phone-keep-going"
+description = "Denies the phone_keep_going command without any pre-configured scope."
+commands.deny = ["phone_keep_going"]

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>dev.ruddy.dictate</string>
+	<key>CFBundleName</key>
+	<string>Ruddy</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ruddy turns what you say into text for your message. The audio stays on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Ruddy turns what you say into text for your message. The audio stays on this Mac.</string>
+</dict>
+</plist>

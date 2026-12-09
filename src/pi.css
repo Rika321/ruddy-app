@@ -1,0 +1,500 @@
+/* Pi's providers (candidate B of the Pi provider mocks): a page of Settings with
+   every provider on the left and the open one on the right. It borrows Settings'
+   buttons, dots and rows of two lines. */
+
+.pip-page {
+  min-height: 0;
+}
+
+.pip {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 0;
+  border-top: 2px solid var(--line-soft);
+}
+
+/* The list: a search box, the providers in groups, and what is always at its foot. */
+.pip-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 2px solid var(--line-soft);
+}
+
+.pip-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 2px solid var(--line-soft);
+  color: var(--text-2);
+}
+
+.pip-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.pip-search input::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.pip-search:focus-within {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+.pip-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pip-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px 4px;
+}
+
+.pip-group h3 {
+  margin: 0;
+  padding: 12px 8px 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.pip-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.pip-item:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.pip-item[aria-current="true"] {
+  background: var(--active);
+  font-weight: 600;
+}
+
+.pip-item .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pip-item .dot {
+  width: 8px;
+  height: 8px;
+}
+
+/* A provider's letters, on a tile: its own mark is not Ruddy's to draw. */
+.pip-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding-top: 1px;
+  background: var(--band3);
+  border-radius: 8px;
+  color: var(--text-1);
+  font-family: var(--display);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.pip-item[aria-current="true"] .pip-tile {
+  background: var(--surface);
+}
+
+.pip-tile.big {
+  width: 46px;
+  height: 46px;
+  padding-top: 2px;
+  border-radius: 14px;
+  font-size: 19px;
+}
+
+.pip-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 52px;
+  padding: 0 8px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.pip-foot .pip-item {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+/* The open provider. */
+.pip-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 760px;
+  padding: 24px 32px 36px;
+}
+
+.pip-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pip-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pip-names h2 {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pip-lead {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.pip-quiet {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.pip-quiet.pad {
+  padding: 14px 16px;
+}
+
+.pip-lead code,
+.pip-quiet code,
+.pip-note code {
+  padding: 1px 5px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 6px;
+  color: var(--text-1);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.pip-sub {
+  margin: 6px 0 -6px;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* The ways to connect, side by side when there are two. */
+.pip-ways {
+  display: grid;
+  gap: 14px;
+}
+
+.pip-ways.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pip-way {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+  padding: 16px;
+  border: 2px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+.pip-way h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.pip-way p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Rows of two lines in a box, as on Settings. */
+.pip-box {
+  overflow: hidden;
+  border: 2px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+.pip-box > * + * {
+  border-top: 2px solid var(--line-soft);
+}
+
+.pip-row,
+.pip-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 56px;
+  padding: 9px 12px 9px 16px;
+}
+
+.pip-confirm {
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+.pip-fail {
+  padding: 10px 12px 10px 14px;
+  border: 2px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+/* A sign-in under way: a code to type, a page to finish on, a question to answer. */
+.pip-signin {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pip-wait {
+  padding: 12px 12px 12px 16px;
+  border: 2px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+.pip-code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 14px 18px;
+  background: var(--band3);
+  border-radius: 16px;
+}
+
+.pip-code .code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  user-select: all;
+}
+
+.pip-line {
+  display: flex;
+  gap: 8px;
+}
+
+.pip-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.pip-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px 16px 15px;
+  border: 2px solid var(--line);
+  border-radius: 18px;
+}
+
+.pip-ask label,
+.pip-ask strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pip-field {
+  display: flex;
+  gap: 8px;
+}
+
+.pip-field input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.pip-field input:focus-visible {
+  border-color: var(--text);
+  outline: none;
+}
+
+.pip-field .set-btn {
+  height: 36px;
+}
+
+.pip-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pip-note {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.pip-bad {
+  color: var(--bad-text);
+  font-size: 12.5px;
+}
+
+.pip-said {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+/* A provider's models, one to a line. */
+.pip-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 14px 4px 16px;
+}
+
+.pip-model .name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pip-model code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pip-model .size {
+  flex: none;
+  width: 40px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pip-sample {
+  margin: 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  background: var(--code-bg);
+  border-radius: 14px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* The way to the page, on Pi's row in Settings and in the card's head. */
+.head-back {
+  gap: 4px;
+  padding: 0 12px 0 8px;
+}
+
+/* A narrow card: the list goes above the open provider. */
+@container (max-width: 660px) {
+  .pip {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(150px, 36%) minmax(0, 1fr);
+  }
+
+  .pip-list {
+    border-right: 0;
+    border-bottom: 2px solid var(--line-soft);
+  }
+
+  .pip-main {
+    padding: 18px 16px 28px;
+  }
+
+  .pip-ways.two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pip-row,
+  .pip-confirm,
+  .pip-fail {
+    flex-wrap: wrap;
+  }
+}

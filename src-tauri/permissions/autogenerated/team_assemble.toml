@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-assemble"
+description = "Enables the team_assemble command without any pre-configured scope."
+commands.allow = ["team_assemble"]
+
+[[permission]]
+identifier = "deny-team-assemble"
+description = "Denies the team_assemble command without any pre-configured scope."
+commands.deny = ["team_assemble"]

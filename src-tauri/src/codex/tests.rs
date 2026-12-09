@@ -1,0 +1,2909 @@
+//! Tests of the Codex runner. None of them needs Codex.
+//!
+//! The first half replays what Codex 0.171.0 really sent on 2026-11-27
+//! (`recorded-0.171.0.jsonl`, with this Mac's paths and account taken out)
+//! through a run that writes to memory. The runs that were given a browser are
+//! in `recorded-0.171.0-browser.jsonl`: there the settings Codex read back are
+//! cut down to the three a runner might read, and the browser's folder is
+//! called /data/browser/out/thread-1. The second half starts runs for real,
+//! against a stand-in for Codex's app-server (`stand-in.sh`). Plans come last,
+//! with tests of both kinds.
+
+use super::*;
+use crate::e2e::{app_with_a_project, current, last_reply, left_in, settled};
+use crate::model::FollowUp;
+use crate::{dispatch, runner, Choice};
+use std::sync::Arc;
+use tauri::test::MockRuntime;
+
+/// The Codex thread the recordings were made on, and the branch taken from it.
+const RECORDED_THREAD: &str = "01a21c56-dae8-72f3-a414-a0b91fdeeb19";
+const RECORDED_BRANCH: &str = "01a21c59-239a-74f1-b739-c1e6de75f291";
+
+/// Keeps what a run writes to Codex.
+#[derive(Clone, Default)]
+struct Wire(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Wire {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Wire {
+    fn lines(&self) -> Vec<Value> {
+        let written = self.0.lock().unwrap();
+        String::from_utf8_lossy(&written).lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    }
+
+    fn last(&self) -> Value {
+        self.lines().pop().expect("something was written")
+    }
+
+    /// The one request made with this method.
+    fn asked(&self, method: &str) -> Value {
+        let mut found: Vec<Value> = self.lines().into_iter().filter(|line| line["method"] == method).collect();
+        assert_eq!(found.len(), 1, "{method} in {:#?}", self.lines());
+        found.remove(0)
+    }
+}
+
+fn message(id: &str, text: &str) -> Message {
+    Message { id: id.into(), text: text.into(), attachments: Vec::new() }
+}
+
+fn turn(id: &str, text: &str) -> Prepared {
+    Prepared::from(&[message(id, text)]).unwrap()
+}
+
+/// A run on the project the recordings were made in, which has said hello.
+fn a_run(wire: &Wire, opening: Opening, options: RunOptions, first: &str) -> Run {
+    let settings = Settings::from(&options, None).unwrap();
+    let mut run = Run::new(None, Box::new(wire.clone()), "/work/project", settings, opening, turn(first, "…"), options);
+    run.hello();
+    run
+}
+
+fn a_thread() -> Thread {
+    Thread {
+        id: new_id(),
+        project_id: "p".into(),
+        title: "t".into(),
+        agent: "codex".into(),
+        session_id: None,
+        model: None,
+        parent_id: None,
+        forked_at: None,
+        carried: 0,
+        leaf: None,
+        created_at: 0,
+        last_active_at: 0,
+        status: Status::Working,
+        items: Vec::new(),
+        repeat: None,
+        goal: None,
+        tokens: None,
+        marks: Default::default(),
+        phone: None,
+        compacting: None,
+        team: None,
+        asked: None,
+    }
+}
+
+/// Everything Codex sent in one of the recorded runs.
+fn recorded_whole(run: &str) -> Vec<Value> {
+    include_str!("recorded-0.171.0.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["run"] == run)
+        .map(|line| line["msg"].clone())
+        .collect()
+}
+
+/// What Codex sent in one of the recorded runs, leaving out what was about the branch.
+fn recorded(run: &str) -> Vec<Value> {
+    recorded_whole(run).into_iter().filter(|line| !line.to_string().contains(RECORDED_BRANCH)).collect()
+}
+
+thread_local! {
+    /// The pictures of the steps played on this thread so far, each with its step.
+    static SHOWN: std::cell::RefCell<Vec<(String, Shown)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The pictures of the steps played since this was last asked.
+fn shown() -> Vec<(String, Shown)> {
+    SHOWN.with(|all| all.take())
+}
+
+/// Gives the run one message and does to the thread what the run says it
+/// means. Returns how the turn ended, if this message ended it.
+fn play(run: &mut Run, thread: &mut Thread, message: &Value) -> Option<Outcome> {
+    let mut ended = None;
+    for effect in run.on_message(message) {
+        match effect {
+            Effect::Change { apply, .. } => apply(thread),
+            Effect::Picture { step, shown } => SHOWN.with(|all| all.borrow_mut().push((step, shown))),
+            Effect::TurnEnded(outcome) => ended = Some(outcome),
+            // The next turn of a goal starts by itself; these tests play it when it comes.
+            Effect::GoalTurn(_) => {}
+        }
+    }
+    ended
+}
+
+/// Plays messages until one ends the turn, and returns how, with what is left.
+fn play_a_turn<'a>(run: &mut Run, thread: &mut Thread, mut left: &'a [Value]) -> (Outcome, &'a [Value]) {
+    while let [message, rest @ ..] = left {
+        left = rest;
+        if let Some(outcome) = play(run, thread, message) {
+            return (outcome, left);
+        }
+    }
+    panic!("the turn never ended: {thread:#?}");
+}
+
+/// Plays messages up to and including the first that `until` says yes to.
+fn play_until<'a>(
+    run: &mut Run,
+    thread: &mut Thread,
+    mut left: &'a [Value],
+    until: impl Fn(&Value) -> bool,
+) -> &'a [Value] {
+    while let [message, rest @ ..] = left {
+        left = rest;
+        assert_eq!(play(run, thread, message), None, "the turn ended early");
+        if until(message) {
+            return left;
+        }
+    }
+    panic!("the message never came: {thread:#?}");
+}
+
+/// The thread's items in a few words each, in order.
+fn told(thread: &Thread) -> Vec<String> {
+    thread
+        .items
+        .iter()
+        .map(|item| match item {
+            Item::User { id, follow_up: Some(FollowUp::Queued), .. } => format!("you? {id}"),
+            Item::User { id, follow_up: Some(FollowUp::NotSent), .. } => format!("you! {id}"),
+            Item::User { id, .. } => format!("you {id}"),
+            Item::Text { text, .. } => format!("says {text}"),
+            Item::Tool { name, summary, state, .. } => format!("{name} {state:?}: {summary}"),
+            Item::Approval { title, state, .. } => format!("asks {state:?}: {title}"),
+            Item::Notice { text, .. } => format!("note {text}"),
+            Item::Asked { name, .. } => format!("asked {name}"),
+            Item::Background { what, state, .. } => format!("left {state:?}: {what}"),
+            Item::Woke { .. } => "woke".to_string(),
+        })
+        .collect()
+}
+
+fn the_approval(thread: &Thread) -> (String, String, String, bool, Option<String>, Option<String>) {
+    thread
+        .items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            Item::Approval { id, title, detail, can_always, always_label, always_note, .. } => {
+                Some((id.clone(), title.clone(), detail.clone(), *can_always, always_label.clone(), always_note.clone()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no approval in {thread:#?}"))
+}
+
+fn queued(id: &str) -> Item {
+    Item::User {
+        id: id.into(),
+        at: 0,
+        text: "Also: what is 7 times 6? Put the number in your reply.".into(),
+        attachments: Vec::new(),
+        follow_up: Some(FollowUp::Queued),
+        steered: false,
+        after: None,
+        lead: None,
+        by: None,
+        device: None,
+        about: Vec::new(),
+        team_note: Vec::new(),
+    }
+}
+
+// ---- What Codex really sent ----
+
+#[test]
+fn a_recorded_turn_becomes_a_reply_in_a_thread_ruddy_can_carry_on() {
+    let wire = Wire::default();
+    let options = RunOptions { model: Some("gpt-6-luna".into()), effort: Some("low".into()), ..Default::default() };
+    let mut run = a_run(&wire, Opening::New, options, "msg-1");
+    let mut thread = a_thread();
+    let lines = recorded("reply");
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, &lines);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty(), "{left:#?}");
+    assert_eq!(told(&thread), ["says pineapple"]);
+    assert_eq!(thread.session_id.as_deref(), Some(RECORDED_THREAD));
+    assert_eq!(thread.model.as_deref(), Some("gpt-6-luna"));
+
+    // What Ruddy said to get there: hello, then a thread in the project, then the turn.
+    let said: Vec<String> = wire.lines().iter().map(|line| line["method"].as_str().unwrap_or("answer").to_string()).collect();
+    assert_eq!(said, ["initialize", "initialized", "thread/start", "turn/start"]);
+    assert_eq!(wire.asked("initialize")["params"]["clientInfo"]["name"], "ruddy");
+    let asked = wire.asked("thread/start");
+    assert_eq!(
+        asked["params"],
+        json!({ "cwd": "/work/project", "approvalPolicy": "on-request", "sandbox": "workspace-write", "model": "gpt-6-luna" })
+    );
+    let started = wire.asked("turn/start");
+    assert_eq!(started["params"]["threadId"], RECORDED_THREAD);
+    assert_eq!(started["params"]["clientUserMessageId"], "msg-1");
+    assert_eq!(started["params"]["effort"], "low");
+    assert_eq!(started["params"]["input"], json!([{ "type": "text", "text": "…", "text_elements": [] }]));
+}
+
+#[test]
+fn a_recorded_command_waits_for_an_answer_and_runs_once_allowed() {
+    let wire = Wire::default();
+    let options = RunOptions { mode: Some("read-only".into()), ..Default::default() };
+    let mut run = a_run(&wire, Opening::Resume(RECORDED_THREAD.into()), options, "msg-A");
+    let mut thread = a_thread();
+    let lines = recorded("resume-and-command");
+
+    // The thread is carried on in a new process, and the agent remembers it.
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, &lines);
+    assert_eq!(outcome, Outcome::Completed);
+    assert_eq!(told(&thread), ["says pineapple"]);
+    let resumed = wire.asked("thread/resume");
+    assert_eq!(resumed["params"]["threadId"], RECORDED_THREAD);
+    assert_eq!(resumed["params"]["excludeTurns"], true);
+    assert_eq!((&resumed["params"]["approvalPolicy"], &resumed["params"]["sandbox"]), (&json!("untrusted"), &json!("read-only")));
+
+    // The next turn, in the same process, wants to run a command.
+    run.start_turn(turn("msg-B", "…"));
+    let left = play_until(&mut run, &mut thread, left, |line| line["method"] == "item/commandExecution/requestApproval");
+    assert_eq!(thread.status, Status::Waiting);
+    let (approval, title, detail, can_always, label, note) = the_approval(&thread);
+    assert_eq!(title, "Codex wants to run a command");
+    assert_eq!(detail, "mkdir made-by-probe");
+    assert!(can_always);
+    assert_eq!(label.as_deref(), Some("Always allow mkdir made-by-probe"));
+    assert!(note.is_some_and(|note| note.contains("`mkdir made-by-probe`") && note.contains("Codex’s own rules")));
+    assert_eq!(
+        told(&thread)[1..],
+        [
+            "says I’ll run that exact shell command now.",
+            "Bash Running: Ran mkdir made-by-probe",
+            "asks Pending: Codex wants to run a command"
+        ]
+    );
+
+    run.answer(&approval, Answer::Once).unwrap();
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "decision": "accept" } }));
+    assert!(run.answer(&approval, Answer::Once).is_err(), "an approval is answered once");
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty());
+    assert_eq!(
+        told(&thread)[2..],
+        [
+            "Bash Ok: Ran mkdir made-by-probe",
+            // Ruddy answered this one itself, so Codex settling it changes nothing.
+            "asks Pending: Codex wants to run a command",
+            "says `mkdir made-by-probe` completed successfully."
+        ]
+    );
+}
+
+#[test]
+fn a_recorded_file_change_asks_with_its_files_and_a_follow_up_joins_the_turn() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume(RECORDED_THREAD.into()), RunOptions::default(), "msg-C");
+    let mut thread = a_thread();
+    let lines = recorded("file-change-and-follow-up");
+
+    let left = play_until(&mut run, &mut thread, &lines, |line| line["method"] == "item/fileChange/requestApproval");
+    let (approval, title, detail, can_always, label, _) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to change a file", "note.txt   +1 −0"));
+    assert!(!can_always && label.is_none());
+    run.answer(&approval, Answer::Always).unwrap();
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "decision": "accept" } }));
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert_eq!(told(&thread)[1], "Write Ok: Wrote note.txt");
+
+    // While the agent is on a command, a second message arrives.
+    run.start_turn(turn("msg-D", "…"));
+    let left = play_until(&mut run, &mut thread, left, |line| {
+        line["method"] == "item/started" && line["params"]["item"]["type"] == "commandExecution"
+    });
+    thread.items.push(queued("msg-steer"));
+    run.steer(turn("msg-steer", "Also: what is 7 times 6? Put the number in your reply."));
+    let steered = wire.asked("turn/steer");
+    assert_eq!(steered["params"]["threadId"], RECORDED_THREAD);
+    assert_eq!(steered["params"]["expectedTurnId"], "01a21c58-0613-79e3-9ef1-87dc24102d72");
+    assert_eq!(steered["params"]["clientUserMessageId"], "msg-steer");
+    assert_eq!(told(&thread).last().unwrap(), "you? msg-steer");
+
+    // Codex takes it at once, and the reply answers both.
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty());
+    let after: Vec<String> = told(&thread).into_iter().skip_while(|line| line != "you msg-steer").collect();
+    assert_eq!(after, ["you msg-steer", "says DONE 42"]);
+    assert!(thread.items.iter().any(|item| matches!(item, Item::User { id, steered: true, follow_up: None, .. } if id == "msg-steer")));
+    assert!(told(&thread).contains(&"Bash Ok: Ran sleep 8".to_string()), "{:#?}", told(&thread));
+}
+
+#[test]
+fn a_recorded_stop_ends_the_turn_as_stopped() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume(RECORDED_THREAD.into()), RunOptions::default(), "msg-E");
+    let mut thread = a_thread();
+    let lines = recorded("stop");
+
+    let left = play_until(&mut run, &mut thread, &lines, |line| {
+        line["method"] == "item/started" && line["params"]["item"]["type"] == "commandExecution"
+    });
+    assert!(run.interrupt());
+    let stop = wire.asked("turn/interrupt");
+    assert_eq!(stop["params"], json!({ "threadId": RECORDED_THREAD, "turnId": "01a21c58-5fe9-7a02-bf28-6ef014e43f74" }));
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Interrupted);
+    assert!(left.is_empty());
+    // Codex never says how the command it was on ended. Tidying up after the turn does.
+    assert_eq!(told(&thread).last().unwrap(), "Bash Running: Ran sleep 30");
+    tidy(&mut thread);
+    assert_eq!(told(&thread).last().unwrap(), "Bash Error: Ran sleep 30");
+    assert!(!run.interrupt(), "there is no turn left to stop");
+}
+
+#[test]
+fn a_recorded_denial_leaves_the_command_and_the_agent_carries_on() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume(RECORDED_THREAD.into()), RunOptions::default(), "msg-F");
+    let mut thread = a_thread();
+    let lines = recorded("deny-and-branch");
+
+    let left = play_until(&mut run, &mut thread, &lines, |line| line["method"] == "item/commandExecution/requestApproval");
+    let (approval, ..) = the_approval(&thread);
+    run.answer(&approval, Answer::Deny).unwrap();
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "decision": "decline" } }));
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert_eq!(
+        told(&thread)[1..],
+        [
+            "Bash Error: Ran mkdir declined-by-probe",
+            "asks Pending: Codex wants to run a command",
+            "says The command was not run; approval was rejected."
+        ]
+    );
+
+    // In the next turn Codex settles the request itself, as when the turn is stopped
+    // while it waits. The approval can no longer be answered, here or in the thread.
+    run.start_turn(turn("msg-G", "…"));
+    let left = play_until(&mut run, &mut thread, left, |line| line["method"] == "serverRequest/resolved");
+    assert_eq!(told(&thread).last().unwrap(), "asks Expired: Codex wants to run a command");
+    assert_eq!(thread.status, Status::Working);
+    let (approval, ..) = the_approval(&thread);
+    assert!(run.answer(&approval, Answer::Once).is_err());
+    let (outcome, _) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Interrupted);
+}
+
+#[test]
+fn a_branch_asks_codex_for_a_copy_and_carries_on_in_it() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Fork(RECORDED_THREAD.into(), None), RunOptions::default(), "msg-H");
+    let mut thread = a_thread();
+    // The recording branched in the middle of a longer run, so its answers carry later ids:
+    // the copy was the fifth thing asked there, and the turn in it the sixth.
+    let lines = recorded_whole("deny-and-branch");
+    let answer = |was: u64, id: u64| {
+        let mut line = lines.iter().find(|line| line["method"].is_null() && line["id"] == was).unwrap().clone();
+        line["id"] = json!(id);
+        line
+    };
+    let (forked, started) = (answer(5, 2), answer(6, 3));
+    assert_eq!(forked["result"]["thread"]["forkedFromId"], RECORDED_THREAD);
+
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let asked = wire.asked("thread/fork");
+    assert_eq!((&asked["params"]["threadId"], &asked["params"]["excludeTurns"]), (&json!(RECORDED_THREAD), &json!(true)));
+    play(&mut run, &mut thread, &forked);
+    assert_eq!(thread.session_id.as_deref(), Some(RECORDED_BRANCH));
+    assert_eq!(wire.asked("turn/start")["params"]["threadId"], RECORDED_BRANCH);
+
+    play(&mut run, &mut thread, &started);
+    // What Codex then said about the branch. The original's turns are not this run's.
+    let notes: Vec<Value> = lines
+        .iter()
+        .filter(|line| !line["method"].is_null() && line.to_string().contains(RECORDED_BRANCH))
+        .cloned()
+        .collect();
+    let (outcome, _) = play_a_turn(&mut run, &mut thread, &notes);
+    assert_eq!(outcome, Outcome::Completed);
+    assert_eq!(told(&thread), ["says pineapple"]);
+}
+
+// ---- What Codex really sent to a run with a browser ----
+
+/// What Codex sent in one of the recorded runs that were given a browser.
+fn recorded_browser(run: &str) -> Vec<Value> {
+    include_str!("recorded-0.171.0-browser.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["run"] == run)
+        .map(|line| line["msg"].clone())
+        .collect()
+}
+
+/// A browser as `browser.rs` gives one to a run.
+fn a_browser(allowed: bool) -> browser::ForCodex {
+    browser::ForCodex {
+        server: json!({ "command": "/opt/node/bin/node", "args": ["cli.js", "--headless"] }),
+        note: "About the browser.".into(),
+        allowed,
+    }
+}
+
+/// A run that was given a browser, and has said hello.
+fn a_run_with_a_browser(wire: &Wire, opening: Opening, options: RunOptions, allowed: bool) -> Run {
+    let settings = Settings::from(&options, None).unwrap();
+    let mut run = Run::new(None, Box::new(wire.clone()), "/work/project", settings, opening, turn("msg-1", "…"), options);
+    run.give(Some(a_browser(allowed)));
+    run.hello();
+    run
+}
+
+/// The thread's steps in order: the tool without its server, how it ended, and what it says.
+fn steps(thread: &Thread) -> Vec<String> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Tool { name, summary, state, .. } => {
+                Some(format!("{} {state:?}: {summary}", name.rsplit("__").next().unwrap_or(name)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn asks_about_a_tool(line: &Value) -> bool {
+    line["method"] == "mcpServer/elicitation/request"
+}
+
+#[test]
+fn a_recorded_browser_turn_asks_before_it_acts_and_reads_as_claude_codes_does() {
+    let wire = Wire::default();
+    let options = RunOptions { model: Some("gpt-6-luna".into()), effort: Some("low".into()), ..Default::default() };
+    let mut run = a_run_with_a_browser(&wire, Opening::New, options, false);
+    let mut thread = a_thread();
+    let lines = recorded_browser("asks");
+
+    // Opening a page asks first, and shows the address.
+    let left = play_until(&mut run, &mut thread, &lines, asks_about_a_tool);
+    assert_eq!(thread.status, Status::Waiting);
+    let (approval, title, detail, can_always, label, note) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to open a page", "http://127.0.0.1:61320/"));
+    // "Always" is kept for the project, as Claude Code's is, so the button needs no words of Codex's.
+    assert!(can_always && label.is_none() && note.is_none());
+    assert_eq!(steps(&thread), ["browser_navigate Running: Opened 127.0.0.1:61320"]);
+
+    // What Ruddy said to get there. The user's settings are read before the thread is asked
+    // for, and the thread is given the browser and told about it.
+    let said: Vec<String> = wire.lines().iter().map(|line| line["method"].as_str().unwrap_or("answer").to_string()).collect();
+    assert_eq!(said, ["initialize", "initialized", "config/read", "thread/start", "turn/start"]);
+    assert_eq!(wire.asked("config/read")["params"], json!({ "cwd": "/work/project", "includeLayers": false }));
+    let asked = wire.asked("thread/start");
+    assert_eq!(asked["params"]["config"], json!({ "mcp_servers.ruddy-browser": a_browser(false).server }));
+    assert_eq!(asked["params"]["developerInstructions"], "About the browser.");
+    assert_eq!((&asked["params"]["approvalPolicy"], &asked["params"]["sandbox"]), (&json!("on-request"), &json!("workspace-write")));
+
+    assert_eq!(run.answer(&approval, Answer::Once), Ok(false));
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "action": "accept", "content": {}, "_meta": null } }));
+
+    // Reading the page does not ask. Clicking does, and says what would be clicked and where.
+    let left = play_until(&mut run, &mut thread, left, asks_about_a_tool);
+    let (approval, title, detail, ..) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to click on a page", "PELICAN button\non 127.0.0.1:61320"));
+    assert_eq!(run.answer(&approval, Answer::Once), Ok(false));
+    assert_eq!(wire.last(), json!({ "id": 1, "result": { "action": "accept", "content": {}, "_meta": null } }));
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty(), "{left:#?}");
+    assert_eq!(
+        steps(&thread),
+        [
+            "browser_navigate Ok: Opened 127.0.0.1:61320",
+            "browser_snapshot Ok: Read the page 127.0.0.1:61320",
+            "browser_click Ok: Clicked PELICAN button",
+            "browser_take_screenshot Ok: Took a screenshot 127.0.0.1:61320",
+        ]
+    );
+    assert!(last_reply(&thread).contains("clicked"), "{thread:#?}");
+    // Both requests were answered here, so Codex settling them changed nothing.
+    assert!(!told(&thread).iter().any(|line| line.starts_with("asks Expired")), "{:#?}", told(&thread));
+
+    // The screenshot came back with its picture, which goes on its step: the page as the browser drew it.
+    let shot = thread.items.iter().find_map(|item| match item {
+        Item::Tool { id, name, .. } if name == "mcp__ruddy-browser__browser_take_screenshot" => Some(id.clone()),
+        _ => None,
+    });
+    let pictures = shown();
+    let [(step, Shown::Returned { images, said })] = pictures.as_slice() else { panic!("{pictures:?}") };
+    assert_eq!(Some(step), shot.as_ref());
+    assert!(said.is_empty(), "the picture itself came back, so the file it was saved in is not needed");
+    let dir = std::env::temp_dir().join(format!("ruddy-codex-{}", new_id()));
+    let images: Vec<&str> = images.iter().map(String::as_str).collect();
+    let kept = pictures::keep(&dir, "thread-1", step, &images);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!((kept[0].media_type.as_str(), kept[0].width, kept[0].height), ("image/png", 1280, 720));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_recorded_refusal_fails_the_browsers_step_and_the_agent_says_so() {
+    let wire = Wire::default();
+    let options = RunOptions { mode: Some("read-only".into()), ..Default::default() };
+    let mut run = a_run_with_a_browser(&wire, Opening::New, options, false);
+    let mut thread = a_thread();
+    let lines = recorded_browser("denied");
+
+    let left = play_until(&mut run, &mut thread, &lines, asks_about_a_tool);
+    assert_eq!(wire.asked("thread/start")["params"]["approvalPolicy"], "untrusted");
+    let (approval, title, detail, ..) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to open a page", "http://127.0.0.1:61345/"));
+    assert_eq!(run.answer(&approval, Answer::Deny), Ok(false));
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "action": "decline", "content": null, "_meta": null } }));
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty(), "{left:#?}");
+    assert_eq!(steps(&thread), ["browser_navigate Error: Opened 127.0.0.1:61345"]);
+    assert!(last_reply(&thread).contains("rejected"), "{thread:#?}");
+    // The page never opened, so the browser is not on it, and there is nothing to show.
+    assert_eq!(run.browser_at, None);
+    assert!(shown().is_empty());
+}
+
+#[test]
+fn a_recorded_screenshot_under_a_name_comes_back_as_the_file_it_was_saved_in() {
+    let wire = Wire::default();
+    let options = RunOptions { mode: Some("full-access".into()), ..Default::default() };
+    // Full access never asks, and the browser is told so with the thread.
+    let mut run = a_run_with_a_browser(&wire, Opening::New, options, true);
+    let mut thread = a_thread();
+    let lines = recorded_browser("named");
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, &lines);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty(), "{left:#?}");
+    // Asking about nothing but a step that wants approval in an app: the browser's never do.
+    assert_eq!(wire.asked("thread/start")["params"]["approvalPolicy"], policy_value("never"));
+    assert!(!thread.items.iter().any(|item| matches!(item, Item::Approval { .. })), "{thread:#?}");
+    assert_eq!(
+        steps(&thread),
+        [
+            "browser_navigate Ok: Opened 127.0.0.1:61361",
+            "browser_take_screenshot Ok: Took a screenshot 127.0.0.1:61361",
+            // The agent was asked for the file in the project, and copied it there itself.
+            "Bash Ok: Ran mkdir -p shots && cp /data/browser/out/thread-1/shots/home.png shots/home.png",
+        ]
+    );
+    assert_eq!(last_reply(&thread), "done");
+
+    // The browser saved the picture and answered with a link to it. The step's words are
+    // kept, so the file can be found and shown on the step all the same.
+    let pictures = shown();
+    let [(_, Shown::Returned { images, said })] = pictures.as_slice() else { panic!("{pictures:?}") };
+    assert!(images.is_empty());
+    assert_eq!(said.len(), 1);
+    assert_eq!(browser::saved(&said[0]), ["/data/browser/out/thread-1/shots/home.png"]);
+}
+
+// ---- The run's own rules ----
+
+/// Codex asking leave for a tool of another server, as it was recorded doing.
+fn asks_for(id: u64, server: &str, tool: &str, input: Value) -> Value {
+    json!({ "id": id, "method": "mcpServer/elicitation/request", "params": {
+        "threadId": "x", "turnId": "t", "serverName": server, "environmentId": null, "mode": "form",
+        "_meta": { "codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_name": tool, "tool_params": input },
+        "message": format!("Allow the {server} MCP server to run tool \"{tool}\"?"),
+        "requestedSchema": { "type": "object", "properties": {} },
+    } })
+}
+
+/// A step Codex asks to take in an app on the computer, as Codex's computer use asks.
+fn asks_for_app(id: u64, tool: &str, app: &str) -> Value {
+    asks_for(id, "cua_repl", tool, json!({ "app": app }))
+}
+
+#[test]
+fn an_app_on_the_computer_is_asked_for_once_and_its_later_steps_go_ahead() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "msg-1");
+    let mut thread = a_thread();
+    let accepted = |id: u64| json!({ "id": id, "result": { "action": "accept", "content": {}, "_meta": null } });
+
+    // The first step asks for the app, by its name, with what it would do first.
+    play(&mut run, &mut thread, &asks_for_app(0, "press_key", "/Applications/QuickTime Player.app"));
+    let (first, title, detail, can_always, label, _) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to use QuickTime Player", "Press a key"));
+    assert!(can_always && label.is_none());
+    let card = serde_json::to_value(thread.items.last().unwrap()).unwrap();
+    assert_eq!((card["app"].as_str(), card["tool"].as_str()), (Some("QuickTime Player"), Some("mcp__cua_repl__press_key")));
+    // A step in another app that asks meanwhile is a card of its own.
+    play(&mut run, &mut thread, &asks_for_app(1, "click", "Preview"));
+    // And a second step in the same app waits for the same answer.
+    play(&mut run, &mut thread, &asks_for_app(2, "get_app_state", "QuickTime Player"));
+    let waiting = |thread: &Thread| thread.items.iter().filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. })).count();
+    assert_eq!(waiting(&thread), 3);
+
+    // Yes for this thread: Codex is told yes, for the step that asked and for the one that waited on the same app.
+    assert_eq!(run.answer(&first, Answer::Once), Ok(false));
+    let told: Vec<Value> = wire.lines().into_iter().filter(|line| line.get("result").is_some()).collect();
+    assert!(told.contains(&accepted(0)) && told.contains(&accepted(2)), "{told:?}");
+    assert!(!told.contains(&accepted(1)), "Preview was not answered");
+    let (app, always, also) = run.kept_app.take().expect("the app is handed on to be kept");
+    assert_eq!((app.name.as_str(), always, also.len()), ("QuickTime Player", false, 1));
+
+    // From then on its steps go ahead with no card, each a line in the thread.
+    let before = waiting(&thread);
+    play(&mut run, &mut thread, &asks_for_app(3, "type_text", "/Applications/QuickTime Player.app"));
+    assert_eq!(wire.last(), accepted(3));
+    assert_eq!(waiting(&thread), before);
+    assert_eq!(steps(&thread).last().map(String::as_str), Some("App Ok: Typed in QuickTime Player"));
+
+    // Deny refuses the step, keeps nothing, and the app asks again next time.
+    let (preview, ..) = thread
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Approval { id, app: Some(app), state: ApprovalState::Pending, .. } if app == "Preview" => Some((id.clone(), ())),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(run.answer(&preview, Answer::Deny), Ok(false));
+    assert_eq!(wire.last(), json!({ "id": 1, "result": { "action": "decline", "content": null, "_meta": null } }));
+    assert!(run.kept_app.is_none());
+    play(&mut run, &mut thread, &asks_for_app(4, "click", "Preview"));
+    assert_eq!(the_approval(&thread).1, "Codex wants to use Preview");
+
+    // Apps the thread may use already, given when the run starts, never ask.
+    run.apps.push(crate::apps::App { id: "com.example.blender".into(), name: "Blender".into() });
+    play(&mut run, &mut thread, &asks_for_app(5, "click", "Blender"));
+    assert_eq!(wire.last(), accepted(5));
+
+    // A tool of the same server that names no app is asked for as any other tool is.
+    play(&mut run, &mut thread, &asks_for(6, "cua_repl", "list_apps", json!({})));
+    assert_eq!(the_approval(&thread).1, "Codex wants to use mcp__cua_repl__list_apps");
+    // And an `app` on a server that is not the computer is only words.
+    play(&mut run, &mut thread, &asks_for(7, "deploys", "ship", json!({ "app": "shop" })));
+    assert_eq!(the_approval(&thread).1, "Codex wants to use mcp__deploys__ship");
+}
+
+/// Full control: a thread with every app allowed is never asked about one, nor about a step on
+/// the computer that names none. Another server's tool still asks.
+#[test]
+fn a_thread_with_every_app_never_asks_for_one() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "msg-1");
+    let mut thread = a_thread();
+    let accepted = |id: u64| json!({ "id": id, "result": { "action": "accept", "content": {}, "_meta": null } });
+    run.apps.push(crate::apps::App::every());
+
+    play(&mut run, &mut thread, &asks_for_app(0, "click", "/Applications/QuickTime Player.app"));
+    assert_eq!(wire.last(), accepted(0));
+    play(&mut run, &mut thread, &asks_for_app(1, "type_text", "Preview"));
+    assert_eq!(wire.last(), accepted(1));
+    play(&mut run, &mut thread, &asks_for(2, "cua_repl", "list_apps", json!({})));
+    assert_eq!(wire.last(), accepted(2));
+    assert!(!thread.items.iter().any(|item| matches!(item, Item::Approval { .. })));
+    assert_eq!(steps(&thread), ["App Ok: Clicked in QuickTime Player", "App Ok: Typed in Preview", "App Ok: List apps"]);
+
+    play(&mut run, &mut thread, &asks_for(3, "deploys", "ship", json!({ "app": "shop" })));
+    assert_eq!(the_approval(&thread).1, "Codex wants to use mcp__deploys__ship");
+}
+
+#[test]
+fn always_for_the_runs_browser_is_ruddys_to_keep_and_other_servers_tools_ask_too() {
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
+    let mut thread = a_thread();
+    let accepted = |id: u64| json!({ "id": id, "result": { "action": "accept", "content": {}, "_meta": null } });
+
+    play(&mut run, &mut thread, &asks_for(0, "ruddy-browser", "browser_navigate", json!({ "url": "http://localhost:1420/" })));
+    let (first, title, detail, can_always, label, _) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to open a page", "http://localhost:1420/"));
+    assert!(can_always && label.is_none());
+    // Codex is told a plain yes. Its own "always" would be written into the user's Codex
+    // settings, for a server those settings do not have. The caller is told to keep it.
+    assert_eq!(run.answer(&first, Answer::Always), Ok(true));
+    assert_eq!(wire.last(), accepted(0));
+
+    // From then on the browser's steps are allowed in this run, with no card.
+    let before = thread.items.len();
+    thread.status = Status::Working;
+    play(&mut run, &mut thread, &asks_for(1, "ruddy-browser", "browser_click", json!({ "element": "Send", "target": "e3" })));
+    assert_eq!(wire.last(), accepted(1));
+    assert_eq!((thread.items.len(), thread.status), (before, Status::Working));
+
+    // A browser the user set up in Codex themself reads the same way, but is not Ruddy's to allow for good.
+    play(&mut run, &mut thread, &asks_for(2, "playwright", "browser_click", json!({ "element": "Send", "target": "e3" })));
+    let (theirs, title, detail, can_always, ..) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to click on a page", "Send"));
+    assert!(!can_always);
+    assert_eq!(run.answer(&theirs, Answer::Always), Ok(false));
+    assert_eq!(wire.last(), accepted(2));
+
+    // Any other server's tool asks under its name, with what it was given.
+    play(&mut run, &mut thread, &asks_for(3, "notes", "search", json!({ "query": "tauri" })));
+    let (other, title, detail, can_always, ..) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to use mcp__notes__search", r#"{"query":"tauri"}"#));
+    assert!(!can_always);
+    assert_eq!(serde_json::to_value(thread.items.last().unwrap()).unwrap()["tool"], "mcp__notes__search");
+    assert_eq!(run.answer(&other, Answer::Deny), Ok(false));
+    assert_eq!(wire.last(), json!({ "id": 3, "result": { "action": "decline", "content": null, "_meta": null } }));
+    // One that was given nothing shows Codex's own question.
+    play(&mut run, &mut thread, &asks_for(4, "notes", "sync", Value::Null));
+    assert_eq!(the_approval(&thread).2, "Allow the notes MCP server to run tool \"sync\"?");
+
+    // A run that was given no browser has none to allow for good, whatever a server calls itself.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    play(&mut run, &mut thread, &asks_for(0, "ruddy-browser", "browser_navigate", json!({ "url": "http://localhost:1420/" })));
+    let (approval, title, _, can_always, ..) = the_approval(&thread);
+    assert_eq!(title, "Codex wants to open a page");
+    assert!(!can_always);
+    assert_eq!(run.answer(&approval, Answer::Always), Ok(false));
+}
+
+#[test]
+fn the_browsers_note_follows_the_users_own_instructions_and_goes_with_a_thread_carried_on() {
+    // The user's Codex settings may hold standing instructions. A note sent with the thread
+    // takes their place, so theirs are sent first, in the same note.
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::Resume(RECORDED_THREAD.into()), RunOptions::default(), false);
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    assert_eq!(wire.last()["method"], "config/read");
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "config": { "developer_instructions": " Answer in French.\n" } } }));
+    let asked = wire.asked("thread/resume");
+    assert_eq!(asked["params"]["developerInstructions"], "Answer in French.\n\nAbout the browser.");
+    // A thread carried on in a new process has a new browser, so it is given one again.
+    assert_eq!(asked["params"]["config"]["mcp_servers.ruddy-browser"], a_browser(false).server);
+    assert_eq!((&asked["params"]["threadId"], &asked["params"]["excludeTurns"]), (&json!(RECORDED_THREAD), &json!(true)));
+
+    // A branch is given one too. If the settings cannot be read, the thread starts all the same.
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::Fork(RECORDED_THREAD.into(), None), RunOptions::default(), true);
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "error": { "code": -32600, "message": "no settings" } }));
+    let asked = wire.asked("thread/fork");
+    assert_eq!(asked["params"]["developerInstructions"], "About the browser.");
+    assert_eq!(asked["params"]["config"]["mcp_servers.ruddy-browser"], a_browser(true).server);
+
+    // A run with no browser reads no settings, and sends neither.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let asked = wire.asked("thread/start");
+    assert!(asked["params"]["config"].is_null() && asked["params"]["developerInstructions"].is_null());
+    assert!(!wire.lines().iter().any(|line| line["method"] == "config/read"));
+}
+
+#[test]
+fn a_codex_that_will_not_take_the_browser_still_runs_and_the_thread_says_so() {
+    let hello = json!({ "id": 1, "result": {} });
+    let settings = json!({ "id": 2, "result": { "config": {} } });
+
+    // As Codex 0.171.0 answered when the browser's settings had a value it did not know.
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &hello);
+    play(&mut run, &mut thread, &settings);
+    let refused = json!({ "id": 3, "error": { "code": -32600, "message":
+        "failed to load configuration: unknown variant `sometimes`, expected one of `auto`, `prompt`, `writes`, `approve`\nin `mcp_servers.ruddy-browser.default_tools_approval_mode`\n" } });
+    assert_eq!(play(&mut run, &mut thread, &refused), None);
+    // The thread is asked for again, with no browser and no word of one.
+    let asked: Vec<Value> = wire.lines().into_iter().filter(|line| line["method"] == "thread/start").collect();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert!(asked[0]["params"]["config"].is_object() && asked[0]["params"]["developerInstructions"].is_string());
+    assert!(asked[1]["params"]["config"].is_null() && asked[1]["params"]["developerInstructions"].is_null());
+    assert_eq!(
+        told(&thread),
+        ["note Codex would not take the browser’s settings, so this run goes without it. failed to load configuration: \
+          unknown variant `sometimes`, expected one of `auto`, `prompt`, `writes`, `approve`"]
+    );
+    play(&mut run, &mut thread, &json!({ "id": 4, "result": { "thread": { "id": "main" } } }));
+    assert_eq!(wire.asked("turn/start")["params"]["threadId"], "main");
+    // Refused a second time, the run ends.
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
+    play(&mut run, &mut thread, &hello);
+    play(&mut run, &mut thread, &settings);
+    play(&mut run, &mut thread, &refused);
+    let mut again = refused.clone();
+    again["id"] = json!(4);
+    assert!(matches!(play(&mut run, &mut thread, &again), Some(Outcome::Failed(why)) if why.starts_with("Codex could not start: failed to load")));
+
+    // Refused for a reason that has nothing to do with settings, the run ends at once, as it did.
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
+    play(&mut run, &mut thread, &hello);
+    play(&mut run, &mut thread, &settings);
+    let no_model = json!({ "id": 3, "error": { "code": -32600, "message": "model not found" } });
+    assert_eq!(play(&mut run, &mut thread, &no_model), Some(Outcome::Failed("Codex could not start: model not found".into())));
+
+    // The thread may start and the browser's server not: as Codex 0.171.0 said it, twice, when
+    // the server's command was not there. The thread says so once.
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &hello);
+    play(&mut run, &mut thread, &settings);
+    play(&mut run, &mut thread, &json!({ "id": 3, "result": { "thread": { "id": "main" } } }));
+    let status = |name: &str, status: &str, error: Value| {
+        json!({ "method": "mcpServer/startupStatus/updated", "params": {
+            "threadId": "main", "name": name, "environmentId": null, "status": status, "error": error, "failureReason": null } })
+    };
+    let why = "MCP client for `ruddy-browser` failed to start: MCP startup failed: No such file or directory (os error 2)";
+    play(&mut run, &mut thread, &status("ruddy-browser", "starting", Value::Null));
+    // A server of the user's own that fails is theirs to see to.
+    play(&mut run, &mut thread, &status("notes", "failed", json!("MCP client for `notes` failed to start")));
+    assert!(thread.items.is_empty(), "{thread:#?}");
+    play(&mut run, &mut thread, &status("ruddy-browser", "failed", json!(why)));
+    play(&mut run, &mut thread, &status("ruddy-browser", "starting", Value::Null));
+    play(&mut run, &mut thread, &status("ruddy-browser", "failed", json!(why)));
+    assert_eq!(told(&thread), [format!("note The browser did not start, so this run goes without it. {why}")]);
+    // A run that was given no browser says nothing about one.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &status("ruddy-browser", "failed", json!(why)));
+    assert!(thread.items.is_empty());
+}
+
+#[test]
+fn browser_steps_say_where_the_browser_is_and_a_page_that_never_opened_is_not_it() {
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), true);
+    let mut thread = a_thread();
+    let step = |id: &str, tool: &str, input: Value, status: &str| {
+        let method = if status == "inProgress" { "item/started" } else { "item/completed" };
+        let error = if status == "failed" { json!({ "message": "user rejected MCP tool call" }) } else { Value::Null };
+        json!({ "method": method, "params": { "threadId": "x", "turnId": "t", "item": {
+            "type": "mcpToolCall", "id": id, "server": "ruddy-browser", "tool": tool, "status": status, "arguments": input, "error": error } } })
+    };
+    let shop = json!({ "url": "http://localhost:1420/shop" });
+    let elsewhere = json!({ "url": "https://example.com/" });
+    let script = [
+        // Before any page is open a step has no address to add.
+        step("s0", "browser_snapshot", json!({}), "completed"),
+        step("n1", "browser_navigate", shop.clone(), "inProgress"),
+        step("n1", "browser_navigate", shop, "completed"),
+        step("s1", "browser_take_screenshot", json!({}), "inProgress"),
+        // A page the user would not have opened: the browser stays where it was.
+        step("n2", "browser_navigate", elsewhere.clone(), "inProgress"),
+        step("n2", "browser_navigate", elsewhere.clone(), "failed"),
+        step("s2", "browser_console_messages", json!({}), "completed"),
+        // A step Codex reports only once it is over still moves the browser.
+        step("n3", "browser_navigate", elsewhere, "completed"),
+        step("s3", "browser_take_screenshot", json!({ "element": "Send button" }), "completed"),
+        step("s4", "browser_snapshot", json!({}), "completed"),
+    ];
+    for message in &script {
+        play(&mut run, &mut thread, message);
+    }
+    assert_eq!(
+        steps(&thread),
+        [
+            "browser_snapshot Ok: Read the page",
+            "browser_navigate Ok: Opened localhost:1420/shop",
+            "browser_take_screenshot Running: Took a screenshot localhost:1420/shop",
+            "browser_navigate Error: Opened example.com",
+            "browser_console_messages Ok: Read the console localhost:1420/shop",
+            "browser_navigate Ok: Opened example.com",
+            "browser_take_screenshot Ok: Took a screenshot of Send button",
+            "browser_snapshot Ok: Read the page example.com",
+        ]
+    );
+    // None of these returned a picture or named a file.
+    assert!(shown().is_empty());
+
+    // A file the browser wrote for the agent is named for what it holds, however the agent reads it.
+    let out = "/Users/me/Library/Application Support/dev.ruddy.desktop/browser/out/thread-1";
+    let outline = format!("{out}/page-2026-11-27T17-19-26-800Z.yml");
+    let read = json!({ "command": format!("/bin/zsh -lc 'cat {outline}'"), "commandActions": [
+        { "type": "read", "command": format!("cat {outline}"), "name": "page-2026-11-27T17-19-26-800Z.yml", "path": outline }] });
+    assert_eq!(command_step(&read, "/work"), ("Read", "Read the page".to_string()));
+    let looked = json!({ "type": "imageView", "id": "i1", "path": format!("{out}/page-2026-11-27T17-19-31-266Z.png") });
+    assert_eq!(run.step(&looked).map(|step| step.summary), Some("Looked at its screenshot".to_string()));
+}
+
+#[test]
+fn a_chrome_permission_timeout_explains_where_to_approve() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let mut item = json!({
+        "type": "mcpToolCall", "id": "chrome-1", "server": "claude-in-chrome", "tool": "browser_batch",
+        "arguments": { "actions": [{ "name": "navigate" }, { "name": "read_page" }] }, "status": "inProgress"
+    });
+    let event = |method: &str, item: &Value| {
+        json!({ "method": method, "params": { "threadId": "x", "turnId": "t", "item": item } })
+    };
+    play(&mut run, &mut thread, &event("item/started", &item));
+    assert_eq!(steps(&thread), ["browser_batch Running: Took 2 steps in your Chrome"]);
+
+    let timeout = "No response to the Claude in Chrome permission prompt before it timed out, so the action was not run.";
+    item["status"] = json!("failed");
+    item["result"] = json!({ "isError": true, "content": [{ "type": "text", "text": timeout }] });
+    play(&mut run, &mut thread, &event("item/completed", &item));
+    let failed = "browser_batch Error: Chrome approval timed out. Choose Allow in Chrome when you retry.";
+    assert_eq!(steps(&thread), [failed]);
+
+    item["id"] = json!("chrome-2");
+    item["result"] = Value::Null;
+    item["error"] = json!({ "message": format!("MCP error: {timeout}") });
+    play(&mut run, &mut thread, &event("item/completed", &item));
+    assert_eq!(steps(&thread), [failed, failed]);
+}
+
+#[test]
+fn each_mode_is_a_policy_and_a_sandbox_of_codexs() {
+    let with = |mode: &str| Settings::from(&RunOptions { mode: Some(mode.into()), ..Default::default() }, None).unwrap();
+    // Read only has Codex ask, where its own preset would leave asking to the agent.
+    assert_eq!((with("read-only").policy, with("read-only").sandbox), ("untrusted", "read-only"));
+    assert_eq!((with("auto").policy, with("auto").sandbox), ("on-request", "workspace-write"));
+    assert_eq!((with("full-access").policy, with("full-access").sandbox), ("never", "danger-full-access"));
+    // A plan is made where nothing can be written, and the agent need not ask before it reads.
+    assert_eq!((with("plan").policy, with("plan").sandbox), ("on-request", "read-only"));
+    assert!(with("plan").plans && !with("read-only").plans && !with("auto").plans && !with("full-access").plans);
+    // With none picked, a run works inside the project and asks before leaving it.
+    let usual = Settings::from(&RunOptions::default(), None).unwrap();
+    assert_eq!((usual.policy, usual.sandbox, usual.model.as_deref(), usual.tier), ("on-request", "workspace-write", None, None));
+}
+
+#[test]
+fn picks_that_are_not_codexs_are_refused() {
+    let with = |options| Settings::from(&options, None);
+    // Claude Code's modes mean nothing to Codex.
+    assert!(with(RunOptions { mode: Some("acceptEdits".into()), ..Default::default() }).is_err());
+    assert!(with(RunOptions { model: Some("--config".into()), ..Default::default() }).is_err());
+    assert!(with(RunOptions { effort: Some("very high".into()), ..Default::default() }).is_err());
+    assert!(with(RunOptions { speed: Some("ludicrous".into()), ..Default::default() }).is_err());
+    // A level Ruddy has not heard of is Codex's to judge.
+    let picked = with(RunOptions {
+        model: Some("gpt-6.2-sol".into()),
+        effort: Some("ultra".into()),
+        speed: Some("fast".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!((picked.effort.as_deref(), picked.tier), (Some("ultra"), Some("priority")));
+    // The fallback only fills in for a model that was not picked.
+    assert_eq!(Settings::from(&RunOptions::default(), Some("gpt-6-luna".into())).unwrap().model.as_deref(), Some("gpt-6-luna"));
+}
+
+fn file(kind: AttachmentKind, name: &str, media_type: &str, data: &str) -> Attachment {
+    Attachment { kind, name: name.into(), media_type: media_type.into(), data: data.into(), detail: String::new(), thumb: None }
+}
+
+#[test]
+fn pictures_and_text_go_with_the_message_and_a_pdf_is_refused() {
+    let mut sent = message("m", "What is this?");
+    sent.attachments = vec![
+        file(AttachmentKind::Image, "red.png", "image/png", "aGVsbG8="),
+        file(AttachmentKind::Text, "Pasted \"text\"", "text/plain", "lighthouse"),
+    ];
+    let prepared = Prepared::from(std::slice::from_ref(&sent)).unwrap();
+    assert_eq!(prepared.ids, ["m"]);
+    assert_eq!(
+        prepared.input,
+        [
+            json!({ "type": "image", "url": "data:image/png;base64,aGVsbG8=" }),
+            json!({ "type": "text", "text": "<attachment name=\"Pasted 'text'\">\nlighthouse\n</attachment>", "text_elements": [] }),
+            json!({ "type": "text", "text": "What is this?", "text_elements": [] }),
+        ]
+    );
+
+    sent.attachments.push(file(AttachmentKind::Pdf, "word.pdf", "application/pdf", "aGVsbG8="));
+    let refused = Prepared::from(std::slice::from_ref(&sent)).unwrap_err();
+    assert!(refused.contains("word.pdf") && refused.contains("PDF"), "{refused}");
+    assert!(check(&sent.attachments).is_err() && check(&sent.attachments[..2]).is_ok());
+}
+
+#[test]
+fn a_command_is_shown_without_the_shell_it_runs_in() {
+    assert_eq!(unwrap_shell("/bin/zsh -lc 'mkdir out'"), "mkdir out");
+    assert_eq!(unwrap_shell("/bin/bash -lc \"echo \\\"hi\\\"\""), "echo \"hi\"");
+    assert_eq!(unwrap_shell("/bin/zsh -lc 'echo '\\''hi'\\'''"), "echo 'hi'");
+    assert_eq!(unwrap_shell("sh -c ls"), "ls");
+    // Not a shell being handed a script: left as it is.
+    assert_eq!(unwrap_shell("git commit -c user.name=x"), "git commit -c user.name=x");
+
+    let piped = json!({
+        "command": "/bin/zsh -lc 'cat a.txt | wc -l'",
+        "commandActions": [{ "type": "read", "command": "cat a.txt", "name": "a.txt", "path": "a.txt" }, { "type": "unknown", "command": "wc -l" }],
+    });
+    assert_eq!(bare_command(&piped), "cat a.txt | wc -l");
+    assert_eq!(command_step(&piped, "/work"), ("Bash", "Ran cat a.txt | wc -l".to_string()));
+}
+
+#[test]
+fn steps_are_worded_as_claude_codes_are() {
+    let read = json!({ "command": "/bin/zsh -lc 'sed -n 1,40p src/main.rs'", "commandActions": [
+        { "type": "read", "command": "sed -n 1,40p src/main.rs", "name": "main.rs", "path": "/work/src/main.rs" }] });
+    assert_eq!(command_step(&read, "/work"), ("Read", "Read src/main.rs".to_string()));
+    let search = json!({ "command": "/bin/zsh -lc 'rg dryRun'", "commandActions": [
+        { "type": "search", "command": "rg dryRun", "query": "dryRun", "path": null }] });
+    assert_eq!(command_step(&search, "/work"), ("Grep", "Searched for dryRun".to_string()));
+    let list = json!({ "command": "/bin/zsh -lc 'ls src'", "commandActions": [{ "type": "listFiles", "command": "ls src", "path": "src" }] });
+    assert_eq!(command_step(&list, "/work"), ("Bash", "Ran ls src".to_string()));
+
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut step = |item: Value| run.step(&item).map(|step| (step.name, step.summary));
+    let named = |name: &str, summary: &str| Some((name.to_string(), summary.to_string()));
+    assert_eq!(
+        step(json!({ "type": "webSearch", "id": "w1", "query": "tauri drag region", "action": { "type": "search", "query": null, "queries": ["tauri drag region"] } })),
+        named("WebSearch", "Searched the web for tauri drag region")
+    );
+    assert_eq!(
+        step(json!({ "type": "webSearch", "id": "w2", "query": "", "action": { "type": "openPage", "url": "https://tauri.app/" } })),
+        named("WebFetch", "Fetched https://tauri.app/")
+    );
+    assert_eq!(
+        step(json!({ "type": "mcpToolCall", "id": "m1", "server": "browser", "tool": "take_screenshot" })),
+        named("mcp__browser__take_screenshot", "Took a screenshot")
+    );
+    assert_eq!(
+        step(json!({ "type": "mcpToolCall", "id": "m2", "server": "notes", "tool": "search" })),
+        named("mcp__notes__search", "Used mcp__notes__search")
+    );
+    assert_eq!(step(json!({ "type": "imageView", "id": "i1", "path": "/work/project/shot.png" })), named("Read", "Read shot.png"));
+    assert_eq!(
+        step(json!({ "type": "collabAgentToolCall", "id": "c1", "tool": "spawnAgent", "prompt": "Check the tests\nand report" })),
+        named("Agent", "Started a helper: Check the tests")
+    );
+    // What a helper is told later, and what the agent thinks, are not steps.
+    assert_eq!(step(json!({ "type": "collabAgentToolCall", "id": "c2", "tool": "wait" })), None);
+    assert_eq!(step(json!({ "type": "reasoning", "id": "r1", "summary": [] })), None);
+}
+
+#[test]
+fn a_file_change_says_what_it_changes() {
+    let one = json!({ "changes": [{ "path": "/work/docs/page.html", "kind": { "type": "add" }, "diff": "<h1>Hi</h1>\n<p>There</p>\n" }] });
+    let changed = Changed::from(&one, "/work");
+    assert_eq!((changed.name, changed.summary.as_str(), changed.detail.as_str()), ("Write", "Wrote docs/page.html", "docs/page.html   +2 −0"));
+    // A page the Page tab can show is offered there.
+    assert_eq!(changed.page, Some(Page::File { path: "/work/docs/page.html".into() }));
+
+    let edit = "--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,3 +1,4 @@\n fn a() {\n-    old();\n+    new();\n+    more();\n }\n";
+    let several = json!({ "changes": [
+        { "path": "/work/src/a.rs", "kind": { "type": "update", "move_path": null }, "diff": edit },
+        { "path": "/work/src/b.rs", "kind": { "type": "delete" }, "diff": "gone\ntoo\n" },
+        { "path": "/elsewhere/c.rs", "kind": { "type": "add" }, "diff": "new\n" },
+    ] });
+    let changed = Changed::from(&several, "/work");
+    assert_eq!((changed.name, changed.summary.as_str()), ("Edit", "Edited src/a.rs and 2 more"));
+    assert_eq!(changed.detail, "src/a.rs   +2 −1\nsrc/b.rs   +0 −2\n/elsewhere/c.rs   +1 −0");
+    assert_eq!(changed.page, None);
+
+    let gone = json!({ "changes": [{ "path": "/work/old.html", "kind": { "type": "delete" }, "diff": "x\n" }] });
+    let changed = Changed::from(&gone, "/work");
+    assert_eq!((changed.summary.as_str(), changed.page), ("Deleted old.html", None));
+}
+
+#[test]
+fn a_rule_is_only_offered_when_codex_will_take_it() {
+    let listed = json!({
+        "proposedExecpolicyAmendment": ["npm", "run", "build"],
+        "availableDecisions": ["accept", { "acceptWithExecpolicyAmendment": { "execpolicy_amendment": ["npm", "run", "build"] } }, "cancel"],
+    });
+    let rule = Rule::from(&listed).unwrap();
+    assert_eq!(rule.label(), "Always allow npm run build");
+    assert_eq!(rule.answer, json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": ["npm", "run", "build"] } }));
+
+    // Codex proposes one but does not list it among its answers, as for a command that reaches the network.
+    let not_listed = json!({ "proposedExecpolicyAmendment": ["curl"], "availableDecisions": ["accept", "cancel"] });
+    assert!(Rule::from(&not_listed).is_none());
+    // An older Codex lists no answers and takes the rule it proposed.
+    let older = json!({ "proposedExecpolicyAmendment": ["cargo", "test"] });
+    assert_eq!(Rule::from(&older).unwrap().answer, json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": ["cargo", "test"] } }));
+    assert!(Rule::from(&json!({ "availableDecisions": ["accept", "cancel"] })).is_none());
+}
+
+#[test]
+fn an_approval_is_answered_in_the_form_of_what_was_asked() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let command = |id: u64| {
+        json!({ "id": id, "method": "item/commandExecution/requestApproval", "params": {
+            "threadId": "x", "itemId": "exec-1", "command": "/bin/zsh -lc 'npm run build'", "reason": "It writes to dist.",
+            "commandActions": [{ "type": "unknown", "command": "npm run build" }],
+            "availableDecisions": ["accept", { "acceptWithExecpolicyAmendment": { "execpolicy_amendment": ["npm", "run", "build"] } }, "cancel"],
+        } })
+    };
+
+    play(&mut run, &mut thread, &command(0));
+    let (first, _, detail, ..) = the_approval(&thread);
+    assert_eq!(detail, "npm run build\n\nIt writes to dist.");
+    run.answer(&first, Answer::Always).unwrap();
+    assert_eq!(
+        wire.last(),
+        json!({ "id": 0, "result": { "decision": { "acceptWithExecpolicyAmendment": { "execpolicy_amendment": ["npm", "run", "build"] } } } })
+    );
+
+    // Codex numbers its requests from nought again in every process. Each still gets an item of its own.
+    play(&mut run, &mut thread, &command(0));
+    let (second, ..) = the_approval(&thread);
+    assert_ne!(first, second);
+    run.answer(&second, Answer::Deny).unwrap();
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "decision": "decline" } }));
+
+    // More access than the mode gives: what was asked for is what is granted, for this turn.
+    let wanted = json!({ "network": { "enabled": true }, "fileSystem": { "read": null, "write": ["/work/project/out"] } });
+    let access = json!({ "id": "r-7", "method": "item/permissions/requestApproval", "params": {
+        "threadId": "x", "itemId": "i", "cwd": "/work/project", "reason": "To publish the build.", "permissions": wanted } });
+    play(&mut run, &mut thread, &access);
+    let (third, title, detail, can_always, ..) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants more access", "To publish the build.\n\nUse the network\nChange out"));
+    assert!(!can_always);
+    run.answer(&third, Answer::Once).unwrap();
+    assert_eq!(wire.last(), json!({ "id": "r-7", "result": { "permissions": wanted, "scope": "turn" } }));
+    play(&mut run, &mut thread, &access);
+    run.answer(&the_approval(&thread).0, Answer::Deny).unwrap();
+    assert_eq!(wire.last(), json!({ "id": "r-7", "result": { "permissions": {}, "scope": "turn" } }));
+}
+
+#[test]
+fn what_ruddy_cannot_show_is_answered_so_the_agent_is_not_left_waiting() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let ask = |method: &str| json!({ "id": 4, "method": method, "params": { "threadId": "x" } });
+
+    assert!(play(&mut run, &mut thread, &ask("item/tool/requestUserInput")).is_none());
+    assert_eq!(wire.last(), json!({ "id": 4, "result": { "answers": {} } }));
+    play(&mut run, &mut thread, &ask("mcpServer/elicitation/request"));
+    assert_eq!(wire.last()["result"]["action"], "decline");
+    play(&mut run, &mut thread, &ask("something/new"));
+    assert_eq!(wire.last()["error"]["message"], "Not supported by Ruddy.");
+    assert!(thread.items.is_empty() && thread.status == Status::Working);
+}
+
+#[test]
+fn a_follow_up_between_turns_goes_to_the_agent_once() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "first");
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "thread": { "id": "main" } } }));
+    play(&mut run, &mut thread, &json!({ "id": 3, "result": { "turn": { "id": "t1" } } }));
+    let ended = json!({ "method": "turn/completed", "params": { "threadId": "main", "turn": { "id": "t1", "status": "completed" } } });
+    assert_eq!(play(&mut run, &mut thread, &ended), Some(Outcome::Completed));
+
+    // Two messages arrive with no turn to add them to. The first is found waiting
+    // when the turn's end is recorded, and starts the next turn.
+    thread.items.push(queued("early"));
+    thread.items.push(queued("late"));
+    run.steer(turn("early", "…"));
+    run.steer(turn("late", "…"));
+    run.start_turn(turn("early", "…"));
+    play(&mut run, &mut thread, &json!({ "id": 4, "result": { "turn": { "id": "t2" } } }));
+
+    // Only the other one is added to that turn.
+    let steered = wire.asked("turn/steer");
+    assert_eq!((&steered["params"]["clientUserMessageId"], &steered["params"]["expectedTurnId"]), (&json!("late"), &json!("t2")));
+    assert_eq!(told(&thread), ["you? late", "you early"]);
+    assert!(matches!(thread.items.last(), Some(Item::User { id, steered: false, follow_up: None, .. }) if id == "early"));
+
+    // The user message can arrive before the steer reply. Both report the same follow-up.
+    play(&mut run, &mut thread, &says("item/started", json!({
+        "threadId": "main", "turnId": "t2",
+        "item": { "type": "userMessage", "id": "user-late", "clientId": "late", "content": [] }
+    })));
+    assert!(matches!(thread.items.last(), Some(item) if serde_json::to_value(item).unwrap()["steered"] == true));
+    play(&mut run, &mut thread, &json!({ "id": 5, "result": { "turnId": "t2" } }));
+    assert_eq!(told(&thread), ["you early", "you late"]);
+
+    // A message the turn would not take stays queued, for the next turn.
+    thread.items.push(queued("refused"));
+    run.steer(turn("refused", "…"));
+    play(&mut run, &mut thread, &json!({ "id": 6, "error": { "code": -32600, "message": "no active turn to steer" } }));
+    assert_eq!(told(&thread).last().unwrap(), "you? refused");
+}
+
+#[test]
+fn a_helpers_thread_is_not_shown() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "thread": { "id": "main" }, "model": "gpt-6.2-sol" } }));
+    let says = |from: &str, text: &str| {
+        json!({ "method": "item/completed", "params": { "threadId": from, "turnId": "t", "item": { "type": "agentMessage", "id": text, "text": text } } })
+    };
+    play(&mut run, &mut thread, &says("a-helper", "I am the helper."));
+    play(&mut run, &mut thread, &says("main", "I am the agent."));
+    assert_eq!(told(&thread), ["says I am the agent."]);
+    // A turn ending in a helper's thread is not this thread's turn ending.
+    play(&mut run, &mut thread, &json!({ "id": 3, "result": { "turn": { "id": "t" } } }));
+    let ended = |from: &str| json!({ "method": "turn/completed", "params": { "threadId": from, "turn": { "id": "t", "status": "completed" } } });
+    assert_eq!(play(&mut run, &mut thread, &ended("a-helper")), None);
+    assert_eq!(play(&mut run, &mut thread, &ended("main")), Some(Outcome::Completed));
+}
+
+#[test]
+fn a_failed_turn_says_why_and_a_refused_start_ends_the_run() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "thread": { "id": "main" } } }));
+    play(&mut run, &mut thread, &json!({ "id": 3, "result": { "turn": { "id": "t" } } }));
+    let failed = json!({ "method": "turn/completed", "params": { "threadId": "main", "turn": {
+        "id": "t", "status": "failed", "error": { "message": " You've hit your usage limit. " } } } });
+    assert_eq!(play(&mut run, &mut thread, &failed), Some(Outcome::Failed("You've hit your usage limit.".into())));
+
+    // Codex refusing the thread itself, as for a model it does not have.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let refused = json!({ "id": 2, "error": { "code": -32600, "message": "model not found" } });
+    assert_eq!(play(&mut run, &mut thread, &refused), Some(Outcome::Failed("Codex could not start: model not found".into())));
+    assert!(run.closing && run.settled && run.input.is_none());
+}
+
+#[test]
+fn the_model_list_comes_from_codexs_own_answer() {
+    let listed = json!({ "data": [
+        { "id": "gpt-6.2-sol", "model": "gpt-6.2-sol", "displayName": "GPT-6.2-Sol", "description": "Fast, go-to model.", "hidden": false,
+          "isDefault": true, "supportedReasoningEfforts": [{ "reasoningEffort": "low" }, { "reasoningEffort": "ultra" }],
+          "serviceTiers": [{ "id": "priority", "name": "Fast" }, { "id": "ultrafast", "name": "Ultrafast" }] },
+        { "id": "gpt-6.2-astra", "model": "gpt-6.2-astra", "displayName": "GPT-6.2-Astra", "description": "Most capable.", "hidden": false,
+          "isDefault": false, "supportedReasoningEfforts": [{ "reasoningEffort": "low" }, { "reasoningEffort": "max" }], "serviceTiers": [] },
+        { "id": "gpt-internal", "model": "gpt-internal", "displayName": "Internal", "hidden": true },
+    ], "nextCursor": null });
+
+    let options = parse_options(&listed, Some("gpt-6.2-astra"));
+    let names: Vec<&str> = options.models.iter().map(|model| model.name.as_str()).collect();
+    assert_eq!(names, ["Default", "GPT-6.2-Sol", "GPT-6.2-Astra"]);
+    // Default passes no model, and takes its levels from the model the user's own settings name.
+    assert_eq!((options.models[0].value.as_deref(), options.models[0].resolved.as_deref()), (None, None));
+    assert_eq!(options.models[0].efforts, ["low", "max"]);
+    assert!(!options.models[0].fast);
+    assert_eq!(options.models[1].value.as_deref(), Some("gpt-6.2-sol"));
+    assert_eq!(options.models[1].efforts, ["low", "ultra"]);
+    assert!(options.models[1].fast && !options.models[2].fast);
+    // Every model takes the mode called auto, which the picker would otherwise hide.
+    assert!(options.models.iter().all(|model| model.auto_mode));
+    let modes: Vec<&str> = options.modes.iter().map(|mode| mode.value.as_str()).collect();
+    assert_eq!(modes, ["read-only", "plan", "auto", "full-access"]);
+    assert!(options.modes[3].risky && options.modes[..3].iter().all(|mode| !mode.risky));
+    assert_eq!(options.default_mode.as_deref(), Some("auto"));
+
+    // With the settings unread, Default stands for the model Codex itself marks.
+    assert_eq!(parse_options(&listed, None).models[0].efforts, ["low", "ultra"]);
+    assert_eq!(parse_options(&json!({}), None).models.len(), 1);
+    assert!(parse_options(&listed, None).commands.is_empty());
+
+    // Its skills, each once, as Codex spells a call for one. One switched off is left out.
+    let skills = json!({ "data": [
+        { "cwd": "/tmp", "skills": [
+            { "name": "imagegen", "description": "Generate or edit raster images when the task benefits.", "shortDescription": null, "enabled": true, "path": "/s/imagegen/SKILL.md" },
+            { "name": "pdf:pdf", "description": "long", "shortDescription": "Read and make PDFs", "enabled": true },
+            { "name": "imagegen", "description": "again", "enabled": true },
+            { "name": "quiet", "description": "off", "enabled": false },
+        ] },
+        { "cwd": "/other", "skills": [{ "name": "review-agent", "description": "A read-only review." }] },
+    ] });
+    let listed = parse_skills(&skills);
+    assert_eq!(listed.iter().map(|c| c.typed.as_str()).collect::<Vec<_>>(), ["$imagegen", "$pdf:pdf", "$review-agent"]);
+    assert_eq!(listed[0].description, "Generate or edit raster images when the task benefits.");
+    assert_eq!(listed[1].description, "Read and make PDFs");
+    assert!(parse_skills(&json!({})).is_empty());
+}
+
+/// The window and the backend name these the same way, or the picks and the "always" never arrive.
+#[test]
+fn the_window_and_the_backend_agree_on_the_new_names() {
+    let sent = r#"{"agent":"codex","model":"gpt-6.2-sol","effort":"xhigh","mode":"read-only","speed":"fast"}"#;
+    let options: RunOptions = serde_json::from_str(sent).unwrap();
+    assert_eq!((options.agent.as_deref(), options.mode.as_deref()), (Some("codex"), Some("read-only")));
+    // An older window names no agent, and gets Claude Code.
+    assert_eq!(serde_json::from_str::<RunOptions>(r#"{"model":null}"#).unwrap().agent, None);
+
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let asks = json!({ "id": 0, "method": "item/commandExecution/requestApproval", "params": {
+        "command": "/bin/zsh -lc 'npm run build'", "proposedExecpolicyAmendment": ["npm", "run", "build"] } });
+    play(&mut run, &mut thread, &asks);
+    let shown = serde_json::to_value(thread.items.last().unwrap()).unwrap();
+    assert_eq!(shown["kind"], "approval");
+    assert_eq!(shown["alwaysLabel"], "Always allow npm run build");
+    assert!(shown["alwaysNote"].as_str().is_some_and(|note| note.contains("`npm run build`")));
+    assert_eq!((&shown["canAlways"], &shown["plan"]), (&json!(true), &json!(false)));
+
+    // Claude Code's approvals carry neither, and are saved as they always were.
+    let saved = r#"{"kind":"approval","id":"a","at":1,"tool":"Bash","title":"t","detail":"d","canAlways":true,"plan":false,"state":"pending"}"#;
+    let old: Item = serde_json::from_str(saved).unwrap();
+    assert!(serde_json::to_string(&old).unwrap().find("always").is_none());
+}
+
+// ---- Runs against the stand-in ----
+
+/// Project folders whose runs go to the stand-in, not to the Codex on this machine.
+static STAND_INS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
+
+pub(super) fn stand_in_for(cwd: &str) -> Option<PathBuf> {
+    STAND_INS.lock().unwrap().get(cwd).cloned()
+}
+
+/// An app with one project, "p", whose Codex is the stand-in. Returns the folder to remove afterwards.
+#[test]
+fn a_paste_names_its_thread_and_can_be_read_back_whole() {
+    let (app, root) = app_with_a_stand_in();
+    let state = app.state::<AppState>();
+    let spec = "# Settings export and import\n\nAdd a way to move settings to another Mac.";
+    let paste = file(AttachmentKind::Text, "Pasted text", "text/plain", spec);
+    let parent = dispatch(&app, "p", "", Choice::New, on_codex(), vec![paste]).unwrap().thread_id;
+    settled(&app, &parent);
+    gone(&parent);
+    let log = file(AttachmentKind::Text, "Pasted text", "text/plain", "running 141 tests\ntest round_trip ... FAILED");
+    let again = Choice::Resume { thread_id: parent.clone() };
+    dispatch(&app, "p", "This fails.", again, on_codex(), vec![log]).unwrap();
+    let thread = settled(&app, &parent);
+    gone(&parent);
+
+    // Nothing was written with the first message, so its paste named the thread.
+    assert_eq!(thread.title, "Settings export and import");
+    let asked: Vec<(String, Option<String>)> = thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { id, attachments, .. } => Some((id.clone(), attachments.first().and_then(|a| a.preview.clone()))),
+            _ => None,
+        })
+        .collect();
+    // The thread keeps a paste's first lines, and the whole of it comes back when asked for.
+    assert_eq!(asked[0].1.as_deref(), Some(spec));
+    let back = crate::message_attachments(state.clone(), asked[1].0.clone()).unwrap();
+    assert_eq!(back[0].data, "running 141 tests\ntest round_trip ... FAILED");
+    // Only for a message Ruddy has, so no id reaches another file.
+    assert!(crate::message_attachments(state.clone(), "../state".into()).is_err());
+
+    // Fork from here puts the message back in the box with its paste.
+    let draft = crate::fork_draft(state.clone(), parent.clone(), Some(asked[1].0.clone())).unwrap();
+    assert_eq!((draft.text.as_str(), draft.attachments.len()), ("This fails.", 1));
+    assert_eq!(draft.attachments[0].data, back[0].data);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Full access disables sandbox escalation prompts and keeps MCP approvals enabled so steps
+/// in an app can ask. Codex also retains approval checks for commands it flags as dangerous.
+#[test]
+fn full_access_still_lets_an_app_step_ask() {
+    let (.., policy, sandbox) = MODES.iter().find(|mode| mode.0 == "full-access").unwrap();
+    assert_eq!(*sandbox, "danger-full-access");
+    let granular = json!({ "sandbox_approval": false, "rules": false, "skill_approval": false, "request_permissions": false, "mcp_elicitations": true });
+    assert_eq!(policy_value(policy), json!({ "granular": granular }));
+    assert_eq!(policy_value("on-request"), json!("on-request"));
+    assert_eq!(policy_value("untrusted"), json!("untrusted"));
+}
+
+pub(crate) fn app_with_a_stand_in() -> (AppHandle<MockRuntime>, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let (app, root) = app_with_a_project();
+    let script = root.join("codex-stand-in.sh");
+    std::fs::write(&script, include_str!("stand-in.sh")).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let folder = root.join("project").canonicalize().unwrap();
+    STAND_INS.lock().unwrap().insert(folder.to_string_lossy().into_owned(), script);
+    (app, root)
+}
+
+fn on_codex() -> RunOptions {
+    RunOptions { agent: Some("codex".into()), ..Default::default() }
+}
+
+/// Waits for the thread's process to have gone.
+fn gone(thread_id: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while has_run(thread_id) {
+        assert!(Instant::now() < deadline, "the run of {thread_id} never ended");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Waits until the thread shows a step.
+fn on_a_step<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !current(app, thread_id).items.iter().any(|item| matches!(item, Item::Tool { .. })) {
+        assert!(Instant::now() < deadline, "the agent never started a step");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn by_hand(app: &AppHandle<MockRuntime>, agent: &str, session: Option<&str>) -> String {
+    let mut thread = a_thread();
+    thread.agent = agent.into();
+    thread.session_id = session.map(str::to_string);
+    thread.status = Status::Idle;
+    thread.last_active_at = now_ms();
+    let id = thread.id.clone();
+    app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+    id
+}
+
+#[test]
+fn a_prompt_for_codex_runs_there_and_never_joins_another_agents_thread() {
+    let (app, root) = app_with_a_stand_in();
+    // A thread on Claude Code that was active a moment ago. It is left alone.
+    let other = by_hand(&app, "claude", Some("claude-session"));
+
+    let first = dispatch(&app, "p", "Name a fruit.", Choice::New, on_codex(), Vec::new()).unwrap();
+    assert_ne!(first.thread_id, other);
+    let thread = settled(&app, &first.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!((thread.agent.as_str(), thread.session_id.as_deref(), thread.model.as_deref()), ("codex", Some("stand-in-thread"), Some("stand-in-model")));
+    assert_eq!(last_reply(&thread), "pineapple");
+    gone(&first.thread_id);
+
+    // A reply in that thread carries it on, in a new process.
+    let resume = Choice::Resume { thread_id: first.thread_id.clone() };
+    let second = dispatch(&app, "p", "And another.", resume, on_codex(), Vec::new()).unwrap();
+    assert_eq!(second.thread_id, first.thread_id);
+    assert!(current(&app, &other).items.is_empty());
+    let thread = settled(&app, &second.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Text { .. })).count(), 2);
+    gone(&second.thread_id);
+
+    // A branch stays on its thread's agent, and asks Codex for a copy to carry on in.
+    let branch = Choice::Fork { thread_id: first.thread_id.clone(), at: None };
+    let third = dispatch(&app, "p", "A third.", branch, RunOptions::default(), Vec::new()).unwrap();
+    let thread = settled(&app, &third.thread_id);
+    assert_eq!((thread.agent.as_str(), thread.session_id.as_deref()), ("codex", Some("branch-of-stand-in-thread")), "{thread:#?}");
+    gone(&third.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_fork_from_a_message_asks_codex_for_a_copy_that_stops_before_it() {
+    let wire = Wire::default();
+    let opening = Opening::Fork(RECORDED_THREAD.into(), Some("turn-7".into()));
+    let mut run = a_run(&wire, opening, RunOptions::default(), "msg-H");
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let asked = wire.asked("thread/fork");
+    assert_eq!((&asked["params"]["threadId"], &asked["params"]["lastTurnId"]), (&json!(RECORDED_THREAD), &json!("turn-7")));
+}
+
+#[test]
+fn a_fork_takes_the_earlier_turns_along_and_leaves_its_thread_as_it_was() {
+    let (app, root) = app_with_a_stand_in();
+    let state = app.state::<AppState>();
+    let first = dispatch(&app, "p", "Name a fruit.", Choice::New, on_codex(), Vec::new()).unwrap();
+    let parent = first.thread_id.clone();
+    settled(&app, &parent);
+    gone(&parent);
+    let again = Choice::Resume { thread_id: parent.clone() };
+    dispatch(&app, "p", "And another.", again, on_codex(), Vec::new()).unwrap();
+    let before = settled(&app, &parent);
+    gone(&parent);
+    assert_eq!(before.leaf.as_deref(), Some("turn-1"), "{before:#?}");
+    let asked: Vec<(String, Option<String>)> = before
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { id, after, .. } => Some((id.clone(), after.clone())),
+            _ => None,
+        })
+        .collect();
+    // The first message began where nothing was yet; the second where the first turn ended.
+    assert_eq!((asked[0].1.as_deref(), asked[1].1.as_deref()), (None, Some("turn-1")), "{before:#?}");
+
+    // What the fork would start with, before anything is sent: the first turn, and the message to send again.
+    let draft = crate::fork_draft(state.clone(), parent.clone(), Some(asked[1].0.clone())).unwrap();
+    assert_eq!((draft.text.as_str(), draft.at.as_deref()), ("And another.", Some(asked[1].0.as_str())));
+    assert_eq!(told(&draft.thread), told(&before)[..draft.thread.items.len()]);
+    assert!(matches!(draft.thread.items.as_slice(), [Item::User { .. }, .., Item::Text { .. }]), "{:#?}", draft.thread);
+    assert_eq!((draft.thread.carried, current(&app, &parent).items.len()), (draft.thread.items.len(), before.items.len()));
+    // Nothing comes before the first message.
+    assert!(crate::fork_draft(state.clone(), parent.clone(), Some(asked[0].0.clone())).is_err());
+
+    // Sent, it is a thread of its own, on a copy of Codex's that stops after the first turn.
+    let sent = crate::fork(app.clone(), state.clone(), parent.clone(), Some(asked[1].0.clone()), "A vegetable instead.".into(), Some(on_codex()), None)
+        .unwrap();
+    let fork = settled(&app, &sent.thread_id);
+    assert_eq!(fork.status, Status::Idle, "{fork:#?}");
+    assert_eq!(fork.session_id.as_deref(), Some("branch-of-stand-in-thread-through-turn-1"), "{fork:#?}");
+    assert_eq!((fork.parent_id.as_deref(), fork.forked_at.as_deref()), (Some(parent.as_str()), Some(asked[1].0.as_str())));
+    assert_eq!(fork.carried, draft.thread.items.len());
+    assert_eq!(told(&fork)[..fork.carried], told(&draft.thread)[..]);
+    assert!(matches!(&fork.items[fork.carried], Item::User { text, after: Some(point), .. } if text == "A vegetable instead." && point == "turn-1"));
+    assert_eq!(current(&app, &parent).items.len(), before.items.len());
+    gone(&sent.thread_id);
+
+    // A fork of the whole thread takes everything, and Codex copies every turn.
+    let whole = crate::fork(app.clone(), state, parent.clone(), None, "One more.".into(), Some(on_codex()), None).unwrap();
+    let fork = settled(&app, &whole.thread_id);
+    assert_eq!((fork.session_id.as_deref(), fork.carried, fork.forked_at.as_deref()), (Some("branch-of-stand-in-thread"), before.items.len(), None));
+    gone(&whole.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_reply_with_another_agents_model_starts_a_thread_of_its_own() {
+    let (app, root) = app_with_a_stand_in();
+    let claudes = by_hand(&app, "claude", Some("claude-session"));
+    let sent = crate::reply(app.clone(), app.state::<AppState>(), claudes.clone(), "Name a fruit.".into(), Some(on_codex()), None, None).unwrap();
+    assert_ne!(sent.thread_id, claudes);
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!((thread.agent.as_str(), thread.status), ("codex", Status::Idle), "{thread:#?}");
+    assert!(matches!(&thread.items[0], Item::User { text, .. } if text == "Name a fruit."), "{thread:#?}");
+    assert!(current(&app, &claudes).items.is_empty());
+    gone(&sent.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_approval_makes_the_thread_wait_and_each_answer_reaches_codex() {
+    let cases = [
+        (Answer::Once, ApprovalState::Allowed, "made it.", true),
+        (Answer::Always, ApprovalState::AlwaysAllowed, "made it, and kept the rule.", true),
+        (Answer::Deny, ApprovalState::Denied, "left it.", false),
+    ];
+    for (answer, state, said, made) in cases {
+        let (app, root) = app_with_a_stand_in();
+        let sent = dispatch(&app, "p", "This one needs approval.", Choice::New, on_codex(), Vec::new()).unwrap();
+        let thread = settled(&app, &sent.thread_id);
+        assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+        let (approval, title, detail, can_always, label, _) = the_approval(&thread);
+        assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to run a command", "mkdir made-by-ruddy"));
+        assert!(can_always);
+        assert_eq!(label.as_deref(), Some("Always allow mkdir made-by-ruddy"));
+
+        runner::answer(&app, &sent.thread_id, &approval, answer).unwrap();
+        let thread = settled(&app, &sent.thread_id);
+        assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+        assert_eq!(last_reply(&thread), said);
+        assert_eq!(root.join("project").join("made-by-ruddy").is_dir(), made);
+        let step = if made { "Bash Ok: Ran mkdir made-by-ruddy" } else { "Bash Error: Ran mkdir made-by-ruddy" };
+        assert!(told(&thread).contains(&step.to_string()), "{:#?}", told(&thread));
+        assert!(thread.items.iter().any(|item| matches!(item, Item::Approval { state: now, .. } if *now == state)), "{thread:#?}");
+        gone(&sent.thread_id);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn a_follow_up_joins_the_turn_the_agent_is_on() {
+    let (app, root) = app_with_a_stand_in();
+    let sent = dispatch(&app, "p", "Start, then wait for me.", Choice::New, on_codex(), Vec::new()).unwrap();
+    on_a_step(&app, &sent.thread_id);
+
+    let resume = Choice::Resume { thread_id: sent.thread_id.clone() };
+    dispatch(&app, "p", "Also: what is 7 times 6?", resume, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    // Codex took it at once: it sits where the agent read it, with the reply after it.
+    let said = told(&thread);
+    assert!(!said.iter().any(|line| line.starts_with("you?") || line.starts_with("you!")), "{said:#?}");
+    let read_at = thread.items.iter().rposition(|item| matches!(item, Item::User { .. })).unwrap();
+    assert!(matches!(&thread.items[read_at], Item::User { text, .. } if text.starts_with("Also")), "{said:#?}");
+    assert_eq!(said[read_at + 1..], ["says DONE, and 42."]);
+    assert!(said.contains(&"Bash Ok: Ran sleep 30".to_string()), "{said:#?}");
+    gone(&sent.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_follow_up_that_missed_the_turn_gets_the_next_one() {
+    let (app, root) = app_with_a_stand_in();
+    let sent = dispatch(&app, "p", "Name a fruit.", Choice::New, on_codex(), Vec::new()).unwrap();
+    // As if it was sent when the turn could no longer take it.
+    update_thread(&app, &sent.thread_id, true, |thread| thread.items.push(queued(&new_id())));
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let thread = loop {
+        let thread = current(&app, &sent.thread_id);
+        let waiting = thread.items.iter().any(|item| matches!(item, Item::User { follow_up: Some(_), .. }));
+        if !waiting && thread.status != Status::Working {
+            break thread;
+        }
+        assert!(Instant::now() < deadline, "{thread:#?}");
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    let said = told(&thread);
+    assert_eq!(said.iter().filter(|line| *line == "says pineapple").count(), 2, "{said:#?}");
+    assert_eq!(said.last().unwrap(), "says pineapple");
+    gone(&sent.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn stop_ends_the_turn_and_a_follow_up_it_never_read_is_kept_as_not_sent() {
+    let (app, root) = app_with_a_stand_in();
+    let sent = dispatch(&app, "p", "Start, then wait for me.", Choice::New, on_codex(), Vec::new()).unwrap();
+    on_a_step(&app, &sent.thread_id);
+
+    runner::stop(&app, &sent.thread_id);
+    // Sent after Stop: the run takes nothing more.
+    let resume = Choice::Resume { thread_id: sent.thread_id.clone() };
+    let late = dispatch(&app, "p", "Too late.", resume, on_codex(), Vec::new());
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    let said = told(&thread);
+    assert!(said.contains(&"Bash Error: Ran sleep 30".to_string()), "{said:#?}");
+    assert!(said.contains(&"note Stopped.".to_string()), "{said:#?}");
+    assert_eq!(said.iter().filter(|line| line.starts_with("note")).count(), 1, "{said:#?}");
+    // Stop may have settled the thread before the late message reached it. If it had not, the message is kept.
+    if late.is_ok_and(|late| late.thread_id == sent.thread_id) {
+        let last = current(&app, &sent.thread_id);
+        let unsent = last.items.iter().any(|item| matches!(item, Item::User { follow_up: Some(FollowUp::NotSent), .. }));
+        let answered = last.status != Status::Idle || last.items.len() > thread.items.len();
+        assert!(unsent || answered, "{last:#?}");
+    }
+    gone(&sent.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_codex_that_dies_leaves_the_thread_failed_with_what_it_said() {
+    let (app, root) = app_with_a_stand_in();
+    let sent = dispatch(&app, "p", "Now fall over.", Choice::New, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Failed, "{thread:#?}");
+    let said = told(&thread);
+    assert_eq!(said.last().unwrap(), "note the stand-in fell over");
+    assert!(said.contains(&"Bash Error: Ran true".to_string()), "{said:#?}");
+    gone(&sent.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_thread_archived_in_codex_is_brought_back_and_carried_on() {
+    let (app, root) = app_with_a_stand_in();
+    let archived = by_hand(&app, "codex", Some("archived-thread"));
+    let resume = Choice::Resume { thread_id: archived.clone() };
+    dispatch(&app, "p", "Carry on.", resume, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &archived);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!((thread.session_id.as_deref(), last_reply(&thread).as_str()), (Some("archived-thread"), "pineapple"));
+    gone(&archived);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_pdf_for_codex_is_refused_before_anything_starts() {
+    let (app, root) = app_with_a_stand_in();
+    let pdf = vec![file(AttachmentKind::Pdf, "word.pdf", "application/pdf", "JVBERi0=")];
+    let refused = dispatch(&app, "p", "What does it say?", Choice::New, on_codex(), pdf).err().unwrap();
+    assert!(refused.contains("Codex cannot read PDFs"), "{refused}");
+    assert!(app.state::<AppState>().store.lock().unwrap().data.threads.is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_agent_ruddy_does_not_know_is_refused() {
+    let (app, root) = app_with_a_stand_in();
+    let options = RunOptions { agent: Some("gemini".into()), ..Default::default() };
+    assert!(dispatch(&app, "p", "Hello.", Choice::New, options, Vec::new()).is_err());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// An app whose Codex is the stand-in and whose browser is ready. The stand-in never
+/// starts the browser, so neither Node nor Chrome is needed: it says what a browser
+/// would have, and saves a picture where the browser would have saved one.
+fn app_with_a_stand_in_and_a_browser() -> (AppHandle<MockRuntime>, PathBuf) {
+    let (app, root) = app_with_a_stand_in();
+    app.state::<AppState>().browser.settle(&root.join("browser"), Ok(browser::stand_in()));
+    (app, root)
+}
+
+const OPEN_THE_SHOP: &str = "Open the shop in the browser.";
+const BROWSED: [&str; 4] = [
+    "browser_navigate Ok: Opened 127.0.0.1:1420",
+    "browser_click Ok: Clicked Buy",
+    "browser_take_screenshot Ok: Took a screenshot 127.0.0.1:1420",
+    "browser_take_screenshot Ok: Took a screenshot 127.0.0.1:1420",
+];
+
+/// The pictures on each of the thread's screenshot steps.
+fn screenshots(thread: &Thread) -> Vec<Vec<crate::model::Picture>> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Tool { name, pictures, .. } if name == "mcp__ruddy-browser__browser_take_screenshot" => Some(pictures.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn approvals(thread: &Thread) -> Vec<ApprovalState> {
+    thread.items.iter().filter_map(|item| match item { Item::Approval { state, .. } => Some(*state), _ => None }).collect()
+}
+
+#[test]
+fn a_page_codex_opens_shows_its_screenshots_and_always_covers_the_browser_in_the_project() {
+    let (app, root) = app_with_a_stand_in_and_a_browser();
+    let project = root.join("project").canonicalize().unwrap();
+    let sent = dispatch(&app, "p", OPEN_THE_SHOP, Choice::New, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    let (approval, title, detail, can_always, label, note) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to open a page", "http://127.0.0.1:1420/"));
+    assert!(can_always && label.is_none() && note.is_none());
+    // The run's browser has a folder of its own for as long as the run lasts.
+    let out = root.join("browser").join("out").join(&sent.thread_id);
+    assert!(out.is_dir());
+
+    // "Always": the click would have asked next, and is allowed without a card.
+    runner::answer(&app, &sent.thread_id, &approval, Answer::Always).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(approvals(&thread), [ApprovalState::AlwaysAllowed]);
+    assert_eq!(steps(&thread), BROWSED);
+    assert_eq!(last_reply(&thread), "pelican");
+
+    // Both screenshots carry their picture: one came back with the step, the other the
+    // browser saved under the name the agent gave it, and answered with a link.
+    let shots = screenshots(&thread);
+    assert_eq!(shots.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1], "{thread:#?}");
+    for picture in shots.iter().flatten() {
+        assert_eq!((picture.media_type.as_str(), picture.width, picture.height), ("image/png", 64, 64));
+        let served = pictures::respond(&root.join("pictures"), &format!("/{}~{}", thread.id, picture.file));
+        assert_eq!(served.status(), tauri::http::StatusCode::OK);
+        assert_eq!(served.body().len() as u64, picture.bytes);
+    }
+    gone(&sent.thread_id);
+    // What the browser saved went with the run, and none of it was in the project.
+    assert!(!out.exists());
+    assert!(left_in(&project).is_empty(), "{:?}", left_in(&project));
+
+    // The answer is kept by Ruddy, for this project: Codex has nowhere to keep it for one.
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(root.join("browser").join("allowed.json")).unwrap()).unwrap();
+    assert_eq!(kept, json!({ "codex": [project.to_string_lossy()] }));
+
+    // So a later thread in the project opens the page without asking,
+    let later = dispatch(&app, "p", OPEN_THE_SHOP, Choice::New, on_codex(), Vec::new()).unwrap();
+    assert_ne!(later.thread_id, sent.thread_id);
+    let thread = settled(&app, &later.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert!(approvals(&thread).is_empty(), "{thread:#?}");
+    assert_eq!(steps(&thread), BROWSED);
+    gone(&later.thread_id);
+
+    // and so does the first thread when it is carried on, in a new process with a new browser.
+    let resume = Choice::Resume { thread_id: sent.thread_id.clone() };
+    dispatch(&app, "p", "Open it in the browser once more.", resume, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(approvals(&thread), [ApprovalState::AlwaysAllowed]);
+    assert_eq!(steps(&thread).len(), 2 * BROWSED.len());
+    assert_eq!(screenshots(&thread).iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1, 1], "{thread:#?}");
+    gone(&sent.thread_id);
+    assert!(!out.exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn each_answer_about_a_page_reaches_codex_and_only_always_is_kept() {
+    let (app, root) = app_with_a_stand_in_and_a_browser();
+
+    // Deny: the step fails, the agent is told, and it says so.
+    let sent = dispatch(&app, "p", OPEN_THE_SHOP, Choice::New, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    runner::answer(&app, &sent.thread_id, &the_approval(&thread).0, Answer::Deny).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(approvals(&thread), [ApprovalState::Denied]);
+    assert_eq!(steps(&thread), ["browser_navigate Error: Opened 127.0.0.1:1420"]);
+    assert_eq!(last_reply(&thread), "could not open it.");
+    gone(&sent.thread_id);
+
+    // Allow once: the next step that acts on the page asks again, and says where.
+    let again = dispatch(&app, "p", OPEN_THE_SHOP, Choice::New, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &again.thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    runner::answer(&app, &again.thread_id, &the_approval(&thread).0, Answer::Once).unwrap();
+    let thread = settled(&app, &again.thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    let (approval, title, detail, can_always, ..) = the_approval(&thread);
+    assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to click on a page", "Buy\non 127.0.0.1:1420"));
+    assert!(can_always);
+    runner::answer(&app, &again.thread_id, &approval, Answer::Once).unwrap();
+    let thread = settled(&app, &again.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(approvals(&thread), [ApprovalState::Allowed, ApprovalState::Allowed]);
+    assert_eq!(steps(&thread), BROWSED);
+    gone(&again.thread_id);
+    // Neither answer was one to keep.
+    assert!(!root.join("browser").join("allowed.json").exists());
+
+    // Full access never asks, for the browser either.
+    let free = RunOptions { mode: Some("full-access".into()), ..on_codex() };
+    let third = dispatch(&app, "p", OPEN_THE_SHOP, Choice::New, free, Vec::new()).unwrap();
+    let thread = settled(&app, &third.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert!(approvals(&thread).is_empty(), "{thread:#?}");
+    assert_eq!(steps(&thread), BROWSED);
+    gone(&third.thread_id);
+    assert!(!root.join("browser").join("allowed.json").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_codex_run_without_a_browser_still_shows_what_its_steps_returned() {
+    // The browser is not ready, so the thread is given none. Steps of a server the user set up
+    // themself, here one that calls itself as Ruddy's does, still read and show the same way.
+    let (app, root) = app_with_a_stand_in();
+    let sent = dispatch(&app, "p", OPEN_THE_SHOP, Choice::New, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    let (approval, title, _, can_always, ..) = the_approval(&thread);
+    assert_eq!(title, "Codex wants to open a page");
+    // It is not the browser Ruddy gave, so there is no "always" for Ruddy to keep.
+    assert!(!can_always);
+    runner::answer(&app, &sent.thread_id, &approval, Answer::Once).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    runner::answer(&app, &sent.thread_id, &the_approval(&thread).0, Answer::Once).unwrap();
+    let thread = settled(&app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(steps(&thread), BROWSED[..3]);
+    assert_eq!(screenshots(&thread).iter().map(Vec::len).collect::<Vec<_>>(), [1]);
+    gone(&sent.thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// ---- Plans ----
+//
+// The recorded lines are from three runs of 2026-11-27. "plan": two turns in
+// plan mode in one process, in a sandbox that cannot write. The first ends on a
+// plan, the second, asked to change it, on the whole plan anew. "carry-out-plan":
+// another thread, which a plan turn had left in plan mode, carried on in a new
+// process and told to implement its plan. "plan-question": the agent asks the
+// user something before it plans. In the answers that say how a thread was
+// left, Codex's own instructions for the mode are taken out.
+
+/// The Codex thread "plan" was recorded on, and the one "carry-out-plan" carried on.
+const PLANNED_THREAD: &str = "01a21dfb-998d-7b21-bcde-baf290cdc132";
+const LEFT_PLANNING: &str = "01a21df8-0a1c-7fe2-a4bd-b4cd9ef10ff6";
+
+/// What the recorded runs were asked with, but for the mode.
+fn picked(mode: &str) -> RunOptions {
+    RunOptions { model: Some("gpt-6-luna".into()), effort: Some("low".into()), mode: Some(mode.into()), ..Default::default() }
+}
+
+/// Every turn the run has asked for so far.
+fn turns_asked(wire: &Wire) -> Vec<Value> {
+    wire.lines().into_iter().filter(|line| line["method"] == "turn/start").collect()
+}
+
+/// The thread's plan cards in order: the id of each, where it stands, and the plan.
+fn plans(thread: &Thread) -> Vec<(String, ApprovalState, String)> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Approval { id, state, detail, plan: true, .. } => Some((id.clone(), *state, detail.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_recorded_plan_becomes_a_card_once_its_turn_has_ended() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, picked("plan"), "msg-1");
+    let mut thread = a_thread();
+    let lines = recorded("plan");
+
+    // The agent looks at a file and says its plan. Codex asks for nothing: the turn just ends.
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, &lines);
+    assert_eq!(outcome, Outcome::Completed);
+    let said = told(&thread);
+    assert_eq!(said.len(), 2, "{said:#?}");
+    assert_eq!(said[0], "Read Ok: Read app.py");
+    assert!(said[1].starts_with("says # Rename `greet` to `hello`\n\n## Summary"), "{said:#?}");
+    assert_eq!(thread.session_id.as_deref(), Some(PLANNED_THREAD));
+
+    // What Ruddy asked for: leave to say how a turn works, a thread that cannot write, and a turn that plans.
+    assert_eq!(wire.asked("initialize")["params"]["capabilities"], json!({ "experimentalApi": true }));
+    let asked = wire.asked("thread/start");
+    assert_eq!(
+        asked["params"],
+        json!({ "cwd": "/work/project", "approvalPolicy": "on-request", "sandbox": "read-only", "model": "gpt-6-luna" })
+    );
+    let started = wire.asked("turn/start");
+    assert_eq!(
+        started["params"]["collaborationMode"],
+        json!({ "mode": "plan", "settings": { "model": "gpt-6-luna", "reasoning_effort": "low", "developer_instructions": null } })
+    );
+    assert_eq!(started["params"]["effort"], "low");
+
+    // The turn ended well, so the plan becomes a card, where the plan stood in the thread.
+    let planned = run.planned().expect("the turn made a plan");
+    assert_eq!((planned.codex_thread.as_str(), planned.cwd.as_str()), (PLANNED_THREAD, "/work/project"));
+    assert_eq!(planned.options, picked("plan"));
+    assert!(present(&mut thread, &planned.approval));
+    assert_eq!(told(&thread), ["Read Ok: Read app.py", "asks Pending: Codex has a plan"]);
+    let card = serde_json::to_value(thread.items.last().unwrap()).unwrap();
+    assert_eq!((&card["kind"], &card["id"], &card["plan"], &card["canAlways"]), (&json!("approval"), &json!(planned.approval), &json!(true), &json!(false)));
+    let plan = card["detail"].as_str().unwrap();
+    assert!(plan.starts_with("# Rename `greet` to `hello`\n\n## Summary") && plan.ends_with("both use `hello`."), "{plan}");
+    // The picker says Plan, so the card says what approving gives the agent.
+    assert!(card["note"].as_str().is_some_and(|note| note.contains("carries the plan out in Auto")), "{card}");
+    assert!(card.get("alwaysNote").is_none() && card.get("alwaysLabel").is_none(), "{card}");
+    // A plan is presented once.
+    assert!(run.planned().is_none() && !present(&mut thread, &planned.approval));
+
+    // Asked to change it, in the same process: the next turn plans too, and ends on the whole plan anew.
+    run.start_turn(turn("msg-2", "…"));
+    assert_eq!(turns_asked(&wire).len(), 2);
+    assert_eq!(turns_asked(&wire)[1]["params"]["collaborationMode"]["mode"], "plan");
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty(), "{left:#?}");
+    let again = run.planned().expect("the second turn made a plan too");
+    assert_ne!(again.approval, planned.approval);
+    assert!(present(&mut thread, &again.approval));
+    let all = plans(&thread);
+    assert_eq!(all.len(), 2, "{thread:#?}");
+    assert!(all[1].2.contains("2. If a README exists, update references to `greet` to `hello`."), "{all:#?}");
+}
+
+#[test]
+fn a_thread_left_planning_is_told_it_no_longer_plans_and_the_recorded_plan_is_carried_out() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume(LEFT_PLANNING.into()), picked("auto"), "msg-2");
+    let mut thread = a_thread();
+    let lines = recorded("carry-out-plan");
+
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, &lines);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty(), "{left:#?}");
+
+    // The thread is carried on where the agent may write. Codex said it was left in plan mode,
+    // and nothing the user writes ends that: the turn itself says it is over.
+    let resumed = wire.asked("thread/resume");
+    assert_eq!(resumed["params"]["threadId"], LEFT_PLANNING);
+    assert_eq!((&resumed["params"]["approvalPolicy"], &resumed["params"]["sandbox"]), (&json!("on-request"), &json!("workspace-write")));
+    let started = wire.asked("turn/start");
+    assert_eq!(
+        started["params"]["collaborationMode"],
+        json!({ "mode": "default", "settings": { "model": "gpt-6-luna", "reasoning_effort": "low", "developer_instructions": null } })
+    );
+
+    // The agent did what the plan said, without asking, and replied.
+    let said = told(&thread);
+    assert_eq!(said.len(), 3, "{said:#?}");
+    assert!(said[0].starts_with("Bash Ok: Ran pwd && rg --files") && said[1].starts_with("Bash Ok: Ran python3 -c"), "{said:#?}");
+    assert_eq!(said[2], "says Created [hello.txt](/work/project/hello.txt) with the single word `hi`.");
+    assert!(run.planned().is_none(), "a run that does not plan has no plan to present");
+
+    // It is said once: the thread is out of plan mode now.
+    run.start_turn(turn("msg-3", "…"));
+    let next = turns_asked(&wire).pop().unwrap();
+    assert_eq!(next["params"]["clientUserMessageId"], "msg-3");
+    assert!(next["params"].get("collaborationMode").is_none(), "{next}");
+}
+
+#[test]
+fn a_recorded_question_before_a_plan_is_passed_over_and_comes_back_as_the_reply() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, picked("plan"), "msg-q");
+    let mut thread = a_thread();
+    let lines = recorded("plan-question");
+
+    // Ruddy has no place to show the question yet, and answers that it has none.
+    let left = play_until(&mut run, &mut thread, &lines, |line| line["method"] == "item/tool/requestUserInput");
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "answers": {} } }));
+    assert!(thread.items.is_empty());
+
+    // The agent then asks in words, and ends its turn without a plan. Nothing waits to be
+    // approved: the user answers in the thread, and the next turn plans.
+    let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+    assert!(left.is_empty(), "{left:#?}");
+    assert_eq!(told(&thread), ["says Which language should the greeting script use: Python or Ruby?"]);
+    assert!(run.planned().is_none());
+}
+
+#[test]
+fn a_turn_that_says_how_to_work_names_the_threads_own_model_and_level() {
+    let opened = |run: &mut Run, thread: &mut Thread, result: Value| {
+        play(run, thread, &json!({ "id": 1, "result": {} }));
+        play(run, thread, &json!({ "id": 2, "result": result }))
+    };
+    let planning = || RunOptions { mode: Some("plan".into()), ..Default::default() };
+    let mut thread = a_thread();
+
+    // Nothing was picked: the model and the level are the ones Codex says the thread runs on.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, planning(), "m");
+    opened(&mut run, &mut thread, json!({ "thread": { "id": "main" }, "model": "gpt-6.2-sol", "reasoningEffort": "max" }));
+    let started = wire.asked("turn/start");
+    assert_eq!(
+        started["params"]["collaborationMode"],
+        json!({ "mode": "plan", "settings": { "model": "gpt-6.2-sol", "reasoning_effort": "max", "developer_instructions": null } })
+    );
+    assert!(started["params"].get("effort").is_none(), "{started}");
+
+    // With no level known, none is named, which leaves it to the model.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, planning(), "m");
+    opened(&mut run, &mut thread, json!({ "thread": { "id": "main" }, "model": "gpt-6.2-sol" }));
+    assert_eq!(wire.asked("turn/start")["params"]["collaborationMode"]["settings"]["reasoning_effort"], json!(null));
+
+    // Codex will not take a way of working without a model. With none known, the run ends and says why.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, planning(), "m");
+    let ended = opened(&mut run, &mut thread, json!({ "thread": { "id": "main" } }));
+    assert!(matches!(ended, Some(Outcome::Failed(why)) if why.contains("cannot be asked for a plan")));
+    assert!(turns_asked(&wire).is_empty() && run.closing);
+
+    // A run that does not plan says nothing of the kind in a thread that was not left planning:
+    // a new one, one carried on, or a branch, which Codex starts out of plan mode whatever it came from.
+    let way = |mode: &str| json!({ "mode": mode, "settings": { "model": "gpt-6.2-sol", "reasoning_effort": "max", "developer_instructions": null } });
+    let cases = [
+        (Opening::New, json!({ "thread": { "id": "main" }, "model": "gpt-6.2-sol" }), false),
+        (Opening::Resume("main".into()), json!({ "thread": { "id": "main" }, "model": "gpt-6.2-sol", "collaborationMode": way("default") }), false),
+        (Opening::Fork("main".into(), None), json!({ "thread": { "id": "copy" }, "model": "gpt-6.2-sol" }), false),
+        (Opening::Resume("main".into()), json!({ "thread": { "id": "main" }, "model": "gpt-6.2-sol", "collaborationMode": way("plan") }), true),
+    ];
+    for (opening, result, says) in cases {
+        let wire = Wire::default();
+        let mut run = a_run(&wire, opening.clone(), RunOptions::default(), "m");
+        opened(&mut run, &mut thread, result);
+        let started = wire.asked("turn/start");
+        assert_eq!(!started["params"]["collaborationMode"].is_null(), says, "{opening:?}: {started}");
+        if says {
+            // No level was picked and Codex named none, so none is named.
+            assert_eq!(
+                started["params"]["collaborationMode"],
+                json!({ "mode": "default", "settings": { "model": "gpt-6.2-sol", "reasoning_effort": null, "developer_instructions": null } })
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_run_that_plans_makes_a_card_of_a_plan_and_only_of_its_last_turns() {
+    let said = |turn: &str, text: &str| {
+        json!({ "method": "item/completed", "params": { "threadId": "main", "turnId": turn, "item": { "type": "plan", "id": text, "text": text } } })
+    };
+    let ended = |turn: &str| json!({ "method": "turn/completed", "params": { "threadId": "main", "turn": { "id": turn, "status": "completed" } } });
+    let opened = |run: &mut Run, thread: &mut Thread| {
+        play(run, thread, &json!({ "id": 1, "result": {} }));
+        play(run, thread, &json!({ "id": 2, "result": { "thread": { "id": "main" }, "model": "gpt-6.2-sol" } }));
+        play(run, thread, &json!({ "id": 3, "result": { "turn": { "id": "t1" } } }));
+    };
+
+    // In Auto, a plan the agent says is something it said, as it always was.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    opened(&mut run, &mut thread);
+    play(&mut run, &mut thread, &said("t1", "## A plan"));
+    assert_eq!(play(&mut run, &mut thread, &ended("t1")), Some(Outcome::Completed));
+    assert_eq!(told(&thread), ["says ## A plan"]);
+    assert!(run.planned().is_none());
+
+    // In Plan, an empty plan is none, and the turn's last plan is the one to approve.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions { mode: Some("plan".into()), ..Default::default() }, "m");
+    let mut thread = a_thread();
+    opened(&mut run, &mut thread);
+    play(&mut run, &mut thread, &said("t1", "  "));
+    assert!(run.plan.is_none() && thread.items.is_empty());
+    play(&mut run, &mut thread, &said("t1", "## First thoughts"));
+    play(&mut run, &mut thread, &said("t1", "## The plan"));
+    assert_eq!(play(&mut run, &mut thread, &ended("t1")), Some(Outcome::Completed));
+
+    // A message that was waiting starts the next turn instead: the plan stays as it was said,
+    // and that turn's plan is the one that waits.
+    run.start_turn(turn("next", "…"));
+    assert!(run.planned().is_none());
+    play(&mut run, &mut thread, &json!({ "id": 4, "result": { "turn": { "id": "t2" } } }));
+    play(&mut run, &mut thread, &said("t2", "## The plan, changed"));
+    assert_eq!(play(&mut run, &mut thread, &ended("t2")), Some(Outcome::Completed));
+    let planned = run.planned().unwrap();
+    assert!(present(&mut thread, &planned.approval));
+    assert_eq!(told(&thread), ["says ## First thoughts", "says ## The plan", "asks Pending: Codex has a plan"]);
+    assert_eq!(plans(&thread), [(planned.approval.clone(), ApprovalState::Pending, "## The plan, changed".to_string())]);
+}
+
+fn planning_on_codex() -> RunOptions {
+    RunOptions { mode: Some("plan".into()), ..on_codex() }
+}
+
+/// Sends the first message of a thread in Plan, and waits for the plan it ends on.
+/// Returns the thread's id and the id of the plan's card.
+fn a_waiting_plan(app: &AppHandle<MockRuntime>) -> (String, String) {
+    let sent = dispatch(app, "p", "Plan a folder.", Choice::New, planning_on_codex(), Vec::new()).unwrap();
+    let thread = settled(app, &sent.thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    assert_eq!(told(&thread)[1..], ["Read Ok: Read notes.txt", "asks Pending: Codex has a plan"]);
+    let all = plans(&thread);
+    assert_eq!(all.len(), 1, "{thread:#?}");
+    assert_eq!(all[0].2, "## Make the folder, draft 1\n\n1. Run `mkdir made-by-plan`.");
+    // The turn is over, and its process goes like any other, though the thread waits.
+    gone(&sent.thread_id);
+    assert!(plan_waits(&sent.thread_id));
+    assert_eq!(current(app, &sent.thread_id).status, Status::Waiting);
+    (sent.thread_id, all[0].0.clone())
+}
+
+#[test]
+fn a_plan_waits_with_no_process_behind_it_and_approving_has_codex_carry_it_out() {
+    let (app, root) = app_with_a_stand_in();
+    let made = root.join("project").join("made-by-plan");
+    let (thread_id, plan) = a_waiting_plan(&app);
+    assert!(!made.exists());
+
+    runner::answer(&app, &thread_id, &plan, Answer::Once).unwrap();
+    let thread = settled(&app, &thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    // The work follows the card, in the turn the plan was made in. What Ruddy told Codex is not
+    // a message of the user's. The thread was carried on in Auto, and told it no longer plans:
+    // the stand-in would have ended on a plan again otherwise.
+    assert_eq!(
+        told(&thread)[1..],
+        [
+            "Read Ok: Read notes.txt",
+            "asks Allowed: Codex has a plan",
+            "Bash Ok: Ran mkdir made-by-plan",
+            "says Made it as planned, in a workspace-write sandbox."
+        ]
+    );
+    assert!(made.is_dir() && !plan_waits(&thread_id));
+    assert!(runner::answer(&app, &thread_id, &plan, Answer::Once).is_err(), "a plan is answered once");
+    gone(&thread_id);
+
+    // The thread is out of plan mode: the next message is answered, not planned.
+    let resume = Choice::Resume { thread_id: thread_id.clone() };
+    dispatch(&app, "p", "Name a fruit.", resume, on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &thread_id);
+    assert_eq!((thread.status, last_reply(&thread).as_str()), (Status::Idle, "pineapple"), "{thread:#?}");
+    assert_eq!(plans(&thread).len(), 1);
+    gone(&thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn not_yet_keeps_the_plan_and_a_message_in_its_place_starts_the_next_turn() {
+    let (app, root) = app_with_a_stand_in();
+    let (thread_id, first) = a_waiting_plan(&app);
+    let resume = || Choice::Resume { thread_id: thread_id.clone() };
+
+    // Not yet: the card says so and stays, the thread is ready for what to change, and
+    // nothing is said to Codex.
+    runner::answer(&app, &thread_id, &first, Answer::Deny).unwrap();
+    let thread = current(&app, &thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(told(&thread).last().unwrap(), "asks Denied: Codex has a plan");
+    assert!(!has_run(&thread_id) && !plan_waits(&thread_id));
+    assert!(runner::answer(&app, &thread_id, &first, Answer::Once).is_err(), "it cannot be approved after all");
+
+    // What to change is the next message. Still in Plan, it gets the plan anew, and that one waits.
+    dispatch(&app, "p", "Call the folder something else.", resume(), planning_on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    let all = plans(&thread);
+    assert_eq!(all.iter().map(|plan| plan.1).collect::<Vec<_>>(), [ApprovalState::Denied, ApprovalState::Pending]);
+    assert!(all[1].2.starts_with("## Make the folder, draft 2"), "{all:#?}");
+    gone(&thread_id);
+
+    // A message sent while a plan waits is the plan's answer too: not yet. There is no run it
+    // could be a follow-up for, so it starts a turn. Sent in Auto, the thread is told it no
+    // longer plans, and the agent answers.
+    let sent = dispatch(&app, "p", "Never mind. Name a fruit.", resume(), on_codex(), Vec::new()).unwrap();
+    assert_eq!(sent.thread_id, thread_id);
+    let waiting = current(&app, &thread_id);
+    assert!(plans(&waiting).iter().all(|plan| plan.1 == ApprovalState::Denied) && !plan_waits(&thread_id), "{waiting:#?}");
+    let thread = settled(&app, &thread_id);
+    assert_eq!((thread.status, last_reply(&thread).as_str()), (Status::Idle, "pineapple"), "{thread:#?}");
+    let said = told(&thread);
+    assert!(!said.iter().any(|line| line.starts_with("you?") || line.starts_with("you!")), "{said:#?}");
+    assert_eq!(plans(&thread).len(), 2, "{said:#?}");
+    assert!(!root.join("project").join("made-by-plan").exists());
+    gone(&thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn stop_leaves_a_waiting_plan_unanswered() {
+    let (app, root) = app_with_a_stand_in();
+    let (thread_id, plan) = a_waiting_plan(&app);
+
+    runner::stop(&app, &thread_id);
+    let thread = current(&app, &thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    let said = told(&thread);
+    assert_eq!(said[said.len() - 2..], ["asks Expired: Codex has a plan", "note Stopped."], "{said:#?}");
+    assert!(!plan_waits(&thread_id));
+    assert!(runner::answer(&app, &thread_id, &plan, Answer::Once).is_err(), "a plan that was left cannot be approved");
+
+    // Stopped again, there is nothing left to stop. The thread can be carried on.
+    runner::stop(&app, &thread_id);
+    assert_eq!(told(&current(&app, &thread_id)), said);
+    let resume = Choice::Resume { thread_id: thread_id.clone() };
+    dispatch(&app, "p", "Plan it again.", resume, planning_on_codex(), Vec::new()).unwrap();
+    let thread = settled(&app, &thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    assert_eq!(plans(&thread).iter().map(|plan| plan.1).collect::<Vec<_>>(), [ApprovalState::Expired, ApprovalState::Pending]);
+    gone(&thread_id);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_message_that_missed_the_planning_turn_gets_a_plan_of_its_own() {
+    let (app, root) = app_with_a_stand_in();
+    let sent = dispatch(&app, "p", "Plan a folder.", Choice::New, planning_on_codex(), Vec::new()).unwrap();
+    // As if it was sent when the turn could no longer take it.
+    update_thread(&app, &sent.thread_id, true, |thread| thread.items.push(queued(&new_id())));
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let thread = loop {
+        let thread = current(&app, &sent.thread_id);
+        let waiting = thread.items.iter().any(|item| matches!(item, Item::User { follow_up: Some(_), .. }));
+        if !waiting && thread.status != Status::Working {
+            break thread;
+        }
+        assert!(Instant::now() < deadline, "{thread:#?}");
+        thread::sleep(Duration::from_millis(20));
+    };
+    // The first plan was overtaken by the message, so it stays as it was said. The plan the
+    // message got is the one that waits.
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    let said = told(&thread);
+    assert_eq!(said.iter().filter(|line| line.starts_with("says ## Make the folder, draft 1")).count(), 1, "{said:#?}");
+    assert_eq!(said.last().unwrap(), "asks Pending: Codex has a plan");
+    let all = plans(&thread);
+    assert_eq!(all.len(), 1, "{said:#?}");
+    assert!(all[0].2.starts_with("## Make the folder, draft 2"), "{all:#?}");
+    gone(&sent.thread_id);
+    assert!(plan_waits(&sent.thread_id));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_plan_not_approved_is_carried_out_in_read_only_once_its_change_is_allowed() {
+    let cases = [(Answer::Once, true, "Bash Ok: Ran mkdir made-by-plan", "says Made it as planned, in a read-only sandbox."),
+        (Answer::Deny, false, "Bash Error: Ran mkdir made-by-plan", "says Left it.")];
+    for (answer, makes, step, reply) in cases {
+        let (app, root) = app_with_a_stand_in();
+        let made = root.join("project").join("made-by-plan");
+        let (thread_id, plan) = a_waiting_plan(&app);
+
+        // Not yet, then the go-ahead with Read only picked: the way to have Codex ask before each
+        // change, where Approve plan would have let it work in Auto.
+        runner::answer(&app, &thread_id, &plan, Answer::Deny).unwrap();
+        let read_only = RunOptions { mode: Some("read-only".into()), ..on_codex() };
+        let resume = Choice::Resume { thread_id: thread_id.clone() };
+        dispatch(&app, "p", "Go ahead with the plan.", resume, read_only, Vec::new()).unwrap();
+
+        // The thread was told it no longer plans, so the agent sets about the plan and does not
+        // plan again. In Read only it asks first, and nothing is made until it is allowed.
+        let thread = settled(&app, &thread_id);
+        assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+        let (approval, title, detail, ..) = the_approval(&thread);
+        assert_eq!((title.as_str(), detail.as_str()), ("Codex wants to run a command", "mkdir made-by-plan"));
+        assert_eq!(plans(&thread).iter().map(|plan| plan.1).collect::<Vec<_>>(), [ApprovalState::Denied]);
+        assert!(!made.exists() && !plan_waits(&thread_id) && has_run(&thread_id));
+
+        runner::answer(&app, &thread_id, &approval, answer).unwrap();
+        let thread = settled(&app, &thread_id);
+        assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+        assert_eq!(made.is_dir(), makes);
+        let said = told(&thread);
+        assert_eq!((said[said.len() - 3].as_str(), said[said.len() - 1].as_str()), (step, reply), "{said:#?}");
+        gone(&thread_id);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A run of a new thread that has said hello and been given its thread, `th-1`.
+fn opened(run: &mut Run, wire: &Wire, thread: &mut Thread) {
+    play(run, thread, &json!({ "id": 1, "result": {} }));
+    let asked = wire.asked("thread/start");
+    play(run, thread, &json!({ "id": asked["id"], "result": { "thread": { "id": "th-1" }, "model": "gpt-test" } }));
+}
+
+fn says(method: &str, params: Value) -> Value {
+    json!({ "method": method, "params": params })
+}
+
+#[test]
+fn a_goal_is_set_in_place_of_a_first_turn_and_codex_starts_its_turns_itself() {
+    assert_eq!(goal_command("/goal every test passes "), Some(GoalOp::Set("every test passes".into())));
+    assert_eq!(goal_command("  /goal Clear"), Some(GoalOp::Clear));
+    assert_eq!(goal_command("/goal"), None, "nothing to work towards");
+    assert_eq!(goal_command("/goals are good"), None);
+    assert_eq!(goal_command("set a /goal"), None);
+
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "msg-1");
+    run.goal_first = goal_command("/goal every test passes");
+    let mut thread = a_thread();
+    opened(&mut run, &wire, &mut thread);
+    let set = wire.asked("thread/goal/set");
+    assert_eq!(set["params"], json!({ "threadId": "th-1", "objective": "every test passes", "status": "active", "origin": "user" }));
+    assert!(wire.lines().iter().all(|line| line["method"] != "turn/start"), "Codex starts the turn itself");
+    let goal = |status: &str, tokens: u64| {
+        json!({ "threadId": "th-1", "objective": "every test passes", "status": status, "tokensUsed": tokens, "timeUsedSeconds": 3, "createdAt": 1_795_945_761u64 })
+    };
+    assert_eq!(play(&mut run, &mut thread, &json!({ "id": set["id"], "result": { "goal": goal("active", 0) } })), None);
+    let kept = thread.goal.clone().expect("the thread has the goal");
+    assert_eq!((kept.text.as_str(), kept.state, kept.since), ("every test passes", GoalState::Active, 1_795_945_761_000));
+
+    // A turn ends with the goal still being worked towards: the thread is not done.
+    let turn = |id: &str, status: &str| json!({ "threadId": "th-1", "turn": { "id": id, "status": status } });
+    play(&mut run, &mut thread, &says("turn/started", turn("turn-1", "inProgress")));
+    assert_eq!(play(&mut run, &mut thread, &says("turn/completed", turn("turn-1", "completed"))), None, "the next turn follows by itself");
+    assert_eq!(thread.leaf.as_deref(), Some("turn-1"));
+    assert!(run.turn.is_none() && !run.settled && !run.closing);
+
+    // The next one meets it, and the thread is done when that turn is.
+    play(&mut run, &mut thread, &says("turn/started", turn("turn-2", "inProgress")));
+    play(&mut run, &mut thread, &says("thread/goal/updated", json!({ "threadId": "th-1", "turnId": "turn-2", "goal": goal("complete", 22019) })));
+    assert_eq!(thread.goal.as_ref().map(|goal| (goal.state, goal.tokens, goal.secs)), Some((GoalState::Met, 22019, 3)));
+    assert_eq!(play(&mut run, &mut thread, &says("turn/completed", turn("turn-2", "completed"))), Some(Outcome::Completed));
+
+    // Stop pauses a goal that is being worked towards, and the thread keeps why.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "msg-1");
+    run.goal_first = goal_command("/goal every test passes");
+    let mut thread = a_thread();
+    opened(&mut run, &wire, &mut thread);
+    let set = wire.asked("thread/goal/set");
+    play(&mut run, &mut thread, &json!({ "id": set["id"], "result": { "goal": goal("active", 0) } }));
+    play(&mut run, &mut thread, &says("turn/started", turn("turn-1", "inProgress")));
+    if let Some(goal) = thread.goal.as_mut() {
+        goal.state = GoalState::Paused;
+        goal.note = Some("You pressed Stop.".into());
+    }
+    run.stopped = true;
+    run.pause_goal();
+    assert_eq!(wire.last()["params"], json!({ "threadId": "th-1", "status": "paused", "origin": "user" }));
+    play(&mut run, &mut thread, &says("thread/goal/updated", json!({ "threadId": "th-1", "turnId": null, "goal": goal("paused", 900) })));
+    assert_eq!(thread.goal.as_ref().map(|goal| (goal.state, goal.note.as_deref())), Some((GoalState::Paused, Some("You pressed Stop."))));
+    assert_eq!(play(&mut run, &mut thread, &says("turn/completed", turn("turn-1", "interrupted"))), Some(Outcome::Interrupted));
+
+    // Cleared, the thread has none, and a run that had nothing else to do is over.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume("th-1".into()), RunOptions::default(), "msg-1");
+    run.goal_first = goal_command("/goal clear");
+    let mut thread = a_thread();
+    thread.goal = kept.clone().into();
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let resumed = wire.asked("thread/resume");
+    play(&mut run, &mut thread, &json!({ "id": resumed["id"], "result": { "thread": { "id": "th-1" } } }));
+    let clear = wire.asked("thread/goal/clear");
+    assert_eq!(play(&mut run, &mut thread, &json!({ "id": clear["id"], "result": { "cleared": true } })), Some(Outcome::Completed));
+    assert!(thread.goal.is_none());
+}
+
+#[test]
+fn a_goal_ruddy_holds_as_paused_is_paused_in_codex_before_the_thread_is_opened() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume("th-1".into()), RunOptions::default(), "msg-1");
+    run.pause_first = true;
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let pause = wire.asked("thread/goal/set");
+    assert_eq!(pause["params"], json!({ "threadId": "th-1", "status": "paused", "origin": "user" }));
+    assert!(wire.lines().iter().all(|line| line["method"] != "thread/resume"), "not opened yet");
+    // Codex may have no goal for the thread any more. The thread is opened all the same, and the message goes.
+    play(&mut run, &mut thread, &json!({ "id": pause["id"], "error": { "message": "cannot update goal: no goal exists" } }));
+    let resumed = wire.asked("thread/resume");
+    play(&mut run, &mut thread, &json!({ "id": resumed["id"], "result": { "thread": { "id": "th-1" } } }));
+    assert_eq!(wire.asked("turn/start")["params"]["threadId"], "th-1");
+    assert_eq!(thread.status, Status::Working);
+}
+
+#[test]
+fn a_question_on_the_side_is_answered_in_a_copy_and_says_nothing_to_the_thread() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "msg-1");
+    let mut thread = a_thread();
+    opened(&mut run, &wire, &mut thread);
+    let turn = wire.asked("turn/start");
+    play(&mut run, &mut thread, &json!({ "id": turn["id"], "result": { "turn": { "id": "turn-1" } } }));
+
+    let answer = run.ask_aside("Which file holds the import code?").expect("a run at work can be asked");
+    let fork = wire.asked("thread/fork");
+    assert_eq!(fork["params"], json!({ "threadId": "th-1", "ephemeral": true, "excludeTurns": true, "sandbox": "read-only", "approvalPolicy": "never" }));
+    play(&mut run, &mut thread, &json!({ "id": fork["id"], "result": { "thread": { "id": "side-1" } } }));
+    let turns: Vec<Value> = wire.lines().into_iter().filter(|line| line["method"] == "turn/start").collect();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[1]["params"]["threadId"], "side-1");
+    assert!(turns[1]["params"]["input"][0]["text"].as_str().unwrap().ends_with("Which file holds the import code?"));
+
+    let before = told(&thread);
+    let seen = run.turns;
+    play(&mut run, &mut thread, &says("turn/started", json!({ "threadId": "side-1", "turn": { "id": "side-turn" } })));
+    play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "side-1", "item": { "type": "agentMessage", "id": "m-1", "text": " settings.rs\n" } })));
+    // Something the copy asks leave for is refused: it only answers.
+    play(&mut run, &mut thread, &json!({ "id": 77, "method": "item/commandExecution/requestApproval", "params": { "threadId": "side-1", "command": "rm -rf ." } }));
+    assert_eq!(wire.last(), json!({ "id": 77, "result": { "decision": "decline" } }));
+    assert_eq!(play(&mut run, &mut thread, &says("turn/completed", json!({ "threadId": "side-1", "turn": { "id": "side-turn", "status": "completed" } }))), None);
+    assert_eq!(told(&thread), before, "nothing of it is in the thread");
+    assert_eq!(answer.try_recv().unwrap(), Ok("settings.rs".to_string()));
+    assert_eq!((run.turn.as_deref(), run.turns), (Some("turn-1"), seen), "the thread's own turn goes on");
+
+    // A copy Codex would not make says why, and a run that is ending cannot be asked.
+    let refused = run.ask_aside("And again?").expect("still at work");
+    let fork = wire.last();
+    assert_eq!(fork["method"], "thread/fork");
+    play(&mut run, &mut thread, &json!({ "id": fork["id"], "error": { "message": "thread not found" } }));
+    assert_eq!(refused.try_recv().unwrap(), Err("thread not found".to_string()));
+    run.close();
+    assert!(run.ask_aside("Too late?").is_none());
+}
+
+/// The messages you sent in the thread, each with the command it was sent under and who sent it.
+fn sent(thread: &Thread) -> Vec<(String, Option<String>, Option<String>)> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { text, lead, by, .. } => Some((text.clone(), lead.clone(), by.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_loop_sends_its_message_again_when_its_time_has_come() {
+    let (app, root) = app_with_a_stand_in();
+    let how = crate::How { lead: Some("/loop 2m".into()), every: Some(120), ..Default::default() };
+    let began = now_ms();
+    let id = crate::dispatch_as(&app, "p", "Say the word tick.", Choice::New, on_codex(), Vec::new(), how).unwrap().thread_id;
+    let first = settled(&app, &id);
+    gone(&id);
+    assert_eq!(first.status, Status::Idle, "{first:#?}");
+    assert_eq!(sent(&first), [("Say the word tick.".to_string(), Some("/loop 2m".to_string()), None)]);
+    let repeat = first.repeat.clone().expect("the thread has a loop");
+    assert_eq!((repeat.text.as_str(), repeat.every, repeat.runs, repeat.held.as_deref()), ("Say the word tick.", 120, 1, None));
+    assert!(repeat.next_at >= began + 120_000 && repeat.next_at <= now_ms() + 120_000);
+
+    // Before its time nothing goes out. When it has come the message is sent again, as the loop's own.
+    assert_eq!(crate::loops::tick(&app, now_ms()), 0);
+    let later = repeat.next_at + 1_000;
+    assert_eq!(crate::loops::tick(&app, later), 1);
+    assert_eq!(crate::loops::tick(&app, later), 0, "once");
+    let second = settled(&app, &id);
+    gone(&id);
+    assert_eq!(second.status, Status::Idle, "{second:#?}");
+    assert_eq!(
+        sent(&second),
+        [
+            ("Say the word tick.".to_string(), Some("/loop 2m".to_string()), None),
+            ("Say the word tick.".to_string(), None, Some("loop".to_string())),
+        ]
+    );
+    let repeat = second.repeat.clone().unwrap();
+    assert_eq!((repeat.runs, repeat.next_at), (2, later + 120_000));
+    assert!(second.items.iter().filter(|item| matches!(item, Item::Text { .. })).count() >= 2, "each sending was answered: {second:#?}");
+
+    // Stop holds it, and it says why. Carried on, it counts down again; stopped, it is gone.
+    crate::stop(app.clone(), id.clone());
+    assert_eq!(current(&app, &id).repeat.unwrap().held.as_deref(), Some("stopped"));
+    assert_eq!(crate::loops::tick(&app, later * 2), 0);
+    crate::thread_do(app.clone(), id.clone(), "loop-resume".into()).unwrap();
+    let carried = current(&app, &id).repeat.unwrap();
+    assert!(carried.held.is_none() && carried.next_at > now_ms());
+    crate::thread_do(app.clone(), id.clone(), "loop-now".into()).unwrap();
+    assert_eq!(crate::loops::tick(&app, now_ms()), 1);
+    let third = settled(&app, &id);
+    gone(&id);
+    assert_eq!(sent(&third).len(), 3);
+    crate::thread_do(app.clone(), id.clone(), "loop-stop".into()).unwrap();
+    assert!(current(&app, &id).repeat.is_none());
+    assert!(crate::thread_do(app.clone(), id.clone(), "loop-now".into()).is_err());
+
+    // A loop started while the agent is at work does not join that turn: its message waits and starts the next.
+    let busy = dispatch(&app, "p", "Hello.", Choice::New, on_codex(), Vec::new()).unwrap().thread_id;
+    let how = crate::How { lead: Some("/loop".into()), every: Some(600), ..Default::default() };
+    crate::dispatch_as(&app, "p", "Say the word tock.", Choice::Resume { thread_id: busy.clone() }, on_codex(), Vec::new(), how).unwrap();
+    let after = settled(&app, &busy);
+    gone(&busy);
+    assert_eq!(after.status, Status::Idle, "{after:#?}");
+    assert!(after.repeat.is_some());
+    assert!(!after.items.iter().any(|item| matches!(item, Item::User { follow_up: Some(_), .. })), "it was sent: {after:#?}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// ---- Codex's own commands: compact, review and init, and what a thread has used ----
+
+#[test]
+fn codexs_own_commands_are_read_from_a_message() {
+    assert_eq!(own_command("/compact"), Some(Own::Compact));
+    assert_eq!(own_command("  /compact now please "), Some(Own::Compact));
+    assert_eq!(own_command("/review"), Some(Own::Review(None)));
+    assert_eq!(own_command("/review  the retry logic "), Some(Own::Review(Some("the retry logic".into()))));
+    assert_eq!(own_command("/reviewer"), None);
+    assert_eq!(own_command("please /compact"), None);
+    assert_eq!(own_command("/goal x"), None);
+    // With a file, or with another message beside it, a message is a message.
+    let mut with_file = message("m", "/compact");
+    with_file.attachments.push(file(AttachmentKind::Text, "notes.txt", "text/plain", "x"));
+    assert_eq!(own_of(&[with_file]), None);
+    assert_eq!(own_of(&[message("a", "/compact"), message("b", "and this")]), None);
+    assert_eq!(own_of(&[message("a", "/review")]), Some(Own::Review(None)));
+
+    // `/init` stands for Codex's own instruction, with what follows it added.
+    assert!(INIT.starts_with("Generate a file named AGENTS.md") && INIT.contains("Repository Guidelines"));
+    assert_eq!(as_said("/init"), INIT.trim_end());
+    assert_eq!(as_said(" /init keep it short "), format!("{}\n\nkeep it short", INIT.trim_end()));
+    assert_eq!(as_said("/initial"), "/initial");
+    assert_eq!(as_said("run /init"), "run /init");
+    assert_eq!(turn("m", "/init").input[0]["text"], INIT.trim_end());
+
+    let listed: Vec<String> = own_commands().into_iter().map(|command| command.typed).collect();
+    assert_eq!(listed, ["/goal", "/compact", "/review", "/init"]);
+}
+
+/// A run that carries on `th-1`, has said hello and been given the thread.
+fn carried_on(wire: &Wire, thread: &mut Thread, first: &str) -> Run {
+    let mut run = a_run(wire, Opening::Resume("th-1".into()), RunOptions::default(), "msg-1");
+    run.own_first = own_command(first);
+    play(&mut run, thread, &json!({ "id": 1, "result": {} }));
+    let resumed = wire.asked("thread/resume");
+    play(&mut run, thread, &json!({ "id": resumed["id"], "result": { "thread": { "id": "th-1" } } }));
+    run
+}
+
+#[test]
+fn compact_is_asked_for_in_place_of_a_turn_and_the_thread_says_it_was_done() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = carried_on(&wire, &mut thread, "/compact");
+    let asked = wire.asked("thread/compact/start");
+    assert_eq!(asked["params"], json!({ "threadId": "th-1" }));
+    assert!(wire.lines().iter().all(|line| line["method"] != "turn/start"), "Codex starts the turn itself");
+
+    // What Codex 0.171 sent on 2026-11-29: an empty answer, a turn of its own that holds one item, its end.
+    assert_eq!(play(&mut run, &mut thread, &json!({ "id": asked["id"], "result": {} })), None);
+    let turn = |id: &str, status: &str| json!({ "threadId": "th-1", "turn": { "id": id, "rootTurnId": id, "status": status } });
+    play(&mut run, &mut thread, &says("turn/started", turn("turn-c", "inProgress")));
+    let count = json!({ "threadId": "th-1", "turnId": "turn-c", "tokenUsage": {
+        "total": { "totalTokens": 19929, "inputTokens": 19924, "cachedInputTokens": 13056, "cacheWriteInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 0 },
+        "last": { "totalTokens": 23574, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0 },
+        "modelContextWindow": 258400,
+    } });
+    play(&mut run, &mut thread, &says("thread/tokenUsage/updated", count));
+    let item = json!({ "threadId": "th-1", "turnId": "turn-c", "item": { "type": "contextCompaction", "id": "c-1" } });
+    play(&mut run, &mut thread, &says("item/started", item.clone()));
+    play(&mut run, &mut thread, &says("item/completed", item));
+    // Codex has said it this way too. The thread says it once.
+    play(&mut run, &mut thread, &says("thread/compacted", json!({ "threadId": "th-1" })));
+    assert_eq!(play(&mut run, &mut thread, &says("turn/completed", turn("turn-c", "completed"))), Some(Outcome::Completed));
+    // With how full it was by Codex's last count, which it says again after its next reply.
+    assert_eq!(told(&thread), ["note Conversation compacted, down from 23.6k tokens."]);
+    assert_eq!(thread.tokens, Some(Tokens { input: 19924, cached: 13056, output: 5, context: 0, window: Some(258400), compacts_at: Some(244800) }));
+    assert_eq!(thread.leaf.as_deref(), Some("turn-c"));
+
+    // A second time, later, is said again.
+    play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "th-1", "item": { "type": "agentMessage", "id": "m", "text": "On we go." } })));
+    play(&mut run, &mut thread, &says("thread/compacted", json!({ "threadId": "th-1" })));
+    assert_eq!(told(&thread), ["note Conversation compacted, down from 23.6k tokens.", "says On we go.", "note Conversation compacted."]);
+
+    // A helper's count, and a count with nothing in it, are not the thread's.
+    let other = json!({ "threadId": "th-other", "tokenUsage": { "total": { "inputTokens": 1 }, "last": { "totalTokens": 1 } } });
+    play(&mut run, &mut thread, &says("thread/tokenUsage/updated", other));
+    play(&mut run, &mut thread, &says("thread/tokenUsage/updated", json!({ "threadId": "th-1", "tokenUsage": {} })));
+    assert_eq!(thread.tokens.as_ref().map(|count| count.input), Some(19924));
+
+    // A Codex that will not shorten it ends the run, and the thread says why.
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = carried_on(&wire, &mut thread, "/compact");
+    let asked = wire.asked("thread/compact/start");
+    let refused = json!({ "id": asked["id"], "error": { "code": -32600, "message": "nothing to compact" } });
+    assert_eq!(play(&mut run, &mut thread, &refused), Some(Outcome::Failed("Codex could not shorten the conversation: nothing to compact".into())));
+    assert!(run.closing);
+}
+
+#[test]
+fn a_review_runs_in_a_turn_inside_the_one_codex_names_and_ends_under_that_ones_id() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = carried_on(&wire, &mut thread, "/review");
+    let asked = wire.asked("review/start");
+    assert_eq!(asked["params"], json!({ "threadId": "th-1", "target": { "type": "uncommittedChanges" } }));
+
+    // What Codex 0.171 sent on 2026-11-29, cut short. The request names one turn, the work
+    // starts under another whose root is the first, and the end comes under the first.
+    let answer = json!({ "id": asked["id"], "result": { "turn": { "id": "turn-outer", "rootTurnId": null, "status": "inProgress" }, "reviewThreadId": "th-1" } });
+    assert_eq!(play(&mut run, &mut thread, &answer), None);
+    assert_eq!(run.turn.as_deref(), Some("turn-outer"));
+    let item = |turn: &str, item: Value| says("item/completed", json!({ "threadId": "th-1", "turnId": turn, "item": item }));
+    play(&mut run, &mut thread, &item("turn-outer", json!({ "type": "enteredReviewMode", "id": "r-1", "review": "current changes" })));
+    play(&mut run, &mut thread, &says("turn/started", json!({ "threadId": "th-1", "turn": { "id": "turn-inner", "rootTurnId": "turn-outer", "status": "inProgress" } })));
+    assert_eq!(run.turn.as_deref(), Some("turn-outer"), "the turn Ruddy follows is the one that will end");
+    play(&mut run, &mut thread, &item("turn-outer", json!({ "type": "userMessage", "id": "u-1", "clientId": null, "content": [] })));
+    let ran = json!({ "type": "commandExecution", "id": "exec-1", "command": "/bin/zsh -lc 'git status --short'", "cwd": "/work/project", "status": "completed", "exitCode": 0,
+        "commandActions": [{ "type": "unknown", "command": "git status --short" }] });
+    play(&mut run, &mut thread, &item("turn-outer", ran));
+    let found = "The new median function raises a TypeError.";
+    play(&mut run, &mut thread, &item("turn-outer", json!({ "type": "exitedReviewMode", "id": "r-2", "review": found })));
+    play(&mut run, &mut thread, &item("turn-outer", json!({ "type": "agentMessage", "id": "m-1", "text": found, "phase": "final_answer" })));
+    let ended = says("turn/completed", json!({ "threadId": "th-1", "turn": { "id": "turn-outer", "rootTurnId": "turn-outer", "status": "completed" } }));
+    assert_eq!(play(&mut run, &mut thread, &ended), Some(Outcome::Completed));
+    let said = told(&thread);
+    assert_eq!(said.len(), 2, "one step and the review, once: {said:#?}");
+    assert!(said[0].starts_with("Bash Ok: ") && said[1] == format!("says {found}"), "{said:#?}");
+    assert_eq!(thread.leaf.as_deref(), Some("turn-outer"));
+
+    // Asked to look at something, it is told what; a turn of the ordinary kind still starts under its own id.
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = carried_on(&wire, &mut thread, "/review only the retry logic");
+    assert_eq!(wire.asked("review/start")["params"]["target"], json!({ "type": "custom", "instructions": "only the retry logic" }));
+    run.turn = None;
+    play(&mut run, &mut thread, &says("turn/started", json!({ "threadId": "th-1", "turn": { "id": "turn-9", "rootTurnId": "turn-9", "status": "inProgress" } })));
+    assert_eq!(run.turn.as_deref(), Some("turn-9"));
+}
+
+#[test]
+fn a_command_of_codexs_own_sent_mid_turn_waits_and_is_asked_for_when_the_turn_ends() {
+    let (app, root) = app_with_a_stand_in();
+    // The stand-in's "wait" turn goes on until a follow-up reaches it, or Stop.
+    let id = dispatch(&app, "p", "wait", Choice::New, on_codex(), Vec::new()).unwrap().thread_id;
+    on_a_step(&app, &id);
+    dispatch(&app, "p", "/compact", Choice::Resume { thread_id: id.clone() }, on_codex(), Vec::new()).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    let waiting = current(&app, &id);
+    assert_eq!(waiting.status, Status::Working, "the turn was not handed the command: {waiting:#?}");
+    assert!(waiting.items.iter().any(|item| matches!(item, Item::User { text, follow_up: Some(FollowUp::Queued), .. } if text == "/compact")));
+    // An ordinary follow-up ends the stand-in's turn. Then the command is asked for, and done.
+    dispatch(&app, "p", "Carry on.", Choice::Resume { thread_id: id.clone() }, on_codex(), Vec::new()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let thread = loop {
+        let thread = current(&app, &id);
+        let waiting = thread.items.iter().any(|item| matches!(item, Item::User { follow_up: Some(_), .. }));
+        if !waiting && thread.status != Status::Working {
+            break thread;
+        }
+        assert!(Instant::now() < deadline, "{thread:#?}");
+        thread::sleep(Duration::from_millis(20));
+    };
+    gone(&id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    let said = told(&thread);
+    assert!(said.last().unwrap().starts_with(&format!("note {COMPACTED}")), "{said:#?}");
+    assert!(!said.iter().any(|line| line.contains("pineapple") && said.iter().position(|l| l == line) > said.iter().position(|l| l.starts_with("note "))), "{said:#?}");
+
+    // Sent to an idle thread, it is the whole run: no turn of words is started for it.
+    dispatch(&app, "p", "/compact", Choice::Resume { thread_id: id.clone() }, on_codex(), Vec::new()).unwrap();
+    let again = settled(&app, &id);
+    gone(&id);
+    assert_eq!(again.status, Status::Idle, "{again:#?}");
+    let said = told(&again);
+    assert_eq!(said.iter().filter(|line| line.starts_with(&format!("note {COMPACTED}"))).count(), 2, "{said:#?}");
+    assert!(said.last().unwrap().starts_with(&format!("note {COMPACTED}")), "{said:#?}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_thread_renamed_in_ruddy_is_renamed_for_codex_too() {
+    let (app, root) = app_with_a_stand_in();
+    let id = dispatch(&app, "p", "Name a fruit.", Choice::New, on_codex(), Vec::new()).unwrap().thread_id;
+    settled(&app, &id);
+    gone(&id);
+    assert_eq!(current(&app, &id).title, "Name a fruit.");
+    // The stand-in answers a name with nothing, as Codex does; what is checked here is Ruddy's own title.
+    crate::rename_thread(app.clone(), id.clone(), "  Fruit,\n named  ".into()).unwrap();
+    assert_eq!(current(&app, &id).title, "Fruit, named");
+    crate::rename_thread(app.clone(), id.clone(), "x".repeat(200)).unwrap();
+    assert_eq!(current(&app, &id).title.chars().count(), 80);
+    assert_eq!(crate::rename_thread(app.clone(), id.clone(), " \n ".into()).unwrap_err(), "Write the new title after /rename.");
+    assert!(crate::rename_thread(app.clone(), "no-such-thread".into(), "A name".into()).is_err());
+    // A thread no agent has opened yet has only Ruddy's title to change.
+    let fresh = by_hand(&app, "claude", None);
+    crate::rename_thread(app.clone(), fresh.clone(), "Plans".into()).unwrap();
+    assert_eq!(current(&app, &fresh).title, "Plans");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A run on Codex's server (`phone.rs`) that has said hello and opened thread `ct`, and asked for
+/// its latest turns: the id that question went under.
+fn a_served_run(wire: &Wire, thread: &mut Thread) -> (Run, u64) {
+    let mut run = a_run(wire, Opening::Resume("ct".into()), RunOptions::default(), "m1");
+    run.served = Some(phone::ws::Sender::nowhere());
+    play(&mut run, thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, thread, &json!({ "id": 2, "result": { "thread": { "id": "ct" }, "model": "gpt-6" } }));
+    let asked = wire.last();
+    assert_eq!(asked["method"], "thread/turns/list");
+    assert_eq!(asked["params"]["threadId"], "ct");
+    assert_eq!(asked["params"]["itemsView"], "full");
+    (run, asked["id"].as_u64().unwrap())
+}
+
+fn said_by(thread: &Thread) -> Vec<(String, Option<String>, Option<String>)> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { text, by, device, .. } => Some((text.clone(), by.clone(), device.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_run_on_codexs_server_brings_in_the_phones_turns_before_it_starts_its_own() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    thread.status = Status::Working;
+    thread.last_active_at = 1_000_000;
+    thread.items.push(Item::User {
+        id: "r1".into(),
+        at: 0,
+        text: "Ruddy's".into(),
+        attachments: Vec::new(),
+        follow_up: None,
+        steered: false,
+        after: None,
+        lead: None,
+        by: None,
+        device: None,
+        about: Vec::new(),
+        team_note: Vec::new(),
+    });
+    let (mut run, asked) = a_served_run(&wire, &mut thread);
+    // Newest first: the phone's turn, one of Ruddy's (its message carries Ruddy's id), and one
+    // from the phone before Ruddy last had the thread.
+    let text = |text: &str| json!([{ "type": "text", "text": text, "text_elements": [] }]);
+    let turns = json!({ "id": asked, "result": { "data": [
+        { "id": "t3", "status": "completed", "startedAt": 2000, "items": [
+            { "type": "userMessage", "id": "u3", "clientId": "406C3682", "content": text("Run ls in this folder") },
+            { "type": "commandExecution", "id": "c3", "command": "/bin/zsh -lc ls", "cwd": "/work/project", "status": "completed", "exitCode": 0,
+              "commandActions": [{ "type": "listFiles", "command": "ls", "path": null }] },
+            { "type": "agentMessage", "id": "a3", "text": "Two files." },
+        ] },
+        { "id": "t2", "status": "completed", "startedAt": 1500, "items": [
+            { "type": "userMessage", "id": "u2", "clientId": "r1", "content": text("Ruddy's") },
+            { "type": "agentMessage", "id": "a2", "text": "Said in Ruddy" },
+        ] },
+        { "id": "t1", "status": "completed", "startedAt": 10, "items": [
+            { "type": "userMessage", "id": "u1", "clientId": "1111", "content": text("long ago") },
+        ] },
+    ] } });
+    play(&mut run, &mut thread, &turns);
+    let told = told(&thread);
+    assert_eq!(told[1..], ["note While Ruddy was away", "you u3", "Bash Ok: Ran ls", "says Two files."], "{told:#?}");
+    assert_eq!(said_by(&thread)[1], ("Run ls in this folder".to_string(), Some("phone".into()), Some("your phone".into())));
+    assert_eq!(thread.phone.as_ref().unwrap().turns, ["t3"]);
+    // Then the run's own turn starts, as it would have.
+    assert_eq!(wire.last()["method"], "turn/start");
+    assert_eq!(wire.last()["params"]["clientUserMessageId"], "m1");
+
+    // Brought in again, nothing comes twice.
+    let mut again = Run::new(None, Box::new(Wire::default()), "/work/project", Settings::from(&RunOptions::default(), None).unwrap(), Opening::Resume("ct".into()), turn("m2", "…"), RunOptions::default());
+    again.served = Some(phone::ws::Sender::nowhere());
+    for effect in again.caught_up(&turns["result"]) {
+        if let Effect::Change { apply, .. } = effect {
+            apply(&mut thread);
+        }
+    }
+    assert_eq!(super::tests::told(&thread).len(), told.len());
+}
+
+#[test]
+fn a_turn_the_phone_has_just_begun_is_followed_without_the_away_line() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    thread.last_active_at = 1_000;
+    // Attached as the phone began a turn: nothing of Ruddy's own runs.
+    let mut run = a_run(&wire, Opening::Resume("ct".into()), RunOptions::default(), "m1");
+    run.served = Some(phone::ws::Sender::nowhere());
+    run.first = None;
+    run.watching = true;
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "thread": { "id": "ct" }, "model": "gpt-6" } }));
+    let asked = wire.last()["id"].as_u64().unwrap();
+    let text = |text: &str| json!([{ "type": "text", "text": text, "text_elements": [] }]);
+    play(&mut run, &mut thread, &json!({ "id": asked, "result": { "data": [
+        { "id": "t9", "status": "inProgress", "startedAt": 5, "items": [
+            { "type": "userMessage", "id": "u9", "clientId": "406C3682", "content": text("Check the links") },
+        ] },
+    ] } }));
+    let told = told(&thread);
+    assert!(!told.iter().any(|line| line.starts_with("note ")), "{told:#?}");
+    assert_eq!(said_by(&thread), [("Check the links".to_string(), Some("phone".into()), Some("your phone".into()))]);
+    assert_eq!(thread.status, Status::Working);
+    assert_eq!(run.turn.as_deref(), Some("t9"));
+    // Ruddy starts no turn of its own.
+    assert_ne!(wire.last()["method"], "turn/start");
+}
+
+#[test]
+fn the_phones_turn_shows_as_it_goes_and_an_ask_it_answered_says_so() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let (mut run, asked) = a_served_run(&wire, &mut thread);
+    play(&mut run, &mut thread, &json!({ "id": asked, "result": { "data": [] } }));
+    // Ruddy's own turn, which ends: the run waits on the server.
+    play(&mut run, &mut thread, &json!({ "method": "turn/started", "params": { "threadId": "ct", "turn": { "id": "t1" } } }));
+    let ended = play(&mut run, &mut thread, &json!({ "method": "turn/completed", "params": { "threadId": "ct", "turn": { "id": "t1", "status": "completed" } } }));
+    assert_eq!(ended, Some(Outcome::Completed));
+    thread.status = Status::Idle;
+    assert!(run.idle_on_server());
+
+    // The phone starts a turn in the thread.
+    play(&mut run, &mut thread, &json!({ "method": "turn/started", "params": { "threadId": "ct", "turn": { "id": "t2" } } }));
+    let phone = json!({ "type": "userMessage", "id": "u2", "clientId": "406C3682",
+        "content": [{ "type": "text", "text": "Create hello.txt", "text_elements": [] }] });
+    play(&mut run, &mut thread, &json!({ "method": "item/started", "params": { "threadId": "ct", "item": phone } }));
+    play(&mut run, &mut thread, &json!({ "method": "item/completed", "params": { "threadId": "ct", "item": phone } }));
+    assert_eq!(said_by(&thread), [("Create hello.txt".to_string(), Some("phone".into()), Some("your phone".into()))]);
+    assert_eq!(thread.status, Status::Working);
+    assert_eq!(thread.phone.as_ref().unwrap().turns, ["t2"]);
+
+    // Asked about a command, which the phone answers first.
+    let ask = json!({ "id": 0, "method": "item/commandExecution/requestApproval", "params": {
+        "kind": "command", "threadId": "ct", "turnId": "t2", "itemId": "exec-1", "command": "/bin/zsh -lc 'touch hello.txt'",
+        "cwd": "/work/project", "availableDecisions": ["accept", "cancel"] } });
+    play(&mut run, &mut thread, &ask);
+    assert!(told(&thread).iter().any(|line| line.starts_with("asks Pending")), "{:#?}", told(&thread));
+    play(&mut run, &mut thread, &json!({ "method": "serverRequest/resolved", "params": { "threadId": "ct", "requestId": 0 } }));
+    assert!(told(&thread).iter().any(|line| line.starts_with("asks Elsewhere")), "{:#?}", told(&thread));
+
+    // What the agent says comes once, however often Codex reports it.
+    let reply = json!({ "method": "item/completed", "params": { "threadId": "ct", "item": { "type": "agentMessage", "id": "a2", "text": "Made it." } } });
+    play(&mut run, &mut thread, &reply);
+    play(&mut run, &mut thread, &reply);
+    assert_eq!(told(&thread).iter().filter(|line| *line == "says Made it.").count(), 1);
+    let ended = play(&mut run, &mut thread, &json!({ "method": "turn/completed", "params": { "threadId": "ct", "turn": { "id": "t2", "status": "completed" } } }));
+    assert_eq!(ended, Some(Outcome::Completed));
+}
+
+#[test]
+fn the_next_message_goes_on_the_servers_connection_with_the_settings_picked_since() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let (mut run, asked) = a_served_run(&wire, &mut thread);
+    play(&mut run, &mut thread, &json!({ "id": asked, "result": { "data": [] } }));
+    play(&mut run, &mut thread, &json!({ "method": "turn/started", "params": { "threadId": "ct", "turn": { "id": "t1" } } }));
+    // The first turn names no settings: the thread was opened with them.
+    let first = wire.asked("turn/start");
+    assert!(first["params"]["approvalPolicy"].is_null() && first["params"]["sandboxPolicy"].is_null());
+    play(&mut run, &mut thread, &json!({ "method": "turn/completed", "params": { "threadId": "ct", "turn": { "id": "t1", "status": "completed" } } }));
+
+    let full = RunOptions { mode: Some("full-access".into()), ..Default::default() };
+    run.take_up(Settings::from(&full, None).unwrap(), full, None, None, turn("m2", "next"));
+    let next = wire.last();
+    assert_eq!(next["method"], "turn/start");
+    assert_eq!(next["params"]["clientUserMessageId"], "m2");
+    assert_eq!(next["params"]["sandboxPolicy"], json!({ "type": "dangerFullAccess" }));
+    assert!(next["params"]["approvalPolicy"]["granular"].is_object());
+    assert!(!run.idle_on_server());
+}

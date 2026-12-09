@@ -1,0 +1,602 @@
+import { createContext, useContext, useEffect, useId, useMemo, useState } from "react";
+import { api } from "../lib/api";
+import { AGENT_NAMES } from "../lib/format";
+import { PictureAccessContext } from "../lib/pictures";
+import type { PictureAccess, Shot } from "../lib/pictures";
+import { needsYou, withRuddy } from "../lib/team";
+import { SCOPE_LABEL, readNote } from "../lib/teamNote";
+import { clock, elapsed, stepLabel, wasClosed, wasStopped } from "../lib/turns";
+import type { AskedItem, ToolItem, UserItem } from "../lib/turns";
+import type { Answer, Answered, Picture, ThreadSummary, Wants } from "../lib/types";
+import { AgentLogo } from "./AgentLogo";
+import { AppTile } from "./AppTile";
+import { CapIcon } from "./CapIcon";
+import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
+import { Logo } from "./Logo";
+import { PictureViewer } from "./Pictures";
+import "../teamcards.css";
+
+/**
+ * What a thread Ruddy leads needs of the threads it asked: each one's summary as it is now,
+ * and the ways to open, stop and answer one. Given by the thread view.
+ */
+export interface TeamAccess {
+  /**
+   * The thread these cards are in. Only the thread that asked an agent stops it and answers it:
+   * a fork shows the cards it copied as they stand, and leaves them to the thread they work for.
+   * None in a fork not yet sent.
+   */
+  owner: string | null;
+  /** Every thread's summary, by id. */
+  threads: Record<string, ThreadSummary>;
+  /** What the open thread's own items call the threads it asked, for one that is no longer there. */
+  named: Record<string, { name: string; agent: string }>;
+  /** A readable name for a model, as an agent reported it. */
+  modelLabel(agent: string, model: string): string | null;
+  open(threadId: string): void;
+  stop(threadId: string): void;
+  answer(threadId: string, approvalId: string, answer: Answer): void;
+}
+
+export const TeamContext = createContext<TeamAccess | null>(null);
+
+/** Where a thread Ruddy asked stands, as its card and its row say it. */
+export type AskedState = "working" | "waiting" | "done" | "stopped" | "closed" | "failed";
+
+export function askedState(thread: ThreadSummary): AskedState {
+  if (thread.status === "working" || thread.status === "waiting" || thread.status === "failed") return thread.status;
+  if (wasClosed(thread)) return "closed";
+  return wasStopped(thread) ? "stopped" : "done";
+}
+
+/** The threads a thread asked, in the order it asked them. */
+export function askedBy(threads: Record<string, ThreadSummary>, threadId: string): ThreadSummary[] {
+  return Object.values(threads)
+    .filter((thread) => thread.asked?.by === threadId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+const agentName = (agent: string) => AGENT_NAMES[agent] ?? agent;
+
+/** Three dots that bob while an agent works. Its state is also said in words beside them. */
+function Dots() {
+  return (
+    <span className="team-dots" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+/** How long ago something began, counted on by itself so the thread does not redraw each second. */
+function Since({ at }: { at: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, []);
+  return <>{elapsed(now - at)}</>;
+}
+
+/** The icon a step goes by, from how its line begins: the summary is all a card knows of it. */
+const STEP_ICONS: Record<string, IconName> = {
+  Edited: "pencil",
+  Wrote: "pencil",
+  Read: "file",
+  Ran: "terminal",
+  "Searched for": "search",
+  "Searched the web for": "globe",
+  Fetched: "globe",
+  Opened: "globe",
+  "Opened a tab": "globe",
+  "Took a screenshot": "screenshot",
+  "Took a screenshot of": "screenshot",
+  "Started a helper": "helper",
+  Published: "window",
+};
+
+/** The step an agent is on, worded as its own thread words it. */
+function Now({ summary }: { summary: string }) {
+  const { verb, detail, code, after } = stepLabel(summary);
+  return (
+    <div className="team-now" title={summary}>
+      <Icon name={STEP_ICONS[verb] ?? "tool"} small />
+      <span className="what">
+        <span className="shine">{verb}</span>
+        {detail && " "}
+        {detail && (code ? <code>{detail}</code> : detail)}
+        {after && ` ${after}`}
+      </span>
+    </div>
+  );
+}
+
+const pictures = (n: number) => `${n} ${n === 1 ? "picture" : "pictures"}`;
+
+/** The pictures of an agent's last turn, each opening over the window, and how many there are. */
+function Shots({ threadId, name, agent, list }: { threadId: string; name: string; agent: string; list: Picture[] }) {
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [gone, setGone] = useState<Record<string, boolean>>({});
+  // The pictures are kept with the thread that made them, not with the one on screen.
+  const access = useMemo<PictureAccess>(() => ({ url: (picture) => api.pictureUrl(threadId, picture), open: () => {} }), [threadId]);
+  const shots = useMemo<Shot[]>(() => {
+    // A summary carries the pictures without their steps: for the viewer they come from the agent, by its name.
+    const tool: ToolItem = { kind: "tool", id: `${threadId}-shots`, at: 0, name: "", summary: name, state: "ok", pictures: list };
+    return list.map((picture, index) => ({ key: `${index}/${picture.file}`, picture, tool, n: index + 1, of: list.length }));
+  }, [threadId, name, list]);
+
+  return (
+    <div className="team-shots">
+      {shots.map((shot, index) =>
+        gone[shot.key] ? (
+          <span key={shot.key} className="tile gone" role="img" aria-label="This picture is no longer kept" title="This picture is no longer kept" />
+        ) : (
+          <button
+            key={shot.key}
+            type="button"
+            className="tile"
+            aria-label={`Picture ${shot.n} of ${shot.of} from ${name}`}
+            title={shot.picture.file}
+            onClick={() => setViewing(index)}
+          >
+            <img
+              src={access.url(shot.picture)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={() => setGone((was) => ({ ...was, [shot.key]: true }))}
+            />
+          </button>
+        ),
+      )}
+      <span className="team-count">{pictures(list.length)}</span>
+      {viewing !== null && shots[viewing] && (
+        <PictureAccessContext.Provider value={access}>
+          <PictureViewer
+            shots={shots}
+            at={viewing}
+            head={
+              <span className="team-shot-head">
+                <AgentLogo agent={agent} size={14} />
+                <strong>{name}</strong>
+                <span className="file">{shots[viewing].picture.file}</span>
+              </span>
+            }
+            onStep={(by) => setViewing((viewing + by + shots.length) % shots.length)}
+            onClose={() => setViewing(null)}
+          />
+        </PictureAccessContext.Provider>
+      )}
+    </div>
+  );
+}
+
+/** What an agent asks to do, without its own name in front: the card already says whose it is. */
+function requestWords(wants: Wants, agent: string): string {
+  const lead = `${agentName(agent)} wants to `;
+  if (!wants.title.startsWith(lead) || wants.title.length === lead.length) return wants.title;
+  const rest = wants.title.slice(lead.length);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
+/** On a request Ruddy has, in place of "Needs you": it may answer, and so may you. */
+export function WithRuddy({ count }: { count?: number }) {
+  return (
+    <span className="team-with" title="Ruddy may allow or deny this. You can answer first.">
+      <Logo cell={0.7} />
+      {count ? `${count} with Ruddy` : "With Ruddy"}
+    </span>
+  );
+}
+
+/** How an agent's last request was answered, while the turn it was asked in goes on. */
+function Trace({ last }: { last: Answered }) {
+  return (
+    <>
+      <div className="team-trace" data-allowed={last.allowed}>
+        <Icon name={last.allowed ? "check" : "close"} small />
+        <span className="words">
+          {last.allowed ? "Allowed" : "Denied"} by {last.by === "ruddy" ? "Ruddy" : "you"}
+        </span>
+        <code title={last.what}>{last.what}</code>
+      </div>
+      {last.why && (
+        <p className="team-why" title={last.why}>
+          {last.why}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The approval an asked agent waits on, answered from here for its own thread. */
+function Request({ thread, wants }: { thread: ThreadSummary; wants: Wants }) {
+  const team = useContext(TeamContext);
+  /** The answer that was given, until the thread says it has moved on. */
+  const [sent, setSent] = useState<string | null>(null);
+  const answered = sent === wants.id;
+  const answer = (choice: Answer) => {
+    setSent(wants.id);
+    team?.answer(thread.id, wants.id, choice);
+  };
+  const detail = wants.detail.split("\n").find((line) => line.trim()) ?? "";
+  // An app on the computer is allowed for the asked thread, or for every thread: not once.
+  const app = wants.app;
+  const who = thread.asked?.name;
+  return (
+    <div className="team-request">
+      <span className="team-wants" title={`${wants.title}\n${wants.detail}`}>
+        {app && <AppTile name={app} />}
+        <span className="words">{requestWords(wants, thread.agent)}</span>
+        {detail && (app ? <span className="team-step">{detail}</span> : <code>{detail}</code>)}
+      </span>
+      <span className="team-answers">
+        {/* While Ruddy has it, none of your answers is the one put forward. */}
+        <button
+          type="button"
+          className={wants.with === "ruddy" ? "team-btn tap" : "team-btn primary tap"}
+          title={app ? "For this thread" : undefined}
+          disabled={answered}
+          onClick={() => answer("once")}
+        >
+          {app ? (who ? `Allow for ${who}` : "Allow") : "Allow once"}
+        </button>
+        {wants.canAlways && (
+          <button type="button" className="team-btn tap" title={app ? `Always allow ${app}` : "Always allow"} disabled={answered} onClick={() => answer("always")}>
+            Always
+          </button>
+        )}
+        <button type="button" className="team-btn tap" disabled={answered} onClick={() => answer("deny")}>
+          Deny
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Where Ruddy asked an agent for a part of the work (candidate A of the Team mocks): a card
+ * that says who was asked, for what, and where that stands now, read live from the asked
+ * thread's summary. It stops that thread, answers what it waits on, and opens it.
+ */
+export function AskedCard({ item }: { item: AskedItem }) {
+  const team = useContext(TeamContext);
+  const thread = team?.threads[item.thread];
+
+  // The thread was deleted: the card keeps what the conversation knows of it, and offers nothing.
+  if (!team || !thread) {
+    return (
+      <article className="team-card" data-state="gone" aria-label={`${item.name}, ${agentName(item.agent)}, thread deleted`}>
+        <div className="team-card-head">
+          <AgentLogo agent={item.agent} size={16} />
+          <strong>{item.name}</strong>
+          <span className="who">{agentName(item.agent)}</span>
+          <span className="grow" />
+          <span className="team-state">Thread deleted</span>
+        </div>
+      </article>
+    );
+  }
+
+  const state = askedState(thread);
+  const name = thread.asked?.name ?? item.name;
+  /** It works for this thread, not for the one this was forked from. */
+  const mine = !thread.asked || thread.asked.by === team.owner;
+  const model = thread.model ? (team.modelLabel(thread.agent, thread.model) ?? thread.model) : null;
+  const briefed = thread.asked?.brief ?? "";
+  const firstLine = briefed.split("\n").find((line) => line.trim()) ?? "";
+  const shots = thread.shots ?? [];
+  const wants = state === "waiting" && mine ? (thread.wants ?? null) : null;
+  const last = thread.asked?.last ?? null;
+  // The answer to its last request stays while the turn it was asked in goes on.
+  const trace = state === "working" && last && last.at >= (thread.since ?? 0) ? last : null;
+
+  return (
+    // Its count ticks each second and its step changes often: the tray over the box says what needs you.
+    <article
+      className="team-card"
+      data-state={state}
+      data-with={wants?.with}
+      data-elsewhere={mine ? undefined : ""}
+      aria-label={mine ? `${name}, ${agentName(thread.agent)}` : `${name}, ${agentName(thread.agent)}, works for the thread this was forked from`}
+      aria-live="off"
+    >
+      <div className="team-card-head">
+        <AgentLogo agent={thread.agent} size={16} />
+        <strong>{name}</strong>
+        <span className="who">
+          {agentName(thread.agent)}
+          {model && ` · ${model}`}
+        </span>
+        <span className="grow" />
+        {!mine && (
+          <span className="team-elsewhere" title="Works for the thread this was forked from">
+            <Icon name="fork" small />
+          </span>
+        )}
+        {state === "working" && (
+          <span className="team-state">
+            <Dots />
+            {thread.since ? (
+              <>
+                <span className="sr-only">Working </span>
+                <Since at={thread.since} />
+              </>
+            ) : (
+              "Working"
+            )}
+          </span>
+        )}
+        {state === "done" && (
+          <span className="team-state">
+            <Icon name="check" small />
+            Done{thread.took ? ` · ${elapsed(thread.took)}` : ""}
+          </span>
+        )}
+        {state === "stopped" && <span className="team-state">Stopped</span>}
+        {state === "closed" && (
+          <span className="team-state" title="Ruddy was closed while it worked">
+            Cut off
+          </span>
+        )}
+        {state === "failed" && (
+          <span className="team-state bad">
+            <Icon name="alert" small />
+            Failed
+          </span>
+        )}
+        {state === "waiting" && (withRuddy(thread) ? <WithRuddy /> : <span className="team-badge">Needs you</span>)}
+        {state === "working" && mine && (
+          <button type="button" className="team-stop" aria-label={`Stop ${name}`} title="Stop" onClick={() => team.stop(thread.id)}>
+            <Icon name="stop" small />
+          </button>
+        )}
+        <button type="button" className="team-open" aria-label={`Open ${name}`} onClick={() => team.open(thread.id)}>
+          Open
+          <Icon name="right" small />
+        </button>
+      </div>
+      {firstLine && (
+        <p className="team-brief" title={briefed}>
+          {firstLine}
+        </p>
+      )}
+      {trace && <Trace last={trace} />}
+      {state === "working" && thread.now && <Now summary={thread.now} />}
+      {state === "done" && shots.length > 0 && <Shots threadId={thread.id} name={name} agent={thread.agent} list={shots} />}
+      {wants?.with === "left" && (
+        <div className="team-left">
+          <Logo cell={0.7} />
+          Left to you
+        </div>
+      )}
+      {wants && <Request thread={thread} wants={wants} />}
+    </article>
+  );
+}
+
+/** The agents Ruddy asked one after another, as a short stack of cards. */
+export function AskedCards({ items }: { items: AskedItem[] }) {
+  return (
+    <div className="team-cards">
+      {items.map((item) => (
+        <AskedCard key={item.id} item={item} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The tray over the box in a thread Ruddy leads, while agents it asked are at work or wait
+ * on you: how many there are, how many need you, and the one button that stops them all.
+ * One of the family of strips for loops and goals (RunStrip.tsx).
+ */
+export function TeamStrip({ threadId }: { threadId: string }) {
+  const team = useContext(TeamContext);
+  if (!team) return null;
+  const asked = askedBy(team.threads, threadId);
+  const busy = asked.filter((thread) => thread.status === "working" || thread.status === "waiting");
+  if (busy.length === 0) return null;
+  const waiting = busy.filter(needsYou).length;
+  const held = busy.filter(withRuddy).length;
+  return (
+    <div className="run-strips">
+      <div className="run-strip team-strip" role="status">
+        <svg className="cmd-i" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="9" cy="8" r="3.2" />
+          <path d="M3 19c.6-3.2 3-5 6-5s5.4 1.800 6 5" />
+          <path d="M16 5.200a3.200 3.200 0 0 1 0 5.600M18 14.500c1.700.7 2.700 2.300 3 4.500" />
+        </svg>
+        <strong>Team</strong>
+        <span className="team-strip-count">
+          {asked.length} {asked.length === 1 ? "agent" : "agents"}
+        </span>
+        {waiting > 0 && (
+          <span className="team-badge">
+            {waiting} {waiting === 1 ? "needs" : "need"} you
+          </span>
+        )}
+        {held > 0 && <WithRuddy count={held} />}
+        <span className="grow" />
+        <button
+          type="button"
+          className="run-act tap"
+          title={busy.length === 1 ? "Stops the agent that is at work or waiting" : `Stops the ${busy.length} agents that are at work or waiting`}
+          onClick={() => busy.forEach((thread) => team.stop(thread.id))}
+        >
+          Stop all
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const ENDINGS: Record<AskedState, string> = {
+  done: "finished",
+  failed: "failed",
+  stopped: "stopped",
+  closed: "cut off",
+  // A report comes when a turn ends; a thread at work again has been asked for more since.
+  working: "finished",
+  waiting: "finished",
+};
+
+/** How a report says its agent's turn ended, in its own first line: that does not change afterwards. */
+function endingIn(text: string, name: string | null): string | null {
+  if (!name) return null;
+  const at = text.indexOf(`[Report from ${name}, on `);
+  if (at < 0) return null;
+  const close = text.indexOf("]", at);
+  const found = /: (finished|failed|stopped|cut off)\b/.exec(close < 0 ? text.slice(at) : text.slice(at, close));
+  return found ? found[1] : null;
+}
+
+/** Whether the message tells Ruddy that this agent asks to be allowed a step. */
+function asksIn(text: string, name: string | null): boolean {
+  return name !== null && text.includes(`[Request from ${name}, on `);
+}
+
+/** What the agent asks for, from the request Ruddy was sent: the first line under its heading. */
+function askedFor(text: string, name: string | null): string | null {
+  const at = name === null ? -1 : text.indexOf(`[Request from ${name}, on `);
+  if (at < 0) return null;
+  const line = text
+    .slice(at)
+    .split("\n")
+    .slice(1)
+    .find((one) => one.trim());
+  return line && !line.startsWith("Answer with the command:") && !line.startsWith("[") ? line.trim() : null;
+}
+
+/**
+ * What Ruddy was sent as a message about the agents it asked: the report of one that
+ * finished, or the request of one that asks to be allowed a step. One quiet line for each.
+ * The words are Ruddy's to read; they open under the lines when asked for.
+ */
+export function TeamReport({ item }: { item: UserItem }) {
+  const team = useContext(TeamContext);
+  const [open, setOpen] = useState(false);
+  const date = new Date(item.at);
+  const lines = (item.about ?? []).map((id) => {
+    const thread = team?.threads[id];
+    const known = team?.named[id];
+    const name = thread?.asked?.name ?? known?.name ?? null;
+    return {
+      id,
+      name,
+      agent: thread?.agent ?? known?.agent ?? null,
+      // A request says so. A report says how the turn ended in its own word; one from before
+      // it said so goes by how the thread stands.
+      ending: asksIn(item.text, name) ? "asks" : (endingIn(item.text, name) ?? (thread ? ENDINGS[askedState(thread)] : "finished")),
+      what: askedFor(item.text, name),
+    };
+  });
+  // A report that names no thread still says it came.
+  if (lines.length === 0) lines.push({ id: item.id, name: null, agent: null, ending: "finished", what: null });
+  const said = open ? "Hide what Ruddy was told" : "Show what Ruddy was told";
+  return (
+    <div className="team-report">
+      {lines.map((line, index) => (
+        <div key={line.id} className="team-report-line">
+          {line.agent && <AgentLogo agent={line.agent} size={14} />}
+          <span>
+            <strong>{line.name ?? "An agent"}</strong> {line.ending}
+          </span>
+          {line.what && <code title={line.what}>{line.what}</code>}
+          <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+            {clock(item.at)}
+          </time>
+          {index === lines.length - 1 && item.text && (
+            <button type="button" className="mini team-report-more" aria-expanded={open} aria-label={said} title={said} onClick={() => setOpen(!open)}>
+              <Icon name="more" small />
+            </button>
+          )}
+        </div>
+      ))}
+      {open && <p className="team-report-text">{item.text}</p>}
+    </div>
+  );
+}
+
+/** Over a message Ruddy wrote: the brief an asked agent's thread begins with. */
+export function ByRuddy() {
+  return (
+    <span className="by-ruddy">
+      <Logo cell={1} />
+      Ruddy
+    </span>
+  );
+}
+
+/** An agent's mark in a team note, or Ruddy's duck for its own instructions. */
+function NoteMark({ id }: { id: string }) {
+  return id === "ruddy" ? <Logo cell={1} /> : <AgentLogo agent={id} size={14} />;
+}
+
+/**
+ * Under a message: what was different about the team for its turn (or the thread, or always).
+ * One line holds each agent's mark and an icon for each change; it opens to the changes in words.
+ */
+export function TurnNotes({ notes }: { notes: string[] }) {
+  const note = useMemo(() => readNote(notes), [notes]);
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  if (note.count === 0) return null;
+  const label = SCOPE_LABEL[note.scope];
+  const count = note.count === 1 ? "1 change" : `${note.count} changes`;
+  const tip = note.groups.map((group) => `${group.name}: ${group.changes.map((one) => one.said).join(", ")}`).join("\n");
+  return (
+    <div className="turn-notes">
+      <div className="turn-notes-line">
+        <span className="turn-notes-scope">{label}</span>
+        <button
+          type="button"
+          className="turn-notes-button"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-label={`${label}: ${count}`}
+          title={open ? undefined : tip}
+          onClick={() => setOpen(!open)}
+        >
+          {note.groups.map((group) => (
+            <span key={group.id} className="turn-notes-agent" data-off={group.changes[0]?.kind === "off" || undefined}>
+              <NoteMark id={group.id} />
+              {group.changes.map((one, index) => (
+                <span key={index} className="turn-tile" data-look={one.look} title={`${group.name}: ${one.said}`}>
+                  <CapIcon name={one.icon} />
+                </span>
+              ))}
+            </span>
+          ))}
+          <Icon name="down" small />
+        </button>
+      </div>
+      {open && (
+        <div id={listId} className="turn-notes-list" role="list" aria-label={`${label}, what changed`}>
+          {note.groups.map((group) => (
+            <div key={group.id} className="turn-notes-row" role="listitem" data-off={group.changes[0]?.kind === "off" || undefined}>
+              <span className="turn-notes-name">
+                <NoteMark id={group.id} />
+                <span>{group.name}</span>
+              </span>
+              <span className="turn-notes-chips">
+                {group.changes.map((one, index) => (
+                  <span key={index} className="turn-chip" data-look={one.look} data-kind={one.kind} title={`${group.name}: ${one.said}`}>
+                    <CapIcon name={one.icon} />
+                    {one.kind === "add" && <span className="sr-only">Added </span>}
+                    {one.kind === "drop" && <span className="sr-only">Removed </span>}
+                    <span className="turn-chip-text">{one.text}</span>
+                    {one.kind === "words" && <span className="sr-only"> edited</span>}
+                  </span>
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

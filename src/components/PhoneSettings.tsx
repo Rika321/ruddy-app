@@ -1,0 +1,300 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { ago } from "../lib/format";
+import { codexWords, countdown, usePhone } from "../lib/phone";
+import type { Pairing, PhoneView } from "../lib/types";
+import "../phone.css";
+import { AgentLogo } from "./AgentLogo";
+import { Icon } from "./Icon";
+
+/** Why Ruddy let another Codex keep the phone link, and how to have it here. */
+const TAKEN =
+  "One Codex on a Mac holds the phone link. Turn off “Control this Mac from your phone” in the ChatGPT app, or quit it, then Try again.";
+
+function message(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  return "Something went wrong.";
+}
+
+function Switch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange(): void }) {
+  return <button type="button" role="switch" className="set-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onChange} />;
+}
+
+/** A phone's name as people know it: "iPhone", from Codex's "iOS 26.6.2 iPhone". */
+function phoneName(device: PhoneView["devices"][number]): string {
+  return device.model || device.name || "Phone";
+}
+
+/**
+ * Pairs a phone: the code to type in the ChatGPT app, how long it lasts, and a wait for the
+ * phone to take it. Codex says when it has.
+ */
+function PairDialog({ onClose }: { onClose(): void }) {
+  const [pairing, setPairing] = useState<Pairing | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const box = useRef<HTMLDivElement>(null);
+
+  function fresh() {
+    setPairing(null);
+    setError(null);
+    api.phonePair().then(setPairing, (why) => setError(message(why)));
+  }
+  useEffect(fresh, []);
+  useEffect(() => {
+    box.current?.focus();
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  // Every two seconds: has the phone taken the code?
+  useEffect(() => {
+    if (!pairing) return;
+    let live = true;
+    const timer = window.setInterval(() => {
+      api.phonePaired(pairing.code).then((taken) => live && taken && onClose(), () => {});
+    }, 2000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [pairing, onClose]);
+
+  const over = !!pairing?.expiresAt && pairing.expiresAt <= now;
+  return (
+    <div className="phone-veil" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div
+        ref={box}
+        className="phone-pair"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="phone-pair-title"
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          // Settings closes on Esc too; this one is the dialog's.
+          event.preventDefault();
+          onClose();
+        }}
+      >
+        <h3 id="phone-pair-title">Add a phone</h3>
+        <p className="set-sub">Enter this code in the ChatGPT app on your phone</p>
+        {error ? (
+          <p className="phone-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <output className="phone-code" aria-live="polite">
+            {pairing?.code ?? "····-····"}
+          </output>
+        )}
+        <p className="set-sub phone-left">
+          {pairing?.expiresAt && !over ? `Expires in ${countdown(pairing.expiresAt, now)}` : over ? "Expired" : ""}
+        </p>
+        {pairing && !over && (
+          <p className="phone-wait">
+            <span className="spinner small" aria-hidden="true" />
+            Waiting for your phone
+          </p>
+        )}
+        <div className="phone-actions">
+          <button type="button" className="set-btn" onClick={fresh}>
+            New code
+          </button>
+          <button type="button" className="set-btn quiet" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Settings › Phone: Codex threads carried on from the ChatGPT app, Claude Code threads from the
+ * Claude app, through each agent's own remote (`phone.rs`).
+ */
+export function PhoneSettings({ focus }: { focus: boolean }) {
+  const view = usePhone();
+  const [shown, setShown] = useState<PhoneView | null>(null);
+  const [pairing, setPairing] = useState(false);
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (view) setShown(view);
+  }, [view]);
+  const phone = shown ?? view;
+  // The section shows once Ruddy has said how the phone stands, so the scroll waits for that.
+  const ready = !!phone;
+  useEffect(() => {
+    if (focus && ready) section.current?.scrollIntoView({ block: "start" });
+  }, [focus, ready]);
+  if (!phone) return null;
+
+  function act(work: Promise<PhoneView>) {
+    setError(null);
+    work.then(setShown, (why) => setError(message(why)));
+  }
+
+  const codex = codexWords(phone);
+  const behind = !!phone.serverVersion && !!phone.cliVersion && phone.serverVersion !== phone.cliVersion;
+  const claudeWords = phone.claudeError ? "Can’t connect" : phone.claudeThreads > 0 ? `${phone.claudeThreads} reachable` : "On";
+
+  return (
+    <section ref={section} className="set-sec" aria-labelledby="set-phone">
+      <h2 id="set-phone" title="Carry on threads from your phone, in the agents’ own apps">
+        Phone
+      </h2>
+      <div className="set-box">
+        <div className="set-row">
+          <span className="set-logo" aria-hidden="true">
+            <AgentLogo agent="codex" size={20} />
+          </span>
+          <div className="set-names">
+            <div className="set-name">
+              <h3>Codex in the ChatGPT app</h3>
+            </div>
+            {phone.codex && (phone.codexError || phone.serverName) && (
+              <span className="set-sub" title={phone.codexState === "elsewhere" ? TAKEN : phone.codexError ?? undefined}>
+                {phone.codexError ?? `Shows as ${phone.serverName}`}
+              </span>
+            )}
+          </div>
+          {phone.codex && (
+            <span className="set-pill" title={phone.codexError ?? undefined}>
+              <span className={codex.good ? "dot good" : phone.codexState === "connecting" || phone.codexState === "starting" ? "dot busy" : "dot off"} aria-hidden="true" />
+              {codex.words}
+            </span>
+          )}
+          {phone.codex && (phone.codexState === "elsewhere" || phone.codexState === "errored") && (
+            <button type="button" className="set-btn quiet" title={phone.codexState === "elsewhere" ? TAKEN : undefined} onClick={() => act(api.phoneSet("codex", true))}>
+              Try again
+            </button>
+          )}
+          <Switch on={phone.codex} label="Codex in the ChatGPT app" onChange={() => act(api.phoneSet("codex", !phone.codex))} />
+        </div>
+
+        {phone.codex && (
+          <>
+            {phone.devices.length === 0 && (
+              <div className="set-detail">
+                <span className="set-sub phone-grow">No phone yet</span>
+              </div>
+            )}
+            {phone.devices.map((device) => (
+              <div key={device.id} className="set-detail">
+                <Icon name="phone" small />
+                <div className="set-two phone-grow">
+                  <strong title={device.name}>{phoneName(device)}</strong>
+                  {device.lastSeen && <span>Seen {ago(device.lastSeen)}</span>}
+                </div>
+                <button type="button" className="set-btn quiet" onClick={() => act(api.phoneRevoke(device.id))}>
+                  Revoke
+                </button>
+              </div>
+            ))}
+            <div className="set-detail">
+              <span className="phone-grow" />
+              <button type="button" className="set-btn" disabled={phone.codexState !== "connected"} onClick={() => setPairing(true)}>
+                <Icon name="plus" small />
+                Add a phone
+              </button>
+            </div>
+            {phone.serverVersion && (
+              <div className="set-detail">
+                <div className="set-two phone-grow">
+                  <strong>Codex background server</strong>
+                  <span>
+                    {phone.serverVersion}
+                    {behind && ` · Codex CLI is ${phone.cliVersion}`}
+                  </span>
+                </div>
+                {behind && !confirmUpdate && (
+                  <button type="button" className="set-btn" disabled={phone.updating} onClick={() => setConfirmUpdate(true)}>
+                    {phone.updating ? "Updating" : `Update to ${phone.cliVersion}`}
+                  </button>
+                )}
+                {behind && confirmUpdate && (
+                  <span className="phone-confirm">
+                    <span className="set-sub">What runs there stops</span>
+                    <button
+                      type="button"
+                      className="set-btn primary"
+                      onClick={() => {
+                        setConfirmUpdate(false);
+                        act(api.phoneUpdateServer());
+                      }}
+                    >
+                      Update
+                    </button>
+                    <button type="button" className="set-btn quiet" onClick={() => setConfirmUpdate(false)}>
+                      Cancel
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
+            <div className="set-detail">
+              <span className="set-label" id="phone-quit">
+                When Ruddy quits
+              </span>
+              <div className="set-seg" role="radiogroup" aria-labelledby="phone-quit">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={phone.keepGoing}
+                  title="Turns that are running go on, and your phone can still reach Codex"
+                  onClick={() => act(api.phoneKeepGoing(true))}
+                >
+                  Codex keeps going
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!phone.keepGoing}
+                  title="Running turns stop, and your phone can no longer reach Codex until Ruddy opens again"
+                  onClick={() => act(api.phoneKeepGoing(false))}
+                >
+                  Codex stops
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="set-row">
+          <span className="set-logo" aria-hidden="true">
+            <AgentLogo agent="claude" size={20} />
+          </span>
+          <div className="set-names">
+            <div className="set-name">
+              <h3>Claude Code in the Claude app</h3>
+            </div>
+            {phone.claude && phone.claudeError && (
+              <span className="set-sub" title={phone.claudeError}>
+                {phone.claudeError}
+              </span>
+            )}
+          </div>
+          {phone.claude && (
+            <span
+              className="set-pill"
+              title={phone.claudeError ?? "Threads whose Claude Code is open now. A thread is reached again once it runs."}
+            >
+              <span className={phone.claudeError ? "dot off" : phone.claudeThreads > 0 ? "dot good" : "dot off"} aria-hidden="true" />
+              {claudeWords}
+            </span>
+          )}
+          <Switch on={phone.claude} label="Claude Code in the Claude app" onChange={() => act(api.phoneSet("claude", !phone.claude))} />
+        </div>
+      </div>
+      {error && (
+        <p className="phone-error" role="alert">
+          {error}
+        </p>
+      )}
+      {pairing && <PairDialog onClose={() => setPairing(false)} />}
+    </section>
+  );
+}

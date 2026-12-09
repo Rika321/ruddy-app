@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-always-apps"
+description = "Enables the always_apps command without any pre-configured scope."
+commands.allow = ["always_apps"]
+
+[[permission]]
+identifier = "deny-always-apps"
+description = "Denies the always_apps command without any pre-configured scope."
+commands.deny = ["always_apps"]

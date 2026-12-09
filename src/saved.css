@@ -1,0 +1,59 @@
+/* The line after an export (SavedLine.tsx): "Saved as" and the file, which opens.
+   A long path loses the end of its folder first, then the file's name. */
+
+.alert.saved {
+  gap: 2px;
+}
+
+.alert .saved-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.saved-path {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin: 0 -2px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saved-path:hover {
+  background: var(--active);
+}
+
+.alert .saved-folder,
+.alert .saved-name {
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+/* Never so short that only "~" is left: that would read as the home folder. */
+.alert .saved-folder {
+  flex: 0 1 auto;
+  min-width: 1.6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The name gives way only once the folder is gone, on a very narrow window. */
+.alert .saved-name {
+  flex: 0 0.001 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

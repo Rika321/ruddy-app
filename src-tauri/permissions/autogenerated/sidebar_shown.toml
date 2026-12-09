@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sidebar-shown"
+description = "Enables the sidebar_shown command without any pre-configured scope."
+commands.allow = ["sidebar_shown"]
+
+[[permission]]
+identifier = "deny-sidebar-shown"
+description = "Denies the sidebar_shown command without any pre-configured scope."
+commands.deny = ["sidebar_shown"]

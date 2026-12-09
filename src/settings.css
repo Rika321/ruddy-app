@@ -1,0 +1,515 @@
+/* Settings (candidate E of the settings mocks): a page in the card. Agents are
+   rows in one box, each with its state in words and a switch; the rest of an
+   agent opens under its row. */
+
+.settings {
+  container-type: inline-size;
+}
+
+.set-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 736px;
+  margin: 0 auto;
+  padding: 4px 28px 36px;
+}
+
+.set-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.set-sec h2 {
+  flex: 1;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.set-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+
+.set-checked {
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.set-intro {
+  max-width: 620px;
+  margin-top: -6px;
+  color: var(--text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.set-box {
+  overflow: hidden;
+  border: 2px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+.set-box > * + * {
+  border-top: 2px solid var(--line-soft);
+}
+
+/* An agent's row, and any row of the same height: the browser, the theme. */
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 12px 12px 12px 16px;
+}
+
+.set-row.slim {
+  min-height: 56px;
+  padding-block: 8px;
+}
+
+.set-row[data-open="true"] {
+  background: var(--band3);
+}
+
+.set-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--band3);
+  border-radius: 12px;
+  color: var(--text);
+}
+
+.set-row[data-open="true"] .set-logo {
+  background: var(--surface);
+}
+
+.set-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.set-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.set-name h3 {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 17.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-version {
+  flex: none;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.set-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.set-state .dot,
+.set-pill .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.dot.busy {
+  background: var(--primary);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.set-sub {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.set-label {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* Buttons: an outline for most, mustard for the one to press, red for signing out. */
+.set-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.set-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+.set-btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+
+.set-btn.primary:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.set-btn.danger {
+  border-color: var(--bad);
+  color: var(--bad-text);
+  font-weight: 700;
+}
+
+.set-btn.danger:hover:not(:disabled) {
+  background: var(--del-bg);
+  color: var(--bad-text);
+}
+
+.set-btn.quiet {
+  padding: 0 8px;
+  border-color: transparent;
+}
+
+.set-switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  background: var(--line);
+  border: 0;
+  border-radius: 999px;
+  transition: background 0.15s;
+}
+
+.set-switch::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: var(--surface);
+  border-radius: 50%;
+  content: "";
+  transition: transform 0.15s;
+}
+
+.set-switch[aria-checked="true"] {
+  background: var(--good);
+}
+
+.set-switch[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+
+.set-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 11px 0 9px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Under an open agent: one row for each thing, in line with the agent's name. */
+.set-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 9px 14px 9px 68px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.set-two {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.set-two strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.set-two > span {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.set-two b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.set-two code {
+  padding: 1px 5px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 6px;
+  color: var(--text-1);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.set-two .mini {
+  width: 24px;
+  height: 24px;
+  margin-left: 4px;
+  vertical-align: -7px;
+}
+
+/* A sign-in under way, or one that failed. */
+.set-signin {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px 68px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.set-wait,
+.set-fail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-fail > .i {
+  color: var(--bad-text);
+}
+
+/* A sign-out that failed sits among the rows, not inside a sign-in. */
+.set-agent > .set-fail {
+  padding: 10px 14px 10px 68px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.set-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+}
+
+.set-dots i {
+  width: 6px;
+  height: 6px;
+  background: var(--primary);
+  border-radius: 50%;
+  animation: bob 1.2s ease-in-out infinite;
+}
+
+.set-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.set-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.set-said-toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.set-said-toggle:hover {
+  color: var(--text);
+}
+
+/* The agent's own words: plain lines, and one line to type back when it asks. */
+.set-said {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  padding: 9px 12px;
+  overflow-y: auto;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.set-said .cmd {
+  font-weight: 700;
+}
+
+.set-said .cmd span,
+.set-said .quiet {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.set-said .bad {
+  color: var(--bad-text);
+}
+
+.set-said .ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.set-said .ask input {
+  flex: 1;
+  min-width: 140px;
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid var(--line);
+  border-radius: 0;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.set-said .ask input:focus-visible {
+  border-bottom-color: var(--text);
+}
+
+/* Theme: one of three, drawn like the Review and Page tabs. */
+.set-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bub);
+  border-radius: 999px;
+}
+
+.set-seg button {
+  height: 30px;
+  padding: 0 14px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.set-seg button:hover {
+  color: var(--text);
+}
+
+.set-seg button[aria-checked="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.set-about {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-1);
+  font-size: 13.5px;
+}
+
+/* The card's head while Settings is open: its name, and the way back. */
+.head-done {
+  height: 32px;
+}
+
+/* In a narrow card the rows stack: words first, then what you can do. */
+@container (max-width: 560px) {
+  .set-lane {
+    padding-inline: 16px;
+  }
+
+  .set-row {
+    flex-wrap: wrap;
+  }
+
+  .set-detail,
+  .set-wait,
+  .set-fail {
+    flex-wrap: wrap;
+  }
+
+  .set-detail,
+  .set-signin,
+  .set-agent > .set-fail {
+    padding-left: 16px;
+  }
+
+  /* A row's words take the line; what you can do goes under them. While signing in,
+     the dots stay beside their words. */
+  .set-detail .set-two {
+    flex-basis: 100%;
+  }
+
+  .set-wait .set-two,
+  .set-fail .set-two {
+    flex: 1 1 180px;
+  }
+}

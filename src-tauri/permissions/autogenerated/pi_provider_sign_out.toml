@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pi-provider-sign-out"
+description = "Enables the pi_provider_sign_out command without any pre-configured scope."
+commands.allow = ["pi_provider_sign_out"]
+
+[[permission]]
+identifier = "deny-pi-provider-sign-out"
+description = "Denies the pi_provider_sign_out command without any pre-configured scope."
+commands.deny = ["pi_provider_sign_out"]

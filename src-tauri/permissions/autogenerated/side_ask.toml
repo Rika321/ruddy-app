@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-side-ask"
+description = "Enables the side_ask command without any pre-configured scope."
+commands.allow = ["side_ask"]
+
+[[permission]]
+identifier = "deny-side-ask"
+description = "Denies the side_ask command without any pre-configured scope."
+commands.deny = ["side_ask"]

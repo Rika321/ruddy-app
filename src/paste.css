@@ -1,0 +1,345 @@
+/* A paste or text file on its card, in the box and on a sent message: its first lines, then what it is. */
+
+.att.paste {
+  width: 212px;
+  padding: 0;
+}
+
+.att.paste:hover,
+.sent-paste:hover {
+  border-color: var(--line);
+}
+
+.paste-open {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 9px 11px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Room for the remove button in the corner. */
+.att.paste .paste-open {
+  padding-right: 30px;
+}
+
+.paste-peek {
+  display: flex;
+  flex-direction: column;
+  height: 50px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 15px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent);
+}
+
+.paste-peek > span {
+  overflow: hidden;
+  white-space: pre;
+}
+
+.paste-peek.gone {
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.paste-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.paste-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 5px;
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.paste-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.paste-size {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* On a sent message, above its words. */
+.sent-paste {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 212px;
+  height: 96px;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.sent-paste.gone {
+  border-style: dashed;
+}
+
+/* A text opened over the window: all of it, to read and copy, and before sending to change. */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  animation: arrive 0.15s ease-out;
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: rgba(28, 22, 13, 0.45);
+  border: 0;
+  cursor: default;
+}
+
+.sheet-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 760px);
+  height: min(100%, 720px);
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  outline: none;
+}
+
+.sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 10px 10px 18px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.sheet-head > .i {
+  flex: none;
+  color: var(--text-1);
+}
+
+.sheet-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sheet-title h2 {
+  margin: 0;
+  padding-top: 3px;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.sheet-title span {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-act {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px 0 10px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sheet-act:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+.sheet-act.danger {
+  margin-left: auto;
+  color: var(--bad-text);
+}
+
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 0;
+  background: var(--inset);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.sheet-chunk {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 4000px;
+}
+
+.sheet-line {
+  display: flex;
+  gap: 14px;
+  padding-right: 18px;
+}
+
+.sheet-num {
+  flex: none;
+  box-sizing: content-box;
+  width: calc(var(--digits, 2) * 1ch);
+  padding-left: 16px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.sheet-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sheet-edit {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--inset);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.sheet-gutter {
+  flex: none;
+  box-sizing: content-box;
+  min-width: calc(var(--digits, 2) * 1ch);
+  margin: 0;
+  padding: 12px 0 12px 16px;
+  overflow: hidden;
+  color: var(--text-2);
+  font: inherit;
+  text-align: right;
+  white-space: pre;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.sheet-area {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 18px 12px 14px;
+  overflow: auto;
+  resize: none;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  line-height: inherit;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.sheet-gone {
+  margin: 0;
+  padding: 28px 22px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.sheet-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.sheet-foot-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+@media (max-width: 560px) {
+  .sheet {
+    padding: 12px;
+  }
+
+  .sheet-foot-note {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
+}

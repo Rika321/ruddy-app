@@ -1,0 +1,19 @@
+/* A link in a reply to a file on this computer (FileLink.tsx). One to a file that is not there
+   is greyed, with a dotted line: its tooltip says Not found, and a click does nothing. */
+.md a.file-link.gone,
+.md a.file-link.gone:hover {
+  color: var(--text-2);
+  text-decoration-style: dotted;
+  text-decoration-color: var(--text-2);
+  cursor: default;
+}
+
+/* A path in code that names a file or folder (Claude Code writes its paths so): the code
+   keeps its look, in the colour of a link, and tints on hover. */
+.md a.file-link.code-path > code {
+  color: inherit;
+}
+
+.md a.file-link.code-path:is(:hover, :focus-visible) > code {
+  background: color-mix(in srgb, var(--link) 16%, transparent);
+}

@@ -1,0 +1,169 @@
+/* The model picker's Ruddy tab, candidate A of the manager mocks: the manager, with its model, over
+   the workers it may ask (team.css draws the workers). */
+
+.mp.setup {
+  width: 620px;
+}
+
+/* A composer too narrow for that: the panel takes its whole width, and the setup is one column. */
+.mp.setup.narrow {
+  width: 100%;
+}
+
+.mp.setup > .mp-body {
+  flex-basis: 492px;
+}
+
+.tp > .tp-rows,
+.tp > .tp-groups,
+.tp > .tp-words {
+  flex-grow: 1;
+}
+
+/* The manager on one line, its label first, so a short window keeps room for the workers. */
+.tp-manager {
+  padding: 6px 10px 6px 16px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.tp-manager h3,
+.tp .tp-workers h2 {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-manager h3 {
+  width: 58px;
+}
+
+.tp-manager .tp-line {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.tp-manager-name {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tp-fill {
+  flex: 1;
+}
+
+.tp .tp-workers {
+  min-height: 36px;
+  padding: 4px 10px 0 16px;
+  border-bottom: 0;
+}
+
+.tp .tp-rows > .tp-row:first-child {
+  padding-top: 6px;
+}
+
+/* The manager's model: a chip that opens its list. Until Ruddy leads, none is picked. */
+.mp-mgr {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-mgr:hover {
+  background: var(--active);
+}
+
+.mp-mgr[data-picked="false"] {
+  border-style: dashed;
+  color: var(--text-1);
+}
+
+.mp-mgr-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-mgr .level {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* The manager's list: Back to the setup over it. */
+.mp-lead-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 10px 4px 6px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.mp-lead-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mp-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+}
+
+.mp-back:hover {
+  background: var(--inset);
+}
+
+.mp-answers {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Only this message and Advanced, in the foot between the manager's speed and its access. */
+.mp-slot {
+  display: contents;
+}
+
+.mp-slot > .tp-adv {
+  margin: 0 6px;
+}
+
+/* On the box's chip while Ruddy leads: the workers' marks after the manager's model. */
+.mp-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 7px;
+  border-left: 2px solid var(--line-soft);
+}
+
+.mp-count {
+  display: none;
+  color: var(--text-2);
+  font-size: 12px;
+}

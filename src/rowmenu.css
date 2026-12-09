@@ -1,0 +1,219 @@
+/* The menu on a thread in the column (RowMenu.tsx, candidate C of the right-click mocks):
+   at the pointer, drawn like Ruddy's other menus. */
+.row-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  max-width: 280px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+  outline: none;
+}
+
+.row-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.row-menu button > .i {
+  flex: none;
+  color: var(--text-1);
+}
+
+/* The pointer and the arrow keys move one highlight: the item under the pointer takes the focus. */
+.row-menu button:hover,
+.row-menu button:focus {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  outline: none;
+}
+
+.row-menu .danger,
+.row-menu .danger > .i {
+  color: var(--bad-text);
+}
+
+.row-menu .danger:hover,
+.row-menu .danger:focus {
+  background: var(--del-bg);
+}
+
+.row-menu-sep {
+  flex: none;
+  height: 2px;
+  margin: 3px 6px;
+  background: var(--line-soft);
+  border-radius: 1px;
+}
+
+/* Over several threads, the menu says how many, as Apple's guidelines suggest. */
+.row-menu-title {
+  padding: 4px 10px 2px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* A thread in the column: a ⋯ that opens the same menu under the pointer or the focus,
+   in the place of how long ago. */
+.side-row {
+  position: relative;
+}
+
+.side-row-more {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  display: none;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  margin-top: -12.5px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-1);
+}
+
+.side-row:hover .side-row-more,
+.side-row:focus-within .side-row-more,
+.side-row.menu-on .side-row-more {
+  display: grid;
+}
+
+.side-row-more:hover,
+.side-row-more[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.side-row:hover .side-thread .when,
+.side-row:focus-within .side-thread .when,
+.side-row.menu-on .side-thread .when {
+  visibility: hidden;
+}
+
+/* A row with no time at its end makes room for the ⋯. */
+.side-row:hover .side-thread:not(:has(.when)),
+.side-row:focus-within .side-thread:not(:has(.when)),
+.side-row.menu-on .side-thread:not(:has(.when)) {
+  padding-right: 32px;
+}
+
+/* The row whose menu is open is ringed, as Finder rings what it shows a menu for; it is not opened. */
+.side-row.menu-on .side-thread {
+  outline: 2px solid var(--line);
+  outline-offset: -2px;
+}
+
+/* Rows picked with ⌘- or ⇧-click. */
+.side-row.picked .side-thread,
+.side-row.picked .side-thread[aria-current="page"] {
+  background: color-mix(in srgb, var(--primary) 42%, transparent);
+}
+
+.side-thread.unread .title {
+  font-weight: 700;
+}
+
+.side-thread.archived .title {
+  color: var(--text-2);
+}
+
+.side-thread .archived-mark {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-2);
+}
+
+.side-thread .archived-mark .i {
+  width: 14px;
+  height: 14px;
+}
+
+/* Renaming in place: the row turns into a field, ↩ keeps the name, esc puts it back. */
+.side-rename {
+  position: relative;
+}
+
+.side-rename input {
+  display: block;
+  width: 100%;
+  min-height: 31px;
+  margin: 0;
+  padding: 0 10px 0 28px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.side-rename .dot {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 7px;
+  height: 7px;
+  pointer-events: none;
+}
+
+/* What was just done, with Undo: under the card's head, for a few seconds. */
+.undo-toast {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 6px 0 16px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.undo-toast:not(:has(button)) {
+  padding-right: 16px;
+}
+
+.undo-toast button {
+  height: 28px;
+  padding: 0 12px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.undo-toast button:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}

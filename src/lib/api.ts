@@ -1,0 +1,432 @@
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { demoApi } from "./demo";
+import type { MediaFile } from "./media";
+import type { LinkApp, LinkFile, Opened } from "./links";
+import { nativePages, showPage, targetOfLink } from "./pages";
+import type { PageEvent, PageShown, PageTarget, Rect } from "./pages";
+import type { PiHow, PiListed, PiSignInEvent } from "./piTypes";
+import type { AssembleAsk, Assembled } from "./assemble";
+import type { SideChat } from "./side";
+import type {
+  AgentOptions,
+  AgentStatus,
+  Answer,
+  AppData,
+  Attachment,
+  BrowserStatus,
+  ComputerApp,
+  DictationEvent,
+  Pairing,
+  PhoneView,
+  ForkDraft,
+  Picture,
+  PackageFiles,
+  Project,
+  Report,
+  Review,
+  RunOptions,
+  Saved,
+  Sent,
+  SignInEvent,
+  OpenThreadMenu,
+  Thread,
+  ThreadEvent,
+  ThreadSummary,
+} from "./types";
+
+/** A box's words and cards as they were kept: `key` is `thread:<id>`, or `new:<project id>` for a project's new thread. */
+export interface KeptDraft {
+  key: string;
+  text: string;
+  attachments: Attachment[];
+  at: number;
+}
+
+export interface Api {
+  load(): Promise<AppData>;
+  /**
+   * Saves the usual team: who Ruddy may ask, what for, on which model, and its words. With a
+   * project, that project's own; null for a project takes its own away.
+   */
+  setTeam(team: import("./types").Team | null, project?: string | null): Promise<void>;
+  agentsStatus(): Promise<AgentStatus[]>;
+  /** Starts the agent's own sign-in. What it prints and how it ends arrive through `onSignIn`. */
+  signIn(agent: string): Promise<number>;
+  /** Types one line to a running sign-in: the code its page showed. */
+  signInReply(agent: string, text: string): Promise<void>;
+  cancelSignIn(agent: string): Promise<void>;
+  /** Signs the agent out with its own command. Its running threads stop first. */
+  signOut(agent: string): Promise<void>;
+  onSignIn(handler: (event: SignInEvent) => void): () => void;
+  /** Pi's model providers: which it has, which are ready, and how each is signed in. Takes a moment. */
+  piProviders(): Promise<PiListed>;
+  /** Starts signing Pi in to a provider, with an account or a key. What Pi asks and how it ends arrive through `onPiSignIn`. */
+  piSignIn(provider: string, how: PiHow): Promise<number>;
+  /** Answers a question of a sign-in, by its id. Null skips the question. */
+  piReply(provider: string, id: number, value: string | null): Promise<void>;
+  piCancel(provider: string): Promise<void>;
+  /** Takes a provider's sign-in or key out of Pi. Pi's running threads on it stop first. */
+  piSignOut(provider: string): Promise<void>;
+  onPiSignIn(handler: (event: PiSignInEvent) => void): () => void;
+  /** The models, thinking levels and modes one agent offers. Claude Code's, when none is named. Takes a second or two. */
+  agentOptions(agent?: string): Promise<AgentOptions>;
+  /** The browser each run is given: ready or not, and what is missing. Null if the app cannot say. */
+  browserStatus(): Promise<BrowserStatus | null>;
+  onBrowser(handler: (status: BrowserStatus) => void): () => void;
+  /** The apps on the computer every thread may use without asking. */
+  alwaysApps(): Promise<ComputerApp[]>;
+  /** Stops letting an app be used without asking: in one thread, or (null) in every thread. */
+  forgetApp(threadId: string | null, id: string): Promise<void>;
+  onAlwaysApps(handler: (apps: ComputerApp[]) => void): () => void;
+  /** The phone: what is on, how Codex's remote stands, the phones that reach it. */
+  phoneStatus(): Promise<PhoneView>;
+  /** Turns the phone on or off for an agent: `codex` or `claude`. */
+  phoneSet(agent: string, on: boolean): Promise<PhoneView>;
+  /** Whether Codex goes on in its server when Ruddy quits. */
+  phoneKeepGoing(keep: boolean): Promise<PhoneView>;
+  /** A code to type in the ChatGPT app on a phone. */
+  phonePair(): Promise<Pairing>;
+  /** Whether the phone took the code. */
+  phonePaired(code: string): Promise<boolean>;
+  phoneRevoke(device: string): Promise<PhoneView>;
+  /** Puts this Codex on its background server. What runs there stops. */
+  phoneUpdateServer(): Promise<PhoneView>;
+  onPhone(handler: (view: PhoneView) => void): () => void;
+  /** Asks for a folder and adds it. Resolves to null if the user cancels. */
+  pickProject(): Promise<Project | null>;
+  /** Asks first. Resolves to whether the project was removed. */
+  removeProject(project: Project): Promise<boolean>;
+  getThread(threadId: string): Promise<Thread>;
+  /** Starts a new thread in the project with the message. */
+  send(projectId: string, text: string, options: RunOptions, attachments?: Attachment[], how?: import("./types").How): Promise<Sent>;
+  reply(threadId: string, text: string, options: RunOptions, attachments?: Attachment[], how?: import("./types").How): Promise<Sent>;
+  /** What the strip over the composer does to a thread's loop or goal: `loop-stop`, `goal-resume` and the like. */
+  threadDo(threadId: string, action: string): Promise<void>;
+  /**
+   * Asks the thread's agent a question in its side chat, with the chat's earlier questions and
+   * answers. Nothing joins the thread, and its work goes on. Resolves at once with the question
+   * in the chat; the answer comes by `onSide`, wherever the window is by then.
+   */
+  sideAsk(threadId: string, question: string): Promise<SideChat>;
+  /** Every thread's side chat. */
+  sideChats(): Promise<SideChat[]>;
+  /** Lets a thread's side chat go. */
+  sideClear(threadId: string): Promise<void>;
+  /** A thread's side chat changed: a question was asked or answered, or it was cleared. */
+  onSide(handler: (chat: SideChat) => void): () => void;
+  /** Has the manager pick the workers again, for a kind of work and the message in the box (`assemble.rs`). */
+  teamAssemble(ask: AssembleAsk): Promise<Assembled>;
+  /**
+   * What the agent says of itself and of a thread: its status, or what has been used. No message
+   * is sent and nothing joins the thread. With no thread, the agent picked at a project's home is asked.
+   */
+  report(kind: "status" | "usage" | "context", projectId: string, agent: string, threadId: string | null, model: string | null): Promise<Report>;
+  /** Gives the thread another title, here and in its agent's own record of it. */
+  renameThread(threadId: string, title: string): Promise<void>;
+  /** Asks where to save the thread as Markdown, and writes it. Null if no place was picked. */
+  exportThread(threadId: string): Promise<Saved | null>;
+  /** Opens a file an export saved, in the app macOS opens it with. */
+  openExport(path: string): Promise<void>;
+  /** Lists threads under Pinned, above the projects, or takes them off. */
+  pinThreads(threadIds: string[], pinned: boolean): Promise<void>;
+  markUnread(threadIds: string[], unread: boolean): Promise<void>;
+  /**
+   * Puts threads out of the column, or brings them back. Putting away one whose agent is at
+   * work asks first, and stops it. Resolves to whether it was done.
+   */
+  archiveThreads(threads: ThreadSummary[], archived: boolean): Promise<boolean>;
+  /** Asks first. Resolves to whether they were deleted. The agents' own records stay. */
+  deleteThreads(threads: ThreadSummary[]): Promise<boolean>;
+  /** Puts the agent's own id for the thread's session on the clipboard. */
+  copySessionId(threadId: string): Promise<void>;
+  /** Opens Terminal on the thread's session, with the agent's own command, in the project's folder. */
+  openInTerminal(threadId: string): Promise<void>;
+  /** Greys and names the items of the menu bar's Thread menu for the open thread, or for none. */
+  threadMenu(open: OpenThreadMenu | null): Promise<void>;
+  /** What a fork of the thread would start with: all of it, or what came before the message `at`. Makes nothing yet. */
+  forkDraft(threadId: string, at: string | null): Promise<ForkDraft>;
+  /** Starts a fork of the thread with this message. The thread itself stays as it is. */
+  fork(threadId: string, at: string | null, text: string, options: RunOptions, attachments?: Attachment[]): Promise<Sent>;
+  /** Asks for files to attach. Each comes back read, or with why it cannot be sent. */
+  chooseFiles(): Promise<Loaded[]>;
+  /** Reads files dropped on the window. */
+  readFiles(paths: string[]): Promise<Loaded[]>;
+  /** What a sent message carried, read back whole: a paste to show, copy or put back in the box. */
+  messageAttachments(messageId: string): Promise<Attachment[]>;
+  /** What was typed in each box and not sent, kept from the last run. Those whose thread or project is gone are let go. */
+  draftsLoad(): Promise<KeptDraft[]>;
+  /** Keeps a box's words, and its cards when they changed (null leaves them as they were). Nothing typed and no cards lets it go. */
+  draftSave(key: string, text: string, attachments: Attachment[] | null): Promise<void>;
+  draftClear(key: string): Promise<void>;
+  /** Lets the user drag over an area or pick a window. Null if they pressed Escape. */
+  screenshot(): Promise<Attachment | null>;
+  /** Asks for files in the project to mention with @. Resolves to the picked paths. */
+  chooseProjectFiles(projectPath: string): Promise<string[]>;
+  /** Starts listening. Resolves to the session id its events carry. */
+  startDictation(): Promise<number>;
+  /** Stops listening and keeps the words; a `done` event follows. */
+  stopDictation(): Promise<void>;
+  cancelDictation(): Promise<void>;
+  onDictation(handler: (event: DictationEvent) => void): () => void;
+  /** Files dragged over the window. Only the app reports these; the browser preview uses drag events. */
+  onFileDrag(handler: (event: FileDrag) => void): () => void;
+  openPrivacySettings(pane: "microphone" | "screen"): Promise<void>;
+  answerApproval(threadId: string, approvalId: string, answer: Answer): Promise<void>;
+  stop(threadId: string): Promise<void>;
+  /** What changed in a project. `limit` is how many of its own new files to list (500 when left out). */
+  review(projectId: string, limit?: number): Promise<Review>;
+  /** The new files of one installed package, for its opened row in Review. */
+  reviewPackage(projectId: string, folder: string, name: string): Promise<PackageFiles>;
+  /** Lines `start..=end` of a changed file as it is now, for the unchanged lines a diff leaves out. */
+  reviewLines(projectId: string, path: string, start: number, end: number): Promise<string[]>;
+  /** A changed picture as a data URL: as it is now, or as it was at the last commit. */
+  reviewImage(projectId: string, path: string, before: boolean): Promise<string>;
+  /** Shows a file in Finder. */
+  revealFile(path: string): Promise<void>;
+  /** Where the window loads a picture from, one that a step in this thread returned. */
+  pictureUrl(threadId: string, picture: Picture): string;
+  /** Which of the names a reply uses are picture, video or sound files of the project. */
+  mediaFind(projectId: string, names: string[]): Promise<MediaFile[]>;
+  /** Where the window loads such a file from, as it is on disk. */
+  mediaUrl(projectId: string, file: MediaFile): string;
+  /** What each link to a file names: the file or folder, or that nothing is there. Addresses are left out. */
+  linksAbout(projectId: string | null, hrefs: string[]): Promise<LinkFile[]>;
+  /** Which app a click on a linked file opens it with, if Ruddy opens it at all. */
+  linkApp(path: string): Promise<LinkApp>;
+  /** Opens a linked file in its app, a folder in Finder; one that would run is shown in Finder instead. */
+  linkOpen(path: string): Promise<Opened>;
+  /** Shows a linked file or folder in Finder. */
+  linkReveal(path: string): Promise<void>;
+  onThread(handler: (event: ThreadEvent) => void): () => void;
+  /** Shows a page in the Page tab, over the given rectangle. `reload` reads it again if it is already there. */
+  pageOpen(target: PageTarget, rect: Rect, reload: boolean): Promise<PageShown>;
+  /** Moves the page as the tab's rectangle changes. */
+  pageBounds(rect: Rect): Promise<void>;
+  /** Takes the page off the screen while something of Ruddy's draws over it, and puts it back. */
+  pageShow(visible: boolean): Promise<void>;
+  pageReload(): Promise<void>;
+  /** Puts the page away. It stays loaded. */
+  pageClose(): Promise<void>;
+  onPage(handler: (event: PageEvent) => void): () => void;
+  /** A link that the native view tried to load over the conversation. */
+  onLink(handler: (url: string) => void): () => void;
+  /** A choice from the menu bar, by its id. */
+  onMenu(handler: (id: string) => void): () => void;
+  /** Edit › Paste as Text (⌘⇧V): the clipboard's text, to go in the box as it is. */
+  onPasteText(handler: (text: string) => void): () => void;
+}
+
+/** A file read for attaching, or why it could not be. */
+export type Loaded = { ok: true; attachment: Attachment } | { ok: false; name: string; error: string };
+
+export interface FileDrag {
+  type: "enter" | "over" | "drop" | "leave";
+  paths: string[];
+}
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+function readPaths(paths: string[]): Promise<Loaded[]> {
+  return Promise.all(
+    paths.map((path) =>
+      invoke<Attachment>("read_attachment", { path }).then(
+        (attachment): Loaded => ({ ok: true, attachment }),
+        (error): Loaded => ({ ok: false, name: baseName(path), error: String(error) }),
+      ),
+    ),
+  );
+}
+
+function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
+  let stop = () => {};
+  let cancelled = false;
+  listen<T>(name, (event) => handler(event.payload)).then((unlisten) => {
+    if (cancelled) unlisten();
+    else stop = unlisten;
+  });
+  return () => {
+    cancelled = true;
+    stop();
+  };
+}
+
+const tauriApi: Api = {
+  load: () => invoke("load"),
+  setTeam: (team, project) => invoke("team_set", { team, project: project ?? null }),
+  agentsStatus: () => invoke("agents_status"),
+  signIn: (agent) => invoke("agent_sign_in", { agent }),
+  signInReply: (agent, text) => invoke("agent_sign_in_reply", { agent, text }),
+  cancelSignIn: (agent) => invoke("agent_sign_in_cancel", { agent }),
+  signOut: (agent) => invoke("agent_sign_out", { agent }),
+  onSignIn: (handler) => subscribe("ruddy:sign-in", handler),
+  piProviders: () => invoke("pi_providers"),
+  piSignIn: (provider, how) => invoke("pi_provider_sign_in", { provider, how }),
+  piReply: (provider, id, value) => invoke("pi_provider_reply", { provider, id, value }),
+  piCancel: (provider) => invoke("pi_provider_cancel", { provider }),
+  piSignOut: (provider) => invoke("pi_provider_sign_out", { provider }),
+  onPiSignIn: (handler) => subscribe("ruddy:pi-sign-in", handler),
+  agentOptions: (agent) => invoke("agent_options", { agent: agent ?? null }),
+  browserStatus: () => invoke<BrowserStatus>("browser_status").catch(() => null),
+  onBrowser: (handler) => subscribe("ruddy:browser", handler),
+  alwaysApps: () => invoke<ComputerApp[]>("always_apps").catch(() => []),
+  forgetApp: (threadId, id) => invoke("forget_app", { threadId, id }),
+  onAlwaysApps: (handler) => subscribe("ruddy:always-apps", handler),
+  phoneStatus: () => invoke("phone_status"),
+  phoneSet: (agent, on) => invoke("phone_set", { agent, on }),
+  phoneKeepGoing: (keep) => invoke("phone_keep_going", { keep }),
+  phonePair: () => invoke("phone_pair"),
+  phonePaired: (code) => invoke("phone_paired", { code }),
+  phoneRevoke: (device) => invoke("phone_revoke", { device }),
+  phoneUpdateServer: () => invoke("phone_update_server"),
+  onPhone: (handler) => subscribe("ruddy:phone", handler),
+  async pickProject() {
+    const path = await open({ directory: true, multiple: false, title: "Add a project folder" });
+    return typeof path === "string" ? invoke<Project>("add_project", { path }) : null;
+  },
+  async removeProject(project) {
+    const yes = await ask(
+      `Ruddy will forget ${project.name} and its threads. The folder and its files stay as they are.`,
+      { title: `Remove ${project.name}?`, kind: "warning", okLabel: "Remove", cancelLabel: "Keep" },
+    );
+    if (yes) await invoke("remove_project", { projectId: project.id });
+    return yes;
+  },
+  getThread: (threadId) => invoke("get_thread", { threadId }),
+  send: (projectId, text, options, attachments, how) =>
+    invoke("send", { projectId, text, options, attachments: attachments ?? [], how: how ?? null }),
+  reply: (threadId, text, options, attachments, how) =>
+    invoke("reply", { threadId, text, options, attachments: attachments ?? [], how: how ?? null }),
+  threadDo: (threadId, action) => invoke("thread_do", { threadId, action }),
+  sideAsk: (threadId, question) => invoke("side_ask", { threadId, question }),
+  sideChats: () => invoke("side_chats"),
+  sideClear: (threadId) => invoke("side_clear", { threadId }),
+  onSide: (handler) => subscribe("ruddy:side", handler),
+  teamAssemble: (ask) => invoke("team_assemble", { ask }),
+  report: (kind, projectId, agent, threadId, model) => invoke("report", { kind, projectId, agent, threadId, model }),
+  renameThread: (threadId, title) => invoke("rename_thread", { threadId, title }),
+  exportThread: (threadId) => invoke("export_thread", { threadId }),
+  openExport: (path) => invoke("open_export", { path }),
+  pinThreads: (threadIds, pinned) => invoke("pin_threads", { threadIds, pinned }),
+  markUnread: (threadIds, unread) => invoke("mark_unread", { threadIds, unread }),
+  async archiveThreads(threads, archived) {
+    const working = archived ? threads.filter((t) => t.status === "working" || t.status === "waiting") : [];
+    if (working.length) {
+      const yes = await ask("", {
+        title: threads.length === 1 ? `Stop and archive “${threads[0].title}”?` : `Stop and archive ${threads.length} threads?`,
+        kind: "warning",
+        okLabel: "Stop and Archive",
+        cancelLabel: "Cancel",
+      });
+      if (!yes) return false;
+    }
+    await invoke("archive_threads", { threadIds: threads.map((t) => t.id), archived });
+    return true;
+  },
+  async deleteThreads(threads) {
+    const yes = await ask(threads.length === 1 ? "The agent keeps its own record of it." : "The agents keep their own records of them.", {
+      title: threads.length === 1 ? `Delete “${threads[0].title}”?` : `Delete ${threads.length} threads?`,
+      kind: "warning",
+      okLabel: "Delete",
+      cancelLabel: "Cancel",
+    });
+    if (yes) await invoke("delete_threads", { threadIds: threads.map((t) => t.id) });
+    return yes;
+  },
+  copySessionId: (threadId) => invoke("copy_session_id", { threadId }),
+  openInTerminal: (threadId) => invoke("open_in_terminal", { threadId }),
+  threadMenu: (open) => invoke("thread_menu", { open }),
+  forkDraft: (threadId, at) => invoke("fork_draft", { threadId, at }),
+  fork: (threadId, at, text, options, attachments) =>
+    invoke("fork", { threadId, at, text, options, attachments: attachments ?? [] }),
+  async chooseFiles() {
+    const paths = await open({ multiple: true, title: "Attach files and images" });
+    return paths ? readPaths(paths) : [];
+  },
+  readFiles: readPaths,
+  messageAttachments: (messageId) => invoke("message_attachments", { messageId }),
+  draftsLoad: () => invoke("drafts_load"),
+  draftSave: (key, text, attachments) => invoke("draft_save", { key, text, attachments }),
+  draftClear: (key) => invoke("draft_clear", { key }),
+  screenshot: () => invoke("take_screenshot"),
+  async chooseProjectFiles(projectPath) {
+    const paths = await open({ multiple: true, defaultPath: projectPath, title: "Mention files in this project" });
+    return paths ?? [];
+  },
+  startDictation: () => invoke("start_dictation"),
+  stopDictation: () => invoke("stop_dictation"),
+  cancelDictation: () => invoke("cancel_dictation"),
+  onDictation: (handler) => subscribe("ruddy:dictation", handler),
+  onFileDrag(handler) {
+    let stop = () => {};
+    let cancelled = false;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        handler({ type: payload.type, paths: "paths" in payload ? payload.paths : [] });
+      })
+      .then((unlisten) => {
+        if (cancelled) unlisten();
+        else stop = unlisten;
+      });
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  },
+  openPrivacySettings: (pane) => invoke("open_privacy_settings", { pane }),
+  answerApproval: (threadId, approvalId, answer) =>
+    invoke("answer_approval", { threadId, approvalId, answer }),
+  stop: (threadId) => invoke("stop", { threadId }),
+  review: (projectId, limit) => invoke("review", { projectId, limit: limit ?? null }),
+  reviewPackage: (projectId, folder, name) => invoke("review_package", { projectId, folder, name }),
+  reviewLines: (projectId, path, start, end) => invoke("review_lines", { projectId, path, start, end }),
+  reviewImage: (projectId, path, before) => invoke("review_image", { projectId, path, before }),
+  revealFile: (path) => revealItemInDir(path),
+  // The backend serves kept pictures under a scheme of its own (pictures.rs): `<thread>~<file>`.
+  pictureUrl: (threadId, picture) => convertFileSrc(`${threadId}~${picture.file}`, "ruddypic"),
+  // An app that was not restarted since this was added has no such command: nothing is found then.
+  mediaFind: (projectId, names) => invoke<MediaFile[]>("media_find", { projectId, names }).catch(() => []),
+  // The backend serves a project's media under a scheme of its own (media.rs): `<project>/<path>`.
+  // A file made again has a new address, so the old picture is not shown for it.
+  mediaUrl: (projectId, file) => `${convertFileSrc(`${projectId}/${file.path}`, "ruddymedia")}?v=${file.modified}`,
+  // links.rs. Only paths that `links_about` found are opened or shown.
+  linksAbout: (projectId, hrefs) => invoke("links_about", { projectId, hrefs }),
+  linkApp: (path) => invoke("link_app", { path }),
+  linkOpen: (path) => invoke("link_open", { path }),
+  linkReveal: (path) => invoke("link_reveal", { path }),
+  onThread: (handler) => subscribe("ruddy:thread", handler),
+  ...nativePages,
+  onPage: (handler) => subscribe("ruddy:pane", handler),
+  onLink: (handler) => subscribe("ruddy:link", handler),
+  onMenu: (handler) => subscribe("ruddy:menu", handler),
+  onPasteText: (handler) => subscribe("ruddy:paste-text", handler),
+};
+
+/** False when the page is opened in a plain browser (`npm run dev`), where sample data stands in. */
+export const inApp = isTauri();
+
+export const api: Api = inApp ? tauriApi : demoApi;
+
+/** Opens a web or mail address in the user's browser. Anything else is ignored. */
+export function openExternal(url: string): void {
+  if (!/^(https?:\/\/|mailto:)/i.test(url)) return;
+  if (inApp) void openUrl(url).catch(() => {});
+  else window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * Follows a link from a reply. A Claude artifact or an address on this computer
+ * opens in the Page tab; every other link, and any link clicked with ⌘ or Ctrl
+ * held, opens in the user's browser.
+ */
+export function openLink(url: string, click?: { metaKey: boolean; ctrlKey: boolean }): void {
+  const target = click?.metaKey || click?.ctrlKey ? null : targetOfLink(url);
+  if (target) showPage(target);
+  else openExternal(url);
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pin-threads"
+description = "Enables the pin_threads command without any pre-configured scope."
+commands.allow = ["pin_threads"]
+
+[[permission]]
+identifier = "deny-pin-threads"
+description = "Denies the pin_threads command without any pre-configured scope."
+commands.deny = ["pin_threads"]

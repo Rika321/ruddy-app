@@ -1,0 +1,448 @@
+//! Files attached to a message: read and checked when they are added, sent to
+//! the agent as content blocks beside the prompt, and kept on disk for a
+//! message that waits to start the agent's next turn.
+
+use crate::model::{Attachment, AttachmentKind, AttachmentRef};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
+
+/// Claude reads images up to 5 MB; the window shrinks bigger ones before sending.
+const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+/// Images are read this big at most, so the window has something to shrink.
+const MAX_IMAGE_FILE_BYTES: u64 = 40 * 1024 * 1024;
+/// Base64 grows a PDF by a third; this keeps a message under the API's 32 MB.
+const MAX_PDF_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_TEXT_BYTES: u64 = 512 * 1024;
+const MAX_ATTACHMENTS: usize = 20;
+const MAX_TOTAL_BYTES: usize = 28 * 1024 * 1024;
+
+/// The image types Claude takes. Others are converted by the window first.
+const SENDABLE_IMAGES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// Reads a file the user picked or dropped, or says why it cannot be sent.
+pub fn read(path: &Path) -> Result<Attachment, String> {
+    let name = path
+        .file_name()
+        .map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+    let meta = fs::metadata(path).map_err(|_| format!("{name} could not be opened."))?;
+    if meta.is_dir() {
+        return Err(format!("{name} is a folder. Mention it with @ instead."));
+    }
+    let size = meta.len();
+    if size > MAX_IMAGE_FILE_BYTES {
+        return Err(format!("{name} is too big to attach ({}).", megabytes(size)));
+    }
+    let bytes = fs::read(path).map_err(|_| format!("{name} could not be read."))?;
+    from_bytes(&name, &bytes)
+}
+
+/// Works out what kind of file this is from its first bytes, not its name.
+pub fn from_bytes(name: &str, bytes: &[u8]) -> Result<Attachment, String> {
+    let size = bytes.len() as u64;
+    if let Some(media_type) = image_type(bytes) {
+        return Ok(Attachment {
+            kind: AttachmentKind::Image,
+            name: name.to_string(),
+            media_type: media_type.to_string(),
+            data: base64(bytes),
+            detail: String::new(),
+            thumb: None,
+        });
+    }
+    if bytes.starts_with(b"%PDF") {
+        if size > MAX_PDF_BYTES {
+            return Err(format!("{name} is too big to attach ({}). PDFs can be up to 20 MB.", megabytes(size)));
+        }
+        let pages = pdf_pages(bytes);
+        return Ok(Attachment {
+            kind: AttachmentKind::Pdf,
+            name: name.to_string(),
+            media_type: "application/pdf".into(),
+            data: base64(bytes),
+            detail: match pages {
+                0 => megabytes(size),
+                1 => format!("1 page · {}", megabytes(size)),
+                n => format!("{n} pages · {}", megabytes(size)),
+            },
+            thumb: None,
+        });
+    }
+    let head = &bytes[..bytes.len().min(8192)];
+    if !head.contains(&0) {
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            if size > MAX_TEXT_BYTES {
+                return Err(format!(
+                    "{name} is too long to attach ({}). If it is in the project, mention it with @ instead.",
+                    megabytes(size)
+                ));
+            }
+            return Ok(Attachment {
+                kind: AttachmentKind::Text,
+                name: name.to_string(),
+                media_type: "text/plain".into(),
+                data: text.to_string(),
+                detail: lines(text),
+                thumb: None,
+            });
+        }
+    }
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let kind = match ext.as_str() {
+        "mov" | "mp4" | "m4v" | "avi" | "mkv" | "webm" => "videos",
+        "m4a" | "mp3" | "wav" | "aiff" | "aif" | "caf" | "flac" | "ogg" => "audio files",
+        _ => "this kind of file",
+    };
+    Err(format!("{name} can’t be sent: Claude Code can’t read {kind}. It takes images, PDFs and text."))
+}
+
+fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    let brand = bytes.get(8..12);
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [b'I', b'I', 0x2a, 0, ..] | [b'M', b'M', 0, 0x2a, ..] => Some("image/tiff"),
+        [b'B', b'M', ..] if bytes.len() > 26 => Some("image/bmp"),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..]
+            if matches!(brand, Some(b"heic" | b"heix" | b"hevc" | b"heif" | b"mif1" | b"msf1")) =>
+        {
+            Some("image/heic")
+        }
+        _ => None,
+    }
+}
+
+/// Counts page objects. Good enough for a label; 0 when the file hides them.
+fn pdf_pages(bytes: &[u8]) -> usize {
+    let mut count = 0;
+    let mut rest = bytes;
+    while let Some(at) = find(rest, b"/Type") {
+        rest = &rest[at + 5..];
+        let skip = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        let after = &rest[skip..];
+        if after.starts_with(b"/Page") && !after.get(5).is_some_and(|b| b.is_ascii_alphanumeric()) {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn lines(text: &str) -> String {
+    match text.lines().count() {
+        1 => "1 line".into(),
+        n => format!("{n} lines"),
+    }
+}
+
+fn megabytes(bytes: u64) -> String {
+    if bytes < 1024 * 1024 {
+        format!("{} KB", (bytes / 1024).max(1))
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+pub fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = u32::from(chunk[0]) << 16
+            | u32::from(*chunk.get(1).unwrap_or(&0)) << 8
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(ABC[(n >> 18) as usize & 63] as char);
+        out.push(ABC[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { ABC[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { ABC[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+fn is_base64(data: &str) -> bool {
+    data.len() % 4 == 0 && data.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+}
+
+/// Checks what the window sends before anything is saved or started.
+pub fn check(attachments: &[Attachment]) -> Result<(), String> {
+    if attachments.len() > MAX_ATTACHMENTS {
+        return Err(format!("A message can carry {MAX_ATTACHMENTS} attachments at most."));
+    }
+    let mut total = 0;
+    for a in attachments {
+        total += a.data.len();
+        match a.kind {
+            AttachmentKind::Image => {
+                if !SENDABLE_IMAGES.contains(&a.media_type.as_str()) || !is_base64(&a.data) {
+                    return Err(format!("{} is not an image Ruddy can send.", a.name));
+                }
+                if a.data.len() / 4 * 3 > MAX_IMAGE_BYTES {
+                    return Err(format!("{} is still over 5 MB. Try a smaller image.", a.name));
+                }
+            }
+            AttachmentKind::Pdf => {
+                if a.media_type != "application/pdf" || !is_base64(&a.data) {
+                    return Err(format!("{} is not a PDF Ruddy can send.", a.name));
+                }
+            }
+            AttachmentKind::Text => {
+                if a.data.len() as u64 > MAX_TEXT_BYTES {
+                    return Err(format!("{} is too long to attach.", a.name));
+                }
+            }
+        }
+    }
+    if total > MAX_TOTAL_BYTES {
+        return Err("Together the attachments are too big for one message. Send some of them in the next one.".into());
+    }
+    Ok(())
+}
+
+/// The message content the agent receives: the files first, then what the user wrote.
+pub fn content(prompt: &str, attachments: &[Attachment]) -> Value {
+    if attachments.is_empty() {
+        return Value::String(prompt.to_string());
+    }
+    let mut blocks: Vec<Value> = attachments
+        .iter()
+        .map(|a| match a.kind {
+            AttachmentKind::Image => json!({
+                "type": "image",
+                "source": { "type": "base64", "media_type": a.media_type, "data": a.data },
+            }),
+            AttachmentKind::Pdf => json!({
+                "type": "document",
+                "title": a.name,
+                "source": { "type": "base64", "media_type": "application/pdf", "data": a.data },
+            }),
+            AttachmentKind::Text => json!({
+                "type": "text",
+                "text": format!("<attachment name=\"{}\">\n{}\n</attachment>", a.name.replace('"', "'"), a.data),
+            }),
+        })
+        .collect();
+    if !prompt.is_empty() {
+        blocks.push(json!({ "type": "text", "text": prompt }));
+    }
+    Value::Array(blocks)
+}
+
+pub fn refs(attachments: &[Attachment]) -> Vec<AttachmentRef> {
+    attachments
+        .iter()
+        .map(|a| AttachmentRef {
+            kind: a.kind,
+            name: a.name.clone(),
+            detail: a.detail.clone(),
+            thumb: a.thumb.clone(),
+            preview: (a.kind == AttachmentKind::Text).then(|| preview(&a.data)),
+        })
+        .collect()
+}
+
+/// How many lines of a text its card keeps, and how much of each.
+const PREVIEW_LINES: usize = 4;
+const PREVIEW_CHARS: usize = 120;
+
+/// The start of a text, as its card shows it: the first few lines, each cut short.
+pub fn preview(text: &str) -> String {
+    text.lines()
+        .take(PREVIEW_LINES)
+        .map(|line| line.chars().take(PREVIEW_CHARS).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Whether the window made this attachment from a long paste ("Pasted text",
+/// "Pasted text 2"), rather than from a file.
+pub fn is_paste(attachment: &Attachment) -> bool {
+    attachment.kind == AttachmentKind::Text
+        && attachment.name.strip_prefix("Pasted text").is_some_and(|rest| {
+            rest.is_empty() || (rest.starts_with(' ') && rest.trim_start().parse::<u32>().is_ok())
+        })
+}
+
+/// The words a paste would be named by: its first line with words in it, without
+/// the Markdown marks in front (#, >, -, *, +), and never a code fence.
+pub fn first_words(text: &str) -> Option<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with("```") && !line.starts_with("~~~"))
+        .map(|line| line.trim_start_matches(|c: char| matches!(c, '#' | '>' | '-' | '*' | '+') || c.is_whitespace()))
+        .find(|line| !line.is_empty())
+}
+
+/// Keeps a message's attachments, for when it waits to start the agent's next turn.
+pub fn save(dir: &Path, message_id: &str, attachments: &[Attachment]) {
+    if attachments.is_empty() {
+        return;
+    }
+    let write = || -> std::io::Result<()> {
+        fs::create_dir_all(dir)?;
+        fs::write(dir.join(format!("{message_id}.json")), serde_json::to_vec(attachments)?)
+    };
+    if let Err(err) = write() {
+        eprintln!("ruddy: could not keep the attachments of {message_id}: {err}");
+    }
+}
+
+pub fn load(dir: &Path, message_id: &str) -> Option<Vec<Attachment>> {
+    let text = fs::read(dir.join(format!("{message_id}.json"))).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
+/// Lets go of what a message carried, once the message itself is gone from its thread.
+pub fn forget(dir: &Path, message_id: &str) {
+    let _ = fs::remove_file(dir.join(format!("{message_id}.json")));
+}
+
+/// Lets the user drag over an area or pick a window, and returns the picture.
+/// `None` if they pressed Escape.
+#[cfg(target_os = "macos")]
+pub fn screenshot() -> Result<Option<Attachment>, String> {
+    let file = std::env::temp_dir().join(format!("ruddy-screenshot-{}.png", crate::model::new_id()));
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-i", "-x", "-t", "png"])
+        .arg(&file)
+        .status()
+        .map_err(|err| format!("Could not take a screenshot: {err}"))?;
+    if !file.exists() {
+        return if status.success() {
+            Ok(None)
+        } else {
+            Err("Could not take a screenshot. Ruddy may need Screen Recording in System Settings.".into())
+        };
+    }
+    let picture = read(&file);
+    let _ = fs::remove_file(&file);
+    picture.map(Some)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn screenshot() -> Result<Option<Attachment>, String> {
+    Err("Screenshots only work on macOS for now.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(name: &str, data: &str) -> Attachment {
+        Attachment {
+            kind: AttachmentKind::Text,
+            name: name.into(),
+            media_type: "text/plain".into(),
+            data: data.into(),
+            detail: String::new(),
+            thumb: None,
+        }
+    }
+
+    #[test]
+    fn a_texts_card_keeps_its_first_lines() {
+        let long = "x".repeat(300);
+        let kept = refs(&[text("Pasted text", &format!("one\r\n\n{long}\nfour\nfive"))]);
+        assert_eq!(kept[0].preview.as_deref(), Some(format!("one\n\n{}\nfour", "x".repeat(120)).as_str()));
+        let picture = Attachment { kind: AttachmentKind::Image, media_type: "image/png".into(), data: "AAAA".into(), ..text("a.png", "") };
+        assert_eq!(refs(&[picture])[0].preview, None);
+        // A message saved before cards kept lines still loads.
+        let old: AttachmentRef = serde_json::from_str(r#"{"kind":"text","name":"Pasted text","detail":"59 lines","thumb":null}"#).unwrap();
+        assert_eq!(old.preview, None);
+    }
+
+    #[test]
+    fn pastes_are_told_from_files() {
+        assert!(is_paste(&text("Pasted text", "")));
+        assert!(is_paste(&text("Pasted text 3", "")));
+        assert!(!is_paste(&text("Pasted text.md", "")));
+        assert!(!is_paste(&text("Pasted text notes", "")));
+        assert!(!is_paste(&text("notes.txt", "")));
+    }
+
+    #[test]
+    fn a_paste_is_named_by_its_first_words() {
+        assert_eq!(first_words("\n\n# Settings export and import\n\nAdd a way"), Some("Settings export and import"));
+        assert_eq!(first_words("```rust\nfn main() {}\n```"), Some("fn main() {}"));
+        assert_eq!(first_words("> - quoted item"), Some("quoted item"));
+        assert_eq!(first_words("---\n\n   \n"), None);
+    }
+
+    #[test]
+    fn base64_matches_the_standard_alphabet() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(&[0xfb, 0xff, 0xbf]), "+/+/");
+        assert!(is_base64(&base64(b"any bytes at all")));
+    }
+
+    #[test]
+    fn files_are_told_apart_by_their_first_bytes() {
+        let png = from_bytes("shot.dat", b"\x89PNG\r\n\x1a\nrest").unwrap();
+        assert_eq!((png.kind, png.media_type.as_str()), (AttachmentKind::Image, "image/png"));
+        let heic = from_bytes("IMG_1.HEIC", b"\0\0\0\x18ftypheic\0\0\0\0").unwrap();
+        assert_eq!(heic.media_type, "image/heic");
+        let text = from_bytes("error.log", b"one\ntwo\nthree\n").unwrap();
+        assert_eq!((text.kind, text.detail.as_str(), text.data.as_str()), (AttachmentKind::Text, "3 lines", "one\ntwo\nthree\n"));
+        let video = from_bytes("demo.mov", b"\0\0\0\x14ftypqt  \0\0\0\0\xff\xfe").unwrap_err();
+        assert!(video.contains("can’t read videos"), "{video}");
+    }
+
+    #[test]
+    fn pdf_pages_are_counted_but_not_the_page_tree() {
+        let pdf = b"%PDF-1.4\n<< /Type /Pages /Count 2 >>\n<< /Type /Page >>\n<</Type/Page/Parent 2 0 R>>";
+        let read = from_bytes("report.pdf", pdf).unwrap();
+        assert_eq!(read.kind, AttachmentKind::Pdf);
+        assert!(read.detail.starts_with("2 pages"), "{}", read.detail);
+    }
+
+    #[test]
+    fn attachments_go_first_and_the_prompt_last() {
+        let image = Attachment {
+            kind: AttachmentKind::Image,
+            name: "a.png".into(),
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+            detail: String::new(),
+            thumb: None,
+        };
+        let paste = Attachment {
+            kind: AttachmentKind::Text,
+            name: "Pasted text".into(),
+            media_type: "text/plain".into(),
+            data: "line".into(),
+            detail: "1 line".into(),
+            thumb: None,
+        };
+        assert_eq!(content("hi", &[]), json!("hi"));
+        let blocks = content("Why?", &[image.clone(), paste]);
+        assert_eq!(blocks[0]["type"], "image");
+        assert_eq!(blocks[0]["source"]["data"], "AAAA");
+        assert_eq!(blocks[1]["text"], "<attachment name=\"Pasted text\">\nline\n</attachment>");
+        assert_eq!(blocks[2], json!({ "type": "text", "text": "Why?" }));
+        // Nothing written: only the files go.
+        assert_eq!(content("", &[image]).as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn unsendable_attachments_are_refused() {
+        let heic = Attachment {
+            kind: AttachmentKind::Image,
+            name: "IMG_1.HEIC".into(),
+            media_type: "image/heic".into(),
+            data: "AAAA".into(),
+            detail: String::new(),
+            thumb: None,
+        };
+        assert!(check(&[heic.clone()]).is_err());
+        let png = Attachment { media_type: "image/png".into(), ..heic };
+        assert!(check(&[png.clone()]).is_ok());
+        let broken = Attachment { data: "not base64!".into(), ..png };
+        assert!(check(&[broken]).is_err());
+    }
+}

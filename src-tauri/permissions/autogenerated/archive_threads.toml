@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-archive-threads"
+description = "Enables the archive_threads command without any pre-configured scope."
+commands.allow = ["archive_threads"]
+
+[[permission]]
+identifier = "deny-archive-threads"
+description = "Denies the archive_threads command without any pre-configured scope."
+commands.deny = ["archive_threads"]

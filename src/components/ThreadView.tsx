@@ -1,0 +1,359 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { RunStrip } from "./RunStrip";
+import type { ReactNode } from "react";
+import { api } from "../lib/api";
+import { threadDraft } from "../lib/drafts";
+import { AGENT_NAMES, isBusy } from "../lib/format";
+import { MediaScopeContext } from "../lib/media";
+import { phoneAsks, usePhone } from "../lib/phone";
+import type { MediaScope } from "../lib/media";
+import { PictureAccessContext, threadShots } from "../lib/pictures";
+import type { PictureAccess } from "../lib/pictures";
+import { useStickToEnd } from "../lib/stickToEnd";
+import { isUnread, isWaiting, toTurns } from "../lib/turns";
+import type { UserItem } from "../lib/turns";
+import { readBox, type Command } from "../lib/commands";
+import type { Answer, Attachment, How, Project, Thread, ThreadSummary } from "../lib/types";
+import { CommandWords } from "./CommandMenu";
+import { Composer } from "./Composer";
+import { ForkLine } from "./ForkMark";
+import { PictureViewer } from "./Pictures";
+import { TeamContext, TeamStrip } from "./TeamCards";
+import type { TeamAccess } from "./TeamCards";
+import { StepLine, TurnView, UserMessage } from "./Turn";
+import { WaitingTray } from "./WaitingTray";
+
+interface Props {
+  project: Project;
+  /** The thread. For a fork that is being written (`draft`), what it would start with. */
+  thread: Thread;
+  error: ReactNode;
+  /** The model, thinking and mode pickers for the composer. */
+  controls: ReactNode;
+  /** Given when the next message goes to Ruddy: the team it may ask, for the composer's Team button. */
+  teamSetup?: import("../lib/team").TeamSetup | null;
+  /** The destination when the chosen model starts a separate thread. */
+  elsewhere?: string | null;
+  /** The thread this one was forked from, while it is still in Ruddy. For a draft, the thread being forked. */
+  parent?: { id: string; title: string } | null;
+  /** The threads forked from this one. */
+  forks?: ThreadSummary[];
+  /** A fork that is not sent yet: the box starts with the message it was cut before. */
+  draft?: { text: string; attachments: Attachment[] } | null;
+  /** Sends a message here, or (`inFork`) in a fork of this thread. For a draft, it is the fork's first. */
+  onReply(text: string, attachments: Attachment[], inFork: boolean, how?: How): Promise<boolean>;
+  /** Does something to the thread's loop or goal, from the strip over the composer. */
+  onDo?(action: string): void;
+  onAnswer(approvalId: string, answer: Answer): void;
+  onStop(threadId: string): void;
+  /** Starts a fork cut before the message with this id. */
+  onFork?(messageId: string): void;
+  onOpenThread?(threadId: string): void;
+  /** What "/" lists in the composer, and the agent it names. */
+  commands?: Command[];
+  agentName?: string;
+  /** The words that start a command for this thread's agent, so a sent one is shown as one. */
+  commandWords?: ReadonlySet<string>;
+  /** A card to show over the composer: the status or the usage that was asked for. `id` tells one asking from the next. */
+  card?: { id: number; node: ReactNode } | null;
+  /** How full the thread's context is: the ring beside the mic, and the line under the box near the end. */
+  meter?: ReactNode;
+  meterNote?: ReactNode;
+  /** `/btw` or `/side`: a question for the thread's side chat, or none to open it. */
+  onSide?(question: string): void;
+  /** Every thread's summary, by id: a thread Ruddy leads draws the threads it asked from theirs. */
+  threads?: Record<string, ThreadSummary>;
+  /** A readable name for a model, as an agent reported it. */
+  modelLabel?(agent: string, model: string): string | null;
+  /** Answers an approval in another thread: one Ruddy asked from here. */
+  onAnswerIn?(threadId: string, approvalId: string, answer: Answer): void;
+}
+
+const NO_THREADS: Record<string, ThreadSummary> = {};
+
+const NO_WORDS: ReadonlySet<string> = new Set();
+
+/**
+ * One thread. Its title, agent and state sit in the top bar; Stop is there and in the composer while it runs.
+ * A message sent now while it runs goes to the running agent, and shows at the bottom until it is read.
+ * One that is queued waits over the composer for the turn to end, with those that were never sent.
+ * A fork begins with what it took from its thread, above a line; a fork being written ends on that line.
+ */
+export function ThreadView(props: Props) {
+  const { project, thread, error, controls } = props;
+  const draft = props.draft ?? null;
+  const busy = !draft && isBusy(thread);
+  const end = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  useStickToEnd(scroller);
+  const turns = toTurns(thread);
+  // With the phone on for this thread's agent, an approval is asked on the phone as well.
+  const alsoOnPhone = phoneAsks(usePhone(), thread.agent);
+  // What was sent now and the agent has not read yet shows at the end of the thread.
+  const unread = thread.items.filter(isUnread);
+  // What is queued for the end of the turn, or was never sent, waits over the composer.
+  const waiting = draft ? [] : thread.items.filter(isWaiting);
+  /** DeepSeek Harness reads nothing while an ordinary turn runs: there a message can only be left to wait. */
+  const takesNow = thread.agent !== "dsh";
+  /** A waiting command the agent takes only between turns, while it works: it can only be queued. */
+  const afterTurn = (item: UserItem) => busy && Boolean(readBox(item.text.trim(), props.commands ?? []).command?.queued);
+  /**
+   * Compact, queued for Claude Code while it works on a turn: it can be run now. Claude Code then
+   * ends the turn for it, and a command it was on is left running in the background.
+   */
+  const cutFor = (item: UserItem) =>
+    !draft && thread.status === "working" && !thread.compacting && thread.agent === "claude" && item.followUp === "held" && readBox(item.text.trim(), props.commands ?? []).command?.id === "compact"
+      ? { label: "Compact now", title: "Ends this turn to compact. A command that is running is left running." }
+      : null;
+  /** The waiting message that is in the box to be changed. */
+  const [editing, setEditing] = useState<{ threadId: string; id: string; text: string; attachments: Attachment[] } | null>(null);
+  /** The row a button is at work on, and what went wrong with the last one. */
+  const [pending, setPending] = useState<string | null>(null);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
+  useEffect(() => {
+    setEditing(null);
+    setPending(null);
+    setTrouble(null);
+    // Left behind with the thread, a message that was being changed waits again as it was.
+    return () => {
+      const left = editingNow.current;
+      if (left) api.threadDo(left.threadId, `waiting-free:${left.id}`).catch(() => {});
+    };
+  }, [thread.id]);
+  // Once it no longer waits it is no longer being changed: it was saved, or it is gone.
+  const editingId = editing?.id ?? null;
+  const editingWaits = editingId !== null && waiting.some((item) => item.id === editingId);
+  useEffect(() => {
+    if (editingId !== null && !editingWaits) setEditing(null);
+  }, [editingId, editingWaits]);
+
+  /** What a waiting message carried, read back whole: its row keeps only the names. */
+  function filesOf(item: UserItem): Promise<Attachment[]> {
+    return item.attachments?.length ? api.messageAttachments(item.id) : Promise.resolve([]);
+  }
+
+  /** One thing a row does to its message. A row cannot be asked twice while it is at it. */
+  async function onRow(item: UserItem, act: () => Promise<unknown>) {
+    setPending(item.id);
+    setTrouble(null);
+    try {
+      await act();
+    } catch (err) {
+      setTrouble(String(err));
+    }
+    setPending(null);
+  }
+
+  /** Sends a waiting message after all: now if the agent is at work, or else as the next turn. */
+  function sendWaiting(item: UserItem) {
+    const queue = afterTurn(item) ? { queue: true } : {};
+    void onRow(item, async () => props.onReply(item.text, await filesOf(item), false, { replaces: item.id, lead: item.lead, ...queue }));
+  }
+
+  /** Has the agent end the turn it is on to run a queued command now. */
+  function cutWaiting(item: UserItem) {
+    void onRow(item, async () => props.onReply(item.text, await filesOf(item), false, { replaces: item.id, lead: item.lead, cut: true }));
+  }
+
+  /** Puts a waiting message in the box. Held back meanwhile, it is not sent if the turn ends first. */
+  function editWaiting(item: UserItem) {
+    void onRow(item, async () => {
+      const attachments = await filesOf(item);
+      // One at a time: the one that was in the box waits again as it was.
+      if (editing) await api.threadDo(editing.threadId, `waiting-free:${editing.id}`);
+      await api.threadDo(thread.id, `waiting-hold:${item.id}`);
+      setEditing({ threadId: thread.id, id: item.id, text: item.text, attachments });
+    });
+  }
+
+  function cancelEdit() {
+    if (!editing) return;
+    api.threadDo(editing.threadId, `waiting-free:${editing.id}`).catch(() => {});
+    setEditing(null);
+  }
+
+  function removeWaiting(item: UserItem) {
+    void onRow(item, () => api.threadDo(thread.id, `waiting-drop:${item.id}`));
+  }
+  // Finished turns whose steps the user has opened, by turn.
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  // The pictures the steps returned, oldest first, and the one that is opened over the window.
+  const shots = useMemo(() => threadShots(thread), [thread]);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const at = viewing === null ? -1 : shots.findIndex((shot) => shot.key === viewing);
+  const pictures = useMemo<PictureAccess>(
+    () => ({ url: (picture) => api.pictureUrl(thread.id, picture), open: (shot) => setViewing(shot.key) }),
+    [thread.id],
+  );
+
+  // The files a reply names are looked for again with each turn and when one ends: the agent may have made them since.
+  const media = useMemo<MediaScope>(
+    () => ({ projectId: project.id, root: project.path, stamp: `${turns.length}:${busy}` }),
+    [project.id, project.path, turns.length, busy],
+  );
+
+  // The first message a fork sent itself: the line goes above it.
+  const carried = thread.carried ?? 0;
+  const firstOwn = !draft && carried > 0 ? thread.items[carried]?.id : undefined;
+  const firstMessage = thread.items.find((item) => item.kind === "user")?.id;
+  const forkable = !draft;
+  const forksAt = useMemo(() => {
+    const by: Record<string, ThreadSummary[]> = {};
+    for (const fork of props.forks ?? []) {
+      if (fork.forkedAt) by[fork.forkedAt] = [...(by[fork.forkedAt] ?? []), fork];
+    }
+    return by;
+  }, [props.forks]);
+
+  useEffect(() => setViewing(null), [thread.id]);
+
+  // What the cards of the agents Ruddy asked here read and do: each agent's thread as it is now.
+  const { threads: summaries = NO_THREADS, modelLabel, onAnswerIn, onOpenThread, onStop } = props;
+  const team = useMemo<TeamAccess>(() => {
+    const named: TeamAccess["named"] = {};
+    for (const item of thread.items) if (item.kind === "asked") named[item.thread] = { name: item.name, agent: item.agent };
+    return {
+      owner: draft ? null : thread.id,
+      threads: summaries,
+      named,
+      modelLabel: (agent, model) => modelLabel?.(agent, model) ?? null,
+      open: (id) => onOpenThread?.(id),
+      stop: onStop,
+      answer: (id, approvalId, answer) => onAnswerIn?.(id, approvalId, answer),
+    };
+  }, [draft, thread.id, thread.items, summaries, modelLabel, onAnswerIn, onOpenThread, onStop]);
+  /** Ruddy leads this thread: it may have asked other agents, which the tray over the box counts. */
+  const led = !draft && Boolean(thread.team || summaries[thread.id]?.ruddy);
+  // Of a thread Ruddy asked for: the request that is with Ruddy now, as its card says too.
+  const own = summaries[thread.id];
+  const withRuddy = own && own.status === "waiting" && own.wants?.with === "ruddy" ? own.wants.id : null;
+
+  // Keep the newest item in view as the agent works, and when a finished turn folds its steps away.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [thread.id, thread.items.length, thread.status, shots.length, draft]);
+
+  return (
+    <PictureAccessContext.Provider value={pictures}>
+     <MediaScopeContext.Provider value={media}>
+      <CommandWords.Provider value={props.commandWords ?? NO_WORDS}>
+      <TeamContext.Provider value={team}>
+      <main className="col main conversation">
+        <div className="scroll" ref={scroller}>
+          <div className="items" aria-live="polite">
+            {turns.map((turn, index) => {
+              const asked = turn.user;
+              // A fork is cut where the agent's own record can be: before a message that is not the first.
+              const from = forkable && asked?.after && asked.id !== firstMessage ? asked.id : null;
+              return (
+                <Fragment key={turn.key}>
+                  {asked && asked.id === firstOwn && <ForkLine parent={props.parent ?? null} onOpen={props.onOpenThread} />}
+                  <TurnView
+                    turn={turn}
+                    project={project}
+                    // The turn the agent is on may go on past a message it read: the newest part is where it works.
+                    working={!draft && turn.live && index === turns.length - 1 && thread.status === "working"}
+                    failed={!draft && thread.status === "failed" && index === turns.length - 1}
+                    compacting={draft ? null : thread.compacting}
+                    open={opened[turn.key] ?? false}
+                    onToggle={() => setOpened((was) => ({ ...was, [turn.key]: !was[turn.key] }))}
+                    onAnswer={props.onAnswer}
+                    answeredByRuddy={thread.asked?.ruddy}
+                    withRuddy={withRuddy}
+                    forks={asked && !draft ? forksAt[asked.id] : undefined}
+                    onFork={from && props.onFork ? () => props.onFork?.(from) : undefined}
+                    onOpenFork={props.onOpenThread}
+                    onStopBackground={draft ? undefined : (task) => api.threadDo(thread.id, `background-stop:${task}`)}
+                    alsoOnPhone={alsoOnPhone}
+                  />
+                </Fragment>
+              );
+            })}
+            {unread.map((item) => (
+              <section key={item.id} className="turn">
+                <UserMessage item={item} />
+              </section>
+            ))}
+            {draft && <ForkLine parent={props.parent ?? null} draft onOpen={props.onOpenThread} />}
+            <div ref={end} />
+          </div>
+        </div>
+
+        <div className="foot">
+          {error}
+          {props.card?.node}
+          {!draft && props.onDo && <RunStrip thread={thread} onDo={props.onDo} />}
+          {led && <TeamStrip threadId={thread.id} />}
+          {waiting.length > 0 && (
+            <WaitingTray
+              items={waiting}
+              busy={busy}
+              takesNow={takesNow}
+              afterTurn={afterTurn}
+              cut={cutFor}
+              onCut={cutWaiting}
+              editing={editingId}
+              pending={pending}
+              problem={trouble}
+              onSend={sendWaiting}
+              onEdit={editWaiting}
+              onRemove={removeWaiting}
+            />
+          )}
+          <Composer
+            // Each thread has its own box, with what was typed in it and not sent.
+            key={draft ? "fork" : thread.id}
+            draftKey={draft ? undefined : threadDraft(thread.id)}
+            label={
+              props.elsewhere
+                ? `Start a new thread on ${props.elsewhere}`
+                : draft
+                  ? "Send to start the fork"
+                  : thread.status === "waiting"
+                    ? "Answer above, or add a follow-up"
+                    : thread.status === "working"
+                      ? "Add a follow-up for the agent"
+                      : led || props.teamSetup?.leads
+                        ? "Reply to Ruddy"
+                        : thread.asked
+                          ? `Reply to ${thread.asked.name}`
+                          : "Reply in this thread"
+            }
+            initialText={draft?.text}
+            initialAttachments={draft?.attachments}
+            canFork={forkable && !props.elsewhere}
+            controls={controls}
+            teamSetup={props.teamSetup}
+            projectPath={project.path}
+            onSend={(text, attachments, inFork, how) => props.onReply(text, attachments, inFork, how)}
+            onStop={busy ? () => props.onStop(thread.id) : undefined}
+            midTurn={busy && !props.elsewhere ? { now: takesNow, agent: AGENT_NAMES[thread.agent] ?? thread.agent } : undefined}
+            edit={editing}
+            onEditEnd={() => setEditing(null)}
+            onEditCancel={cancelEdit}
+            commands={props.commands}
+            agentName={props.agentName}
+            onSide={draft ? undefined : props.onSide}
+            onDo={props.onDo}
+            meter={draft ? undefined : props.meter}
+          />
+          {!draft && props.meterNote}
+        </div>
+      </main>
+      </TeamContext.Provider>
+      </CommandWords.Provider>
+     </MediaScopeContext.Provider>
+      {at >= 0 && (
+        <PictureViewer
+          shots={shots}
+          at={at}
+          head={<StepLine tool={shots[at].tool} />}
+          onStep={(by) => setViewing(shots[(at + by + shots.length) % shots.length].key)}
+          onClose={() => setViewing(null)}
+        />
+      )}
+    </PictureAccessContext.Provider>
+  );
+}

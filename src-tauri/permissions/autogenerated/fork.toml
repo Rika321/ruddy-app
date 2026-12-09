@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fork"
+description = "Enables the fork command without any pre-configured scope."
+commands.allow = ["fork"]
+
+[[permission]]
+identifier = "deny-fork"
+description = "Denies the fork command without any pre-configured scope."
+commands.deny = ["fork"]

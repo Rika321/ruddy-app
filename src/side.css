@@ -1,0 +1,347 @@
+/* The side chat (components/SidePane.tsx): a tab of the right pane beside Review and Page,
+   the head's Side chat button, and the mark on a thread's row when an answer waits in it.
+   Colours come from the tokens in styles.css. */
+
+/* Three tabs share the pane's narrowest width with its close button. */
+.pane-tabs:has(> :nth-child(3)) .pane-tab {
+  padding: 0 11px;
+}
+
+@container pane-head (max-width: 300px) {
+  .pane-tabs:has(> :nth-child(3)) .pane-tab {
+    padding: 0 5px;
+  }
+}
+
+/* At the usual pane width, keep three tabs and the diff controls on one line. */
+@container pane-head (min-width: 350px) and (max-width: 410px) {
+  .pane-tabs:has(> :nth-child(3)):has(+ .rv-tools) .pane-tab {
+    padding: 0 6px;
+  }
+
+  .rv-tools {
+    gap: 4px;
+  }
+
+  .rv-tools .rv-seg button {
+    padding: 0 6px;
+  }
+}
+
+.pane-tab .pane-new {
+  width: 8px;
+  height: 8px;
+  background: var(--bad-text);
+  border-radius: 50%;
+}
+
+.side-pane {
+  overflow: hidden;
+}
+
+/* Under the tabs: whose side chat it is, and what can be done with it. */
+.sp-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 10px 0 18px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.sp-of {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-bar .mini:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.sp-log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 16px 12px;
+  overflow-y: auto;
+}
+
+/* With little in it, the chat sits at the bottom, by the box, as a chat does. */
+.sp-log > :first-child {
+  margin-top: auto;
+}
+
+.sp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: auto;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.sp-empty .i {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.6;
+}
+
+.sp-ex {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sp-q {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 6px 12px;
+  background: var(--bubble);
+  border-radius: 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sp-a {
+  position: relative;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* Copy sits under the answer, out of the way until pointed at or tabbed to. */
+.sp-acts {
+  display: flex;
+  margin-top: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+.sp-a:hover .sp-acts,
+.sp-acts:focus-within {
+  opacity: 1;
+}
+
+.sp-error {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.sp-wait {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+}
+
+.sp-wait span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-2);
+  animation: sp-wait 1.2s infinite;
+}
+
+.sp-wait span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.sp-wait span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes sp-wait {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-wait span {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+.sp-box {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0 10px 10px;
+  padding: 4px 5px 4px 12px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 16px;
+}
+
+.sp-box:focus-within {
+  border-color: var(--line);
+}
+
+.sp-box textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 20px;
+  resize: none;
+}
+
+.sp-box textarea::placeholder {
+  color: var(--text-2);
+}
+
+.sp-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: var(--primary);
+  border: 0;
+  border-radius: 999px;
+  color: var(--on-primary);
+}
+
+.sp-send:disabled {
+  opacity: 0.45;
+}
+
+/* The head's Side chat button looks as Review's beside it, with a dot when an answer waits. */
+.head-side {
+  position: relative;
+}
+
+.head-side .count {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.head-side[aria-disabled="true"] {
+  border-color: var(--line-soft);
+  color: var(--text-2);
+  cursor: default;
+}
+
+.head-side .new {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  background: var(--bad-text);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+
+@container (max-width: 760px) {
+  .head-side {
+    justify-content: center;
+    width: 32px;
+    padding: 0;
+  }
+
+  .head-side .word,
+  .head-side .count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* A thread's row: its side chat is answering, or has an answer you have not seen. */
+.row-side {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
+
+.row-side .i {
+  width: 14px;
+  height: 14px;
+}
+
+.row-side .new {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  background: var(--bad-text);
+  border: 1.5px solid var(--page);
+  border-radius: 50%;
+}
+
+/* With one more button, a busy head (a crumb, the agent and its model, a state, Stop) could run
+   past the card into the pane. Only the model's name gives way, ending in an ellipsis. The pill is a
+   grid whose model column can go down to nothing, so it is never narrower than the agent's mark and
+   name: as a flex box with no minimum it was, and the state beside it was drawn over the name.
+   The room before the model is its own padding, not a gap, so a model squeezed out leaves none. */
+.card-head .head-agent {
+  display: inline-grid;
+  grid-auto-columns: auto auto minmax(0, auto);
+  grid-auto-flow: column;
+  flex: 0 1 auto;
+  column-gap: 0;
+}
+
+.card-head .head-agent > .name {
+  margin-left: 6px;
+}
+
+.card-head .head-agent .model {
+  min-width: 0;
+  padding-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.card-head .head-agent.ruddy {
+  column-gap: 0;
+}
+
+.card-head .head-agent.ruddy > :first-child {
+  margin-right: 7px;
+}
+
+.card-head .head-agent.ruddy .model {
+  padding-left: 7px;
+}
+
+/* The grid above must not bring back the pill that styles.css hides in a narrow head. */
+@container (max-width: 520px) {
+  .card-head .head-agent {
+    display: none;
+  }
+}

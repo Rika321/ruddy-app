@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-message-attachments"
+description = "Enables the message_attachments command without any pre-configured scope."
+commands.allow = ["message_attachments"]
+
+[[permission]]
+identifier = "deny-message-attachments"
+description = "Denies the message_attachments command without any pre-configured scope."
+commands.deny = ["message_attachments"]

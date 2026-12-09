@@ -1,0 +1,184 @@
+//! Dictation. A small Swift helper (`dictate/main.swift`) listens to the
+//! microphone and turns speech into text on this Mac; Ruddy starts it, tells it
+//! when to stop, and passes what it hears to the window as `ruddy:dictation`
+//! events. Each event carries the session it belongs to, so the window can
+//! ignore a session it has already let go of.
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
+use std::thread;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+use crate::AppState;
+
+pub struct Session {
+    id: u64,
+    child: Child,
+    stdin: Option<ChildStdin>,
+}
+
+#[derive(Default)]
+pub struct Dictation {
+    current: Mutex<Option<Session>>,
+    next_id: Mutex<u64>,
+}
+
+/// The helper sits next to Ruddy's own executable. In a source checkout it is
+/// also found where the build put it, which is what the tests use.
+pub fn helper() -> Option<PathBuf> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("ruddy-dictate")));
+    let built = option_env!("RUDDY_DICTATE_BUILT").map(PathBuf::from);
+    [beside, built].into_iter().flatten().find(|path| path.is_file())
+}
+
+/// Starts listening and returns the session id. A session still running is cancelled first.
+pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<u64, String> {
+    let bin = helper().ok_or("Dictation is not part of this build of Ruddy.")?;
+    let state = app.state::<AppState>();
+    let id = {
+        let mut next = state.dictation.next_id.lock().unwrap();
+        *next += 1;
+        *next
+    };
+    let old = state.dictation.current.lock().unwrap().take();
+    if let Some(mut old) = old {
+        if let Some(mut stdin) = old.stdin.take() {
+            let _ = writeln!(stdin, "cancel");
+        }
+        thread::spawn(move || {
+            let _ = old.child.wait();
+        });
+    }
+
+    let mut child = Command::new(bin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("Could not start dictation: {err}"))?;
+    let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        let _ = child.kill();
+        return Err("Could not connect to dictation.".into());
+    };
+    *state.dictation.current.lock().unwrap() = Some(Session { id, child, stdin: Some(stdin) });
+
+    let errors = thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    let app = app.clone();
+    thread::spawn(move || {
+        let mut ended = false;
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            let Ok(mut event) = serde_json::from_str::<Value>(&line) else { continue };
+            if !event.is_object() {
+                continue;
+            }
+            ended |= matches!(event["type"].as_str(), Some("done" | "cancelled" | "error"));
+            event["session"] = json!(id);
+            let _ = app.emit("ruddy:dictation", event);
+        }
+        let state = app.state::<AppState>();
+        let mut current = state.dictation.current.lock().unwrap();
+        if current.as_ref().is_some_and(|s| s.id == id) {
+            if let Some(mut session) = current.take() {
+                let _ = session.child.wait();
+            }
+        }
+        drop(current);
+        if !ended {
+            let errors = errors.join().unwrap_or_default();
+            let detail = errors.trim().lines().last().unwrap_or_default().to_string();
+            let message = if detail.is_empty() { "Dictation stopped unexpectedly.".to_string() } else { detail };
+            let _ = app.emit(
+                "ruddy:dictation",
+                json!({ "session": id, "type": "error", "code": "crashed", "message": message }),
+            );
+        }
+    });
+    Ok(id)
+}
+
+fn tell<R: Runtime>(app: &AppHandle<R>, command: &str) -> bool {
+    let state = app.state::<AppState>();
+    let mut current = state.dictation.current.lock().unwrap();
+    let Some(session) = current.as_mut() else { return false };
+    let sent = session
+        .stdin
+        .as_mut()
+        .is_some_and(|stdin| writeln!(stdin, "{command}").and_then(|()| stdin.flush()).is_ok());
+    if !sent {
+        let _ = session.child.kill();
+    }
+    sent
+}
+
+/// Stops listening and keeps the words. The helper answers with a `done` event.
+pub fn stop<R: Runtime>(app: &AppHandle<R>) {
+    tell(app, "stop");
+}
+
+/// Stops listening and throws the words away.
+pub fn cancel<R: Runtime>(app: &AppHandle<R>) {
+    if tell(app, "cancel") {
+        // Closing its input as well makes sure the helper goes even if it missed the line.
+        let state = app.state::<AppState>();
+        if let Some(session) = state.dictation.current.lock().unwrap().as_mut() {
+            session.stdin = None;
+        }
+    }
+}
+
+/// The microphone must not stay on after the window has gone.
+pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AppState>();
+    if let Some(mut session) = state.dictation.current.lock().unwrap().take() {
+        let _ = session.child.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::helper;
+    use std::process::Command;
+
+    /// Speech made with `say`, turned back into text by the helper. Needs macOS 26 and its speech model.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_helper_turns_speech_into_text() {
+        let Some(bin) = helper() else {
+            eprintln!("skipped: the dictation helper was not built");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("ruddy-dictate-{}", crate::model::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let speech = dir.join("speech.aiff");
+        let made = Command::new("say").arg("-o").arg(&speech).arg("Ruddy listens to the microphone.").status();
+        if !made.is_ok_and(|s| s.success()) {
+            eprintln!("skipped: `say` is not available");
+            return;
+        }
+        let out = Command::new(bin).arg("--file").arg(&speech).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = String::from_utf8_lossy(&out.stdout);
+        if lines.contains("\"code\":\"macos\"") || lines.contains("\"code\":\"locale\"") {
+            eprintln!("skipped: {lines}");
+            return;
+        }
+        let done: serde_json::Value = lines
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .find(|event: &serde_json::Value| event["type"] == "done")
+            .unwrap_or_else(|| panic!("no done line in {lines}"));
+        let text = done["text"].as_str().unwrap().to_lowercase();
+        assert!(text.contains("microphone"), "{text}");
+    }
+}

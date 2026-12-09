@@ -1,0 +1,134 @@
+/* The phone: Settings › Phone, the code to pair one, and the marks on what it sent (phone.rs). */
+
+.phone-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-error {
+  margin: 10px 4px 0;
+  color: var(--bad-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.phone-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Add a phone: over the whole window, as a dialog. */
+.phone-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+.phone-pair {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 24px 24px 18px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  color: var(--text);
+  text-align: center;
+  outline: none;
+}
+
+.phone-pair h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.phone-code {
+  display: block;
+  margin: 8px 0 0;
+  padding: 10px 18px;
+  background: var(--band3);
+  border-radius: 14px;
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.phone-left {
+  min-height: 18px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+.phone-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* A message from the phone: where it came from, always in sight. */
+.from-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.from-phone .i {
+  width: 13px;
+  height: 13px;
+}
+
+.mine .bubble.waiting-words {
+  color: var(--text-2);
+}
+
+/* On a pending approval: the phone was asked too, and the first answer counts. */
+.also-phone {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* In the projects column: the thread's last message came from the phone. */
+.row-phone {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
+
+.row-phone .i {
+  width: 13px;
+  height: 13px;
+}
+
+/* At the foot of the projects column, while a phone can reach the threads. */
+.side-foot .phone-on {
+  color: var(--good);
+}

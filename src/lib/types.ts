@@ -1,0 +1,696 @@
+// Mirrors src-tauri/src/model.rs, git.rs and agents.rs.
+
+export type Status = "idle" | "working" | "waiting" | "failed";
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  addedAt: number;
+}
+
+/** `elsewhere`: answered on the phone, which was asked as well. */
+export type ApprovalState = "pending" | "allowed" | "alwaysAllowed" | "denied" | "expired" | "elsewhere";
+/** How something the agent left running in the background stands. */
+export type BackgroundState = "running" | "done" | "failed" | "stopped";
+
+export type AttachmentKind = "image" | "pdf" | "text";
+
+/** A file sent along with a message. */
+export interface Attachment {
+  kind: AttachmentKind;
+  name: string;
+  /** `image/png`, `application/pdf`, `text/plain` and so on. */
+  mediaType: string;
+  /** Base64 for images and PDFs; the text itself for text. */
+  data: string;
+  /** A few words for the card, e.g. "3 pages". */
+  detail: string;
+  /** A small preview of an image, as a data URL. */
+  thumb: string | null;
+}
+
+/**
+ * What a sent message keeps of an attachment: enough to show it. The whole of it is
+ * kept apart, and comes back from `api.messageAttachments`.
+ */
+export type AttachmentRef = Pick<Attachment, "kind" | "name" | "detail" | "thumb"> & {
+  /** A text's first few lines, for its card. Missing on messages sent before cards had them. */
+  preview?: string;
+};
+
+/**
+ * A message sent while the agent worked. `queued`: sent now, handed to the agent, which has not
+ * read it yet. `held`: queued, kept until the turn ends and then sent as the next one. `notSent`:
+ * the run ended first, or it was taken back to be changed.
+ */
+export type FollowUp = "queued" | "held" | "notSent";
+
+/** A picture a step returned. The app keeps it as a file; the step carries only this much of it. */
+export interface Picture {
+  /** Its file name in the thread's pictures folder. */
+  file: string;
+  /** `image/png`, `image/jpeg` and so on. */
+  mediaType: string;
+  /** In pixels. 0 when the size could not be read. */
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+/** Something a step made that the Page tab can show. */
+export type Page =
+  /** A Claude artifact the agent published, at its claude.ai address. */
+  | { kind: "artifact"; url: string; title: string | null; version: number | null }
+  /** An HTML or SVG file the agent wrote, by its full path. */
+  | { kind: "file"; path: string };
+
+export type Item =
+  | {
+      kind: "user";
+      id: string;
+      at: number;
+      text: string;
+      attachments?: AttachmentRef[];
+      /** Set on a message sent while the agent was working, until the agent reads it. */
+      followUp?: FollowUp;
+      /** Codex accepted the message into a turn already in progress. */
+      steered?: boolean;
+      /** Where the agent's own record stood before this message's turn: a fork can be cut here. Missing on a first turn. */
+      after?: string;
+      /** A command of Ruddy's own the message was sent under, as it was typed: `/loop 10m`. The agent got the words, not this. */
+      lead?: string;
+      /**
+       * Who sent it, when that was not you: `loop` for a message the thread's loop sent again,
+       * `ruddy` for the brief Ruddy wrote an agent it asked, `team` for the reports of agents that
+       * finished (`about` names their threads).
+       */
+      by?: string;
+      /** With `by: "phone"`: the device it came from, as Ruddy names it ("iPhone"). */
+      device?: string;
+      /** With `by: "team"`: the threads of the agents whose reports these are. */
+      about?: string[];
+      /** What was different about the team for this message's turn, a few words each: `dsh:+ makes pictures`. */
+      teamNote?: string[];
+    }
+  | { kind: "text"; id: string; at: number; text: string }
+  | {
+      kind: "tool";
+      id: string;
+      at: number;
+      name: string;
+      summary: string;
+      state: "running" | "ok" | "error";
+      /** What the step returned to look at: a screenshot, or an image file it read. */
+      pictures?: Picture[];
+      /** Local paths of the files this step delivered to the user. */
+      sentFiles?: string[];
+      /** A page the step published or wrote, to open in the Page tab. */
+      page?: Page;
+      /** The app on the computer the step was taken in, by name. */
+      app?: string;
+    }
+  | {
+      kind: "approval";
+      id: string;
+      at: number;
+      tool: string;
+      title: string;
+      detail: string;
+      canAlways: boolean;
+      /** The agent is asking to go ahead with a plan, not to use a tool. */
+      plan: boolean;
+      /** What the "always" answer is called, when it is not a rule saved for the project. */
+      alwaysLabel?: string;
+      /** What the "always" answer does, when that needs saying. Words between backticks are code. */
+      alwaysNote?: string;
+      /** What saying yes does, when the request itself does not say. Words between backticks are code. */
+      note?: string;
+      /** The app on the computer it asks to use, by name: then yes lets it use the app for the thread. */
+      app?: string;
+      state: ApprovalState;
+    }
+  | { kind: "notice"; id: string; at: number; text: string }
+  /** Ruddy asked another agent for a part of the work here: `thread` is that agent's own thread. */
+  | { kind: "asked"; id: string; at: number; thread: string; name: string; agent: string }
+  /**
+   * A command or helper the agent left running when its turn ended (`runner.rs`). `at` is when the
+   * turn ended, `since` when the work began, `task` the agent's own id for it.
+   */
+  | {
+      kind: "background";
+      id: string;
+      at: number;
+      task: string;
+      what: string;
+      command?: string;
+      since: number;
+      state: BackgroundState;
+      endedAt?: number;
+    }
+  /** The agent began a turn of its own, with no message: work it left in the background had ended. */
+  | { kind: "woke"; id: string; at: number };
+
+export interface ThreadSummary {
+  id: string;
+  projectId: string;
+  title: string;
+  agent: string;
+  parentId: string | null;
+  parentTitle: string | null;
+  /** The parent's message this fork was cut before. Null for a fork of the whole thread. */
+  forkedAt?: string | null;
+  createdAt: number;
+  lastActiveAt: number;
+  /** When you last sent a message in this thread. */
+  lastPromptAt?: number;
+  status: Status;
+  preview: string;
+  /** Listed under Pinned, above the projects. */
+  pinned?: boolean;
+  /** Out of the projects column until it is brought back. */
+  archived?: boolean;
+  /** Something happened in it that has not been seen. */
+  unread?: boolean;
+  /** The agent has said what its session is called: its id can be copied. */
+  session?: boolean;
+  /** The agent's own command can carry it on in Terminal. */
+  terminal?: boolean;
+  /** Ruddy leads it: it may ask other agents for parts of the work. */
+  ruddy?: boolean;
+  /** Ruddy asked for it from another thread: that thread, and the short name it goes by there. */
+  asked?: Asked | null;
+  /** The model it ran on last, as the agent names it. */
+  model?: string | null;
+  /** The step it is on, while it works. */
+  now?: string | null;
+  /** The approval it waits on, to be answered from the thread that asked for it. */
+  wants?: Wants | null;
+  /** When the turn it is on began, and how long its last finished turn took, in ms. */
+  since?: number | null;
+  took?: number | null;
+  /** The pictures of its last turn's steps, newest last, six at most. */
+  shots?: Picture[];
+  /** How many of the things its agent left running in the background still run. */
+  background?: number;
+  /** Its last message came from the phone. */
+  phone?: boolean;
+}
+
+/** Why a thread exists, when Ruddy asked for it. */
+export interface Asked {
+  /** The thread Ruddy leads. */
+  by: string;
+  /** What Ruddy calls it there: `art`, `tests`. */
+  name: string;
+  /** What it was asked to do, as Ruddy wrote it. */
+  brief: string;
+  /** How its last request was answered. */
+  last?: Answered | null;
+  /** In the thread itself: the requests Ruddy answered, by id. */
+  ruddy?: string[];
+  /** In the thread itself: the request Ruddy was last told of, and the one it left alone. */
+  told?: string | null;
+  left?: string | null;
+}
+
+/** How a request of an agent Ruddy asked was answered. */
+export interface Answered {
+  /** The request. */
+  id: string;
+  /** What it asked for, in a line: a command, a file. */
+  what: string;
+  allowed: boolean;
+  /** Who answered: `ruddy`, or `you`. */
+  by: string;
+  /** What Ruddy said when it denied. */
+  why?: string | null;
+  at: number;
+}
+
+/** An approval a thread waits on, enough of it to answer from elsewhere. */
+export interface Wants {
+  id: string;
+  title: string;
+  detail: string;
+  canAlways: boolean;
+  /** The app on the computer it asks to use, by name. */
+  app?: string;
+  /**
+   * Where it stands when Ruddy may answer it: with Ruddy, or left to you by a Ruddy that was
+   * told of it and ended its turn. Left out, you are the one to answer.
+   */
+  with?: "ruddy" | "left";
+}
+
+/** What one agent is to Ruddy's team. */
+export interface TeamMember {
+  /** Ruddy may ask it. */
+  on: boolean;
+  /** What it is asked for, in the user's words: "writes code", "makes pictures". */
+  tags: string[];
+  /** The model and reasoning it runs on when asked. Null leaves the agent on its own settings. */
+  model?: string | null;
+  effort?: string | null;
+  /** The line Ruddy reads about it, when the user wrote one. Left out, the tags joined. */
+  reads?: string | null;
+  /** Put before every brief Ruddy writes for it, when the user wrote one. Left out, Ruddy's usual words. */
+  brief?: string | null;
+  /** Full control: its own Full access whatever Ruddy's mode, and on Codex any app without asking. */
+  full?: boolean;
+  /** `fast` asks for the agent's fast output, where its model has one. Left out, standard. */
+  speed?: "fast" | null;
+}
+
+/** Who Ruddy may ask and for what: the usual team (Settings), or one set for a thread or a turn. */
+export interface Team {
+  /** By agent: `claude`, `codex`, `dsh`, `pi`. */
+  members: Record<string, TeamMember>;
+  /** What Ruddy is told about handing work off, when the user changed it. */
+  instructions?: string | null;
+  /** Ruddy may answer what the agents it asked want allowed. It may unless this says false. */
+  answers?: boolean;
+}
+
+/** Ruddy's usual words, for the Advanced view: what a text is when the user has not written one. */
+export interface TeamWords {
+  instructions: string;
+  /** By agent: what is put before a brief. */
+  briefs: Record<string, string>;
+}
+
+/** What the Thread menu in the menu bar is told of the open thread. */
+export interface OpenThreadMenu {
+  pinned: boolean;
+  unread: boolean;
+  archived: boolean;
+  busy: boolean;
+  session: boolean;
+  terminal: boolean;
+}
+
+export interface Thread {
+  id: string;
+  projectId: string;
+  title: string;
+  agent: string;
+  sessionId: string | null;
+  /** The model the agent said it ran on last, e.g. `claude-opus-5-5`. */
+  model: string | null;
+  /** The thread this one was forked from. */
+  parentId: string | null;
+  /** The parent's message this fork was cut before. */
+  forkedAt?: string | null;
+  /** How many of its first items came over from the parent. */
+  carried?: number;
+  createdAt: number;
+  lastActiveAt: number;
+  status: Status;
+  items: Item[];
+  /** The thread's loop, while it has one. */
+  repeat?: Repeat | null;
+  /** The thread's goal, while it has one. */
+  goal?: Goal | null;
+  /** What the thread has used and how full its context is, as its agent last said. */
+  tokens?: Tokens | null;
+  /** Since when Claude Code has been compacting the conversation, while it does. */
+  compacting?: number | null;
+  pinned?: boolean;
+  archived?: boolean;
+  unread?: boolean;
+  /** Ruddy leads it. `own` is the team set for this thread alone, when one was. */
+  team?: { own?: Team | null } | null;
+  /** Ruddy asked for it from another thread. */
+  asked?: Asked | null;
+  /** Apps on the computer its agent may use without asking, allowed for this thread. */
+  apps?: ComputerApp[];
+}
+
+/** An app on the computer: what the agent named it by, and its name as people know it. */
+export interface ComputerApp {
+  id: string;
+  name: string;
+}
+
+/** A phone that can reach Codex on this Mac. */
+export interface PhoneDevice {
+  id: string;
+  name: string;
+  model: string;
+  platform: string;
+  lastSeen: number | null;
+}
+
+/** The phone, as Settings shows it (`phone.rs`). */
+export interface PhoneView {
+  codex: boolean;
+  claude: boolean;
+  keepGoing: boolean;
+  /** Codex's remote control: off, starting, connecting, connected, errored, noServer, noCodex. */
+  codexState: string;
+  codexError: string | null;
+  serverName?: string | null;
+  serverVersion: string | null;
+  cliVersion: string | null;
+  devices: PhoneDevice[];
+  updating: boolean;
+  /** Claude Code threads the Claude app reaches now. */
+  claudeThreads: number;
+  claudeError: string | null;
+}
+
+/** A code to pair a phone with. */
+export interface Pairing {
+  code: string;
+  expiresAt: number | null;
+}
+
+/** How many tokens a thread has used, and how full its context is, as its agent last counted them. */
+export interface Tokens {
+  input: number;
+  cached?: number;
+  output: number;
+  /** What the conversation took up at the agent's last reply, and the most the model takes. */
+  context?: number;
+  window?: number | null;
+  /** Where the agent compacts the conversation by itself, when that is known. */
+  compactsAt?: number | null;
+}
+
+/** One line of a Status or Usage card: a name and what it is, or a sentence on its own. */
+export interface ReportRow {
+  label?: string;
+  value: string;
+  /** How much of something is used, 0 to 100. Drawn as a bar. */
+  percent?: number;
+  /** When it starts again from nothing, in milliseconds since 1970. */
+  resetsAt?: number;
+}
+
+export interface ReportSection {
+  title: string;
+  rows: ReportRow[];
+}
+
+/** What an agent says of itself and of a thread, when asked for its status or its usage. */
+export interface Report {
+  sections: ReportSection[];
+  /** For the Context card: how full the thread is, and what fills it where the agent says. */
+  context?: ContextFigures;
+}
+
+/** One part of what fills a thread's context, as the agent names it. */
+export interface ContextPart {
+  name: string;
+  tokens: number;
+  /** `buffer` is what the agent keeps free to compact in. */
+  kind: "used" | "buffer";
+}
+
+/** How full a thread's context is: the count, and what fills it where the agent says (Claude Code). */
+export interface ContextFigures {
+  used: number;
+  window?: number | null;
+  compactsAt?: number | null;
+  parts: ContextPart[];
+  /** Who chose the window, where the agent says: Claude Code's `autocompactSource` (`settings` is the user, with /autocompact). */
+  source?: string | null;
+}
+
+/** A message Ruddy sends again on a timer until it is stopped. */
+export interface Repeat {
+  text: string;
+  /** Seconds from one sending to the next. */
+  every: number;
+  /** When it is sent next, if the thread is idle then. */
+  nextAt: number;
+  /** How many times it has been sent, the first one counted. */
+  runs: number;
+  since: number;
+  /** Why it is not counting down: `closed`, `stopped` or `failed`. */
+  held?: string | null;
+}
+
+/** What the agent keeps working towards, as the agent itself reports it. */
+export interface Goal {
+  text: string;
+  state: "active" | "paused" | "met" | "stuck";
+  since: number;
+  tokens: number;
+  secs: number;
+  /** Why it is paused or stuck. */
+  note?: string | null;
+}
+
+/** What a message is besides its words, when Ruddy does something with it itself. */
+export interface How {
+  /** The command it was typed under, shown with it: `/loop 10m`. */
+  lead?: string;
+  /** Seconds between sendings: the message starts the thread's loop. */
+  every?: number;
+  /** Sent while the agent works, to wait for the turn to end and start the next one. */
+  queue?: boolean;
+  /** A command to be run now by an agent at work that takes one only where a message begins: the agent ends its turn for it. */
+  cut?: boolean;
+  /** The waiting message this one takes the place of: one that is sent after all, or was changed. */
+  replaces?: string;
+  /** In a thread Ruddy leads: the team for this message's turn, when it is not the usual one. */
+  team?: Team;
+  /**
+   * `thread` keeps `team` for the thread's later turns too; `usual` puts the thread back on the
+   * usual team, which it then follows as it changes. Left out, it is for this turn only.
+   */
+  teamScope?: "turn" | "thread" | "usual";
+  /** What is different about `team`, to show with the message: `dsh:+ makes pictures`. */
+  teamNote?: string[];
+}
+
+/** A fork before it is sent: what it would start with, and the message it is cut before. */
+/** What an export saved: the file, the same put shortly (`~/…`), and the app that opens it. */
+export interface Saved {
+  path: string;
+  shown: string;
+  app: string | null;
+}
+
+export interface ForkDraft {
+  /** The thread as the fork would have it: its items up to the cut. */
+  thread: Thread;
+  /** The message the fork is cut before, to send as it is or changed. Empty for a fork of everything. */
+  text: string;
+  /** What that message carried, files and pastes, to go back in the box with it. */
+  attachments: Attachment[];
+  /** The message the cut fell before, when it fell before one. */
+  at: string | null;
+}
+
+export interface ThreadEvent {
+  summary: ThreadSummary;
+  thread: Thread;
+}
+
+export interface AppData {
+  projects: Project[];
+  threads: ThreadSummary[];
+  /** The usual team, as Settings has it. */
+  team: Team;
+  /** The projects with a usual team of their own, by project id. */
+  projectTeams?: Record<string, Team>;
+  teamWords: TeamWords;
+}
+
+/** The thread a message went to. */
+export interface Sent {
+  threadId: string;
+}
+
+export type Answer = "once" | "always" | "deny";
+
+/** What the pickers under the composer are set to. `null` leaves that choice to the agent's own settings. */
+export interface RunOptions {
+  /** The agent a new thread runs on, e.g. `codex`. Left out, it is Claude Code. A thread keeps the agent it was started with. */
+  agent?: string | null;
+  model: string | null;
+  /** How hard the agent thinks, e.g. `high`. */
+  effort: string | null;
+  /** What the agent may do without asking, e.g. `plan`. */
+  mode: string | null;
+  /** `fast` asks for the agent's fast output. `null` or `standard` leaves it off. */
+  speed: string | null;
+  /** A new thread is led by Ruddy: `agent` and `model` say what leads it, and it may ask other agents. */
+  ruddy?: boolean;
+}
+
+export interface ModelOption {
+  value: string | null;
+  name: string;
+  description: string;
+  /** The full model id this option stands for, as a thread reports it after a run. */
+  resolved: string | null;
+  /** Thinking levels this model takes, lowest first. Empty if it has none. */
+  efforts: string[];
+  autoMode: boolean;
+  /** Whether the model can run in the agent's fast mode. */
+  fast: boolean;
+  /** The heading the picker lists this model under, for an agent whose models come in groups: Pi's come from several providers. */
+  group?: string | null;
+}
+
+export interface ModeOption {
+  value: string;
+  name: string;
+  description: string;
+  /** Nothing is asked first, so the picker marks it. */
+  risky: boolean;
+}
+
+/** Something the agent can be asked for by name: one of its own commands, a skill, a saved prompt. */
+export interface CommandOption {
+  /** The name alone, as the agent lists it: `code-review`. */
+  name: string;
+  /** What starts a message that asks for it, as the agent spells it: `/code-review`, `$imagegen`. */
+  typed: string;
+  description: string;
+  /** What the agent says goes after it. Empty if it says nothing. */
+  hint: string;
+}
+
+/** What the pickers offer for one agent, as the agent itself lists it. */
+export interface AgentOptions {
+  models: ModelOption[];
+  modes: ModeOption[];
+  /** The mode the agent uses when none is picked. */
+  defaultMode: string | null;
+  /** What the agent lists that a message can ask for by name. */
+  commands?: CommandOption[];
+}
+
+export interface AgentStatus {
+  id: string;
+  name: string;
+  installed: boolean;
+  signedIn: boolean | null;
+  supported: boolean;
+  hint: string | null;
+  /** The agent's own version, e.g. `2.1.292`. */
+  version?: string | null;
+  /** Where its executable is, with the home folder written as `~`. */
+  path?: string | null;
+  /** Who is signed in, when the agent says. Shown in Settings; nothing keeps it. */
+  email?: string | null;
+  /** What the sign-in is, in a word or two: `Claude Max`, `ChatGPT`, `API key`. */
+  plan?: string | null;
+  /** The environment variable an API key comes from, when one is set. */
+  keySource?: string | null;
+  /** The app the agent is signed in and out from, when it has no command for either, e.g. `DeepSeek Harness`. Settings opens it. */
+  app?: string | null;
+  /** The agent signs in to model providers, several at once, and Settings has a page for them: Pi. */
+  providers?: boolean;
+}
+
+/** What the app reports about a sign-in it started (signin.rs), tagged with the agent and the attempt. */
+export type SignInEvent = { agent: string; session: number } & (
+  | { type: "started"; command: string }
+  | { type: "line"; text: string }
+  /** What the agent printed after its last whole line: a question it waits on. Empty once there is none. */
+  | { type: "prompt"; text: string }
+  | { type: "link"; url: string }
+  | { type: "ended"; ok: boolean; cancelled: boolean; message: string | null }
+);
+
+/** The browser each run is given (browser.rs): whether agents get it, and what is missing if not. */
+export interface BrowserStatus {
+  ready: boolean;
+  /** A few words when there is something to say, e.g. "needs Node.js". */
+  hint: string | null;
+  /** The longer reason, for a tooltip. */
+  detail: string | null;
+}
+
+export interface DiffLine {
+  kind: "ctx" | "add" | "del" | "gap";
+  /** The line's number before the change; null for an added line or a gap. */
+  old?: number | null;
+  /** Its number now; null for a removed line or a gap. */
+  new?: number | null;
+  /** Older backends sent one number instead: the new one, or the old one for a removed line. */
+  no?: number | null;
+  text: string;
+}
+
+export type FileStatus = "modified" | "added" | "deleted" | "renamed";
+
+export interface FileDiff {
+  path: string;
+  /** Where the file was before it was renamed. */
+  oldPath?: string | null;
+  /** Older backends leave out status and binary; lib/diff.ts fills them in. */
+  status?: FileStatus;
+  /** Not text; a picture may still be previewed. */
+  binary?: boolean;
+  added: number;
+  removed: number;
+  /** Why there are no lines to show, e.g. a file too large to read. */
+  note: string | null;
+  truncated: boolean;
+  /** How many lines the file has now, for the unchanged lines after the last change. */
+  linesNow?: number | null;
+  lines: DiffLine[];
+}
+
+export interface Review {
+  isRepo: boolean;
+  /** The branch checked out, if any. */
+  branch?: string | null;
+  files: FileDiff[];
+  /** New files of the project's own past the limit, which are not listed. Older backends leave it out. */
+  more?: LeftOut | null;
+  /** Folders of installed packages, one row each after the project's own files. Older backends leave it out. */
+  packages?: PackageFolder[];
+}
+
+/** New files left out of the review, and the folder holding more than half of them. */
+export interface LeftOut {
+  count: number;
+  folder?: string | null;
+}
+
+/** A folder of installed packages (a Python virtual environment, node_modules), counted but not read. */
+export interface PackageFolder {
+  /** From the project folder, ending in a slash: ".venv/". */
+  path: string;
+  /** New files in it. With `capped`, where Ruddy stopped counting. */
+  files: number;
+  /** Too many new files to count: none are listed. */
+  capped: boolean;
+  /** Lines in its new text files, when they were few enough to read. */
+  added?: number | null;
+  packages: InstalledPackage[];
+}
+
+export interface InstalledPackage {
+  name: string;
+  version?: string | null;
+  /** Its new files. */
+  files: number;
+  /** Lines in them, when they were few enough to read. */
+  added?: number | null;
+}
+
+/** The new files of one package, read when its row is opened. */
+export interface PackageFiles {
+  files: FileDiff[];
+  /** Files of the package left out past the limit. */
+  more: number;
+}
+
+/** What the dictation helper reports, tagged with the session it belongs to. */
+export type DictationEvent = { session: number } & (
+  | { type: "preparing"; message: string; progress?: number }
+  | { type: "listening"; locale: string }
+  | { type: "level"; value: number }
+  | { type: "text"; final: string; volatile: string }
+  | { type: "done"; text: string; reason: "stop" | "limit" }
+  | { type: "cancelled" }
+  | { type: "error"; code: string; message: string }
+);

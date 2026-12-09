@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pi-provider-reply"
+description = "Enables the pi_provider_reply command without any pre-configured scope."
+commands.allow = ["pi_provider_reply"]
+
+[[permission]]
+identifier = "deny-pi-provider-reply"
+description = "Denies the pi_provider_reply command without any pre-configured scope."
+commands.deny = ["pi_provider_reply"]

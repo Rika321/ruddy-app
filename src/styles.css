@@ -1,0 +1,2472 @@
+/* Soft A1: warm paper, 2px ink lines, no shadows. Tokens come straight from the mock. */
+
+:root {
+  color-scheme: light;
+  --page: #fff8e8;
+  --surface: #fffdf7;
+  --inset: #fff8e8;
+  --band1: #e9b949;
+  --band1-text: #33271b;
+  --band2: #f8e9bf;
+  --band3: #faf1dc;
+  --active: #f8e9bf;
+  --line: #9a825f;
+  --line-soft: #decfaf;
+  --text: #33271b;
+  --text-1: #4c3d2c;
+  --text-2: #725f48;
+  --primary: #e9b949;
+  --on-primary: #33271b;
+  --good: #48905d;
+  --good-text: #2f6b42;
+  --bad: #d8523e;
+  --bad-text: #b43c2a;
+  --warn-bg: #f3dcab;
+  --add-bg: #dde9dd;
+  --del-bg: #f8ddd5;
+  --tile-a: #fffdf7;
+  --tile-b: #c5dce4;
+  --tile-c: #d6cdde;
+  --tile-d: #ccdecc;
+  --ink: #33271b;
+  --eye: #fffdf7;
+  --mark: #fffdf7;
+  --mark-line: #33271b;
+  --bubble: #f8e9bf;
+  --bub: #f6e4b8;
+  --duck-edge: transparent;
+  --code-bg: #fff8e8;
+  --link: #1f5f86;
+  --syn-keyword: #b43c2a;
+  --syn-string: #2f6b42;
+  --syn-number: #8a5a00;
+  --syn-fn: #1f5f86;
+  --syn-type: #7a4a8c;
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Baloo 2", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #211c14;
+    --surface: #2d261b;
+    --inset: #211c14;
+    --band1: #4b3c20;
+    --band1-text: #fbf3dd;
+    --band2: #332b1e;
+    --band3: #332b1e;
+    --active: #4b3c20;
+    --line: #8b7b59;
+    --line-soft: #4b3c20;
+    --text: #fbf3dd;
+    --text-1: #e3d6b9;
+    --text-2: #c8b998;
+    --good: #7ed49a;
+    --good-text: #7ed49a;
+    --bad: #f4917f;
+    --bad-text: #f4917f;
+    --warn-bg: #6c5834;
+    --add-bg: #3c4532;
+    --del-bg: #51392d;
+    --tile-a: #6c5834;
+    --tile-b: #485557;
+    --tile-c: #594e57;
+    --tile-d: #44573f;
+    --ink: #fbf3dd;
+    --eye: #33271b;
+    --mark: #e9b949;
+    --mark-line: #e9b949;
+    --bubble: #4b3c20;
+    --bub: #3b3223;
+    --duck-edge: #e3d6b9;
+    --code-bg: #211c14;
+    --link: #8cc4e0;
+    --syn-keyword: #f4917f;
+    --syn-string: #7ed49a;
+    --syn-number: #e9b949;
+    --syn-fn: #8cc4e0;
+    --syn-type: #c9a8dc;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #211c14;
+  --surface: #2d261b;
+  --inset: #211c14;
+  --band1: #4b3c20;
+  --band1-text: #fbf3dd;
+  --band2: #332b1e;
+  --band3: #332b1e;
+  --active: #4b3c20;
+  --line: #8b7b59;
+  --line-soft: #4b3c20;
+  --text: #fbf3dd;
+  --text-1: #e3d6b9;
+  --text-2: #c8b998;
+  --good: #7ed49a;
+  --good-text: #7ed49a;
+  --bad: #f4917f;
+  --bad-text: #f4917f;
+  --warn-bg: #6c5834;
+  --add-bg: #3c4532;
+  --del-bg: #51392d;
+  --tile-a: #6c5834;
+  --tile-b: #485557;
+  --tile-c: #594e57;
+  --tile-d: #44573f;
+  --ink: #fbf3dd;
+  --eye: #33271b;
+  --mark: #e9b949;
+  --mark-line: #e9b949;
+  --bubble: #4b3c20;
+  --bub: #3b3223;
+  --duck-edge: #e3d6b9;
+  --code-bg: #211c14;
+  --link: #8cc4e0;
+  --syn-keyword: #f4917f;
+  --syn-string: #7ed49a;
+  --syn-number: #e9b949;
+  --syn-fn: #8cc4e0;
+  --syn-type: #c9a8dc;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+::placeholder {
+  color: var(--text-2);
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.i.small {
+  width: 14px;
+  height: 14px;
+}
+
+.tap {
+  transition:
+    transform 0.08s ease-out,
+    filter 0.12s ease-out;
+}
+
+.tap:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+.tap:active:not(:disabled) {
+  transform: translateY(1px);
+  filter: brightness(0.95);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Layout A: the projects, full height, beside one card holding the head, the
+   conversation and the right pane. No bar across the top. */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--page);
+}
+
+/* The projects and the review take the widths they were dragged to (--side-w,
+   --review-w), within limits that lib/panels.ts keeps too: change one, change both. */
+.body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: clamp(200px, var(--side-w, 264px), 100% - 480px) minmax(0, 1fr);
+  min-height: 0;
+  padding: 8px 8px 8px 0;
+}
+
+.app.no-side .body {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 8px;
+}
+
+/* The head on top of the conversation; the right pane runs the card's full height beside both. */
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 22px;
+}
+
+.card > .card-head {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.card > .main {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+.card > .review {
+  grid-row: 1 / -1;
+  grid-column: 2;
+}
+
+.card.review-wide > .review {
+  grid-column: 1 / -1;
+}
+
+.card.with-review {
+  grid-template-columns: minmax(0, 1fr) clamp(320px, var(--review-w, 420px), 100% - 400px);
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The pixel duck (Logo.tsx). crispEdges keeps its cells square. Its ring is
+   clear in light and cream in dark, where the dark cap would sink into the page. */
+.logo {
+  display: block;
+  flex: none;
+  shape-rendering: crispEdges;
+}
+
+.logo .edge {
+  fill: var(--duck-edge);
+}
+
+/* Small round icon buttons, in the projects column and the card's head. */
+.rb {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  transition:
+    transform 0.12s ease-out,
+    background 0.12s;
+}
+
+.rb:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.rb:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+.rb:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.grow {
+  flex: 1;
+  align-self: stretch;
+}
+
+/* The card's head (CardHead.tsx): the open thread's title, agent and state, then
+   Review. With data-tauri-drag-region on it, dragging it moves the window.
+   It is a container, so it can drop words as the conversation beside the review narrows. */
+.card-head {
+  position: relative;
+  /* Above the conversation, for the project menu; under the review when it lies over the card. */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  /* As tall as the right pane's head beside it. The uneven padding puts its middle
+     34px from the window's top, level with the window buttons and the projects' top row. */
+  min-height: 54px;
+  padding: 1px 12px 7px 22px;
+  container-type: inline-size;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* With the projects hidden the head starts after the sidebar button (.side-toggle,
+   10–42px of the window), and after the window buttons too while they show. */
+.app.no-side .card-head {
+  padding-left: 42px;
+}
+
+:root[data-lights="on"] .app.no-side .card-head {
+  padding-left: 124px;
+}
+
+.head-title {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head-project {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.head-project .avatar {
+  border-radius: 7px;
+}
+
+.head-agent,
+.head-state,
+.head-stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.head-agent {
+  padding-left: 8px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.head-agent .model {
+  color: var(--text-2);
+}
+
+.head-state {
+  padding: 0 2px;
+  font-weight: 600;
+}
+
+.head-state.good {
+  color: var(--good-text);
+}
+
+.head-state.bad {
+  color: var(--bad-text);
+}
+
+.head-state .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.head-stop {
+  gap: 5px;
+  height: 30px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.head-stop:hover {
+  border-color: var(--line);
+}
+
+.head-review {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px 0 11px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.head-review:has(.count) {
+  padding-right: 6px;
+}
+
+.head-review:hover {
+  border-color: var(--line);
+}
+
+.head-review[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--active);
+}
+
+.head-review .count {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--primary);
+  border-radius: 999px;
+  color: var(--on-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.head-menu {
+  position: relative;
+  flex: none;
+}
+
+/* The project's menu, hanging from the ⋯ in the head on its home. */
+.proj-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 300px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+}
+
+.proj-menu .path {
+  padding: 6px 8px 8px;
+  overflow-wrap: anywhere;
+  border-bottom: 2px solid var(--line-soft);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.proj-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.proj-menu .danger {
+  color: var(--bad-text);
+}
+
+.proj-menu .danger:hover {
+  background: var(--del-bg);
+}
+
+/* A narrower head keeps to one line and the title readable: the model goes
+   first, then the agent, then the words beside dots and icons (screen readers keep them). */
+@container (max-width: 640px) {
+  .head-agent .model {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .head-agent {
+    display: none;
+  }
+
+  .head-state .txt,
+  .head-stop .txt,
+  .head-review .word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .head-stop {
+    padding: 0 8px;
+  }
+}
+
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+}
+
+.round.plain {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+}
+
+.pill {
+  min-height: 40px;
+  padding: 0 18px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.link {
+  min-height: 40px;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  background: var(--text);
+  border-radius: 50%;
+}
+
+.dot.good {
+  background: var(--good);
+}
+
+.dot.bad {
+  background: var(--bad);
+}
+
+.dot.off {
+  background: transparent;
+  border: 2px solid var(--line);
+}
+
+.dot.live {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+/* Projects (Sidebar.tsx, layout A): straight on the page, beside the card. */
+
+/* The top row: the duck, after the window buttons and the sidebar button.
+   52px from the card's top edge puts its middle level with the window buttons. */
+.side-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 6px 0 46px;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* macOS draws its window buttons at the row's left end: 20–80px of the window from
+   macOS 26 on, 20–73px before. chrome.ts sets data-lights while they show. */
+:root[data-lights="on"] .side-top {
+  padding-left: 128px;
+}
+
+.side-brand {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.side-brand .word {
+  font-family: var(--display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* A column too narrow for the name keeps the duck. */
+@container side (max-width: 239px) {
+  .side-brand .word {
+    display: none;
+  }
+}
+
+/* The sidebar button (App.tsx): one button in one place, whether the projects show or
+   not, as Apple asks of a toolbar's leading edge. 12px after the window buttons, at
+   the window's edge in full screen where they go away; its middle is level with them. */
+.side-toggle {
+  position: fixed;
+  top: 18px;
+  left: 10px;
+  z-index: 10;
+}
+
+:root[data-lights="on"] .side-toggle {
+  left: 92px;
+}
+
+/* Its name and key, under it after a moment, like a native tooltip. */
+.side-toggle .tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.12s,
+    visibility 0s linear 0.12s;
+}
+
+.side-toggle:hover .tip,
+.side-toggle:focus-visible .tip {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.12s 0.6s,
+    visibility 0s 0.6s;
+}
+
+.side-toggle:active .tip {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+
+.side-toggle .tip kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* In a background window macOS greys its window buttons; the duck and the sidebar
+   button fade with them. chrome.ts sets data-focus. */
+.side-brand,
+.side-toggle > .i {
+  transition:
+    opacity 0.2s,
+    filter 0.2s;
+}
+
+:root[data-focus="off"] .side-brand,
+:root[data-focus="off"] .side-toggle > .i {
+  opacity: 0.42;
+  filter: grayscale(1);
+}
+
+.side-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 10px 8px 12px;
+  overflow-y: auto;
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 0 2px 12px;
+}
+
+.label {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.file:hover {
+  background: var(--band3);
+  border-color: var(--line-soft);
+}
+
+/* At the end of a project's header: how many threads wait on you, or three dots while one works. */
+.side-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: var(--bad-text);
+  border-radius: 999px;
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.side-work {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 2px;
+}
+
+.side-work i {
+  width: 5px;
+  height: 5px;
+  background: var(--good);
+  border-radius: 50%;
+  animation: bob 1.2s ease-in-out infinite;
+}
+
+.side-work i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.side-work i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes bob {
+  0%,
+  70%,
+  100% {
+    opacity: 0.55;
+    transform: translateY(0);
+  }
+
+  35% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.side-thread {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 31px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.side-thread:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.side-thread[aria-current="page"] {
+  background: var(--active);
+}
+
+.side-thread .dot {
+  width: 7px;
+  height: 7px;
+}
+
+.side-thread .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-thread[aria-current="page"] .title,
+.side-thread:has(.dot.bad) .title {
+  font-weight: 600;
+}
+
+.side-thread .when {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-more {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.side-more:hover {
+  color: var(--text);
+}
+
+.avatar {
+  display: block;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.avatar.round {
+  border-radius: 50%;
+}
+
+.avatar svg {
+  display: block;
+  shape-rendering: crispEdges;
+}
+
+.avatar .k {
+  fill: var(--ink);
+}
+
+.avatar .e {
+  fill: var(--eye);
+}
+
+.avatar .t0 {
+  fill: var(--tile-a);
+}
+
+.avatar .t1 {
+  fill: var(--tile-b);
+}
+
+.avatar .t2 {
+  fill: var(--tile-c);
+}
+
+.avatar .t3 {
+  fill: var(--tile-d);
+}
+
+/* The column's foot: the agent in one line, then Settings (where the rest is), then light or dark. */
+.side-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 4px 6px;
+}
+
+.side-agents {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text-1);
+  font-size: 13px;
+  text-align: left;
+}
+
+.side-agents:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+/* Settings is the page showing. */
+.side-foot .rb[aria-current="page"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.side-agents .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.side-agents .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-agents .also {
+  flex: none;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* What the agent needs before it can work: "· sign in", in red. */
+.side-agents .note {
+  flex: none;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.side-agents .note.bad {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+/* In a narrow column the agent's name keeps its room and the browser waits in Settings. */
+@container side (max-width: 262px) {
+  .side-agents .also {
+    display: none;
+  }
+}
+
+/* Conversation */
+
+.main {
+  background: var(--surface);
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Thread: one centred lane, about as wide as a comfortable line of text. */
+
+.items {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 22px;
+  width: 100%;
+  max-width: calc(46rem + 48px);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 20px 24px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* The reply box lines up with the lane above it. */
+.conversation .foot > * {
+  max-width: 46rem;
+  margin-inline: auto;
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.mine,
+.reply,
+.work > * {
+  animation: arrive 0.25s ease-out;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Small icon buttons: copy, wrap. */
+.mini {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+
+.mini:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.mini[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* The time and copy button under a message. Out of the way until pointed at or tabbed to. */
+.meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.mine:hover .meta,
+.reply:hover .meta,
+.meta:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .meta {
+    opacity: 1;
+  }
+}
+
+/* What the user said: a bubble on the right. */
+
+.mine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bubble {
+  min-width: 0;
+  max-width: 80%;
+  padding: 10px 14px;
+  background: var(--bubble);
+  border: 2px solid var(--line-soft);
+  border-radius: 16px;
+}
+
+.bubble p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* A follow-up the agent has not read: dashed until it does. */
+.bubble.held {
+  border-style: dashed;
+}
+
+.bubble.unsent p {
+  color: var(--text-2);
+}
+
+.follow-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Keep in step with CLIP_PX in Turn.tsx. */
+.bubble.clipped p {
+  max-height: 176px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.more {
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.mine-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+}
+
+.composer .caret {
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+
+/* A finished turn's steps, folded under how long they took. */
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 2px 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid var(--line-soft);
+  color: var(--text-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.fold:hover {
+  color: var(--text);
+}
+
+.work {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 26px;
+  color: var(--text-1);
+  font-size: 14px;
+}
+
+.step .i {
+  color: var(--text-2);
+}
+
+.step.bad > .i {
+  color: var(--bad-text);
+}
+
+.step .what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step .what code,
+.step .what .detail {
+  margin-left: 3px;
+  color: var(--text-2);
+}
+
+.step .what code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.step .minus,
+.step .count {
+  flex: none;
+  font-size: 12.5px;
+}
+
+.step .count {
+  margin-left: auto;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.step + .step {
+  margin-top: -4px;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* A run of steps, and the line a finished turn folds under, open at a press anywhere on the row:
+   the button's reach is stretched over it. A step's pictures sit above that and open themselves.
+   The row is a layer of its own, so its pictures rise above its button only, not over the head's menus. */
+.step.group,
+.fold {
+  position: relative;
+  isolation: isolate;
+}
+
+.step.group > .toggle,
+.fold > .toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+
+.fold > .toggle {
+  gap: 6px;
+}
+
+.step.group > .toggle::after,
+.fold > .toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.step.group > .tiles,
+.fold > .tiles {
+  position: relative;
+  z-index: 1;
+}
+
+.step.group:hover .what {
+  color: var(--text);
+}
+
+.steps-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 18rem;
+  margin-left: 6px;
+  padding-left: 15px;
+  overflow-y: auto;
+  border-left: 2px solid var(--line-soft);
+}
+
+.steps-list .step + .step {
+  margin-top: 0;
+}
+
+.notice {
+  display: flex;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.notice .dot {
+  margin-top: 7px;
+}
+
+.notice .i {
+  margin-top: 4px;
+}
+
+.notice p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.notice.bad {
+  color: var(--bad-text);
+}
+
+.working {
+  color: var(--text-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A band of brighter ink that sweeps across text while something is running. */
+.shine {
+  background: linear-gradient(
+    to right,
+    var(--text-2) 0%,
+    var(--text-2) 40%,
+    var(--text) 50%,
+    var(--text-2) 60%,
+    var(--text-2) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shine 2.2s linear infinite;
+}
+
+@keyframes shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -66% 0;
+  }
+}
+
+/* The agent's answer */
+
+.reply {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.reply .meta {
+  align-self: flex-start;
+  margin: -4px 0 0 -6px;
+}
+
+/* Markdown. Spacing and sizes follow T3 Code's chat text. */
+
+.md {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md .codeblock,
+.md .md-table {
+  margin: 10px 0;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 20px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.md h1 {
+  font-size: 20px;
+}
+
+.md h2 {
+  font-size: 18px;
+}
+
+.md h3 {
+  font-size: 16px;
+}
+
+.md h6 {
+  color: var(--text-2);
+}
+
+.md strong {
+  font-weight: 700;
+}
+
+.md ul,
+.md ol {
+  padding-left: 22px;
+}
+
+.md ol {
+  padding-left: 26px;
+}
+
+.md ul {
+  list-style: disc;
+}
+
+.md ul ul {
+  list-style: circle;
+}
+
+.md ul ul ul {
+  list-style: square;
+}
+
+.md ol ol {
+  list-style: lower-alpha;
+}
+
+.md ol ol ol {
+  list-style: lower-roman;
+}
+
+.md ol > li::marker {
+  font-variant-numeric: tabular-nums;
+}
+
+.md li + li {
+  margin-top: 4px;
+}
+
+.md li > ul,
+.md li > ol,
+.md li > p {
+  margin: 4px 0 0;
+}
+
+.md li.task-list-item {
+  list-style: none;
+}
+
+.md .contains-task-list {
+  padding-left: 4px;
+}
+
+.md input[type="checkbox"] {
+  margin: 0 8px 0 0;
+  accent-color: var(--primary);
+}
+
+.md a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.md a:hover {
+  text-decoration-color: currentColor;
+}
+
+.md blockquote {
+  margin-inline: 0;
+  padding-left: 13px;
+  border-left: 2px solid var(--line);
+  color: var(--text-1);
+}
+
+.md hr {
+  height: 0;
+  margin: 16px 0;
+  border: 0;
+  border-top: 2px solid var(--line-soft);
+}
+
+.md :not(pre) > code {
+  padding: 0.1em 0.35em;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 0.85em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.codeblock {
+  overflow: hidden;
+  background: var(--code-bg);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.codeblock-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 3px 0 13px;
+  color: var(--text-2);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.codeblock-head .lang {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codeblock pre {
+  margin: 0;
+  padding: 4px 14px 12px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  tab-size: 2;
+  scrollbar-width: thin;
+}
+
+.codeblock pre code {
+  font: inherit;
+}
+
+.codeblock.wrap pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.md-table {
+  overflow-x: auto;
+}
+
+.md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  overflow-wrap: normal;
+}
+
+.md th,
+.md td {
+  max-width: 24rem;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  overflow-wrap: break-word;
+  text-align: start;
+  vertical-align: top;
+}
+
+.md th:first-child,
+.md td:first-child {
+  padding-left: 0;
+}
+
+.md th:last-child,
+.md td:last-child {
+  padding-right: 0;
+}
+
+.md thead th {
+  padding-block: 9px;
+  border-bottom-width: 2px;
+  font-weight: 600;
+}
+
+/* Code colours, from highlight.js class names. */
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--text-2);
+  font-style: italic;
+}
+
+.hljs-meta {
+  color: var(--text-2);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-section {
+  color: var(--syn-keyword);
+}
+
+.hljs-string,
+.hljs-regexp {
+  color: var(--syn-string);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--syn-number);
+}
+
+.hljs-title,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--syn-fn);
+}
+
+.hljs-type,
+.hljs-built_in,
+.hljs-attr,
+.hljs-attribute,
+.hljs-template-variable {
+  color: var(--syn-type);
+}
+
+.hljs-addition {
+  color: var(--good-text);
+}
+
+.hljs-deletion {
+  color: var(--bad-text);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 700;
+}
+
+/* A plan the agent wants to go ahead with */
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 16px;
+}
+
+.plan.pending {
+  border-color: var(--line);
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plan-head .tag {
+  flex: none;
+  padding: 0 10px;
+  background: var(--band2);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.plan-head .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-body.clipped {
+  max-height: 26rem;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 6rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 6rem), transparent);
+}
+
+.plan .codeblock {
+  background: var(--surface);
+}
+
+.plan .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan .actions .push {
+  margin-left: auto;
+}
+
+.approval {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--warn-bg);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.approval .head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.approval .head .dot {
+  width: 10px;
+  height: 10px;
+}
+
+.approval pre {
+  max-height: 180px;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.approval pre code {
+  font: inherit;
+}
+
+.approval .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--sans);
+}
+
+/* An "always" named for what it covers can be long: it is cut short, never wrapped. */
+.approval .actions .pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What an "always" does when it is kept somewhere other than the project, and what approving a plan gives the agent. */
+.approval .note,
+.plan .note {
+  margin: 0;
+  color: var(--text-1);
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.approval .note code,
+.plan .note code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.foot {
+  flex: none;
+  padding: 0 24px 18px;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--inset);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.composer .entry {
+  display: flex;
+  gap: 10px;
+  padding: 0 8px;
+}
+
+.composer .caret {
+  padding-top: 11px;
+  line-height: 22px;
+}
+
+/* The model picker on the left, send on the right; they wrap when the window is narrow. */
+.composer .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 220px;
+  padding: 11px 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  line-height: 22px;
+  resize: none;
+}
+
+.composer:focus-within {
+  border-color: var(--text);
+}
+
+.composer .send {
+  margin-left: auto;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 8px 8px 14px;
+  background: var(--del-bg);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.alert span {
+  flex: 1;
+}
+
+/* A line about something that was just done: it is news, not trouble. */
+.alert.said {
+  background: var(--band3);
+  border-color: var(--line-soft);
+}
+
+/* Project home (Home.tsx, layout A): the duck asks, the composer, then what waits on you. */
+
+.home-lane {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 640px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 16px 28px 64px;
+}
+
+.greet {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+/* A speech bubble whose low corner points back at the duck. */
+.greet h1 {
+  min-width: 0;
+  margin-bottom: 14px;
+  padding: 8px 18px 6px;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 20px 20px 20px 6px;
+  font-family: var(--display);
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.waiting .label {
+  padding: 0 6px;
+}
+
+.wait-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px 11px 14px;
+  background: var(--band3);
+  border: 2px solid transparent;
+  border-radius: 16px;
+  color: var(--text);
+  text-align: left;
+}
+
+.wait-card:hover {
+  border-color: var(--line-soft);
+}
+
+.wait-card .words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.wait-card .title {
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wait-card .preview {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wait-card .open {
+  flex: none;
+  padding: 3px 13px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px;
+  color: var(--text-1);
+  text-align: center;
+}
+
+.empty h2 {
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.empty p {
+  max-width: 44ch;
+}
+
+.empty code {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* Review */
+
+.review {
+  position: relative;
+  border-left: 2px solid var(--line-soft);
+  background: var(--page);
+}
+
+/* Everything inside the panel is in review.css. */
+
+.plus {
+  color: var(--good-text);
+}
+
+.minus {
+  color: var(--bad-text);
+}
+
+/* Resizing: the projects' right edge and the review's left edge can be dragged
+   (components/ResizeHandle.tsx). Each handle is a 10px strip over the 2px border
+   it moves: 3px left of it, where a scrollbar may sit, and 5px right of it. */
+
+.sidebar {
+  position: relative;
+  container: side / inline-size;
+}
+
+/* Dragged under half its narrowest width (100px), the sidebar goes while the drag is
+   under way, as Claude's does, and the window lays out as with the projects hidden.
+   It stays in the page, out of sight, so dragging back brings it back; letting go
+   closes it (ResizeHandle.tsx). */
+.app.no-side .sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* The same for the right pane, dragged under half its narrowest width (160px). */
+.card:not(.with-review) > .review {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.sidebar > .resize {
+  right: -7px;
+}
+
+.review > .resize {
+  left: -5px;
+}
+
+/* A mustard line over the border while you hover, drag, or use the arrow keys. */
+.resize::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 4px;
+  background: var(--primary);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+  content: "";
+}
+
+/* The card's corners are round; the line runs where its edge is straight. */
+.sidebar > .resize::after {
+  top: 22px;
+  bottom: 22px;
+}
+
+.resize:hover::after {
+  opacity: 1;
+  transition-delay: 0.15s;
+}
+
+.resize.dragging::after,
+.resize:focus-visible::after {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+.resize:focus-visible {
+  outline: none;
+}
+
+/* While a side panel is closed, a strip over the card's edge on its side brings it
+   back, as Claude's sidebar does (EdgeStrip in ResizeHandle.tsx): drag it out past
+   half the panel's narrowest width and the panel follows the pointer, or click it.
+   It starts under the card's head, which still drags the window, and its line runs
+   where the card's edge is straight. The right one keeps off the conversation's
+   scrollbar, and both leave the window's outer 4px to macOS for resizing it. */
+.edge-strip {
+  position: fixed;
+  top: 64px;
+  bottom: 0;
+}
+
+.edge-strip.left {
+  left: 5px;
+}
+
+.edge-strip.right {
+  right: 4px;
+  width: 8px;
+}
+
+.edge-strip::after {
+  bottom: 30px;
+}
+
+.edge-strip.right::after {
+  left: 1px;
+}
+
+/* Brought out, the panel shows the line on its own edge, under the pointer. */
+.app:not(.no-side) .edge-strip.left::after,
+.card.with-review > .edge-strip.right::after {
+  opacity: 0;
+  transition: none;
+}
+
+.edge-strip.dragging ~ .sidebar > .resize::after,
+.edge-strip.dragging ~ .review > .resize::after {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+/* While a drag is under way the whole window keeps the resize cursor and no text gets selected. */
+:root.resizing,
+:root.resizing * {
+  cursor: col-resize !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+/* Narrow windows: the review slides over the conversation, inside the card.
+   NARROW in lib/panels.ts matches this width. */
+
+@media (max-width: 1099px) {
+  .body {
+    grid-template-columns: clamp(200px, var(--side-w, 228px), 100% - 480px) minmax(0, 1fr);
+  }
+
+  .card.with-review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .review {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 5;
+    width: min(var(--review-w, 440px), 100%);
+    border-left-color: var(--line);
+  }
+
+  /* Placed over the whole card, so 100% above is the card's width, not a column's. */
+  .card > .review {
+    grid-column: 1 / -1;
+  }
+}
+
+/* New thread and forks (candidate A of the New thread and Fork mocks, after Claude Code). */
+
+/* New thread, under the duck's row and above the projects. It opens the open project's home. */
+.side-new {
+  flex: none;
+  padding: 2px 8px 0;
+}
+
+.new-thread {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 7px 0 11px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.new-thread:hover {
+  border-color: var(--line);
+}
+
+.new-thread .word {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-thread kbd,
+.thread-menu kbd {
+  flex: none;
+  padding: 1px 6px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+/* A narrow column keeps the words and drops the key. */
+@container side (max-width: 199px) {
+  .new-thread kbd {
+    display: none;
+  }
+}
+
+/* The open thread's menu, hanging from the ⋯ in the head. */
+.thread-menu {
+  width: 220px;
+}
+
+.thread-menu button {
+  padding: 0 10px;
+}
+
+.thread-menu button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.thread-menu button > .i {
+  flex: none;
+  color: var(--text-1);
+}
+
+.thread-menu .what {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* Fork cannot be picked for this thread: the reason stays readable. */
+.thread-menu button:disabled {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.thread-menu button:disabled > .i {
+  color: var(--text-2);
+}
+
+/* Under a message forks were cut before: how many, and the list they open. */
+.fork-mark {
+  position: relative;
+  flex: none;
+}
+
+.fork-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 9px 0 7px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fork-chip:hover,
+.fork-chip[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.fork-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(330px, 70vw);
+  padding: 5px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+}
+
+.fork-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+
+.fork-list button:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.fork-list .i {
+  flex: none;
+  color: var(--text-2);
+}
+
+.fork-list .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fork-list .when {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* The line in a fork where its own messages begin. */
+.fork-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.fork-line .rule {
+  flex: 1;
+  height: 0;
+  border-top: 2px dashed var(--line-soft);
+}
+
+.fork-line .words {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 86%;
+  padding: 3px 11px 3px 9px;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+
+.fork-line .words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fork-link {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

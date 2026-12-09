@@ -1,0 +1,381 @@
+/* The Page tab (components/PagePane.tsx), the tabs it shares the right pane
+   with, and what a page looks like in the conversation: an Open control on the
+   step that wrote it, and a card for each artifact the agent published.
+   Colours come from the tokens in styles.css. */
+
+/* Tabs: Review | Page, in place of the pane's title. */
+
+.pane-tabs {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bub);
+  border-radius: 999px;
+}
+
+.pane-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pane-tab:hover {
+  color: var(--text);
+}
+
+.pane-tab[aria-selected="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.pane-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  background: var(--active);
+  border-radius: 999px;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.rv-head:has(.pane-tabs) {
+  padding-left: 10px;
+}
+
+/* The widened page keeps a way back to the conversation in front of the tabs. */
+.pg-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 8px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pg-back:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* Toolbar */
+
+.pg-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px 0 12px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.pg-pick-box {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.pg-pick {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pg-pick:hover:not(:disabled),
+.pg-pick[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.pg-pick:disabled {
+  padding-right: 12px;
+  color: var(--text-2);
+}
+
+.pg-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-name.code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.pg-ver {
+  flex: none;
+  padding: 0 7px;
+  border: 2px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.pg-note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-address {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+.pg-address:focus-within {
+  border-color: var(--line);
+}
+
+.pg-address input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+/* The list of the thread's pages. The page itself steps aside while it is open. */
+
+.pg-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: -2px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  min-width: 260px;
+  max-width: min(420px, 80vw);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.pg-menu-head {
+  padding: 6px 10px 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.pg-item:hover,
+.pg-item:focus-visible,
+.pg-item[aria-checked="true"] {
+  background: var(--active);
+}
+
+.pg-item .pg-name {
+  flex: 1;
+}
+
+/* A line of Ruddy's above the page: how to sign in, or where a link went. */
+
+.pg-hint {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--band3);
+  border-bottom: 2px solid var(--line-soft);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.pg-hint .i {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* Where the page goes. The backend lays the page over this box; what is drawn
+   in it shows only while the page is away. */
+
+.pg-slot {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--page);
+}
+
+.pg-mid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 20px 28px;
+  color: var(--text-1);
+  font-size: 14px;
+  text-align: center;
+}
+
+.pg-mid p {
+  max-width: 340px;
+}
+
+.pg-mid-head {
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.pg-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* In the conversation */
+
+.open-page {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.open-page:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.open-page[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--line);
+  color: var(--on-primary);
+}
+
+.page-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.page-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 10px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 14px;
+}
+
+.page-card.on {
+  border-color: var(--line);
+}
+
+.page-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--tile-c);
+  border-radius: 11px;
+  color: var(--ink);
+}
+
+.page-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.page-title {
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-meta {
+  color: var(--text-2);
+  font-size: 12.5px;
+}

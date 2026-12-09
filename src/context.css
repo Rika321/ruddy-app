@@ -1,0 +1,501 @@
+/* How full a thread's context is: the ring beside the mic, its tip, the line under the box near
+   the end, and the card the ring opens. Candidate A from the mocks. */
+
+:root {
+  /* Amber and the deeper red keep 3:1 against the box and against the ring's track (WCAG 1.4.11). */
+  --ctx-warn: #a55d00;
+  --ctx-full: var(--bad-text);
+  --ctx-hatch: repeating-linear-gradient(135deg, var(--line-soft) 0 3px, transparent 3px 6px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ctx-warn: #f3c35a;
+  }
+}
+
+:root[data-theme="dark"] {
+  --ctx-warn: #f3c35a;
+}
+
+/* The ring, with the mic and send on the right of the box's controls. */
+
+.composer .ctx-ring {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.composer .ctx-ring + .mic,
+.composer .ctx-ring + .recorder {
+  margin-left: 0;
+}
+
+/* In a narrow box the model's name gives way, before the mic and send wrap onto a line of their
+   own. Not while the recorder or Queue is there: those need the room, and wrap as before. */
+.composer .controls:has(> .ctx-ring):not(:has(> .recorder, > .queue-btn)) {
+  flex-wrap: nowrap;
+}
+
+/* And in a box that narrow, the ring drops its number first: the tip still says it, and from
+   90% so does the line under the box. */
+.composer .controls:has(> .ctx-ring) {
+  container-type: inline-size;
+}
+
+@container (max-width: 420px) {
+  .composer .ctx-pct {
+    display: none;
+  }
+
+  .ctx-ring:has(.ctx-pct) .ctx-ring-button {
+    padding-right: 7px;
+  }
+}
+
+.ctx-ring-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 7px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ctx-ring-button:hover,
+.ctx-ring.open .ctx-ring-button {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.ctx-ring:has(.ctx-pct) .ctx-ring-button {
+  padding-right: 10px;
+}
+
+.ctx-ring.warn .ctx-ring-button {
+  color: var(--ctx-warn);
+}
+
+.ctx-ring.full .ctx-ring-button {
+  color: var(--ctx-full);
+}
+
+.ctx-svg {
+  display: block;
+  flex: none;
+}
+
+.ctx-svg .track {
+  fill: none;
+  stroke: var(--line-soft);
+  stroke-width: 2.6;
+}
+
+.ctx-svg .arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
+}
+
+/* Compacted, not counted again: the track alone, in dashes. */
+.ctx-ring.recounting .track {
+  stroke-dasharray: 2.2 2.5;
+}
+
+/* Its tip: what the agent last said, after a moment, like the sidebar button's. */
+.ctx-tip {
+  position: absolute;
+  z-index: 25;
+  right: -6px;
+  bottom: calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 12px 9px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.12s,
+    visibility 0s linear 0.12s;
+}
+
+.ctx-tip strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ctx-tip-line:first-of-type {
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-tip-hint {
+  color: var(--text-2);
+}
+
+.ctx-ring:hover .ctx-tip,
+.ctx-ring:has(:focus-visible) .ctx-tip {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.12s 0.5s,
+    visibility 0s 0.5s;
+}
+
+/* Not over the card it opened. */
+.ctx-ring.open .ctx-tip,
+.ctx-ring:active .ctx-tip {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+
+/* Close to compacting: one line under the box. */
+
+.ctx-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 6px 0 0;
+  padding: 0 4px 0 16px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.ctx-warn {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--ctx-full);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ctx-note-words {
+  min-width: 0;
+}
+
+.ctx-note-words strong {
+  color: var(--ctx-full);
+  font-weight: 700;
+}
+
+.ctx-note-act {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ctx-note-act:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+.ctx-note-act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The card, floating over the thread from the ring like the model's panel: placed against the box,
+   at its right edge, so it moves nothing. In a narrow box it is as wide as the box. */
+
+.composer .ctx-pop {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  width: 440px;
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+}
+
+.composer .ctx-pop.below {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.ctx-pop > .ctx-card {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  color: var(--text);
+  /* As in the thread, where the card used to sit. */
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.ctx-pop > .ctx-card:focus {
+  outline: none;
+}
+
+.ctx-card {
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.ctx-head-ring {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-1);
+}
+
+.ctx-card.warn .ctx-head-ring {
+  color: var(--ctx-warn);
+}
+
+.ctx-card.full .ctx-head-ring {
+  color: var(--ctx-full);
+}
+
+.ctx-bar {
+  display: flex;
+  height: 12px;
+  margin-right: 6px;
+  overflow: hidden;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+
+.ctx-seg {
+  flex: 0 0 var(--share);
+  min-width: 0;
+}
+
+.ctx-seg.used {
+  min-width: 3px;
+}
+
+.ctx-seg.used.c0,
+.ctx-swatch.used.c0 {
+  background: var(--primary);
+}
+
+.ctx-seg.used.c1,
+.ctx-swatch.used.c1 {
+  background: var(--tile-c);
+}
+
+.ctx-seg.used.c2,
+.ctx-swatch.used.c2 {
+  background: var(--tile-d);
+}
+
+.ctx-seg.used.c3,
+.ctx-swatch.used.c3 {
+  background: var(--tile-b);
+}
+
+.ctx-seg.used.c4,
+.ctx-swatch.used.c4 {
+  background: var(--line);
+}
+
+.ctx-seg.buffer,
+.ctx-swatch.buffer {
+  background: var(--ctx-hatch);
+}
+
+.ctx-swatch.free {
+  background: var(--band3);
+}
+
+.ctx-key {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 3px 18px;
+  margin: 0 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.ctx-key li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ctx-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 3px;
+}
+
+.ctx-key-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctx-key-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-say {
+  margin: 0 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.ctx-say strong {
+  font-weight: 700;
+}
+
+.ctx-auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 0 6px 0 0;
+  font-size: 12.5px;
+}
+
+.ctx-auto-name {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.ctx-auto-picks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ctx-auto-pick {
+  height: 26px;
+  padding: 0 10px;
+  background: transparent;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ctx-auto-pick:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+.ctx-auto-pick.picked {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--page);
+  font-weight: 700;
+  cursor: default;
+}
+
+.ctx-auto-pick:disabled:not(.picked) {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ctx-auto-pick:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.ctx-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctx-compact,
+.ctx-new {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ctx-compact {
+  padding-left: 10px;
+  background: var(--primary);
+  border: 0;
+  color: var(--on-primary);
+  font-weight: 700;
+}
+
+.ctx-compact .cmd-i {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.2;
+}
+
+.ctx-compact:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ctx-new {
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ctx-new:hover {
+  border-color: var(--line);
+}
+
+.ctx-help {
+  flex: 1;
+  min-width: 160px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
