@@ -1148,6 +1148,13 @@ candidate E of the settings mocks, which took its rows from T3 Code.
 - **An agent that is missing** shows the command that installs it.
 - **Tools, Appearance, About:** the browser's state, the theme (System, Light
   or Dark), Ruddy's version.
+- **Updates:** Automatic updates (on unless you turn it off), and Check now.
+  Ruddy asks GitHub for the newest published release 8 seconds after it starts
+  and every 6 hours, downloads a newer one quietly, and checks its signature.
+  **Update** then shows above the foot of the projects (a dot on the sidebar
+  button while they are hidden); it restarts into the new version once no
+  thread is running, and quitting installs it too. A failed check shows
+  nothing. How releases are made: [RELEASING.md](RELEASING.md).
 
 The Sign in buttons in the model picker and above a composer lead here too.
 Ruddy asks the agents who is signed in when it starts, each time its window

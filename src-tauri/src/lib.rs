@@ -1,4 +1,5 @@
 mod agents;
+mod app_update;
 mod apps;
 mod assemble;
 mod attach;
@@ -1114,6 +1115,9 @@ pub fn run() {
         // The opener's own link handler is left out: it would also run inside the
         // pages of the Page tab, where it has no right to open anything.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
+        // Updates are checked and installed by the backend alone; the window has no updater permission.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_update::AppUpdateState::default())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             app.manage(AppState {
@@ -1264,15 +1268,18 @@ pub fn run() {
             phone::phone_paired,
             phone::phone_revoke,
             phone::phone_update_server,
+            app_update::prepare_app_update,
+            app_update::restart_to_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ruddy");
     // Tauri creates the windows and runs setup when the event loop starts.
     let data = app.path().app_data_dir().expect("could not locate Ruddy's data folder");
-    let Some(_lock) = desktop_lock(&data).expect("could not lock Ruddy's data folder") else {
+    let Some(lock) = desktop_lock(&data).expect("could not lock Ruddy's data folder") else {
         return;
     };
-    app.run(|app, event| {
+    let mut lock = Some(lock);
+    app.run(move |app, event| {
         // Agents and the microphone must not outlive the window that shows them.
         if let RunEvent::Exit = event {
             phone::quit();
@@ -1280,6 +1287,10 @@ pub fn run() {
             dictation::stop_all(app);
             signin::stop_all();
             pi::providers::stop_all();
+            // A downloaded update goes in now, for the next launch.
+            app_update::install_on_exit(app);
+            // Let go of the data folder before a restart into an update starts the next Ruddy.
+            drop(lock.take());
         }
     });
 }

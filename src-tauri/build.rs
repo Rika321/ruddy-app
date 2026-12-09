@@ -83,6 +83,8 @@ fn main() {
             "phone_paired",
             "phone_revoke",
             "phone_update_server",
+            "prepare_app_update",
+            "restart_to_update",
         ]),
     ))
     .expect("failed to run tauri-build");
@@ -121,6 +123,11 @@ fn build_dictation_helper() {
         .args(["-Xlinker", "dictate/Info.plist"])
         .status()
         .is_ok_and(|status| status.success());
+    println!("cargo:rerun-if-env-changed=RUDDY_REQUIRE_DICTATION");
+    // A release build must not ship the stand-in in its place.
+    if !built && std::env::var("RUDDY_REQUIRE_DICTATION").as_deref() == Ok("1") {
+        panic!("RUDDY_REQUIRE_DICTATION is set and the dictation helper did not build (swiftc, macOS 26 SDK).");
+    }
     let bytes = if built {
         println!("cargo:rustc-env=RUDDY_DICTATE_BUILT={}", helper.display());
         std::fs::read(&helper).expect("read the dictation helper")

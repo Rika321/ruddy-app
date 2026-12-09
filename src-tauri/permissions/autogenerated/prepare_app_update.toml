@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-prepare-app-update"
+description = "Enables the prepare_app_update command without any pre-configured scope."
+commands.allow = ["prepare_app_update"]
+
+[[permission]]
+identifier = "deny-prepare-app-update"
+description = "Denies the prepare_app_update command without any pre-configured scope."
+commands.deny = ["prepare_app_update"]

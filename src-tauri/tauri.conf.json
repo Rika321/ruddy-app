@@ -37,5 +37,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU2QjIyNjAxM0I4RUNERTIKUldUaXpZNDdBU2F5NWgzYitsZ2lZZGlKZFRGdlpZTFFQT0VZQkJubXVZVUR5UVZ0cFVQc1dLdGsK",
+      "endpoints": [
+        "https://github.com/Rika321/ruddy-app/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

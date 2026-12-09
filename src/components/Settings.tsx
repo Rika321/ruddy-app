@@ -19,6 +19,7 @@ import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { PhoneSettings } from "./PhoneSettings";
 import { PiProviders } from "./PiProviders";
+import { UpdateSettings } from "./Updates";
 import { WhoDoesWhat } from "./WhoDoesWhat";
 
 interface Props {
@@ -695,6 +696,8 @@ export function Settings({
               </div>
             </div>
           </section>
+
+          <UpdateSettings />
 
           <section className="set-sec" aria-labelledby="set-about">
             <h2 id="set-about">About</h2>

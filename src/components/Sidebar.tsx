@@ -22,6 +22,7 @@ import type { Showing } from "./ResizeHandle";
 import "../sections.css";
 import "../drafts.css";
 import "../phone.css";
+import { UpdatePill } from "./Updates";
 
 interface Props {
   projects: Project[];
@@ -1114,6 +1115,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
         })}
       </div>
 
+      <UpdatePill />
       <footer className="side-foot">
         <Status agents={agents} off={off ?? []} onOpen={props.onSettings} />
         {phoneOn && (

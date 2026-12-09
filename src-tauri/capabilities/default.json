@@ -84,6 +84,8 @@
     "allow-phone-pair",
     "allow-phone-paired",
     "allow-phone-revoke",
-    "allow-phone-update-server"
+    "allow-phone-update-server",
+    "allow-prepare-app-update",
+    "allow-restart-to-update"
   ]
 }

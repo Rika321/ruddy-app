@@ -43,6 +43,8 @@ import { answering, asMessage, canAnswerAside, unseen, useSideChats, useSideSeen
 import { askable, sameTeam, withRuddy } from "./lib/team";
 import type { TeamSetup } from "./lib/team";
 import { useTheme } from "./lib/theme";
+import { setUpdateBusy, startUpdateChecks } from "./lib/updates";
+import { UpdateDot } from "./components/Updates";
 import type { How } from "./lib/types";
 import type {
   AgentOptions,
@@ -1152,6 +1154,10 @@ export default function App() {
     return counts;
   }, [allThreads]);
 
+  // Updates: checked on a schedule, and the restart into one waits for running threads.
+  useEffect(() => startUpdateChecks(), []);
+  useEffect(() => setUpdateBusy(allThreads.filter(isBusy).length), [allThreads]);
+
   /** A thread is open and the next message goes to it: not a fork being written, nor a message for another agent. */
   const inThread = Boolean(threadId) && !draft && !picked;
 
@@ -1665,6 +1671,7 @@ export default function App() {
         onClick={toggleSidebar}
       >
         <Icon name="sidebar" />
+        {!sidebarOpen && <UpdateDot />}
         <span className="tip" aria-hidden="true">
           {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
           <kbd>⌘B</kbd>

@@ -1,0 +1,63 @@
+// node --test scripts/release.test.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import { STABLE_DMG, archiveName, dmgName, manifest, minisignKeyId, pubkeyLooksReal, tagProblem, versions } from "./release.mjs";
+
+const files = (pkg, cargo, tauri) => ({
+  pkg: JSON.stringify({ name: "ruddy", version: pkg }),
+  cargo: `[package]\nname = "ruddy"\nversion = "${cargo}"\n\n[dependencies]\nserde = { version = "1" }\n`,
+  tauri: JSON.stringify({ productName: "ruddy", version: tauri }),
+});
+
+test("the three files' versions are read, Cargo's from [package] only", () => {
+  assert.deepEqual(versions(files("0.1.1", "0.1.1", "0.1.1")), { "package.json": "0.1.1", "Cargo.toml": "0.1.1", "tauri.conf.json": "0.1.1" });
+});
+
+test("a tag must be vX.Y.Z and match every file", () => {
+  assert.equal(tagProblem("v0.1.1", versions(files("0.1.1", "0.1.1", "0.1.1"))), null);
+  assert.match(tagProblem("0.1.1", versions(files("0.1.1", "0.1.1", "0.1.1"))), /not a tag/);
+  assert.match(tagProblem("v0.1.1-beta", versions(files("0.1.1", "0.1.1", "0.1.1"))), /not a tag/);
+  assert.match(tagProblem("v0.1.1", versions(files("0.1.1", "0.1.0", "0.1.1"))), /Cargo\.toml \(0\.1\.0\)/);
+});
+
+test("latest.json names the version, its notes and the signed archive", () => {
+  const latest = manifest({ version: "0.1.1", signature: "c2lnbmF0dXJl\n", pubDate: "2026-12-10T00:00:00.000Z" });
+  assert.deepEqual(latest, {
+    version: "0.1.1",
+    notes: "https://github.com/Rika321/ruddy-app/releases/tag/v0.1.1",
+    pub_date: "2026-12-10T00:00:00.000Z",
+    platforms: {
+      "darwin-aarch64": {
+        signature: "c2lnbmF0dXJl",
+        url: "https://github.com/Rika321/ruddy-app/releases/download/v0.1.1/ruddy_0.1.1_aarch64.app.tar.gz",
+      },
+    },
+  });
+});
+
+test("latest.json refuses what an installed copy could not use", () => {
+  assert.throws(() => manifest({ version: "0.1", signature: "x" }), /MAJOR/);
+  assert.throws(() => manifest({ version: "0.1.1", signature: "  " }), /signature/);
+  assert.throws(() => manifest({ version: "0.1.1", signature: "x", repo: "nope" }), /owner\/name/);
+});
+
+test("asset names match what Tauri makes and what the README links", () => {
+  assert.equal(dmgName("0.1.1"), "ruddy_0.1.1_aarch64.dmg");
+  assert.equal(archiveName("0.1.1"), "ruddy_0.1.1_aarch64.app.tar.gz");
+  assert.equal(STABLE_DMG, "ruddy_aarch64.dmg");
+});
+
+test("only a real minisign public key passes for the updater", () => {
+  assert.equal(pubkeyLooksReal("UPDATER_PUBLIC_KEY"), false);
+  assert.equal(pubkeyLooksReal(""), false);
+  const made = Buffer.from("untrusted comment: minisign public key: 3DBE1722FCFE006B\nRWRrAP78Ihe+PZ3OgBraqV1NGZwFjuMw9O8FPaPqaq2qU6tKExfbynMc\n").toString("base64");
+  assert.equal(pubkeyLooksReal(made), true);
+});
+
+test("a signature's key ID is compared with the public key's", () => {
+  const id = Buffer.from("0123456789abcdef", "hex");
+  const pub = Buffer.from(`untrusted comment: minisign public key\n${Buffer.concat([Buffer.from("Ed"), id, Buffer.alloc(32)]).toString("base64")}\n`).toString("base64");
+  const sig = Buffer.from(`untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), id, Buffer.alloc(64)]).toString("base64")}\ntrusted comment: x\nabc\n`).toString("base64");
+  assert.equal(minisignKeyId(pub), "0123456789abcdef");
+  assert.equal(minisignKeyId(sig), minisignKeyId(pub));
+});
