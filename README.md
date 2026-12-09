@@ -5,149 +5,91 @@
 <h1 align="center">Ruddy</h1>
 
 <p align="center">
-  One desktop app for the coding agents already on your Mac:<br />
-  <b>Claude Code</b>, <b>Codex</b>, <b>DeepSeek Harness</b> and <b>Pi</b>, organized by project.
+  All your coding agents in one Mac app, organized by project.<br />
+  <b>Claude Code · Codex · DeepSeek Harness · Pi</b>
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Ruddy: a manager thread handing work to Claude Code, Codex and DeepSeek Harness, light and dark" />
+  <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_0.1.0_aarch64.dmg"><b>Download for Mac</b></a>
+  ·
+  <a href="docs/guide.md">Full guide</a>
 </p>
 
-## Why Ruddy
+<p align="center">
+  <img src="docs/images/hero.png" alt="Ruddy: a dev-movie thread led by Claude, with Codex and Claude Code workers, in light and dark" />
+</p>
 
-- **Projects first.** Your folders sit down the side, each with its threads. Click a project and ask, and a new thread starts.
-- **Every agent, one box.** Pick Claude Code, Codex, DeepSeek Harness or Pi from the same model picker. Each thread shows which agent it runs on.
-- **No new accounts.** Ruddy uses each agent's own sign-in. It never stores a password or an API key.
-- **Stay in control.** Choose a mode such as *Ask first*, *Read only* or *Full access*, approve commands where they happen, and send or queue follow-ups while the agent works.
-- **Review what changed.** See every changed file in one scroll, or open the wide side-by-side view.
-- **Let agents work as a team.** Pick **Ruddy** as the model and it splits the job, hands parts to your other agents and collects their results.
+## How it works
 
-## Quick start
+<img src="docs/images/how-it-works.png" alt="You ask Ruddy; Ruddy runs Claude Code, Codex, DeepSeek Harness or Pi; they work in your project folder" />
 
-### 1. Download
+Ruddy drives the agents you already have, with their own sign-in. No new accounts, no API keys.
 
-**[Download Ruddy for Mac](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_0.1.0_aarch64.dmg)** (Apple Silicon, `.dmg`). Open it and drag **ruddy** into Applications.
+## Get started
 
-> [!NOTE]
-> Ruddy isn't notarized by Apple yet, so macOS blocks it the first time. Open **System Settings › Privacy & Security** and click **Open Anyway**. If macOS says the app is damaged, run this once:
->
-> ```bash
-> xattr -dr com.apple.quarantine /Applications/ruddy.app
-> ```
+1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_0.1.0_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications.
+2. **Sign in to an agent:** `claude auth login`, `codex login`, the DeepSeek Harness app, or a provider in `pi`.
+3. **Add a project** with **+**, type a task, press **↩**.
 
-### 2. Add an agent
+<details>
+<summary>macOS won't open Ruddy?</summary>
 
-Ruddy drives agents you already have. Install at least one and sign in:
-
-| Agent | Install | Sign in |
-|---|---|---|
-| Claude Code | `claude` CLI | `claude auth login` |
-| Codex | `codex` CLI | `codex login` |
-| DeepSeek Harness | the desktop app (Ruddy uses its `dsh` command) | inside its own app |
-| Pi | `pi` CLI | add providers in Pi, or in **Settings › Pi › Providers** |
-
-You can also sign in from Ruddy's **Settings** (⌘,).
-
-### Or build from source
-
-You need [Rust](https://rustup.rs) and Node 22+.
+Ruddy isn't notarized yet. Open **System Settings › Privacy & Security** and click **Open Anyway**, or run:
 
 ```bash
-git clone https://github.com/Rika321/ruddy-app.git
-cd ruddy-app
-npm install
-npm run tauri dev     # run it
-npm run tauri build   # or make your own .dmg in src-tauri/target/release/bundle/dmg
+xattr -dr com.apple.quarantine /Applications/ruddy.app
 ```
 
-> [!TIP]
-> If Google Chrome is installed, every agent run gets a hidden browser of its own. Agents can use it to open your dev server, click around and take screenshots.
+</details>
 
-## Example: your first thread
+## Example: make a dev movie
 
-1. **Add a project.** Click **+** next to *Projects* and choose a folder, for example `~/code/my-app`.
-2. **Ask.** On the project's home, type a task and press **↩**:
-
-   ```text
-   The send button's arrow disappears in dark mode. Find out why and fix it.
-   ```
-
-3. **Pick an agent and a mode.** The chip under the box opens the model picker. *Ask first* means the agent asks before it runs a command or changes a file.
-4. **Watch it work.** Steps appear as they happen (*Read src/composer.css*, *Ran npm test*). When it asks, click **Allow once**, **Always** or **Deny**.
-5. **Follow up anytime.** **↩** hands a message to the running agent now. **⌘↩** queues it for the next turn.
-6. **Review.** Click **Review** to see every file the agent changed, and comment on lines to send notes back.
-
-<p align="center">
-  <img src="docs/images/home.png" width="49%" alt="A project's home: 'What's next in duck-dash?' with tasks waiting on you" />
-  <img src="docs/images/dark.png" width="49%" alt="A Claude Code thread in dark mode, with screenshots on its steps" />
-</p>
-
-## Example: a team of agents
-
-Pick **Ruddy** (the duck) in the model picker, then a model to lead. Describe the whole job:
+Pick **Ruddy** in the model picker with **Opus 5.5** as the lead, then ask:
 
 ```text
-Make a first playable of Duck Dash, a pixel-art endless runner.
-Claude Code builds the game loop, Codex draws the sprites,
-and DeepSeek Harness writes tests for the scoring.
+Make a 60-second dev movie about how Ruddy works.
 ```
 
-The lead model splits the job, starts a worker thread for each part, and shows each worker as a card. You can open any worker, answer its questions from the card, or click **Stop all**. Choose who does what in **Settings › Who does what**, or start from a ready-made team (*Code*, *Game maker*, *Movie maker*, *Research*, *Review*).
+<img src="docs/images/dev-movie-team.png" alt="Claude (Ruddy, Opus 5.5) orchestrates: Codex draws frames, Claude Code records the voice and renders dev-movie.mp4" />
 
-<p align="center">
-  <img src="docs/images/team.png" alt="A manager thread with three worker cards: loop on Claude Code, art on Codex, tests on DeepSeek Harness waiting for approval" />
-</p>
+Claude writes the script and hands out the parts. Codex draws the storyboard, and Claude Code records the voice-over and renders the MP4. You approve their commands right from the cards.
 
-## A closer look
+<img src="docs/images/storyboard.png" alt="The six storyboard frames Codex drew: title, projects, agents, team, review, download" />
+
+## Features
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/models.png" alt="Model picker" /><br /><b>Model picker.</b> Every agent's models, reasoning level, speed and mode in one place.</td>
-    <td width="50%"><img src="docs/images/commands.png" alt="Slash commands" /><br /><b>Commands.</b> Type <code>/</code> for <code>/goal</code>, <code>/loop</code>, <code>/btw</code>, <code>/compact</code>, <code>/context</code> and more.</td>
+    <td width="50%"><img src="docs/images/home.png" alt="Project home" /><br /><b>Projects first.</b> Ask on a project's home to start a thread.</td>
+    <td width="50%"><img src="docs/images/models.png" alt="Model picker" /><br /><b>One picker.</b> Every agent's models, reasoning and mode.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/review.png" alt="Wide review, side by side" /><br /><b>Review.</b> Changed files in one scroll, side by side, with comments you can send to the thread.</td>
-    <td width="50%"><img src="docs/images/settings.png" alt="Settings with agents and sign-in" /><br /><b>Settings.</b> Turn agents on or off, check sign-ins, and choose who does what.</td>
+    <td width="50%"><img src="docs/images/commands.png" alt="Slash commands" /><br /><b>Commands.</b> <code>/goal</code>, <code>/loop</code>, <code>/btw</code>, <code>/compact</code> and more.</td>
+    <td width="50%"><img src="docs/images/review.png" alt="Side-by-side review" /><br /><b>Review.</b> Every change, side by side.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/dark.png" alt="Dark mode with step screenshots" /><br /><b>Light and dark.</b> Screenshots on the steps that took them.</td>
+    <td width="50%"><img src="docs/images/settings.png" alt="Settings" /><br /><b>Settings.</b> Sign-ins, and who does what on a team.</td>
   </tr>
 </table>
 
-More to explore: **forks** (*Fork from here* on any message you sent), **pictures from steps**, **attachments and dictation**, a **Page** tab for artifacts and local pages, **Side chat**, and a **phone remote** for Claude Code and Codex threads.
+Also: forks, follow-ups while the agent works, attachments, dictation, a page pane, side chat and a phone remote.
 
-## Keyboard shortcuts
+## Shortcuts
 
-| Keys | Does |
-|---|---|
-| ⌘N | New thread |
-| ↩ / ⌘↩ | Send now / queue for the next turn |
-| ⌘⌥↩ | Send in a fork |
-| ⌘. | Stop the agent |
-| / | Commands |
-| ⌘U | Attach files |
-| ⌘⇧Space | Dictate |
-| ⌘B | Show or hide the sidebar |
-| ⌘[ / ⌘] | Back / forward |
-| ⌘, | Settings |
+`⌘N` new thread · `↩` send now · `⌘↩` queue · `⌘.` stop · `/` commands · `⌘B` sidebar · `⌘,` settings
 
-## Development
+## Build from source
+
+Needs [Rust](https://rustup.rs) and Node 22+.
 
 ```bash
-npm run dev          # the interface in a browser with sample data, no agents needed
-npm run tauri dev    # the desktop app
-npm run test:pane    # window pane tests (Node 22.18+)
-npm run test:rust    # Rust tests
+npm install
+npm run tauri dev     # run the app
+npm run dev           # the interface only, with sample data
+npm run tauri build   # make your own .dmg
 ```
 
-The screenshots in this README come from `npm run dev` with its built-in sample data.
+Tests and every feature in detail: [docs/guide.md](docs/guide.md).
 
-Tests that run real agents are off by default, and some use your agent's allowance. See the [full guide](docs/guide.md#test) for how to run them.
-
-| Folder | What's in it |
-|---|---|
-| `src/` | The React interface |
-| `src-tauri/src/` | The Rust backend: one runner per agent (`runner.rs`, `codex.rs`, `dsh.rs`, `pi.rs`), review, pictures, the team command |
-| `src-tauri/dictate/` | The on-device dictation helper (Swift) |
-| `docs/guide.md` | The full guide: every feature in detail, end-to-end tests, and what's not built yet |
-
-## Status
-
-Ruddy is an early prototype (v0.1.0) for macOS. Some features are still missing, for example Commit and Create PR from Review, and a worktree per thread. See [Not built yet](docs/guide.md#not-built-yet) for the full list.
+<sub>Early prototype (v0.1.0), macOS only. See what's <a href="docs/guide.md#not-built-yet">not built yet</a>. Screenshots use sample data.</sub>
