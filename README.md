@@ -6,11 +6,12 @@
 
 <p align="center">
   All your coding agents in one Mac app, organized by project.<br />
-  <b>Claude Code · Codex · DeepSeek Harness · Pi</b>
+  <b>Claude Code · Codex · DeepSeek Harness · Pi</b><br />
+  Just their CLIs: no MCP servers, no skills, no plugins. A 4 MB download.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_0.1.0_aarch64.dmg"><b>Download for Mac</b></a>
+  <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg"><b>Download for Mac</b></a>
   ·
   <a href="docs/guide.md">Full guide</a>
 </p>
@@ -23,13 +24,15 @@
 
 <img src="docs/images/how-it-works.png" alt="You ask Ruddy; Ruddy runs Claude Code, Codex, DeepSeek Harness or Pi; they work in your project folder" />
 
-Ruddy drives the agents you already have, with their own sign-in. No new accounts, no API keys.
+Ruddy runs the agent CLIs you already have (`claude`, `codex`, `pi`, DeepSeek Harness), with their own sign-in. **Nothing else to set up: no MCP servers, no skills, no plugins, no API keys.** Even a manager thread hands work to other agents with a plain command, `ruddy-cli team`. The app itself is a light native Tauri app, a 4 MB download.
 
 ## Get started
 
-1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_0.1.0_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications.
+1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications.
 2. **Sign in to an agent:** `claude auth login`, `codex login`, the DeepSeek Harness app, or a provider in `pi`.
 3. **Add a project** with **+**, type a task, press **↩**.
+
+From v0.1.1 on, Ruddy updates itself: **Update** appears above the sidebar's foot when a new version is ready.
 
 <details>
 <summary>macOS won't open Ruddy?</summary>
@@ -90,7 +93,7 @@ npm run dev           # the interface only, with sample data
 npm run tauri build   # make your own .dmg
 ```
 
-Tests and every feature in detail: [docs/guide.md](docs/guide.md).
+Tests and every feature in detail: [docs/guide.md](docs/guide.md). Making a release: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## License
 
