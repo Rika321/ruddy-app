@@ -32,18 +32,7 @@ Ruddy runs the agent CLIs you already have (`claude`, `codex`, `pi`, DeepSeek Ha
 2. **Sign in to an agent:** `claude auth login`, `codex login`, the DeepSeek Harness app, or a provider in `pi`.
 3. **Add a project** with **+**, type a task, press **↩**.
 
-From v0.1.1 on, Ruddy updates itself: **Update** appears above the sidebar's foot when a new version is ready.
-
-<details>
-<summary>macOS won't open Ruddy?</summary>
-
-Ruddy isn't notarized yet. Open **System Settings › Privacy & Security** and click **Open Anyway**, or run:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/ruddy.app
-```
-
-</details>
+Ruddy is notarized by Apple and updates itself: **Update** appears above the sidebar's foot when a new version is ready.
 
 ## Example: make a dev movie
 
