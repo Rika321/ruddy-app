@@ -139,16 +139,16 @@ fn work_dir() -> PathBuf {
     WORK.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("ruddy-dsh"))
 }
 
-/// The harness's command: on the PATH, as the npm package puts it, or inside the app.
+/// The harness's command: the one chosen in Settings, on the PATH as the npm package puts it, or
+/// inside the app (`find.rs` looks in each).
 pub fn find() -> Option<PathBuf> {
-    agents::find_bin("dsh").or_else(|| {
-        let home = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
-        [Some(PathBuf::from("/Applications")), home]
-            .into_iter()
-            .flatten()
-            .map(|folder| folder.join(APP).join(INSIDE))
-            .find(|path| path.is_file())
-    })
+    agents::find_bin(ID)
+}
+
+/// The folder of the command inside the harness's app, in `applications`.
+pub fn cli_dir(applications: &Path) -> PathBuf {
+    let inside = Path::new(INSIDE);
+    applications.join(APP).join(inside.parent().unwrap_or(inside))
 }
 
 /// The harness's own folder, where it keeps its sessions and its sign-in.

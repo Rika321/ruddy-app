@@ -36,7 +36,7 @@ export function codexWords(view: PhoneView): { words: string; good: boolean } {
     case "noServer":
       return { words: "Can’t reach Codex", good: false };
     case "noCodex":
-      return { words: "Codex not installed", good: false };
+      return { words: "Codex not found", good: false };
     case "errored":
       return { words: "Can’t connect", good: false };
     case "elsewhere":

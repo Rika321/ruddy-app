@@ -322,6 +322,34 @@ const SHAPES = {
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </>
   ),
+  unlock: (
+    <>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 7.6-1.7" />
+    </>
+  ),
+  ask: (
+    <>
+      <path d="M4 5h16v11H9l-5 4Z" />
+      <path d="M10 9a2 2 0 1 1 2.6 1.9c-.4.1-.6.5-.6.9v.4" />
+      <path d="M12 14.2v.1" />
+    </>
+  ),
+  plan: (
+    <>
+      <path d="M9 4h6v3H9Z" />
+      <path d="M7 5.5H5V21h14V5.5h-2" />
+      <path d="M8.5 12h7" />
+      <path d="M8.5 16H13" />
+    </>
+  ),
+  shield: <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6Z" />,
+  shieldCheck: (
+    <>
+      <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6Z" />
+      <path d="m9 12 2 2 4-4" />
+    </>
+  ),
   sliders: (
     <>
       <path d="M4 7h9" />

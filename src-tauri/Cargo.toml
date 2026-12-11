@@ -25,6 +25,8 @@ tauri-plugin-updater = "2"
 # `access(2)`: whether a quit can replace the app without asking for a password.
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
+# Reads the Info.plist of the ChatGPT app, to check it is OpenAI's before using its Codex (src/find.rs).
+plist = "1"
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 # DeepSeek Harness keeps each session as zstd frames. A fork reads and writes them (src/dsh/record.rs).

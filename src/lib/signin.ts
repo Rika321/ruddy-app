@@ -15,8 +15,10 @@ export interface SignIn {
   lines: string[];
   /** A question the agent is waiting on, if it asked one. */
   prompt: string | null;
-  /** The page to sign in on, once the agent has named it. */
+  /** An address the agent printed. Claude Code's shows a code to paste back. */
   link: string | null;
+  /** The page the agent opened, which comes back to it by itself. */
+  page: string | null;
   /** How it ended, when it did not end well. */
   problem: string | null;
 }
@@ -35,7 +37,7 @@ function set(agent: string, next: SignIn | null) {
 }
 
 function fresh(session: number | null): SignIn {
-  return { session, running: true, command: null, lines: [], prompt: null, link: null, problem: null };
+  return { session, running: true, command: null, lines: [], prompt: null, link: null, page: null, problem: null };
 }
 
 function message(error: unknown): string {
@@ -67,6 +69,9 @@ function hear(event: SignInEvent) {
       // An agent also prints the address on this Mac that its page comes back to
       // (Codex: http://localhost:1455). That is not a page to sign in on.
       if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(event.url)) set(event.agent, { ...now, link: event.url });
+      break;
+    case "page":
+      if (/^https:\/\//i.test(event.url)) set(event.agent, { ...now, page: event.url });
       break;
     case "ended":
       if (event.ok || event.cancelled) set(event.agent, null);

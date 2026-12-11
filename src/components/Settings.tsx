@@ -14,7 +14,7 @@ import type { AgentOptions, AgentStatus, Team } from "../lib/types";
 import "../settings.css";
 import { AgentLogo } from "./AgentLogo";
 import { AppTile } from "./AppTile";
-import { CopyButton } from "./CopyButton";
+import { CopyButton, copy } from "./CopyButton";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { PhoneSettings } from "./PhoneSettings";
@@ -48,8 +48,8 @@ interface Props {
   onProjectTeam?(team: Team | null): void;
   onToggle(agentId: string): void;
   onTheme(choice: Theme | null): void;
-  /** Asks the agents again. */
-  onCheck(): void;
+  /** Asks the agents again; `fresh` asks the login shell for its PATH again too. */
+  onCheck(fresh?: boolean): void;
   /** Where Settings opens: at the apps every thread may use, from a thread's Apps list; at the phone, from the foot of the projects. */
   focus?: "apps" | "phone" | null;
 }
@@ -119,65 +119,165 @@ function Detail({ title, children, action }: { title: string; children: ReactNod
   );
 }
 
-/** The agent's own words during a sign-in, with one line to type back when it asks for something. */
+/** The agent's own words during a sign-in: what was run and what it printed. Closed until asked for. */
+function SaidToggle({ agent, signIn, open, onToggle }: { agent: AgentStatus; signIn: SignIn; open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="set-said-toggle" aria-expanded={open} onClick={onToggle}>
+      <Icon name={open ? "down" : "right"} small />
+      What {agent.name} {signIn.running ? "says" : "said"}
+    </button>
+  );
+}
+
+function SaidLog({ agent, signIn }: { agent: AgentStatus; signIn: SignIn }) {
+  return (
+    <div className="set-said" role="log" aria-label={`What ${agent.name} ${signIn.running ? "says" : "said"}`}>
+      {signIn.command && (
+        <div className="cmd">
+          <span aria-hidden="true">% </span>
+          {signIn.command}
+        </div>
+      )}
+      {signIn.lines.map((line, index) => (
+        <div key={index}>{line}</div>
+      ))}
+      {signIn.running && signIn.prompt && <div className="quiet">{signIn.prompt}</div>}
+      {!signIn.command && signIn.lines.length === 0 && <div className="quiet">Nothing yet.</div>}
+    </div>
+  );
+}
+
 function Said({ agent, signIn }: { agent: AgentStatus; signIn: SignIn }) {
-  // Closed until asked for, unless the agent is asking something: then its question is the point.
-  const [choice, setChoice] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <SaidToggle agent={agent} signIn={signIn} open={open} onToggle={() => setOpen(!open)} />
+      {open && <SaidLog agent={agent} signIn={signIn} />}
+    </>
+  );
+}
+
+/** "claude.com" from a page's address. */
+function siteOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "") || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A sign-in under way. The page the agent opened comes back to it by itself, so there is
+ * nothing to type; it can be opened again or copied. A page that shows a code instead
+ * (Claude Code's other address) has its code pasted here.
+ */
+function Waiting({ agent, signIn }: { agent: AgentStatus; signIn: SignIn }) {
+  const [pasting, setPasting] = useState(false);
+  const [saidOpen, setSaidOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const [sending, setSending] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const open = choice ?? Boolean(signIn.prompt);
-  const verb = signIn.running ? "says" : "said";
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // The page that comes back by itself; failing that, the address the agent printed.
+  const url = signIn.page ?? signIn.link;
+  const site = signIn.page ? siteOf(signIn.page) : null;
+  // Only an agent waiting on a line can take a code.
+  const asks = signIn.running && Boolean(signIn.prompt);
+  const field = `sign-in-code-${agent.id}`;
 
   async function send() {
     const text = typed.trim();
-    if (!text) return;
-    setTyped("");
-    setTrouble(await replySignIn(agent.id, text));
+    if (!text || sending) return;
+    setSending(true);
+    const why = await replySignIn(agent.id, text);
+    setSending(false);
+    setTrouble(why);
+    if (!why) setTyped("");
   }
 
+  async function copyLink() {
+    if (!url || !(await copy(url))) return;
+    setCopied(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(false), 1200);
+  }
+
+  const said = <SaidToggle agent={agent} signIn={signIn} open={saidOpen} onToggle={() => setSaidOpen(!saidOpen)} />;
   return (
-    <>
-      <button type="button" className="set-said-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
-        <Icon name={open ? "down" : "right"} small />
-        What {agent.name} {verb}
-      </button>
-      {open && (
-        <div className="set-said" role="log" aria-label={`What ${agent.name} ${verb}`}>
-          {signIn.command && (
-            <div className="cmd">
-              <span aria-hidden="true">% </span>
-              {signIn.command}
-            </div>
-          )}
-          {signIn.lines.map((line, index) => (
-            <div key={index}>{line}</div>
-          ))}
-          {signIn.running && signIn.prompt && (
-            <label className="ask">
-              <span>{signIn.prompt}</span>
-              <input
-                type="text"
-                value={typed}
-                placeholder="paste it here, then ↵"
-                autoComplete="off"
-                spellCheck={false}
-                aria-label={`Reply to ${agent.name}`}
-                onChange={(event) => setTyped(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void send();
-                }}
-              />
+    <div className="set-signin">
+      <div className="set-wait" role="status">
+        <Dots />
+        <div className="set-two">
+          <strong>Finish signing in in your browser</strong>
+          <span>{site ? `Ruddy opened ${site}. This updates by itself.` : "This updates by itself when you are done."}</span>
+        </div>
+        <div className="set-wait-acts">
+          <button type="button" className="set-btn" disabled={!url} onClick={() => url && openExternal(url)}>
+            <Icon name="external" small />
+            Open again
+          </button>
+          <button type="button" className="set-btn" disabled={!url} onClick={() => void copyLink()}>
+            <Icon name={copied ? "check" : "copy"} small />
+            {copied ? "Copied" : "Copy link"}
+            <span className="sr-only" role="status">
+              {copied ? "Link copied" : ""}
+            </span>
+          </button>
+        </div>
+      </div>
+      {asks && pasting ? (
+        <div className="set-code">
+          <div className="set-cmd-field">
+            <label className="sr-only" htmlFor={field}>
+              Code from the page
             </label>
+            <input
+              id={field}
+              type="text"
+              value={typed}
+              placeholder="Paste the code from the page"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              aria-invalid={trouble ? true : undefined}
+              onChange={(event) => {
+                setTyped(event.target.value);
+                setTrouble(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void send();
+                if (event.key === "Escape") setPasting(false);
+              }}
+            />
+            <button type="button" className="set-btn primary" disabled={!typed.trim() || sending} onClick={() => void send()}>
+              Sign in
+            </button>
+          </div>
+          <p className={trouble ? "set-cmd-hint bad" : "set-cmd-hint"} role={trouble ? "alert" : undefined}>
+            {trouble ?? "Only needed when the page can’t come back to Ruddy."}
+          </p>
+          <div className="set-sign-foot">
+            <button type="button" className="set-said-toggle" onClick={() => setPasting(false)}>
+              Hide
+            </button>
+            {said}
+          </div>
+        </div>
+      ) : (
+        <div className="set-sign-foot">
+          {asks && (
+            <button type="button" className="set-link small" aria-expanded={false} onClick={() => setPasting(true)}>
+              Page showed a code?
+            </button>
           )}
-          {!signIn.command && signIn.lines.length === 0 && <div className="quiet">Nothing yet.</div>}
-          {trouble && (
-            <div className="bad" role="alert">
-              {trouble}
-            </div>
-          )}
+          {said}
         </div>
       )}
-    </>
+      {saidOpen && <SaidLog agent={agent} signIn={signIn} />}
+    </div>
   );
 }
 
@@ -185,6 +285,163 @@ function Said({ agent, signIn }: { agent: AgentStatus; signIn: SignIn }) {
 function listed(names: string[]): string {
   if (names.length < 2) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** Where an agent's command was found, in a word or two. */
+function sourceTag(agent: AgentStatus): { words: string; look: "" | "custom" | "bad" } {
+  if (agent.problem) return { words: "path gone", look: "bad" };
+  switch (agent.source) {
+    case "chosen":
+      return { words: "custom", look: "custom" };
+    case "ruddy":
+      return { words: "Ruddy’s PATH", look: "" };
+    case "shell":
+      return { words: "your shell", look: "" };
+    case "folder":
+      return { words: "install folder", look: "" };
+    case "app":
+      return { words: agent.id === "codex" ? "in ChatGPT" : `in ${agent.app ?? "its app"}`, look: "" };
+    default:
+      return { words: "not found", look: "bad" };
+  }
+}
+
+/**
+ * The agent's command, after Mallard's: where Ruddy found it, or the path you chose. Return keeps
+ * what is typed, an empty field goes back to finding it, and Test runs it with `--version`.
+ */
+function CommandField({ agent, onCheck }: { agent: AgentStatus; onCheck(): void }) {
+  const kept = agent.chosen ?? "";
+  const [typed, setTyped] = useState(kept);
+  const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [test, setTest] = useState<{ running: boolean; version?: string; problem?: string }>({ running: false });
+
+  // What is kept changed (saved here, or by Check again): the field and the last test start over.
+  useEffect(() => {
+    setTyped(kept);
+    setRefused(null);
+    setTest({ running: false });
+  }, [kept, agent.path]);
+
+  async function keep(path: string | null) {
+    setSaving(true);
+    setRefused(null);
+    try {
+      await api.setAgentCommand(agent.id, path);
+      onCheck();
+    } catch (error) {
+      setRefused(message(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runTest() {
+    setTest({ running: true });
+    try {
+      setTest({ running: false, version: await api.testAgentCommand(agent.id) });
+    } catch (error) {
+      setTest({ running: false, problem: message(error) });
+    }
+  }
+
+  async function browse() {
+    const picked = await api.pickCommand(agent.name, agent.chosen ?? agent.path).catch(() => null);
+    if (picked) {
+      setTyped(picked);
+      await keep(picked);
+    }
+  }
+
+  const tag = sourceTag(agent);
+  const editing = typed.trim() !== kept;
+  const found = agent.installed && !agent.problem;
+  const shown = test.version ?? (found ? agent.version : null);
+  const useAutomatic = agent.chosen && (
+    <button type="button" className="set-link" disabled={saving} onClick={() => void keep(null)}>
+      Use automatic
+    </button>
+  );
+  const id = `set-cmd-${agent.id}`;
+
+  let hint: ReactNode = null;
+  if (refused) {
+    hint = <p className="set-cmd-hint bad" role="alert">{refused}</p>;
+  } else if (editing) {
+    hint = <p className="set-cmd-hint">{typed.trim() ? "Press Return to save." : "Press Return to detect it automatically."}</p>;
+  } else if (agent.problem) {
+    hint = (
+      <p className="set-cmd-hint bad">
+        {agent.problem}
+        {useAutomatic}
+      </p>
+    );
+  } else if (test.problem) {
+    hint = (
+      <p className="set-cmd-hint bad" role="alert">
+        Test failed: {test.problem}
+        {useAutomatic}
+      </p>
+    );
+  } else if (useAutomatic) {
+    hint = <p className="set-cmd-hint">{useAutomatic}</p>;
+  }
+
+  return (
+    <div className="set-cmd">
+      <div className="set-cmd-head">
+        <label htmlFor={id}>Command</label>
+        <span className={`set-tag ${tag.look}`}>{tag.words}</span>
+        {shown && !test.problem && (
+          <span className="set-ok" title={test.version ? "It ran and said this version" : "Its version"}>
+            <Icon name="check" small />
+            {shown}
+          </span>
+        )}
+        <span className="set-gap" />
+        <button type="button" className="set-btn small" disabled={!found || test.running || editing} onClick={() => void runTest()}>
+          {test.running ? "Testing" : "Test"}
+        </button>
+      </div>
+      <div className="set-cmd-field">
+        <input
+          id={id}
+          type="text"
+          value={typed}
+          placeholder={
+            agent.chosen
+              ? "Leave empty to detect automatically"
+              : found && agent.path
+                ? `Auto-detected: ${agent.path}`
+                : `Not found. Type the path to ${agent.id}.`
+          }
+          aria-invalid={Boolean(agent.problem || refused) || undefined}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          disabled={saving}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            setRefused(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && editing) void keep(typed.trim() || null);
+            if (event.key === "Escape" && editing) {
+              event.stopPropagation();
+              setTyped(kept);
+              setRefused(null);
+            }
+          }}
+        />
+        <button type="button" className="set-btn small" disabled={saving} onClick={() => void browse()}>
+          <Icon name="folder" small />
+          Browse…
+        </button>
+      </div>
+      {hint}
+    </div>
+  );
 }
 
 interface RowProps {
@@ -197,7 +454,8 @@ interface RowProps {
   running: number;
   onOpen(): void;
   onToggle(): void;
-  onCheck(): void;
+  /** Asks the agents again; `fresh` asks the login shell for its PATH again too. */
+  onCheck(fresh?: boolean): void;
 }
 
 /**
@@ -277,18 +535,14 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
   } else if (state === "missing" && !open) {
     action = (
       <button type="button" className="set-btn" onClick={onOpen}>
-        How to install
+        {agent.problem ? "Fix" : "How to install"}
       </button>
     );
   }
 
   // Green means ready to work. An agent Ruddy cannot run yet is not, however well it is signed in.
   const dot = signing ? "dot busy" : state === "in" && agent.supported ? "dot good" : "dot off";
-  const where = agent.path && (
-    <Detail title="Where it is">
-      <code>{agent.path}</code>
-    </Detail>
-  );
+  const where = <CommandField agent={agent} onCheck={onCheck} />;
 
   const notOpened = trouble && agent.app && (
     <div className="set-fail" role="alert">
@@ -312,50 +566,26 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
 
   let details: ReactNode = null;
   if (signing && signIn) {
-    details = (
-      <div className="set-signin">
-        <div className="set-wait" role="status">
-          <Dots />
-          <div className="set-two">
-            <strong>Finish signing in in your browser</strong>
-            <span>This updates by itself when you are done.</span>
-          </div>
-          <button type="button" className="set-btn" disabled={!signIn.link} onClick={() => signIn.link && openExternal(signIn.link)}>
-            Open the page again
-          </button>
-        </div>
-        <Said agent={agent} signIn={signIn} />
-      </div>
-    );
+    details = <Waiting agent={agent} signIn={signIn} />;
   } else if (state === "missing") {
     const command = INSTALL[agent.id];
     details = (
-      <Detail
-        title={`${agent.name} is not on this Mac`}
-        action={
-          <button type="button" className="set-btn" onClick={onCheck}>
-            Check again
-          </button>
-        }
-      >
-        {command && agent.app ? (
-          <>
-            Get the {agent.app} app, or add only its command in a terminal:
-            <br />
+      <>
+        {!agent.problem && command && (
+          <Detail
+            title="Install"
+            action={
+              <button type="button" className="set-btn" onClick={() => onCheck(true)}>
+                Check again
+              </button>
+            }
+          >
             <code>{command}</code>
             <CopyButton text={command} label="Copy the command" />
-            <br />
-            Then sign in inside {agent.app}, and check again.
-          </>
-        ) : command ? (
-          <>
-            Run this in a terminal, then check again: <code>{command}</code>
-            <CopyButton text={command} label="Copy the command" />
-          </>
-        ) : (
-          "Install it, then check again. Ruddy looks where your terminal would."
+          </Detail>
         )}
-      </Detail>
+        {where}
+      </>
     );
   } else if (agent.providers) {
     details = (
@@ -601,14 +831,10 @@ export function Settings({
               <span className="set-checked" role="status">
                 {checking ? "Checking" : checkedAt ? `Checked ${ago(checkedAt)}` : ""}
               </span>
-              <button type="button" className="rb" aria-label="Check again" title="Check again" disabled={checking} onClick={onCheck}>
+              <button type="button" className="rb" aria-label="Check again" title="Check again" disabled={checking} onClick={() => onCheck(true)}>
                 <Icon name="refresh" />
               </button>
             </div>
-            <p className="set-intro">
-              Switch on the agents you want in the model picker, and sign in to each. Signing in happens on the agent’s
-              own page or in its own app, and Ruddy keeps no password and no key.
-            </p>
             <div className="set-box">
               {agents === null && (
                 <div className="set-row">

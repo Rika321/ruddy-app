@@ -1,5 +1,6 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -53,7 +54,14 @@ export interface Api {
    * project, that project's own; null for a project takes its own away.
    */
   setTeam(team: import("./types").Team | null, project?: string | null): Promise<void>;
-  agentsStatus(): Promise<AgentStatus[]>;
+  /** Every agent and where its command is. `fresh` asks the login shell for its PATH again. */
+  agentsStatus(fresh?: boolean): Promise<AgentStatus[]>;
+  /** Keeps the command chosen for an agent, or (null) goes back to finding it. Refuses a path it cannot run. */
+  setAgentCommand(agent: string, path: string | null): Promise<void>;
+  /** Runs the agent's command with `--version`: the version it says. Rejects with why it said none. */
+  testAgentCommand(agent: string): Promise<string>;
+  /** Asks for a command in a file panel, opened at `near`. Null when nothing was picked. */
+  pickCommand(name: string, near?: string | null): Promise<string | null>;
   /** Starts the agent's own sign-in. What it prints and how it ends arrive through `onSignIn`. */
   signIn(agent: string): Promise<number>;
   /** Types one line to a running sign-in: the code its page showed. */
@@ -259,7 +267,16 @@ function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
 const tauriApi: Api = {
   load: () => invoke("load"),
   setTeam: (team, project) => invoke("team_set", { team, project: project ?? null }),
-  agentsStatus: () => invoke("agents_status"),
+  agentsStatus: (fresh) => invoke("agents_status", { fresh: fresh ?? false }),
+  setAgentCommand: (agent, path) => invoke("agent_command_set", { agent, path }),
+  testAgentCommand: (agent) => invoke("agent_command_test", { agent }),
+  async pickCommand(name, near) {
+    // The panel hides folders such as ~/.nvm, so it opens where the command already is.
+    const home = near?.startsWith("~/") ? await homeDir().catch(() => null) : null;
+    const at = near && home ? `${home.replace(/\/$/, "")}/${near.slice(2)}` : (near ?? undefined);
+    const path = await open({ multiple: false, directory: false, title: `Choose ${name}’s command`, defaultPath: at });
+    return typeof path === "string" ? path : null;
+  },
   signIn: (agent) => invoke("agent_sign_in", { agent }),
   signInReply: (agent, text) => invoke("agent_sign_in_reply", { agent, text }),
   cancelSignIn: (agent) => invoke("agent_sign_in_cancel", { agent }),

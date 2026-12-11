@@ -234,10 +234,11 @@ export default function App() {
 
   const fail = useCallback((err: unknown) => setError(message(err)), []);
 
-  const refreshAgents = useCallback(() => {
+  /** Asks the agents again. `fresh` (Check again) asks the login shell for its PATH again too. */
+  const refreshAgents = useCallback((fresh = false) => {
     setChecking(true);
     api
-      .agentsStatus()
+      .agentsStatus(fresh)
       .then((next) => {
         setAgents(next);
         setCheckedAt(Date.now());
@@ -1230,7 +1231,7 @@ export default function App() {
             ? agentStatus?.providers
               ? `${agentName} has no provider yet.`
               : `${agentName} is not signed in.`
-            : `${agentName} is not installed.`}
+            : `Ruddy can’t find ${agentName}.`}
       </span>
       <button
         type="button"
@@ -1473,8 +1474,8 @@ export default function App() {
         }}
         onToggle={toggleAgent}
         onTheme={chooseTheme}
-        onCheck={() => {
-          refreshAgents();
+        onCheck={(fresh) => {
+          refreshAgents(fresh);
           for (const a of agents ?? []) if (a.supported && a.signedIn !== false) refreshOptions(a.id);
         }}
         focus={settingsAt}

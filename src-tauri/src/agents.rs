@@ -1,6 +1,7 @@
 //! Finds the agent CLIs the user already has and asks whether they are signed in.
 //! Ruddy has no accounts or API keys of its own.
 
+use crate::find;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -41,52 +42,71 @@ pub struct AgentStatus {
     /// The agent signs in to model providers, several at once. Settings has a page for them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub providers: bool,
+    /// Where its command was found: chosen in Settings, Ruddy's PATH, the shell's, a usual folder, its app.
+    pub source: Option<find::Source>,
+    /// The command chosen for it in Settings, with the home folder written as `~`. None: Ruddy finds it.
+    pub chosen: Option<String>,
+    /// What is wrong with the chosen command, when it is no longer there.
+    pub problem: Option<String>,
 }
 
-/// PATH plus the usual install folders. An app opened from Finder gets a bare
-/// PATH, so the shell's folders have to be added by hand.
-fn search_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = env::var_os("PATH")
-        .map(|p| env::split_paths(&p).collect())
-        .unwrap_or_default();
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
-        for extra in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".cargo/bin"] {
-            dirs.push(home.join(extra));
-        }
-    }
-    for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
-        dirs.push(PathBuf::from(extra));
-    }
-    let mut seen = Vec::new();
-    dirs.retain(|d| {
-        let fresh = !seen.contains(d);
-        if fresh {
-            seen.push(d.clone());
-        }
-        fresh
-    });
-    dirs
-}
-
+/// An agent's command, or a tool's such as `node`: the one chosen in Settings, or the first found
+/// where a terminal would find it (`find.rs`).
 pub fn find_bin(name: &str) -> Option<PathBuf> {
-    let names: &[String] = if cfg!(windows) {
-        &[format!("{name}.exe"), format!("{name}.cmd")]
-    } else {
-        &[name.to_string()]
-    };
-    search_dirs()
-        .into_iter()
-        .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
-        .find(|path| path.is_file())
+    find::command(name).ok().map(|found| found.path)
 }
 
-/// PATH for the agents Ruddy starts, so their own tools can find node, git and the rest.
+/// PATH for what Ruddy starts, so agents and their own tools find node, git and the rest.
 pub fn child_path() -> OsString {
-    env::join_paths(search_dirs()).unwrap_or_else(|_| env::var_os("PATH").unwrap_or_default())
+    find::search_path()
 }
 
-pub fn status() -> Vec<AgentStatus> {
-    vec![claude_status(), codex_status(), crate::dsh::status(), crate::pi::status()]
+/// Every agent, and where its command is. `fresh` asks the login shell for its PATH again first.
+pub fn status(fresh: bool) -> Vec<AgentStatus> {
+    if fresh {
+        find::ask_shell_again();
+    }
+    let mut all = vec![claude_status(), codex_status(), crate::dsh::status(), crate::pi::status()];
+    for agent in &mut all {
+        where_from(agent);
+    }
+    all
+}
+
+/// Says in the status where the agent's command came from, or why the chosen one cannot run.
+fn where_from(agent: &mut AgentStatus) {
+    agent.chosen = find::chosen(&agent.id).map(|path| short_path(&path));
+    match find::command(&agent.id) {
+        Ok(found) => agent.source = Some(found.source),
+        Err(find::Missing::ChosenGone(_)) => {
+            agent.problem = Some("Nothing is at this path now. Ruddy won’t run another copy in its place.".into());
+        }
+        Err(find::Missing::NotFound) => {}
+    }
+}
+
+/// Runs the agent's command with `--version`, the way Settings' Test does: the version it says,
+/// or why there is none. Nothing else of the agent's runs, and nothing is sent anywhere.
+pub fn test_command(id: &str) -> Result<String, String> {
+    let bin = match find::command(id) {
+        Ok(found) => found.path,
+        Err(find::Missing::ChosenGone(_)) => return Err("Nothing is at this path now.".into()),
+        Err(find::Missing::NotFound) => return Err("Ruddy found no command to test.".into()),
+    };
+    tested(&bin, Duration::from_secs(10))
+}
+
+/// What `bin --version` says, for Test.
+fn tested(bin: &Path, timeout: Duration) -> Result<String, String> {
+    let mut command = Command::new(bin);
+    command.arg("--version").env("PATH", child_path());
+    let (ended, said) = find::run(&mut command, timeout, 16 * 1024).map_err(|why| format!("Ruddy could not run it: {why}."))?;
+    let said = String::from_utf8_lossy(&said);
+    match version_in(&said) {
+        Some(version) if ended.success() => Ok(version),
+        _ if !ended.success() => Err("It stopped with an error.".into()),
+        _ => Err("It ran, but said no version.".into()),
+    }
 }
 
 /// The executable's own version, e.g. `2.1.292`. Each copy is asked once: the
@@ -523,15 +543,16 @@ mod tests {
     #[test]
     #[ignore]
     fn status_on_this_machine() {
-        for agent in status() {
+        for agent in status(false) {
             // Who is signed in stays out of the test's output.
             println!(
-                "{}: installed {}, signed in {:?}, version {:?}, path {:?}, plan {:?}, email known {}, key from {:?}",
+                "{}: installed {}, signed in {:?}, version {:?}, path {:?}, found in {:?}, plan {:?}, email known {}, key from {:?}",
                 agent.name,
                 agent.installed,
                 agent.signed_in,
                 agent.version,
                 agent.path,
+                agent.source,
                 agent.plan,
                 agent.email.is_some(),
                 agent.key_source
@@ -540,6 +561,27 @@ mod tests {
                 assert!(agent.version.is_some() && agent.path.is_some());
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_runs_the_command_and_reads_its_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = env::temp_dir().join(format!("ruddy-tested-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stand_in = |name: &str, body: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let second = Duration::from_secs(5);
+        assert_eq!(tested(&stand_in("good", "echo \"codex-cli $1 0.162.1\""), second), Ok("0.162.1".into()));
+        assert_eq!(tested(&stand_in("broken", "echo 1.0.0; exit 3"), second), Err("It stopped with an error.".into()));
+        assert_eq!(tested(&stand_in("quiet", "echo hello"), second), Err("It ran, but said no version.".into()));
+        let stuck = tested(&stand_in("stuck", "sleep 30"), Duration::from_millis(300)).unwrap_err();
+        assert!(stuck.contains("no answer in"), "{stuck}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

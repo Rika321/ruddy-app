@@ -87,7 +87,7 @@ div.composer .controls {
   z-index: 30;
   left: 0;
   bottom: calc(100% + 8px);
-  width: 300px;
+  width: 220px;
   display: flex;
   flex-direction: column;
   gap: 2px;

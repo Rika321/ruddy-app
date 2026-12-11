@@ -11,6 +11,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "load",
             "agents_status",
+            "agent_command_set",
+            "agent_command_test",
             "agent_options",
             "browser_status",
             "add_project",

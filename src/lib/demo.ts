@@ -1582,8 +1582,19 @@ const SIGNED_IN: Record<string, Partial<AgentStatus>> = {
 };
 const SIGNED_OUT: Partial<AgentStatus> = { signedIn: false, email: null, plan: null, hint: "sign in" };
 const demoAgents: AgentStatus[] = [
-  { id: "claude", name: "Claude Code", installed: true, supported: true, version: "2.1.292", path: "~/.local/bin/claude", signedIn: true, hint: null, ...SIGNED_IN.claude },
-  { id: "codex", name: "Codex", installed: true, supported: true, version: "0.171.0", path: "/opt/homebrew/bin/codex", signedIn: true, hint: null, ...SIGNED_IN.codex },
+  { id: "claude", name: "Claude Code", installed: true, supported: true, version: "2.1.292", path: "~/.local/bin/claude", source: "folder", signedIn: true, hint: null, ...SIGNED_IN.claude },
+  {
+    id: "codex",
+    name: "Codex",
+    installed: true,
+    supported: true,
+    version: "0.171.0",
+    path: "~/.nvm/versions/node/v22.22.0/bin/codex",
+    source: "shell",
+    signedIn: true,
+    hint: null,
+    ...SIGNED_IN.codex,
+  },
   {
     id: "dsh",
     name: "DeepSeek Harness",
@@ -1591,6 +1602,7 @@ const demoAgents: AgentStatus[] = [
     supported: true,
     version: "0.2.2-rc.5",
     path: "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",
+    source: "app",
     app: "DeepSeek Harness",
     signedIn: true,
     hint: null,
@@ -1598,12 +1610,44 @@ const demoAgents: AgentStatus[] = [
   },
   demoPiAgent,
 ];
-// The preview can show DeepSeek Harness signed out or not installed: `?dsh=out`, `?dsh=missing`.
+// The preview can show DeepSeek Harness signed out, not found, or with a chosen command that is gone:
+// `?dsh=out`, `?dsh=missing`, `?dsh=gone`.
 const dshAt = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("dsh");
 const demoDsh = demoAgents.find((a) => a.id === "dsh");
+const NOT_FOUND: Partial<AgentStatus> = { installed: false, signedIn: null, version: null, path: null, source: null, plan: null, hint: "not installed" };
 if (demoDsh && dshAt === "out") Object.assign(demoDsh, SIGNED_OUT);
-if (demoDsh && dshAt === "missing") {
-  Object.assign(demoDsh, { installed: false, signedIn: null, version: null, path: null, plan: null, hint: "not installed" });
+if (demoDsh && dshAt === "missing") Object.assign(demoDsh, NOT_FOUND);
+if (demoDsh && dshAt === "gone") {
+  Object.assign(demoDsh, NOT_FOUND, { chosen: "~/tools/dsh/bin/dsh", problem: "Nothing is at this path now. Ruddy won’t run another copy in its place." });
+}
+/** What the preview found for each agent before a command was chosen, to go back to. */
+const demoFound = new Map(demoAgents.map((a) => [a.id, structuredClone(a)]));
+
+/** The preview's stand-in for choosing a command: any path ending in the agent's command works. */
+function demoChoose(agent: string, path: string | null) {
+  const status = demoAgents.find((a) => a.id === agent);
+  if (!status) throw "Ruddy has no command to set for that agent.";
+  const typed = path?.trim();
+  if (!typed) {
+    const found = demoFound.get(agent);
+    Object.assign(status, found?.chosen ? NOT_FOUND : found, { chosen: null, problem: null });
+    return;
+  }
+  if (!typed.startsWith("/") && !typed.startsWith("~")) throw "Type the whole path, starting with / or ~.";
+  if (typed.endsWith("/")) throw "That is a folder. Choose the command inside it.";
+  if (!typed.endsWith(`/${agent}`)) throw "Nothing is at that path.";
+  const found = demoFound.get(agent);
+  Object.assign(status, {
+    installed: true,
+    version: found?.version ?? "1.0.0",
+    path: typed,
+    source: "chosen",
+    chosen: typed,
+    problem: null,
+    signedIn: found?.signedIn ?? false,
+    plan: found?.plan ?? null,
+    hint: found?.hint ?? "sign in",
+  });
 }
 const signInHearers = new Set<(event: SignInEvent) => void>();
 const demoSignIns = new Map<string, { session: number; timers: number[] }>();
@@ -1754,6 +1798,15 @@ export const demoApi: Api = {
     return () => alwaysListeners.delete(handler);
   },
   agentsStatus: async () => structuredClone(demoAgents),
+  setAgentCommand: async (agent, path) => demoChoose(agent, path),
+  async testAgentCommand(agent) {
+    const status = demoAgents.find((a) => a.id === agent);
+    await new Promise((done) => window.setTimeout(done, 400));
+    if (status?.problem) throw "Nothing is at this path now.";
+    if (!status?.installed) throw "Ruddy found no command to test.";
+    return status.version ?? "1.0.0";
+  },
+  pickCommand: async () => null,
   async signIn(agent) {
     if (!demoAgents.some((a) => a.id === agent)) throw "Ruddy does not know that agent.";
     // As in the app: an agent signed in from an app of its own has that app opened, and nothing is followed.
@@ -1765,18 +1818,28 @@ export const demoApi: Api = {
     }
     if (demoSignIns.has(agent)) throw "That sign-in is already running. Finish it in your browser, or cancel it.";
     const session = ++demoSession;
-    const page = "https://example.com/sign-in";
     const at = (ms: number, news: SignInNews) => window.setTimeout(() => tellSignIn(agent, session, news), ms);
+    // As in the app: Claude Code's page is caught as it opens it, and it prints a second address
+    // whose page shows a code; Codex's app-server gives its page and says nothing else.
+    // `?signin=slow` waits for a minute instead of seven seconds, to look at it.
+    const takes = typeof location !== "undefined" && new URLSearchParams(location.search).get("signin") === "slow" ? 60000 : 7000;
+    const news: Array<[number, SignInNews]> =
+      agent === "codex"
+        ? [
+            [0, { type: "started", command: "codex app-server" }],
+            [300, { type: "page", url: "https://auth.example.com/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback" }],
+          ]
+        : [
+            [0, { type: "started", command: agent === "claude" ? "claude auth login" : `${agent} login` }],
+            [300, { type: "page", url: "https://claude.example.com/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A64979%2Fcallback" }],
+            [350, { type: "line", text: "Opening browser to sign in…" }],
+            [500, { type: "link", url: "https://claude.example.com/oauth/authorize?code=true" }],
+            [500, { type: "line", text: "If the browser didn't open, visit: https://claude.example.com/oauth/authorize?code=true" }],
+            [650, { type: "prompt", text: "Paste code here if prompted >" }],
+          ];
     demoSignIns.set(agent, {
       session,
-      timers: [
-        at(0, { type: "started", command: agent === "claude" ? "claude auth login" : `${agent} login` }),
-        at(350, { type: "line", text: "Opening browser to sign in…" }),
-        at(500, { type: "link", url: page }),
-        at(500, { type: "line", text: `If the browser didn't open, visit: ${page}` }),
-        at(650, { type: "prompt", text: "Paste code here if prompted >" }),
-        window.setTimeout(() => endDemoSignIn(agent, "ok"), 7000),
-      ],
+      timers: [...news.map(([ms, said]) => at(ms, said)), window.setTimeout(() => endDemoSignIn(agent, "ok"), takes)],
     });
     return session;
   },

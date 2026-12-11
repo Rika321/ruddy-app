@@ -586,7 +586,16 @@ export interface AgentStatus {
   app?: string | null;
   /** The agent signs in to model providers, several at once, and Settings has a page for them: Pi. */
   providers?: boolean;
+  /** Where its command was found: chosen in Settings, Ruddy's PATH, the shell's, a usual folder, inside its app. */
+  source?: CommandSource | null;
+  /** The command chosen for it in Settings, with the home folder written as `~`. Null: Ruddy finds it. */
+  chosen?: string | null;
+  /** What is wrong with the chosen command, when it is no longer there. */
+  problem?: string | null;
 }
+
+/** Which step found an agent's command (find.rs). */
+export type CommandSource = "chosen" | "ruddy" | "shell" | "folder" | "app";
 
 /** What the app reports about a sign-in it started (signin.rs), tagged with the agent and the attempt. */
 export type SignInEvent = { agent: string; session: number } & (
@@ -595,6 +604,8 @@ export type SignInEvent = { agent: string; session: number } & (
   /** What the agent printed after its last whole line: a question it waits on. Empty once there is none. */
   | { type: "prompt"; text: string }
   | { type: "link"; url: string }
+  /** The page the agent opened to sign in on. It comes back to the agent by itself. */
+  | { type: "page"; url: string }
   | { type: "ended"; ok: boolean; cancelled: boolean; message: string | null }
 );
 

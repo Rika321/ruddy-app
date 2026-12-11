@@ -13,6 +13,8 @@
     "opener:default",
     "allow-load",
     "allow-agents-status",
+    "allow-agent-command-set",
+    "allow-agent-command-test",
     "allow-agent-options",
     "allow-browser-status",
     "allow-add-project",

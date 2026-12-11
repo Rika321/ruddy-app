@@ -666,16 +666,29 @@
   font-weight: 600;
 }
 
+/* A mode is its icon and name: what each one does is in its name. */
 .mp-mode {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 5px 10px;
+  min-height: 38px;
+  padding: 0 10px;
   background: transparent;
   border: 2px solid transparent;
   border-radius: 10px;
+  color: var(--text-1);
   text-align: left;
+  white-space: nowrap;
+}
+
+.mp-mode[aria-checked="true"],
+.mp-mode:hover {
+  color: var(--text);
+}
+
+.mp-mode > .i:last-child:not(:first-child) {
+  margin-left: auto;
 }
 
 .mp-mode:hover {
@@ -687,24 +700,16 @@
   border-color: var(--line);
 }
 
-.mp-mode .text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  line-height: 1.3;
-}
-
 .mp-mode .name {
   font-size: 13.5px;
   font-weight: 600;
 }
 
-.mp-mode.risky .name {
+.mp-mode.risky {
   color: var(--bad-text);
 }
 
-.mp-mode .desc {
-  color: var(--text-2);
-  font-size: 12px;
+.mp-menu.access,
+.mp.narrow .mp-menu.access {
+  width: 220px;
 }

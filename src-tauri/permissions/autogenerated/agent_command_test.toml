@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-command-test"
+description = "Enables the agent_command_test command without any pre-configured scope."
+commands.allow = ["agent_command_test"]
+
+[[permission]]
+identifier = "deny-agent-command-test"
+description = "Denies the agent_command_test command without any pre-configured scope."
+commands.deny = ["agent_command_test"]

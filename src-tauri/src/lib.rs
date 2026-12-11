@@ -11,6 +11,7 @@ mod dictation;
 mod drafts;
 mod dsh;
 mod export;
+mod find;
 mod pi;
 mod git;
 mod loops;
@@ -546,9 +547,22 @@ fn load(state: tauri::State<AppState>) -> AppData {
     }
 }
 
+/// Every agent and where its command is. `fresh` (Check again) asks the login shell for its PATH again.
 #[tauri::command(async)]
-fn agents_status() -> Vec<agents::AgentStatus> {
-    agents::status()
+fn agents_status(fresh: Option<bool>) -> Vec<agents::AgentStatus> {
+    agents::status(fresh.unwrap_or(false))
+}
+
+/// Keeps the command chosen for an agent in Settings, or (no path) goes back to finding it.
+#[tauri::command(async)]
+fn agent_command_set(agent: String, path: Option<String>) -> Result<(), String> {
+    find::choose(&agent, path.as_deref())
+}
+
+/// Runs the agent's command with `--version`: the version it says, or why it said none.
+#[tauri::command(async)]
+fn agent_command_test(agent: String) -> Result<String, String> {
+    agents::test_command(&agent)
 }
 
 /// The models, thinking levels and modes to offer under the composer, for one
@@ -1120,6 +1134,10 @@ pub fn run() {
         .manage(app_update::AppUpdateState::default())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
+            // The commands chosen in Settings, before anything looks for an agent; and the login
+            // shell's PATH, asked now so the first look does not wait on it.
+            find::settle(&data);
+            std::thread::spawn(find::warm);
             app.manage(AppState {
                 store: Mutex::new(Store::load(data.join("state.json"))),
                 runs: Default::default(),
@@ -1196,6 +1214,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load,
             agents_status,
+            agent_command_set,
+            agent_command_test,
             agent_options,
             browser_status,
             add_project,

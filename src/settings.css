@@ -43,15 +43,6 @@
   white-space: nowrap;
 }
 
-.set-intro {
-  max-width: 620px;
-  margin-top: -6px;
-  color: var(--text-1);
-  font-size: 13.5px;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
 .set-box {
   overflow: hidden;
   border: 2px solid var(--line-soft);
@@ -314,6 +305,141 @@
   vertical-align: -7px;
 }
 
+/* The agent's command (after Mallard's CLI path row): where it was found, a path of your own, a test. */
+.set-cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px 68px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.set-cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.set-cmd-head label {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.set-gap {
+  flex: 1;
+}
+
+.set-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.set-tag.custom {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.set-tag.bad {
+  background: var(--warn-bg);
+  border-color: var(--warn-bg);
+  color: var(--text);
+}
+
+.set-ok {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--good-text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.set-btn.small {
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.set-cmd-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-cmd-field input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 11px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.set-cmd-field input::placeholder {
+  color: var(--text-2);
+  text-overflow: ellipsis;
+}
+
+.set-cmd-field input:focus-visible {
+  border-color: var(--text-2);
+}
+
+.set-cmd-field input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.set-cmd-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.set-cmd-hint.bad {
+  color: var(--bad-text);
+}
+
+.set-link {
+  flex: none;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* A sign-in under way, or one that failed. */
 .set-signin {
   display: flex;
@@ -364,6 +490,48 @@
   animation-delay: 0.3s;
 }
 
+/* Open again and Copy link, beside the words while a sign-in waits. */
+.set-wait-acts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.set-wait-acts .set-btn {
+  gap: 6px;
+}
+
+/* Under the waiting words, lined up with them past the dots. */
+.set-sign-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  padding-left: 36px;
+}
+
+.set-code {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 36px;
+}
+
+.set-code .set-sign-foot {
+  padding-left: 0;
+}
+
+.set-link.small {
+  color: var(--text-1);
+  font-size: 12.5px;
+  text-decoration-color: var(--line-soft);
+}
+
+.set-link.small:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
 .set-said-toggle {
   display: inline-flex;
   align-self: flex-start;
@@ -381,7 +549,7 @@
   color: var(--text);
 }
 
-/* The agent's own words: plain lines, and one line to type back when it asks. */
+/* The agent’s own words: what was run and what it printed. */
 .set-said {
   display: flex;
   flex-direction: column;
@@ -412,28 +580,6 @@
   color: var(--bad-text);
 }
 
-.set-said .ask {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 8px;
-}
-
-.set-said .ask input {
-  flex: 1;
-  min-width: 140px;
-  padding: 0 2px;
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid var(--line);
-  border-radius: 0;
-  color: var(--text);
-  font: inherit;
-  outline: none;
-}
-
-.set-said .ask input:focus-visible {
-  border-bottom-color: var(--text);
-}
 
 /* Theme: one of three, drawn like the Review and Page tabs. */
 .set-seg {
@@ -498,8 +644,14 @@
 
   .set-detail,
   .set-signin,
+  .set-cmd,
   .set-agent > .set-fail {
     padding-left: 16px;
+  }
+
+  .set-sign-foot,
+  .set-code {
+    padding-left: 0;
   }
 
   /* A row's words take the line; what you can do goes under them. While signing in,

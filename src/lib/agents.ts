@@ -31,11 +31,11 @@ export function stateOf(agent: AgentStatus): AgentState {
   return agent.signedIn === false ? "out" : "unknown";
 }
 
-/** "Signed in · Claude Max", "Not signed in", "Not on this Mac". */
+/** "Signed in · Claude Max", "Not signed in", "Not found". */
 export function stateWords(agent: AgentStatus): string {
   switch (stateOf(agent)) {
     case "missing":
-      return "Not on this Mac";
+      return "Not found";
     case "out":
       return agent.providers ? "No provider yet" : "Not signed in";
     case "unknown":
@@ -51,14 +51,14 @@ export function stateWords(agent: AgentStatus): string {
 export function footLine(agent: AgentStatus): { ready: boolean; name: string; note: string | null } {
   const state = stateOf(agent);
   const ready = agent.supported && state === "in";
-  const note = state === "missing" ? "not installed" : state === "out" ? (agent.providers ? "add a provider" : "sign in") : state === "unknown" ? "sign-in unknown" : null;
+  const note = state === "missing" ? "not found" : state === "out" ? (agent.providers ? "add a provider" : "sign in") : state === "unknown" ? "sign-in unknown" : null;
   return { ready, name: agent.name, note: ready ? null : note };
 }
 
-/** What each agent's own instructions say to run to install it. */
+/** What to run to install each agent. DeepSeek Harness comes as its app, which also holds its command and its sign-in. */
 export const INSTALL: Record<string, string> = {
   claude: "curl -fsSL https://claude.ai/install.sh | bash",
   codex: "npm install -g @openai/codex",
-  dsh: "npm install -g @deepseek-ai/dsh",
+  dsh: "brew install --cask deepseek-harness",
   pi: "curl -fsSL https://pi.dev/install.sh | sh",
 };

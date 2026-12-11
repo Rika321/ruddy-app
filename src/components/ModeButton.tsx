@@ -4,6 +4,7 @@ import { useDismiss } from "../lib/dismiss";
 import { modesFor, pickedModel } from "../lib/options";
 import type { AgentOptions, RunOptions } from "../lib/types";
 import { Icon } from "./Icon";
+import { ModeIcon } from "./ModeIcon";
 import "../boxrow.css";
 
 interface Props {
@@ -61,13 +62,9 @@ export function ModeButton({ offered, picked, agentName, onMode }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${asks}: ${mode.name}`}
-        title={mode.description || mode.name}
         onClick={() => setOpen(!open)}
       >
-        <svg className="glyph" viewBox="0 0 24 24" width={15} height={15} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" />
-          {mode.risky && <path d="m3 3 18 18" />}
-        </svg>
+        <ModeIcon mode={mode} small />
         <span className="mode-name">{mode.name}</span>
         <Icon name={open ? "down" : "up"} small />
       </button>
@@ -86,10 +83,8 @@ export function ModeButton({ offered, picked, agentName, onMode }: Props) {
                 button.current?.focus();
               }}
             >
-              <span className="text">
-                <span className="name">{m.name}</span>
-                <span className="desc">{m.description}</span>
-              </span>
+              <ModeIcon mode={m} />
+              <span className="name">{m.name}</span>
               {m.value === mode.value && <Icon name="check" small />}
             </button>
           ))}

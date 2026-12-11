@@ -19,6 +19,7 @@ import { TeamBoxContext } from "../lib/teamBox";
 import type { AgentOptions, AgentStatus, ModelOption, RunOptions } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
+import { ModeIcon } from "./ModeIcon";
 import { Logo } from "./Logo";
 import { TeamControl } from "./TeamPanel";
 import "../manager.css";
@@ -78,20 +79,12 @@ interface Section {
 /** The menus in the panel's foot. Reasoning has one only in a panel too narrow for its column. */
 type Menu = "access" | "reasoning";
 
-type GlyphName = "star" | "bolt" | "shield" | "shieldOff" | "gauge";
+type GlyphName = "star" | "bolt" | "gauge";
 
 function Glyph({ name, size = 16, filled }: { name: GlyphName; size?: number; filled?: boolean }) {
-  const shield = <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" />;
   const shapes: Record<GlyphName, ReactNode> = {
     star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
     bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
-    shield,
-    shieldOff: (
-      <>
-        {shield}
-        <path d="m3 3 18 18" />
-      </>
-    ),
     gauge: (
       <>
         <path d="M4 17a8 8 0 1 1 16 0" />
@@ -532,7 +525,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
 
   /** Why an agent's models are not listed, and the button that leads to putting it right in Settings. */
   const blockedText = (a: AgentStatus): { title: string; body: string; action: string | null } => {
-    if (!a.installed) return { title: `${a.name} is not installed`, body: "Settings shows how to install it.", action: "Open Settings" };
+    if (!a.installed) return { title: `Ruddy can’t find ${a.name}`, body: "Install it, or choose its command in Settings.", action: "Open Settings" };
     if (!a.supported) {
       return {
         title: `Ruddy can't run ${a.name} yet`,
@@ -926,7 +919,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 aria-expanded={menu === "access"}
                 onClick={() => setMenu(menu === "access" ? null : "access")}
               >
-                <Glyph name={risky ? "shieldOff" : "shield"} size={14} />
+                <ModeIcon mode={mode} small />
                 {mode.name}
                 <Icon name={menu === "access" ? "down" : "up"} small />
               </button>
@@ -946,11 +939,10 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
             )}
             {menu === "access" && (
               <div
-                className="mp-menu"
+                className="mp-menu access"
                 role="menu"
                 aria-label={`What ${nameOf(agent)} may do without asking`}
               >
-                <div className="mp-menu-head">What {nameOf(agent)} may do without asking</div>
                 {modes.map((m) => (
                   <button
                     key={m.value}
@@ -964,10 +956,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                       backTo("access");
                     }}
                   >
-                    <span className="text">
-                      <span className="name">{m.name}</span>
-                      <span className="desc">{m.description}</span>
-                    </span>
+                    <ModeIcon mode={m} />
+                    <span className="name">{m.name}</span>
                     {m.value === mode?.value && <Icon name="check" small />}
                   </button>
                 ))}
