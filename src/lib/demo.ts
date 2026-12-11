@@ -3,6 +3,7 @@
 
 import type { Api, KeptDraft, Loaded } from "./api";
 import { fromFile, isPaste, lines, previewOf } from "./attachments";
+import { asksUser } from "./answers";
 import { demoPiAgent, demoPiApi, piOffered } from "./demoPi";
 import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
@@ -2273,6 +2274,13 @@ export const demoApi: Api = {
       }));
   },
   mediaUrl: (_projectId, file) => sampleUrl(sample(file.path.split("/").pop() ?? "", 0)),
+  // The preview has no model to ask: a reply about mocks gets the answers the real one gave, any other question two.
+  async replyAnswers(threadId, itemId) {
+    await new Promise((done) => window.setTimeout(done, 600));
+    const item = threads.find((thread) => thread.id === threadId)?.items.find((each) => each.id === itemId);
+    if (item?.kind !== "text" || !asksUser(item.text)) return [];
+    return /\bmock\b/i.test(item.text) ? ["Mock A", "Mock B", "Mock both"] : ["Yes", "Not now"];
+  },
   // The preview has no files: a link to one is there unless its name says gone, a folder if it has no ending.
   async linksAbout(_projectId, hrefs) {
     return hrefs.map((href) => {

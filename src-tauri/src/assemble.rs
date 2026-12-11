@@ -298,7 +298,7 @@ fn check(answer: &Value, offers: &[Offer]) -> (Vec<Pick>, Vec<String>) {
 }
 
 /// JSON out of an agent's words: the whole text, or the object in it, fences and all.
-fn json_in(text: &str) -> Option<Value> {
+pub(crate) fn json_in(text: &str) -> Option<Value> {
     let text = text.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
     serde_json::from_str(text).ok().or_else(|| {
         let start = text.find('{')?;
@@ -309,7 +309,7 @@ fn json_in(text: &str) -> Option<Value> {
 
 /// Runs a command to its end, with `input` on stdin, and gives back what it wrote. It is stopped
 /// at the deadline.
-fn run(mut command: Command, input: &str, who: &str) -> Result<String, String> {
+pub(crate) fn run(mut command: Command, input: &str, who: &str) -> Result<String, String> {
     let mut child: Child = command
         .env("PATH", agents::child_path())
         .stdin(Stdio::piped())

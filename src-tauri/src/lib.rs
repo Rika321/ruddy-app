@@ -1,4 +1,5 @@
 mod agents;
+mod answers;
 mod app_update;
 mod apps;
 mod assemble;
@@ -1276,6 +1277,7 @@ pub fn run() {
             pane::pane_reload,
             pane::pane_close,
             media::media_find,
+            answers::reply_answers,
             links::links_about,
             links::link_app,
             links::link_open,

@@ -810,6 +810,10 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                                 page: page_written(name, &block["input"], cwd),
                                 app: None,
                             });
+                            // What the artifacts connector is sent may name the artifact (`publish_version`'s title).
+                            if pane::is_connector(name) {
+                                pane::remember_title(&block["input"]);
+                            }
                         }
                         _ => {}
                     }
@@ -821,6 +825,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
             // Tool results come back as user messages, with any pictures the step returned.
             let results = pictures::results(event);
             let published = pane::published(event);
+            let connector = pane::connector_said(event);
             if !results.is_empty() {
                 let receipt = sent_files::receipt(event, results.len());
                 // The pictures are written first, so the store is not held while they are.
@@ -862,6 +867,19 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                                     *summary = format!("{verb} {title}");
                                 }
                                 *page = Some(made.clone());
+                            }
+                            // The artifacts connector publishes too, and answers in JSON of its own.
+                            if let Some((_, said)) = connector.as_ref().filter(|(step, _)| pane::is_connector(name.as_str()) && step == id) {
+                                pane::remember_title(said);
+                                if let Some((made, again)) = pane::connector_page(said).filter(|_| pane::connector_publishes(name.as_str())) {
+                                    let verb = if again { "Updated" } else { "Published" };
+                                    let named = match &made {
+                                        Page::Artifact { title: Some(title), .. } => title.clone(),
+                                        _ => "an artifact".to_string(),
+                                    };
+                                    *summary = format!("{verb} {named}");
+                                    *page = Some(made);
+                                }
                             }
                         }
                     }
@@ -2009,7 +2027,8 @@ fn tool_summary(name: &str, input: &Value, cwd: &str) -> String {
         },
         // Tools from other servers go by many names, e.g. `mcp__browser__take_screenshot`.
         other if other.to_ascii_lowercase().contains("screenshot") => "Took a screenshot".to_string(),
-        other => format!("Used {other}"),
+        // The artifacts connector's steps, worded; a publish is named once its answer comes.
+        other => pane::connector_words(other).map_or_else(|| format!("Used {other}"), str::to_string),
     }
 }
 

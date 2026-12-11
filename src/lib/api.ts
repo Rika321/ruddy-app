@@ -201,6 +201,8 @@ export interface Api {
   mediaFind(projectId: string, names: string[]): Promise<MediaFile[]>;
   /** Where the window loads such a file from, as it is on disk. */
   mediaUrl(projectId: string, file: MediaFile): string;
+  /** The answers to offer as buttons under a reply that ends on a question (answers.rs). None when it asks nothing. */
+  replyAnswers(threadId: string, itemId: string): Promise<string[]>;
   /** What each link to a file names: the file or folder, or that nothing is there. Addresses are left out. */
   linksAbout(projectId: string | null, hrefs: string[]): Promise<LinkFile[]>;
   /** Which app a click on a linked file opens it with, if Ruddy opens it at all. */
@@ -412,6 +414,7 @@ const tauriApi: Api = {
   // The backend serves a project's media under a scheme of its own (media.rs): `<project>/<path>`.
   // A file made again has a new address, so the old picture is not shown for it.
   mediaUrl: (projectId, file) => `${convertFileSrc(`${projectId}/${file.path}`, "ruddymedia")}?v=${file.modified}`,
+  replyAnswers: (threadId, itemId) => invoke("reply_answers", { threadId, itemId }),
   // links.rs. Only paths that `links_about` found are opened or shown.
   linksAbout: (projectId, hrefs) => invoke("links_about", { projectId, hrefs }),
   linkApp: (path) => invoke("link_app", { path }),

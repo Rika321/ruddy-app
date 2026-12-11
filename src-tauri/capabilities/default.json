@@ -71,6 +71,7 @@
     "allow-pane-reload",
     "allow-pane-close",
     "allow-media-find",
+    "allow-reply-answers",
     "allow-links-about",
     "allow-link-app",
     "allow-link-open",

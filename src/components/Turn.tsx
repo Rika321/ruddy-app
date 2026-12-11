@@ -45,6 +45,8 @@ interface Props {
   onStopBackground?(task: string): Promise<void>;
   /** The phone is asked along with Ruddy in this thread (`phone.rs`). */
   alsoOnPhone?: boolean;
+  /** Buttons that answer the question the turn's reply ends on. */
+  answers?: ReactNode;
 }
 
 const OUTCOMES = {
@@ -706,6 +708,8 @@ export function TurnView(props: Props) {
       )}
 
       {replyIndex === -1 && sentPaths.length > 0 && <WithMedia sentPaths={sentPaths} />}
+
+      {props.answers}
 
       <PageCards work={turn.work} />
 

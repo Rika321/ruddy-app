@@ -334,6 +334,104 @@ fn said(text: &str) -> Option<(Url, Option<u64>)> {
     Some((url, version))
 }
 
+// ---- What the agent published through the artifacts connector ----
+//
+// Claude can also publish with the tools of an MCP server for artifacts
+// (`mcp__claude-artifacts__publish_files` and its siblings). Their answers are
+// JSON, with the address and the version count, but a republish of files leaves
+// the title out: the title comes from an earlier answer about the same artifact.
+
+/// Titles the connector has given, by the artifact's slug and by its address without query or fragment.
+static TITLES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// The tool's own name, when it is one of an artifacts connector's: `publish_files`.
+fn connector_tool(tool: &str) -> Option<&str> {
+    let (server, name) = tool.strip_prefix("mcp__")?.rsplit_once("__")?;
+    server.to_ascii_lowercase().contains("artifacts").then_some(name)
+}
+
+/// Whether the step is one of an artifacts connector's.
+pub fn is_connector(tool: &str) -> bool {
+    connector_tool(tool).is_some()
+}
+
+/// Whether the connector's step makes a version of an artifact.
+pub fn connector_publishes(tool: &str) -> bool {
+    matches!(
+        connector_tool(tool),
+        Some("publish_version" | "publish_files" | "edit_version" | "create_from_type" | "copy_file")
+    )
+}
+
+/// A few words for a step of the connector, for the step's row.
+pub fn connector_words(tool: &str) -> Option<&'static str> {
+    let name = connector_tool(tool)?;
+    Some(match name {
+        _ if connector_publishes(tool) => "Published an artifact",
+        "list_artifacts" => "Looked through artifacts",
+        _ if name.starts_with("read") || name.starts_with("get") || name.starts_with("list") => "Looked at an artifact",
+        _ => return None,
+    })
+}
+
+/// The JSON object in a step's result, read past any notice before it.
+fn connector_json(event: &Value) -> Option<(&str, Value)> {
+    let block = event["message"]["content"].as_array()?.iter().find(|block| block["type"] == "tool_result")?;
+    if block["is_error"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    let step = block["tool_use_id"].as_str()?;
+    let text = result_text(&block["content"]);
+    let start = text.find('{')?;
+    let json = serde_json::Deserializer::from_str(&text[start..]).into_iter::<Value>().next()?.ok()?;
+    json.is_object().then_some((step, json))
+}
+
+/// Keeps the title a step of the connector named, from what it was sent or what it answered.
+pub fn remember_title(said: &Value) {
+    let Some(title) = said["title"].as_str().map(str::trim).filter(|title| !title.is_empty()) else {
+        return;
+    };
+    let mut titles = TITLES.lock().unwrap();
+    let titles = titles.get_or_insert_with(HashMap::new);
+    if titles.len() > 500 {
+        titles.clear();
+    }
+    for key in [said["slug"].as_str(), said["url"].as_str().and_then(artifact_url).map(|url| bare(&url)).as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        titles.insert(key.to_string(), title.to_string());
+    }
+}
+
+fn title_for(slug: Option<&str>, url: &Url) -> Option<String> {
+    let titles = TITLES.lock().unwrap();
+    let titles = titles.as_ref()?;
+    slug.and_then(|slug| titles.get(slug)).or_else(|| titles.get(&bare(url))).cloned()
+}
+
+/// What a step's result says, when it is a JSON object: `(the step's id, the answer)`.
+/// Only a step of the connector's is read further.
+pub fn connector_said(event: &Value) -> Option<(&str, Value)> {
+    connector_json(event)
+}
+
+/// The artifact a step of the connector made a version of, and whether it was there before.
+pub fn connector_page(said: &Value) -> Option<(Page, bool)> {
+    let url = said["url"].as_str().and_then(artifact_url)?;
+    // Reading answers with an address too; only an answer with a version made one.
+    said.get("seq").or(said.get("version"))?;
+    let title = said["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_string)
+        .or_else(|| title_for(said["slug"].as_str(), &url));
+    let again = said.get("appliedOver").is_some();
+    Some((Page::Artifact { url: url.to_string(), title, version: said["seq"].as_u64() }, again))
+}
+
 /// Whether a file the agent wrote is a page to offer in the Page tab.
 pub fn is_page_file(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
@@ -646,9 +744,20 @@ pub fn pane_open<R: Runtime>(
     match view(&app, kind) {
         Some(view) => {
             view.set_bounds(bounds(rect)).map_err(fail)?;
-            let there = view.url().is_ok_and(|now| same_page(&now, &url));
+            let now = view.url().ok();
+            let there = now.as_ref().is_some_and(|now| same_page(now, &url));
             if !there {
                 view.navigate(url.clone()).map_err(fail)?;
+            } else if now.as_ref().is_some_and(|now| elsewhere_on(now, &url)) {
+                // A link to another part of the page: a canvas's `#artboard-…`. The
+                // canvas reads that only as it loads, so an artifact loads again there.
+                match kind {
+                    Kind::Artifact => {
+                        let to = serde_json::to_string(url.as_str()).map_err(|err| err.to_string())?;
+                        view.eval(format!("location.replace({to});location.reload();")).map_err(fail)?;
+                    }
+                    Kind::Local => view.navigate(url.clone()).map_err(fail)?,
+                }
             } else if reload {
                 reload_soon(&state.pane, view.clone());
             } else {
@@ -665,6 +774,12 @@ pub fn pane_open<R: Runtime>(
 /// The same page, whatever part of it the address points at.
 fn same_page(a: &Url, b: &Url) -> bool {
     a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port() == b.port() && a.path() == b.path()
+}
+
+/// The link points at another part of the page that is showing (`now`). A link with no
+/// fragment points at the page as it is.
+fn elsewhere_on(now: &Url, link: &Url) -> bool {
+    same_page(now, link) && link.fragment().is_some_and(|part| now.fragment() != Some(part))
 }
 
 /// Reloads now, or once the gap since the last reload has passed.
@@ -905,5 +1020,89 @@ mod tests {
         assert!(is_page_file("diagram.svg"));
         assert!(!is_page_file("/work/app/src/main.rs"));
         assert!(!is_page_file("/work/app/html"));
+    }
+
+    /// A step's result as the connector gives it: text parts, the JSON after a notice line.
+    fn connector_result(step: &str, text: &str) -> Value {
+        json!({
+            "type": "user",
+            "message": { "content": [{ "type": "tool_result", "tool_use_id": step, "content": [{ "type": "text", "text": text }] }] },
+            "tool_use_result": [{ "type": "text", "text": text }],
+        })
+    }
+
+    #[test]
+    fn the_artifacts_connector_is_told_apart_by_its_tools() {
+        assert!(connector_publishes("mcp__claude-artifacts__publish_files"));
+        assert!(connector_publishes("mcp__claude-artifacts__publish_version"));
+        assert!(connector_publishes("mcp__claude-artifacts__edit_version"));
+        assert!(!connector_publishes("mcp__claude-artifacts__get_artifact"));
+        assert!(!connector_publishes("mcp__other__publish_files"));
+        assert!(!connector_publishes("Artifact"));
+        assert!(is_connector("mcp__claude-artifacts__list_files"));
+        assert_eq!(connector_words("mcp__claude-artifacts__publish_files"), Some("Published an artifact"));
+        assert_eq!(connector_words("mcp__claude-artifacts__read_file"), Some("Looked at an artifact"));
+        assert_eq!(connector_words("mcp__claude-artifacts__list_artifacts"), Some("Looked through artifacts"));
+        assert_eq!(connector_words("mcp__claude-artifacts__delete_artifact"), None);
+    }
+
+    #[test]
+    fn a_republish_through_the_connector_takes_the_title_an_earlier_answer_gave() {
+        // As in the user's thread: get_artifact names the canvas, publish_files does not.
+        let looked = connector_result(
+            "toolu_a",
+            r#"<artifact-content-authored-by-others/>
+{"slug":"a8b5a8a6-a037-406b-ade7-06350d9a36f2","title":"Ruddy UI Mocks","read":"owner"} and then words"#,
+        );
+        let (step, said) = connector_said(&looked).unwrap();
+        assert_eq!(step, "toolu_a");
+        assert_eq!(connector_page(&said), None, "reading makes no version");
+        remember_title(&said);
+
+        let republished = connector_result(
+            "toolu_b",
+            r#"{"appliedOver":"1796981474-b9d6","seq":216,"slug":"a8b5a8a6-a037-406b-ade7-06350d9a36f2","url":"https://claude.ai/artifact/MqK9dmVDk3i351Xpkdh4e5","version":"1796985971-2eb3"}"#,
+        );
+        let (step, said) = connector_said(&republished).unwrap();
+        assert_eq!(step, "toolu_b");
+        let (page, again) = connector_page(&said).unwrap();
+        assert!(again);
+        assert_eq!(
+            page,
+            Page::Artifact {
+                url: "https://claude.ai/artifact/MqK9dmVDk3i351Xpkdh4e5".into(),
+                title: Some("Ruddy UI Mocks".into()),
+                version: Some(216),
+            }
+        );
+        // Not the built-in tool's kind of result, so the older reading finds nothing.
+        assert!(published(&republished).is_none());
+    }
+
+    #[test]
+    fn a_first_publish_through_the_connector_has_no_title_until_one_is_given() {
+        let made = connector_result("toolu_c", r#"{"seq":1,"slug":"0b9c1e1e-0000-4000-8000-000000000001","url":"https://claude.ai/artifact/abcdefghijkmnopqrstuvw","version":"1-aa"}"#);
+        let (_, said) = connector_said(&made).unwrap();
+        let (page, again) = connector_page(&said).unwrap();
+        assert!(!again);
+        assert!(matches!(page, Page::Artifact { title: None, version: Some(1), .. }));
+        // A failed step or one with no JSON says nothing.
+        let mut failed = made.clone();
+        failed["message"]["content"][0]["is_error"] = json!(true);
+        assert!(connector_said(&failed).is_none());
+        assert!(connector_said(&connector_result("toolu_d", "No artifact by that name.")).is_none());
+    }
+
+    #[test]
+    fn a_link_to_another_board_moves_the_page_and_one_to_the_same_does_not() {
+        let at = |text: &str| Url::parse(text).unwrap();
+        let canvas = "https://claude.ai/artifact/MqK9dmVDk3i351Xpkdh4e5";
+        let board = at(&format!("{canvas}#artboard-TeamNoteWhole"));
+        assert!(elsewhere_on(&at(canvas), &board));
+        assert!(elsewhere_on(&at(&format!("{canvas}#artboard-PickReplyA")), &board));
+        assert!(!elsewhere_on(&board, &board));
+        // The page itself, or another artifact, is not a move within the page.
+        assert!(!elsewhere_on(&board, &at(canvas)));
+        assert!(!elsewhere_on(&board, &at("https://claude.ai/artifact/abcdefghijkmnopqrstuvw#artboard-TeamNoteWhole")));
     }
 }

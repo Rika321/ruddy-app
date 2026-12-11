@@ -69,6 +69,7 @@ fn main() {
             "pane_reload",
             "pane_close",
             "media_find",
+            "reply_answers",
             "links_about",
             "link_app",
             "link_open",

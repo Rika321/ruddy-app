@@ -20,6 +20,7 @@ import { ForkLine } from "./ForkMark";
 import { PictureViewer } from "./Pictures";
 import { TeamContext, TeamStrip } from "./TeamCards";
 import type { TeamAccess } from "./TeamCards";
+import { askingReply, ReplyAnswers } from "./ReplyAnswers";
 import { StepLine, TurnView, UserMessage } from "./Turn";
 import { WaitingTray } from "./WaitingTray";
 
@@ -91,6 +92,8 @@ export function ThreadView(props: Props) {
   const alsoOnPhone = phoneAsks(usePhone(), thread.agent);
   // What was sent now and the agent has not read yet shows at the end of the thread.
   const unread = thread.items.filter(isUnread);
+  // A finished thread whose last reply asks something gets buttons that answer it.
+  const asking = !draft && thread.status === "idle" && unread.length === 0 ? askingReply(turns[turns.length - 1]) : null;
   // What is queued for the end of the turn, or was never sent, waits over the composer.
   const waiting = draft ? [] : thread.items.filter(isWaiting);
   /** DeepSeek Harness reads nothing while an ordinary turn runs: there a message can only be left to wait. */
@@ -267,6 +270,11 @@ export function ThreadView(props: Props) {
                     onOpenFork={props.onOpenThread}
                     onStopBackground={draft ? undefined : (task) => api.threadDo(thread.id, `background-stop:${task}`)}
                     alsoOnPhone={alsoOnPhone}
+                    answers={
+                      asking && index === turns.length - 1 ? (
+                        <ReplyAnswers threadId={thread.id} itemId={asking.id} onSend={(text) => props.onReply(text, [], false)} />
+                      ) : undefined
+                    }
                   />
                 </Fragment>
               );
