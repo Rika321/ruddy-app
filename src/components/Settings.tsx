@@ -107,9 +107,9 @@ function Switch({ on, label, disabled, onChange }: { on: boolean; label: string;
 }
 
 /** A row under an open agent: what it is about on the left, what you can do on the right. */
-function Detail({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+function Detail({ title, children, action, tip }: { title: string; children: ReactNode; action?: ReactNode; tip?: string }) {
   return (
-    <div className="set-detail">
+    <div className="set-detail" title={tip}>
       <div className="set-two">
         <strong>{title}</strong>
         <span>{children}</span>
@@ -592,6 +592,11 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
       <>
         <Detail
           title="Providers"
+          tip={
+            state === "in"
+              ? `${agent.name} runs on the model providers you connect. They are its own: ${agent.name} in your terminal uses the same ones.`
+              : undefined
+          }
           action={
             <button type="button" className="set-btn" onClick={() => openPiProviders()}>
               {state === "in" ? "Open" : "Add a provider"}
@@ -599,9 +604,9 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
           }
         >
           {state === "in"
-            ? `${agent.name} runs on the model providers you connect${
-                models?.length ? `, with ${models.length} ${models.length === 1 ? "model" : "models"} now` : ""
-              }. They are its own: ${agent.name} in your terminal uses the same ones.`
+            ? models?.length
+              ? `${models.length} ${models.length === 1 ? "model" : "models"}`
+              : null
             : `${agent.name} runs on model providers. Sign in to one with an account, give it a key, or point it at a model on this Mac.`}
         </Detail>
         {where}
@@ -880,10 +885,9 @@ export function Settings({
                   <Icon name="globe" />
                 </span>
                 <div className="set-names">
-                  <div className="set-name">
+                  <div className="set-name" title="A hidden Chrome of its own for each run. It never touches yours.">
                     <h3>Browser for agents</h3>
                   </div>
-                  <span className="set-sub">A hidden Chrome of its own for each run. It never touches yours.</span>
                 </div>
                 {browser && (
                   <span className="set-pill" title={browser.detail ?? undefined}>
