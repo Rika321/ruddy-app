@@ -4,10 +4,11 @@ import { AGENT_NAMES } from "../lib/format";
 import { PictureAccessContext } from "../lib/pictures";
 import type { PictureAccess, Shot } from "../lib/pictures";
 import { needsYou, withRuddy } from "../lib/team";
-import { SCOPE_LABEL, readNote } from "../lib/teamNote";
+import { SCOPE_LABEL, chipSaid, readNote, readWhole } from "../lib/teamNote";
+import type { WholeNote } from "../lib/teamNote";
 import { clock, elapsed, stepLabel, wasClosed, wasStopped } from "../lib/turns";
 import type { AskedItem, ToolItem, UserItem } from "../lib/turns";
-import type { Answer, Answered, Picture, ThreadSummary, Wants } from "../lib/types";
+import type { Answer, Answered, Picture, TeamShown, ThreadSummary, Wants } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
 import { AppTile } from "./AppTile";
 import { CapIcon } from "./CapIcon";
@@ -537,15 +538,18 @@ function NoteMark({ id }: { id: string }) {
 }
 
 /**
- * Under a message: what was different about the team for its turn (or the thread, or always).
- * One line holds each agent's mark and an icon for each change; it opens to the changes in words.
+ * Under a message whose team was not the usual one: that team (for its turn, the thread, or always).
+ * A message that keeps the whole team shows it, each change marked; an older one, its changes alone.
+ * One line holds each agent's mark and an icon apiece; it opens to them in words.
  */
-export function TurnNotes({ notes }: { notes: string[] }) {
+export function TurnNotes({ notes, shown }: { notes: string[]; shown?: TeamShown[] }) {
   const note = useMemo(() => readNote(notes), [notes]);
+  const whole = useMemo(() => (shown?.length ? readWhole(shown, notes) : null), [shown, notes]);
   const [open, setOpen] = useState(false);
   const listId = useId();
   if (note.count === 0) return null;
-  const label = SCOPE_LABEL[note.scope];
+  if (whole) return <WholeTeamNote whole={whole} open={open} onOpen={setOpen} listId={listId} />;
+  const label = `Team changes · ${SCOPE_LABEL[note.scope]}`;
   const count = note.count === 1 ? "1 change" : `${note.count} changes`;
   const tip = note.groups.map((group) => `${group.name}: ${group.changes.map((one) => one.said).join(", ")}`).join("\n");
   return (
@@ -557,7 +561,7 @@ export function TurnNotes({ notes }: { notes: string[] }) {
           className="turn-notes-button"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
-          aria-label={`${label}: ${count}`}
+          aria-label={`${label}, ${count}`}
           title={open ? undefined : tip}
           onClick={() => setOpen(!open)}
         >
@@ -575,7 +579,7 @@ export function TurnNotes({ notes }: { notes: string[] }) {
         </button>
       </div>
       {open && (
-        <div id={listId} className="turn-notes-list" role="list" aria-label={`${label}, what changed`}>
+        <div id={listId} className="turn-notes-list" role="list" aria-label={label}>
           {note.groups.map((group) => (
             <div key={group.id} className="turn-notes-row" role="listitem" data-off={group.changes[0]?.kind === "off" || undefined}>
               <span className="turn-notes-name">
@@ -590,6 +594,89 @@ export function TurnNotes({ notes }: { notes: string[] }) {
                     {one.kind === "drop" && <span className="sr-only">Removed </span>}
                     <span className="turn-chip-text">{one.text}</span>
                     {one.kind === "words" && <span className="sr-only"> edited</span>}
+                  </span>
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What an agent was asked for, in a few words: "writes code, makes pictures", or "not asked". */
+function askedWords(group: WholeNote["groups"][number]): string {
+  if (!group.asked) return group.turned ? "not asked, usually asked" : "not asked";
+  const now = group.chips.filter((one) => one.kind !== "drop" && one.kind !== "words").map((one) => one.text);
+  return now.length ? now.join(", ") : "asked";
+}
+
+/** The whole team on a message: who was asked and for what, a faded mark for who was not, a dot on each change. */
+function WholeTeamNote({ whole, open, onOpen, listId }: { whole: WholeNote; open: boolean; onOpen(open: boolean): void; listId: string }) {
+  const label = SCOPE_LABEL[whole.scope];
+  const count = whole.count === 1 ? "1 change" : `${whole.count} changes`;
+  const agents = whole.groups.filter((group) => group.id !== "ruddy");
+  const said = agents.map((group) => `${group.name}: ${askedWords(group)}`);
+  return (
+    <div className="turn-notes" data-whole>
+      <div className="turn-notes-line">
+        <span className="turn-notes-scope">{label}</span>
+        <button
+          type="button"
+          className="turn-notes-button"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-label={`Team for ${label.toLowerCase()}: ${said.join("; ")}. ${count}`}
+          title={open ? undefined : said.join("\n")}
+          onClick={() => onOpen(!open)}
+        >
+          {whole.groups.map((group) => (
+            <span key={group.id} className="turn-notes-agent" data-off={!group.asked || undefined}>
+              <span className="turn-notes-mark">
+                <NoteMark id={group.id} />
+                {group.turned && <span className="turn-dot" />}
+              </span>
+              {/* Not asked: its mark alone. */}
+              {group.asked &&
+                group.chips.map((one, index) => (
+                  <span key={index} className="turn-tile" data-look={one.look} title={`${group.name}: ${chipSaid(one)}`}>
+                    <CapIcon name={one.icon} />
+                    {one.changed && <span className="turn-dot" />}
+                  </span>
+                ))}
+            </span>
+          ))}
+          <Icon name="down" small />
+        </button>
+      </div>
+      {open && (
+        <div id={listId} className="turn-notes-list" role="list" aria-label={`Team for ${label.toLowerCase()}`}>
+          {whole.groups.map((group) => (
+            <div key={group.id} className="turn-notes-row" role="listitem" data-off={!group.asked || undefined}>
+              <span className="turn-notes-name">
+                <NoteMark id={group.id} />
+                <span>{group.name}</span>
+              </span>
+              <span className="turn-notes-chips">
+                {group.chips.map((one, index) => (
+                  <span
+                    key={index}
+                    className="turn-chip"
+                    data-look={one.look}
+                    data-kind={one.kind}
+                    title={`${group.name}: ${chipSaid(one)}`}
+                  >
+                    <CapIcon name={one.icon} />
+                    {one.kind === "drop" && <span className="sr-only">Removed </span>}
+                    <span className="turn-chip-text">{one.text}</span>
+                    {one.kind === "words" && <span className="sr-only"> edited</span>}
+                    {one.changed && (
+                      <>
+                        <span className="turn-dot" />
+                        <span className="sr-only">, changed</span>
+                      </>
+                    )}
                   </span>
                 ))}
               </span>

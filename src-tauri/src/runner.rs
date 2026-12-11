@@ -1181,6 +1181,7 @@ fn from_phone<R: Runtime>(app: &AppHandle<R>, thread_id: &str, uuid: &str) {
                 device: None,
                 about: Vec::new(),
                 team_note: Vec::new(),
+                team_shown: Vec::new(),
             });
         }
         if matches!(thread.status, Status::Idle | Status::Failed) {

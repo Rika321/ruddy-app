@@ -180,6 +180,8 @@ pub struct How {
     pub team_scope: Option<String>,
     /// What is different about `team`, as the window words it, to show with the message.
     pub team_note: Vec<String>,
+    /// The whole of `team`, agent by agent, to show with `team_note`.
+    pub team_shown: Vec<team::Shown>,
     /// With `by: "team"`: the threads whose reports the message carries.
     #[serde(skip)]
     pub about: Vec<String>,
@@ -400,6 +402,8 @@ fn dispatch_as<R: Runtime>(
             device: None,
             about: how.about.clone(),
             team_note: team::clean_note(&how.team_note),
+            // The whole team goes with a note only: a message with nothing changed shows none.
+            team_shown: if how.team_note.is_empty() { Vec::new() } else { team::clean_shown(&how.team_shown) },
         };
         match place.filter(|at| follow_up && waits == FollowUp::Held && *at <= thread.items.len()) {
             Some(at) => thread.items.insert(at, item),
@@ -1351,6 +1355,7 @@ mod tests {
             device: None,
             about: Vec::new(),
             team_note: Vec::new(),
+            team_shown: Vec::new(),
         };
         let state = app.state::<super::AppState>();
         state.store.lock().unwrap().data.threads.push(Thread {

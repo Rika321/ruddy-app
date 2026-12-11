@@ -1102,6 +1102,7 @@ fn a_follow_up_that_missed_the_run_starts_the_next_turn() {
             device: None,
             about: Vec::new(),
             team_note: Vec::new(),
+            team_shown: Vec::new(),
         });
     });
 

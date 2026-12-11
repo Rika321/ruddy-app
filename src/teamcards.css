@@ -584,19 +584,19 @@
 
 .turn-notes-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 4px 8px;
   max-width: 100%;
 }
 
 .turn-notes-scope {
-  flex: none;
   padding-top: 2px;
   font-family: var(--display);
   font-size: 13.5px;
   font-weight: 600;
-  white-space: nowrap;
+  text-align: right;
 }
 
 .turn-notes-button {
@@ -666,6 +666,56 @@
   opacity: 0.45;
 }
 
+/* The whole team (a message that keeps it): the mark carries a dot when the agent was asked where it
+   usually is not, or left out; one that is not asked is its mark alone, faded. */
+.turn-notes-mark {
+  position: relative;
+  display: block;
+  flex: none;
+  margin-right: 2px;
+}
+
+.turn-notes-mark > .agent-logo,
+.turn-notes-mark > .logo {
+  display: block;
+  color: var(--text);
+}
+
+.turn-notes-agent[data-off] > .turn-notes-mark > :is(.agent-logo, .logo),
+.turn-notes[data-whole] .turn-notes-row[data-off] .turn-notes-name > .agent-logo {
+  opacity: 0.4;
+}
+
+/* A change from the usual team, on what it changed. Ringed in what lies under it. */
+.turn-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  background: var(--primary);
+  border: 1.5px solid var(--dot-ring, var(--surface));
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.turn-notes-mark > .turn-dot {
+  right: -5px;
+}
+
+.turn-chip > .turn-dot {
+  right: -3px;
+}
+
+.turn-notes-button[aria-expanded="true"] {
+  --dot-ring: var(--active);
+}
+
+.turn-notes-list {
+  --dot-ring: var(--band3);
+}
+
 .cap-icon {
   display: block;
   flex: none;
@@ -674,6 +724,7 @@
 
 .turn-tile,
 .turn-chip {
+  position: relative;
   box-sizing: border-box;
   background: var(--tile-bg, var(--note-chip));
   border: 1.5px solid transparent;

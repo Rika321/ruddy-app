@@ -1047,7 +1047,7 @@ fn a_run_that_works_towards_a_goal_takes_a_message_and_a_word_for_the_goal() {
         by: None,
         device: None,
         about: Vec::new(),
-        team_note: Vec::new(),
+        team_note: Vec::new(), team_shown: Vec::new(),
     };
     let held = |thread: &Thread| -> Vec<String> {
         let waiting = thread.items.iter().filter_map(|item| match item {
@@ -1443,7 +1443,7 @@ fn a_thread_of_two_turns(session_id: &str) -> Thread {
         by: None,
         device: None,
         about: Vec::new(),
-        team_note: Vec::new(),
+        team_note: Vec::new(), team_shown: Vec::new(),
     };
     let replied = |id: &str| Item::Text { id: id.into(), at: 1, text: "pineapple".into() };
     let mut thread = a_thread();
@@ -1515,7 +1515,7 @@ fn a_fork_is_cut_where_the_record_says_and_a_copy_no_harness_opened_is_taken_awa
         let state = app.state::<AppState>();
         let mut store = state.store.lock().unwrap();
         let parent = store.data.threads.iter_mut().find(|t| t.id == parent_id).unwrap();
-        let cut_off = Item::User { id: "m3".into(), at: 2, text: "m3".into(), attachments: Vec::new(), follow_up: None, steered: false, after: Some("16".into()) , lead: None, by: None, device: None, about: Vec::new(), team_note: Vec::new() };
+        let cut_off = Item::User { id: "m3".into(), at: 2, text: "m3".into(), attachments: Vec::new(), follow_up: None, steered: false, after: Some("16".into()) , lead: None, by: None, device: None, about: Vec::new(), team_note: Vec::new(), team_shown: Vec::new() };
         parent.items.extend([cut_off, Item::Notice { id: "n".into(), at: 2, text: "Stopped.".into() }]);
     }
     let short = fork(None).unwrap();

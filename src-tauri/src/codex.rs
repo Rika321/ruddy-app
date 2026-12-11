@@ -1947,6 +1947,7 @@ fn outside_message(id: String, at: u64, text: String, device: String) -> Item {
         device: Some(device),
         about: Vec::new(),
         team_note: Vec::new(),
+        team_shown: Vec::new(),
     }
 }
 

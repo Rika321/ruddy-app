@@ -395,7 +395,7 @@ fn a_message_sent_mid_turn_is_steered_in_and_read_when_pi_hands_it_over() {
 
     let scene = recorded("steer");
     let rest = play_until(&mut run, &wire, &mut thread, &scene, "queue_update");
-    thread.items.push(Item::User { id: "f1".into(), at: 0, text: "steered words".into(), attachments: Vec::new(), follow_up: Some(FollowUp::Queued), steered: false, after: None , lead: None, by: None, device: None, about: Vec::new(), team_note: Vec::new() });
+    thread.items.push(Item::User { id: "f1".into(), at: 0, text: "steered words".into(), attachments: Vec::new(), follow_up: Some(FollowUp::Queued), steered: false, after: None , lead: None, by: None, device: None, about: Vec::new(), team_note: Vec::new(), team_shown: Vec::new() });
     assert!(run.steer(&message("f1", "steered words")));
     let steered = wire.sent("steer");
     assert_eq!(steered.len(), 1);

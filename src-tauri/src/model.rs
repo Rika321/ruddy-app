@@ -209,6 +209,9 @@ pub enum Item {
         /// What was different about the team for this message's turn, a few words each.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         team_note: Vec<String>,
+        /// The whole team the message went out with, to show with `team_note`. Older ones have none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        team_shown: Vec<crate::team::Shown>,
     },
     Text {
         id: String,
@@ -906,6 +909,7 @@ mod tests {
             device: None,
             about: Vec::new(),
             team_note: Vec::new(),
+            team_shown: Vec::new(),
         }
     }
 
@@ -924,6 +928,7 @@ mod tests {
             device: None,
             about: Vec::new(),
             team_note: Vec::new(),
+            team_shown: Vec::new(),
         }
     }
 

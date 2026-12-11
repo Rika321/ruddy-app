@@ -3,7 +3,7 @@
 // its turn alone.
 
 import { EFFORT_NAMES, SECTION_AT, isOlder } from "./options";
-import type { AgentOptions, AgentStatus, How, ModelOption, Team, TeamMember, TeamWords, ThreadSummary } from "./types";
+import type { AgentOptions, AgentStatus, How, ModelOption, Team, TeamMember, TeamShown, TeamWords, ThreadSummary } from "./types";
 
 /** Whether the request a thread waits on is with Ruddy: it was asked to answer for its agents. */
 export function withRuddy(thread: Pick<ThreadSummary, "status" | "wants">): boolean {
@@ -387,7 +387,17 @@ export const SCOPE_NOTE = "ruddy:@";
 
 export interface Outgoing {
   /** What the message carries of the team. Empty when the team in force is the one to use. */
-  how: Pick<How, "team" | "teamScope" | "teamNote">;
+  how: Pick<How, "team" | "teamScope" | "teamNote" | "teamShown">;
+}
+
+/** The whole team as a message shows it: each agent that can be asked, in the order Ruddy lists them. */
+export function shownTeam(team: Team, ids: string[], offered: Offered): TeamShown[] {
+  return ids.map((id) => {
+    const member = memberOf(team, id);
+    if (!member.on) return { agent: id, on: false };
+    const model = modelWords(member, offered[id]);
+    return { agent: id, on: true, tags: [...member.tags], ...(model ? { model } : {}), ...(member.full ? { full: true } : {}) };
+  });
 }
 
 /**
@@ -406,10 +416,13 @@ export function outgoingTeam(setup: TeamSetup, draft: Team | null, once: boolean
   // usual one as that changes. One saved as the usual team gets there too.
   const usualAgain = !once && setup.own !== null && sameTeam(edited, tidy(setup.usual));
   if (!usualAgain && sameTeam(sent, base)) return { how: {} };
-  const changes = changed ? teamNote(edited, base, ids ?? Object.keys(edited.members), setup.offered) : [];
+  const listed = ids ?? Object.keys(edited.members);
+  const changes = changed ? teamNote(edited, base, listed, setup.offered) : [];
   const lasting = changed && !once;
   // A change kept for longer than the turn says so first.
   const note = lasting && changes.length ? [`${SCOPE_NOTE}thread`, ...changes] : changes;
   const teamScope = usualAgain ? "usual" : lasting ? "thread" : "turn";
-  return { how: { team: sent, teamScope, ...(note.length ? { teamNote: note } : {}) } };
+  // With what changed goes the whole team, so the message can show who was asked and for what.
+  const shown = note.length ? { teamNote: note, teamShown: shownTeam(edited, listed, setup.offered) } : {};
+  return { how: { team: sent, teamScope, ...shown } };
 }

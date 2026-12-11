@@ -220,7 +220,7 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
           {full ? "Show less" : "Show full message"}
         </button>
       )}
-      {item.teamNote && <TurnNotes notes={item.teamNote} />}
+      {item.teamNote && <TurnNotes notes={item.teamNote} shown={item.teamShown} />}
       <div className="mine-foot">
         {forks && forks.length > 0 && onOpenFork && <ForkMark forks={forks} onOpen={onOpenFork} />}
         {item.by === "phone" && (

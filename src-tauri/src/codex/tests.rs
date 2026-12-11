@@ -212,7 +212,7 @@ fn queued(id: &str) -> Item {
         by: None,
         device: None,
         about: Vec::new(),
-        team_note: Vec::new(),
+        team_note: Vec::new(), team_shown: Vec::new(),
     }
 }
 
@@ -2776,7 +2776,7 @@ fn a_run_on_codexs_server_brings_in_the_phones_turns_before_it_starts_its_own() 
         by: None,
         device: None,
         about: Vec::new(),
-        team_note: Vec::new(),
+        team_note: Vec::new(), team_shown: Vec::new(),
     });
     let (mut run, asked) = a_served_run(&wire, &mut thread);
     // Newest first: the phone's turn, one of Ruddy's (its message carries Ruddy's id), and one

@@ -1686,7 +1686,10 @@ function sentAs(target: Thread, text: string, how?: import("./types").How) {
   const mine = target.items.filter((item) => item.kind === "user").pop();
   if (mine?.kind === "user" && how.lead) mine.lead = how.lead;
   // As in the app: what was different about the team for its turn stays with the message.
-  if (mine?.kind === "user" && how.teamNote?.length) mine.teamNote = how.teamNote;
+  if (mine?.kind === "user" && how.teamNote?.length) {
+    mine.teamNote = how.teamNote;
+    if (how.teamShown?.length) mine.teamShown = how.teamShown;
+  }
   if (how.every) target.repeat = { text, every: how.every, nextAt: Date.now() + how.every * 1000, runs: 1, since: Date.now() };
   changed(target);
 }

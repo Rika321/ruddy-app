@@ -3,6 +3,7 @@
 
 import { AGENT_NAMES } from "./format";
 import { ANSWERS_NOTE, CAPABILITIES, FULL_NOTE, SCOPE_NOTE } from "./team";
+import type { TeamShown } from "./types";
 
 /** The colour a change is drawn in: its capability's group, or one of the plain looks. */
 export type Look = "code" | "make" | "lookup" | "computer" | "words" | "manner" | "yours" | "plain" | "gone" | "off";
@@ -110,3 +111,88 @@ export function readNote(notes: string[]): ReadNote {
 }
 
 export const SCOPE_LABEL: Record<NoteScope, string> = { turn: "This turn", thread: "This thread", always: "Always" };
+
+/** A chip of the whole team: what an agent was asked for, and whether the message changed it. */
+export interface WholeChip extends Change {
+  changed: boolean;
+}
+
+export interface WholeGroup {
+  id: string;
+  name: string;
+  /** Asked for this turn. One that is not shows faded, its mark alone. */
+  asked: boolean;
+  /** The message asked it where it usually is not, or left it out where it usually is asked. */
+  turned: boolean;
+  chips: WholeChip[];
+}
+
+export interface WholeNote {
+  scope: NoteScope;
+  groups: WholeGroup[];
+  /** How many changes in all, as `readNote` counts them. */
+  count: number;
+}
+
+/**
+ * The whole team a message went out with, each change marked: who was asked and for what, the
+ * capabilities given up struck out after, and an agent that was not asked as "Not asked". Null
+ * when nothing changed, as then the message shows no note.
+ */
+export function readWhole(shown: TeamShown[], notes: string[]): WholeNote | null {
+  const note = readNote(notes);
+  if (note.count === 0) return null;
+  const changesOf = new Map(note.groups.map((group) => [group.id, group.changes]));
+  const groups: WholeGroup[] = [];
+  // Ruddy's own changes first, as the note lists them: who answers requests, its instructions.
+  const own = changesOf.get("ruddy");
+  if (own?.length) groups.push({ id: "ruddy", name: nameOf("ruddy"), asked: true, turned: false, chips: own.map((one) => ({ ...one, changed: true })) });
+  const seen = new Set<string>(["ruddy"]);
+  for (const member of shown) {
+    if (seen.has(member.agent)) continue;
+    seen.add(member.agent);
+    const changes = changesOf.get(member.agent) ?? [];
+    const turned = changes.some((one) => one.kind === "on" || one.kind === "off");
+    const name = nameOf(member.agent);
+    if (!member.on) {
+      const said = turned ? "not asked, usually asked" : "not asked";
+      groups.push({ id: member.agent, name, asked: false, turned, chips: [{ kind: "off", text: "Not asked", icon: "off", look: "gone", said, changed: turned }] });
+      continue;
+    }
+    const added = (text: string) => changes.some((one) => one.kind === "add" && one.text === text);
+    const chips: WholeChip[] = [];
+    for (const tag of member.tags ?? []) {
+      const listed = tag in LOOK_OF;
+      chips.push({ kind: "add", text: tag, icon: listed ? tag : "yours", look: LOOK_OF[tag] ?? "yours", said: tag, changed: added(tag) });
+    }
+    const model = changes.find((one) => one.kind === "model");
+    if (member.model || model) {
+      const text = member.model ?? model?.text ?? "Default";
+      chips.push({ kind: "model", text, icon: "model", look: "plain", said: text, changed: Boolean(model) });
+    }
+    if (member.full) {
+      chips.push({ kind: "add", text: "full control", icon: "uses the computer", look: "computer", said: "full control", changed: added(FULL_NOTE) });
+    }
+    // What it gave up, and the texts that were edited for it, after what it does.
+    for (const one of changes) {
+      if (one.kind === "drop" || one.kind === "words") chips.push({ ...one, changed: true });
+    }
+    groups.push({ id: member.agent, name, asked: true, turned, chips });
+  }
+  // A change for an agent the message did not list (it could not be asked by then): as it was noted.
+  for (const group of note.groups) {
+    if (seen.has(group.id)) continue;
+    const turned = group.changes.some((one) => one.kind === "on" || one.kind === "off");
+    groups.push({ id: group.id, name: group.name, asked: !group.changes.some((one) => one.kind === "off"), turned, chips: group.changes.map((one) => ({ ...one, changed: true })) });
+  }
+  return { scope: note.scope, groups, count: note.count };
+}
+
+/** What a whole-team chip says in full, for a tooltip or a screen reader. */
+export function chipSaid(chip: WholeChip): string {
+  if (chip.kind === "off") return chip.said;
+  if (chip.kind === "drop") return chip.said;
+  if (chip.kind === "words") return chip.said;
+  if (chip.kind === "model") return chip.changed ? `${chip.text}, changed` : chip.text;
+  return chip.changed ? `+ ${chip.text}` : chip.text;
+}

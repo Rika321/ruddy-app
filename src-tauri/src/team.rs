@@ -95,6 +95,22 @@ pub struct Team {
     pub answers: bool,
 }
 
+/// One agent as a message's team had it, to show with the message: whether it was asked, for
+/// what, and on which model, in the window's words.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Shown {
+    pub agent: String,
+    pub on: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// "Opus 5.5 · Max": the model, reasoning and speed it was given. None, its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub full: bool,
+}
+
 impl Default for Team {
     fn default() -> Self {
         Team { members: BTreeMap::new(), instructions: None, answers: true }
@@ -277,6 +293,35 @@ pub fn clean_note(note: &[String]) -> Vec<String> {
         .filter(|line| line.split_once(':').is_some_and(|(who, words)| (who == "ruddy" || AGENTS.iter().any(|(id, _)| *id == who)) && !words.is_empty()))
         .take(NOTE_MOST)
         .collect()
+}
+
+/// The whole team a message shows, as the window sent it, kept within bounds: each known agent
+/// once, in the order sent, its tags and model words as a note's lines are kept.
+pub fn clean_shown(shown: &[Shown]) -> Vec<Shown> {
+    let words = |text: &str, most: usize| text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(most).collect::<String>();
+    let mut out: Vec<Shown> = Vec::new();
+    for one in shown {
+        if !AGENTS.iter().any(|(id, _)| *id == one.agent) || out.iter().any(|kept| kept.agent == one.agent) {
+            continue;
+        }
+        let mut tags: Vec<String> = Vec::new();
+        if one.on {
+            for tag in &one.tags {
+                let tag = words(tag, 40);
+                if !tag.is_empty() && !tags.contains(&tag) && tags.len() < MOST_TAGS {
+                    tags.push(tag);
+                }
+            }
+        }
+        out.push(Shown {
+            agent: one.agent.clone(),
+            on: one.on,
+            tags,
+            model: one.model.as_deref().filter(|_| one.on).map(|model| words(model, 60)).filter(|model| !model.is_empty()),
+            full: one.on && one.full,
+        });
+    }
+    out
 }
 
 /// The team for the turn a message starts, and what the thread keeps of it.
@@ -1520,6 +1565,26 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_team_on_a_message_is_kept_within_bounds() {
+        let long = "x".repeat(90);
+        let shown = vec![
+            Shown { agent: "codex".into(), on: true, tags: vec!["  writes   code ".into(), "writes code".into(), "".into(), long.clone()], model: Some(format!("GPT  6 · {long}")), full: true },
+            Shown { agent: "codex".into(), on: false, ..Default::default() },
+            Shown { agent: "someone".into(), on: true, tags: vec!["a".into()], ..Default::default() },
+            Shown { agent: "dsh".into(), on: false, tags: vec!["writes tests".into()], model: Some("V4.1 Pro".into()), full: true },
+        ];
+        let kept = clean_shown(&shown);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].tags, vec!["writes code".to_string(), "x".repeat(40)]);
+        assert_eq!(kept[0].model.as_deref().map(|m| m.chars().count()), Some(60));
+        assert!(kept[0].model.as_deref().unwrap().starts_with("GPT 6 · x") && kept[0].full);
+        // Not asked: whatever it would have done is not kept.
+        assert_eq!(kept[1], Shown { agent: "dsh".into(), on: false, ..Default::default() });
+        let many: Vec<Shown> = vec![Shown { agent: "pi".into(), on: true, tags: (0..60).map(|n| format!("tag {n}")).collect(), ..Default::default() }];
+        assert_eq!(clean_shown(&many)[0].tags.len(), MOST_TAGS);
+    }
+
+    #[test]
     fn a_long_team_note_is_kept_whole() {
         let mut note: Vec<String> = vec!["ruddy:@thread".into(), "ruddy:answers".into()];
         for tag in ["plans the work", "writes docs", "makes pictures", "makes video", "makes diagrams", "makes sound"] {
@@ -1894,21 +1959,34 @@ mod tests {
         let mut team = starter();
         team.members.get_mut("codex").unwrap().tags = vec!["writes code".into()];
         let options = RunOptions { agent: Some("codex".into()), model: Some("gpt-6-luna".into()), ruddy: true, ..Default::default() };
-        let how = How { team: Some(team.clone()), team_note: vec!["codex:− makes pictures".into(), "nobody:x".into()], ..Default::default() };
+        let shown = vec![
+            Shown { agent: "claude".into(), on: true, tags: vec!["writes code".into()], model: None, full: false },
+            Shown { agent: "codex".into(), on: true, tags: vec!["writes code".into()], model: Some("GPT-6 Luna · High".into()), full: true },
+            Shown { agent: "nobody".into(), on: true, ..Default::default() },
+            Shown { agent: "dsh".into(), on: false, tags: vec!["writes tests".into()], ..Default::default() },
+        ];
+        let how = How { team: Some(team.clone()), team_note: vec!["codex:− makes pictures".into(), "nobody:x".into()], team_shown: shown.clone(), ..Default::default() };
         let id = crate::dispatch_as(&app, "p", "Make a small game.", Choice::New, options, Vec::new(), how).unwrap().thread_id;
         let thread = current(&app, &id);
         let lead = thread.team.clone().expect("Ruddy leads it");
         assert!(lead.pass.len() >= 24 && lead.own.is_none() && lead.now == Some(team) && lead.options.model.as_deref() == Some("gpt-6-luna"));
         // The thread shows the user's words; the team and the command went to the agent with them.
         assert!(matches!(&thread.items[0], Item::User { text, team_note, by: None, .. } if text == "Make a small game." && team_note == &["codex:− makes pictures".to_string()]), "{:?}", thread.items[0]);
+        // With the note goes the whole team: the agents Ruddy knows, one not asked without its tags.
+        let kept = vec![shown[0].clone(), shown[1].clone(), Shown { agent: "dsh".into(), on: false, ..Default::default() }];
+        assert!(matches!(&thread.items[0], Item::User { team_shown, .. } if team_shown == &kept), "{:?}", thread.items[0]);
         // The agent was handed the command, so the stand-in is waiting on a step: stop it.
         crate::runner::stop(&app, &id);
         settled(&app, &id);
         // The next message keeps the usual team again, and one sent for the thread stays.
-        let how = How { team: Some(Team::default()), team_scope: Some("thread".into()), ..Default::default() };
+        // A whole team with no note to go with it is not kept: the message shows nothing.
+        let how = How { team: Some(Team::default()), team_scope: Some("thread".into()), team_shown: shown, ..Default::default() };
         crate::dispatch_as(&app, "p", "Go on.", Choice::Resume { thread_id: id.clone() }, RunOptions::default(), Vec::new(), how).unwrap();
-        let lead = current(&app, &id).team.unwrap();
+        let thread = current(&app, &id);
+        let lead = thread.team.clone().unwrap();
         assert!(lead.own == Some(Team::default()) && lead.now == Some(Team::default()));
+        let go_on = thread.items.iter().rev().find(|item| matches!(item, Item::User { .. })).unwrap();
+        assert!(matches!(go_on, Item::User { text, team_shown, .. } if text == "Go on." && team_shown.is_empty()), "{go_on:?}");
         crate::runner::stop(&app, &id);
         settled(&app, &id);
         // Back on the usual team: the thread's own goes, and the project's usual team is the one
@@ -2668,7 +2746,7 @@ mod shapes {
             "createdAt": 0, "lastActiveAt": 0, "status": "waiting",
             "asked": { "by": "lead", "name": "tests", "brief": "Write tests.", "since": 5 },
             "items": [
-                { "kind": "user", "id": "u", "at": 0, "text": "Write tests.", "by": "ruddy", "teamNote": ["dsh:+ makes pictures"] },
+                { "kind": "user", "id": "u", "at": 0, "text": "Write tests.", "by": "ruddy", "teamNote": ["dsh:+ makes pictures"], "teamShown": [{ "agent": "dsh", "on": true, "tags": ["makes pictures"], "model": "V4.1 Pro · High", "full": true }, { "agent": "codex", "on": false }] },
                 { "kind": "tool", "id": "a", "at": 0, "name": "Read", "summary": "Read a.png", "state": "ok", "pictures": [{ "file": "a.png", "mediaType": "image/png", "width": 1, "height": 1, "bytes": 1 }] },
                 { "kind": "approval", "id": "q", "at": 0, "tool": "Bash", "title": "DeepSeek Harness wants to run a command", "detail": "npm test", "canAlways": true, "state": "pending" },
                 { "kind": "asked", "id": "x", "at": 0, "thread": "w", "name": "art", "agent": "codex" },
@@ -2682,6 +2760,7 @@ mod shapes {
         assert_eq!(summary["shots"][0]["file"], "a.png");
         let whole = serde_json::to_value(&thread).unwrap();
         assert_eq!(whole["items"][0]["teamNote"], json!(["dsh:+ makes pictures"]));
+        assert_eq!(whole["items"][0]["teamShown"], json!([{ "agent": "dsh", "on": true, "tags": ["makes pictures"], "model": "V4.1 Pro · High", "full": true }, { "agent": "codex", "on": false }]));
         assert_eq!(whole["items"][3], json!({ "kind": "asked", "id": "x", "at": 0, "thread": "w", "name": "art", "agent": "codex" }));
         assert_eq!(whole["asked"]["name"], "tests");
         let words = serde_json::to_value(crate::team::words()).unwrap();

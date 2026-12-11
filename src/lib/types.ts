@@ -92,6 +92,8 @@ export type Item =
       about?: string[];
       /** What was different about the team for this message's turn, a few words each: `dsh:+ makes pictures`. */
       teamNote?: string[];
+      /** The whole team the message went out with, agent by agent, to show with `teamNote`. Older messages have none. */
+      teamShown?: TeamShown[];
     }
   | { kind: "text"; id: string; at: number; text: string }
   | {
@@ -463,6 +465,19 @@ export interface How {
   teamScope?: "turn" | "thread" | "usual";
   /** What is different about `team`, to show with the message: `dsh:+ makes pictures`. */
   teamNote?: string[];
+  /** The whole of `team`, as the message shows it, when it carries a `teamNote`. */
+  teamShown?: TeamShown[];
+}
+
+/** One agent as a message's team had it: whether it was asked, for what, and on which model. */
+export interface TeamShown {
+  agent: string;
+  on: boolean;
+  tags?: string[];
+  /** The model, reasoning and speed it was given, in words: "Opus 5.5 · Max". Left out, its own. */
+  model?: string;
+  /** Full control: its own Full access, and on Codex any app without asking. */
+  full?: boolean;
 }
 
 /** A fork before it is sent: what it would start with, and the message it is cut before. */
