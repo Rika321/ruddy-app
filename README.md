@@ -18,6 +18,8 @@
 
 ## How it works
 
+<img src="docs/images/how-it-works.png" alt="You ask Ruddy; Ruddy runs Claude Code, Codex, DeepSeek Harness or Pi; they work in your project folder" />
+
 <img src="docs/images/film.gif" alt="Ask, team up, approve, done: Claude leads, Codex draws the storyboard, Claude Code renders dev-movie.mp4" />
 
 Pick **Ruddy** with **Opus 5.5** as the lead, then ask:

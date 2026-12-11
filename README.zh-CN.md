@@ -18,6 +18,8 @@
 
 ## 工作原理
 
+<img src="docs/images/zh-CN/how-it-works.png" alt="你向 Ruddy 提问；Ruddy 调用 Claude Code、Codex、DeepSeek Harness 或 Pi；它们在你的项目文件夹里干活" />
+
 <img src="docs/images/zh-CN/film.gif" alt="提问、组队、批准、完成：Claude 主导，Codex 画分镜，Claude Code 渲染 dev-movie.mp4" />
 
 在模型选择器里选 **Ruddy**，主导模型选 **Opus 5.5**，然后输入：
