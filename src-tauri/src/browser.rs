@@ -573,7 +573,7 @@ pub fn address(url: &str) -> String {
     let bare = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
     let bare = bare.strip_suffix('/').unwrap_or(bare);
     let shown = if bare.is_empty() { url } else { bare };
-    cut(shown, 80)
+    cut(shown, crate::runner::WHOLE)
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -774,7 +774,8 @@ mod tests {
         assert_eq!(address(" http://127.0.0.1:5173/settings?tab=2 "), "127.0.0.1:5173/settings?tab=2");
         assert_eq!(address("about:blank"), "about:blank");
         assert_eq!(address("https://"), "https://");
-        assert_eq!(address(&format!("https://example.com/{}", "a".repeat(100))).chars().count(), 81);
+        assert_eq!(address(&format!("https://example.com/{}", "a".repeat(100))).chars().count(), 112);
+        assert_eq!(address(&format!("https://example.com/{}", "a".repeat(2000))).chars().count(), crate::runner::WHOLE + 1);
     }
 
     #[test]

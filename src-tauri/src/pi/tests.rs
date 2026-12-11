@@ -1632,3 +1632,11 @@ fn pi_account_runs_a_turn_and_asks_before_its_command() {
     let kept = std::fs::read_dir(root.join("sessions")).map(|all| all.count()).unwrap_or(0);
     assert!(kept > 0, "Pi kept the session somewhere else");
 }
+
+#[test]
+fn a_long_command_is_shown_whole() {
+    let mkdir = "mkdir -p /private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/29dda503-5e1a-4bd6-9f0c-0d2f3b6a1c77/scratchpad/readme-art";
+    assert_eq!(step("bash", &json!({ "command": mkdir }), "/work", None).summary, format!("Ran {mkdir}"));
+    let pattern = "/private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/**/scratchpad/*.png";
+    assert_eq!(step("find", &json!({ "pattern": pattern }), "/work", None).summary, format!("Searched for {pattern}"));
+}

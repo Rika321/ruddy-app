@@ -31,7 +31,7 @@
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Item, Page, RunOptions, Status, Thread, Tokens, ToolState};
-use crate::runner::{first_line, relative, Answer, Message, StartArgs};
+use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
 use crate::{attach, browser, chrome, context, pane, pictures, update_thread, AppState};
 use serde_json::{json, Value};
@@ -1494,8 +1494,8 @@ fn step(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Step {
         "read" => ("Read", browser::wrote(text("path")).map_or_else(|| format!("Read {}", file()), str::to_string), None),
         "write" => ("Write", format!("Wrote {}", file()), page()),
         "edit" => ("Edit", format!("Edited {}", file()), page()),
-        "bash" => ("Bash", format!("Ran {}", first_line(&crate::team::short(text("command")), 80)), None),
-        "grep" | "find" => ("Grep", format!("Searched for {}", first_line(text("pattern"), 60)), None),
+        "bash" => ("Bash", format!("Ran {}", first_line(&crate::team::short(text("command")), WHOLE)), None),
+        "grep" | "find" => ("Grep", format!("Searched for {}", first_line(text("pattern"), WHOLE)), None),
         "ls" if text("path").is_empty() => ("Grep", "Listed the project folder".to_string(), None),
         "ls" => ("Grep", format!("Listed {}", file()), None),
         "tool_search" => ("ToolSearch", "Looked up tools".to_string(), None),

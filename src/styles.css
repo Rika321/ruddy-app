@@ -1287,6 +1287,60 @@ p {
   font-size: 12.5px;
 }
 
+/* A step whose words one line cuts short opens at a click on them. */
+.step .what.opens {
+  cursor: pointer;
+}
+
+.step .what.opens:hover,
+.step .what.opens:hover > :is(code, .detail) {
+  color: var(--text);
+}
+
+/* Opened, it shows its command, path or address whole: a long one wraps, and what
+   stands beside it keeps to the first line, where a one-line row has it. */
+.step.whole {
+  --row: 26px;
+  align-items: flex-start;
+}
+
+.step.whole:has(> .open-page) {
+  --row: 28px;
+}
+
+.step.whole.seen {
+  --row: 32px;
+}
+
+.step.whole > .what {
+  padding-block: calc((var(--row) - 20px) / 2);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The code font's own line would make each line taller than the words'. */
+.step.whole > .what code {
+  line-height: 1;
+}
+
+.step.whole > .i {
+  margin-top: calc((var(--row) - 14px) / 2);
+}
+
+.step.whole > .app-tile {
+  margin-top: calc((var(--row) - 16px) / 2);
+}
+
+.step.whole > .minus {
+  line-height: var(--row);
+}
+
+.step.whole > .tiles,
+.step.whole > .open-page {
+  margin-top: calc((var(--row) - 28px) / 2);
+}
+
 .step .minus,
 .step .count {
   flex: none;

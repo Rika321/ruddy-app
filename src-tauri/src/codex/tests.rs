@@ -2907,3 +2907,13 @@ fn the_next_message_goes_on_the_servers_connection_with_the_settings_picked_sinc
     assert!(next["params"]["approvalPolicy"]["granular"].is_object());
     assert!(!run.idle_on_server());
 }
+
+#[test]
+fn a_long_command_or_search_is_shown_whole() {
+    let mkdir = "mkdir -p /private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/29dda503-5e1a-4bd6-9f0c-0d2f3b6a1c77/scratchpad/readme-art";
+    let item = json!({ "command": format!("/bin/zsh -lc '{mkdir}'"), "commandActions": [{ "type": "unknown", "command": mkdir }] });
+    assert_eq!(command_step(&item, "/work"), ("Bash", format!("Ran {mkdir}")));
+    let query = "readme-art /private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/29dda503-5e1a-4bd6-9f0c-0d2f3b6a1c77";
+    let search = json!({ "command": format!("rg {query}"), "commandActions": [{ "type": "search", "command": format!("rg {query}"), "query": query }] });
+    assert_eq!(command_step(&search, "/work"), ("Grep", format!("Searched for {query}")));
+}

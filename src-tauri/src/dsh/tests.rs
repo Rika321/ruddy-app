@@ -2625,3 +2625,14 @@ fn real_harness_plans_first_and_carries_a_plan_out_once_it_is_approved() {
     assert_eq!(thread.status, Status::Failed);
     assert!(notices(&thread).last().unwrap().starts_with("A goal is worked towards, not planned."), "{thread:#?}");
 }
+
+#[test]
+fn a_long_command_is_shown_whole() {
+    let mkdir = "mkdir -p /private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/29dda503-5e1a-4bd6-9f0c-0d2f3b6a1c77/scratchpad/readme-art";
+    assert_eq!(super::step("bash", &json!({ "command": mkdir }), "/work", None).summary, format!("Ran {mkdir}"));
+    let pattern = "/private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/**/scratchpad/*.png";
+    assert_eq!(super::step("glob", &json!({ "pattern": pattern }), "/work", None).summary, format!("Searched for {pattern}"));
+    // Only the first line: the rest of a script is in the approval, not on the step.
+    let script = format!("{mkdir}\necho done");
+    assert_eq!(super::step("bash", &json!({ "command": script }), "/work", None).summary, format!("Ran {mkdir}"));
+}

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../lib/pages";
 import { shotsOf } from "../lib/pictures";
 import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, stepLabel, summarize, takesScreenshots } from "../lib/turns";
@@ -264,10 +264,45 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
   );
 }
 
-function StepText({ summary, shine }: { summary: string; shine?: boolean }) {
+/** A step's words that one line cuts short open at a click, and close at the next. */
+interface Opening {
+  open: boolean;
+  /** Whether a click does anything: the line hides some of the words, or shows them whole. */
+  opens: boolean;
+  onToggle: () => void;
+  wordsRef: RefObject<HTMLSpanElement | null>;
+}
+
+/** The props that make a step's words open, once there is more of them to see. */
+function opening(at: Opening | undefined, summary: string) {
+  if (!at) return { className: "what", title: summary };
+  const press = (event: { detail: number }) => {
+    // A click that ends a selection, or the second of a double-click, is someone picking out the text.
+    if (event.detail > 1 || !window.getSelection()?.isCollapsed) return;
+    at.onToggle();
+  };
+  return {
+    ref: at.wordsRef,
+    className: at.opens ? "what opens" : "what",
+    title: at.open ? undefined : summary,
+    ...(at.opens && {
+      role: "button",
+      tabIndex: 0,
+      "aria-expanded": at.open,
+      onClick: press,
+      onKeyDown: (event: ReactKeyboardEvent) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        at.onToggle();
+      },
+    }),
+  };
+}
+
+function StepText({ summary, shine, at }: { summary: string; shine?: boolean; at?: Opening }) {
   const { verb, detail, code, after } = stepLabel(summary);
   return (
-    <span className="what" title={summary}>
+    <span {...opening(at, summary)}>
       <span className={shine ? "shine" : undefined}>{verb}</span>
       {detail && " "}
       {detail && (code ? <code>{detail}</code> : <span className="detail">{detail}</span>)}
@@ -276,16 +311,36 @@ function StepText({ summary, shine }: { summary: string; shine?: boolean }) {
   );
 }
 
+/** Whether one line hides some of an element's text. Asked again as its width or the fonts change. */
+function useCutShort(ref: RefObject<HTMLElement | null>, text: string): boolean {
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setCut(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    let live = true;
+    document.fonts?.ready.then(() => live && measure());
+    return () => {
+      live = false;
+      watch.disconnect();
+    };
+  }, [ref, text]);
+  return cut;
+}
+
 /** A step's icon: the app's tile, for a step taken in an app on the computer. */
 function StepIcon({ tool }: { tool: ToolItem }) {
   return tool.app ? <AppTile name={tool.app} /> : <Icon name={iconFor(tool.name)} small />;
 }
 
 /** What a step did. A step in an app says it whole: "Pressed a key in Preview". */
-function StepWords({ tool, shine }: { tool: ToolItem; shine?: boolean }) {
-  if (!tool.app) return <StepText summary={tool.summary} shine={shine} />;
+function StepWords({ tool, shine, at }: { tool: ToolItem; shine?: boolean; at?: Opening }) {
+  if (!tool.app) return <StepText summary={tool.summary} shine={shine} at={at} />;
   return (
-    <span className="what" title={tool.summary}>
+    <span {...opening(at, tool.summary)}>
       <span className={shine ? "shine" : undefined}>{tool.summary}</span>
     </span>
   );
@@ -301,7 +356,18 @@ export function StepLine({ tool }: { tool: ToolItem }) {
   );
 }
 
-function Step({ tool }: { tool: ToolItem }) {
+/** `startOpen`: the step was cut short on the row of its run when that row was opened, so it opens whole if it is cut here too. */
+function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const words = useRef<HTMLSpanElement>(null);
+  const cut = useCutShort(words, tool.summary);
+  // Opened once, as soon as the step is known to be cut short, before anything is painted.
+  const toOpen = useRef(startOpen);
+  useLayoutEffect(() => {
+    if (!toOpen.current || !cut) return;
+    toOpen.current = false;
+    setOpen(true);
+  }, [cut]);
   // Where Ruddy answered an agent's request, the step says the answer, not the command.
   const answer = answerStep(tool);
   if (answer) {
@@ -317,11 +383,13 @@ function Step({ tool }: { tool: ToolItem }) {
   }
   const failed = tool.state === "error";
   const shots = shotsOf([tool]);
-  const look = ["step", failed && "bad", shots.length > 0 && "seen"].filter(Boolean).join(" ");
+  // A command, path or address one line cuts short is shown whole at a click on it.
+  const look = ["step", open && "whole", failed && "bad", shots.length > 0 && "seen"].filter(Boolean).join(" ");
+  const at: Opening = { open, opens: open || cut, onToggle: () => setOpen(!open), wordsRef: words };
   return (
     <div className={look}>
       <StepIcon tool={tool} />
-      <StepWords tool={tool} shine={tool.state === "running"} />
+      <StepWords tool={tool} shine={tool.state === "running"} at={at} />
       {failed && <span className="minus">did not finish</span>}
       <Tiles shots={shots} />
       <OpenPage tool={tool} />
@@ -388,19 +456,29 @@ function PageCards({ work }: { work: Turn["work"] }) {
 /** A run of steps: one row that opens into the list. While the agent is on it, the row shows the newest step. */
 function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
   const [open, setOpen] = useState(false);
+  // While the agent works the row shows its newest step. If the row cuts that step short,
+  // opening the run shows it whole in the list.
+  const [whole, setWhole] = useState<string | null>(null);
+  const head = useRef<HTMLSpanElement>(null);
+  const showsNewest = live && tools.length > 1;
+  const headCut = useCutShort(head, showsNewest ? tools[tools.length - 1].summary : "");
   if (tools.length === 1) return <Step tool={tools[0]} />;
 
   const failed = tools.filter((tool) => tool.state === "error").length;
   const newest = tools[tools.length - 1];
+  const toggle = () => {
+    if (!open) setWhole(showsNewest && headCut ? newest.id : null);
+    setOpen(!open);
+  };
   const shots = shotsOf(tools);
   return (
     <div className="steps">
       {/* A press anywhere on the row opens the steps. Their pictures sit above it and open themselves. */}
       <div className={shots.length > 0 ? "step group seen" : "step group"}>
-        <button type="button" className="toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="toggle" aria-expanded={open} onClick={toggle}>
           {live ? <StepIcon tool={newest} /> : <Icon name="list" small />}
           {live ? (
-            <StepWords tool={newest} shine={newest.state === "running"} />
+            <StepWords tool={newest} shine={newest.state === "running"} at={{ open: false, opens: false, onToggle: () => {}, wordsRef: head }} />
           ) : (
             <span className="what">{summarize(tools)}</span>
           )}
@@ -413,7 +491,7 @@ function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
       {open && (
         <div className="steps-list">
           {tools.map((tool) => (
-            <Step key={tool.id} tool={tool} />
+            <Step key={tool.id} tool={tool} startOpen={tool.id === whole} />
           ))}
         </div>
       )}

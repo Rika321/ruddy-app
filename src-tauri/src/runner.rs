@@ -1940,6 +1940,10 @@ pub(crate) fn relative<'a>(path: &'a str, cwd: &str) -> &'a str {
         .unwrap_or(path)
 }
 
+/// The most of a command, pattern or address a step shows. The step shows its first line
+/// whole; this only stops a line that is a whole script.
+pub(crate) const WHOLE: usize = 1000;
+
 pub(crate) fn first_line(text: &str, max: usize) -> String {
     let line = text.lines().next().unwrap_or_default().trim();
     if line.chars().count() > max {
@@ -2001,9 +2005,9 @@ fn tool_summary(name: &str, input: &Value, cwd: &str) -> String {
         "Write" => format!("Wrote {}", file()),
         // The browser answers some steps with a file it wrote, which the agent then reads.
         "Read" => browser::wrote(text("file_path")).map_or_else(|| format!("Read {}", file()), str::to_string),
-        "Bash" => format!("Ran {}", first_line(&crate::team::short(text("command")), 80)),
-        "Grep" | "Glob" => format!("Searched for {}", first_line(text("pattern"), 60)),
-        "WebFetch" => format!("Fetched {}", first_line(text("url"), 80)),
+        "Bash" => format!("Ran {}", first_line(&crate::team::short(text("command")), WHOLE)),
+        "Grep" | "Glob" => format!("Searched for {}", first_line(text("pattern"), WHOLE)),
+        "WebFetch" => format!("Fetched {}", first_line(text("url"), WHOLE)),
         "WebSearch" => format!("Searched the web for {}", first_line(text("query"), 60)),
         "Task" | "Agent" => format!("Started a helper: {}", first_line(text("description"), 60)),
         "TodoWrite" => "Updated its task list".to_string(),
@@ -2434,5 +2438,18 @@ mod tests {
         let input = json!({ "command": "cargo test -p router\necho done" });
         assert_eq!(tool_summary("Bash", &input, "/work"), "Ran cargo test -p router");
         assert_eq!(approval_detail("Bash", &input, "/work"), "cargo test -p router\necho done");
+    }
+
+    #[test]
+    fn a_long_command_or_path_is_shown_whole() {
+        let mkdir = "mkdir -p /private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/29dda503-5e1a-4bd6-9f0c-0d2f3b6a1c77/scratchpad/readme-art";
+        assert_eq!(tool_summary("Bash", &json!({ "command": mkdir }), "/work"), format!("Ran {mkdir}"));
+        let pattern = "/private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/**/scratchpad/*.png";
+        assert_eq!(tool_summary("Glob", &json!({ "pattern": pattern }), "/work"), format!("Searched for {pattern}"));
+        let url = format!("https://example.com/{}", "a".repeat(200));
+        assert_eq!(tool_summary("WebFetch", &json!({ "url": url }), "/work"), format!("Fetched {url}"));
+        // A line that is a whole script is cut, with a mark that it was.
+        let script = format!("python3 -c '{}'", "x".repeat(3000));
+        assert_eq!(tool_summary("Bash", &json!({ "command": script }), "/work").chars().count(), "Ran ".len() + WHOLE + 1);
     }
 }

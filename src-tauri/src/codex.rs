@@ -29,7 +29,7 @@
 use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState,
 };
-use crate::runner::{first_line, is_model_name, relative, Answer, Message, StartArgs};
+use crate::runner::{first_line, is_model_name, relative, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
 use crate::{agents, apps, attach, browser, chrome, pane, phone, pictures, update_thread, AppState};
 use serde_json::{json, Value};
@@ -1576,7 +1576,7 @@ impl Run {
                 let asked = |key: &str| action[key].as_str().filter(|said| !said.is_empty());
                 match action["type"].as_str() {
                     Some("openPage") | Some("findInPage") if asked("url").is_some() => {
-                        ("WebFetch".to_string(), format!("Fetched {}", first_line(asked("url").unwrap_or_default(), 80)), None)
+                        ("WebFetch".to_string(), format!("Fetched {}", first_line(asked("url").unwrap_or_default(), WHOLE)), None)
                     }
                     _ => {
                         let first = action["queries"].as_array().and_then(|all| all.first()).and_then(Value::as_str);
@@ -2162,13 +2162,13 @@ fn command_step(item: &Value, cwd: &str) -> (&'static str, String) {
             }
             Some("search") => {
                 if let Some(query) = said("query") {
-                    return ("Grep", format!("Searched for {}", first_line(query, 60)));
+                    return ("Grep", format!("Searched for {}", first_line(query, WHOLE)));
                 }
             }
             _ => {}
         }
     }
-    ("Bash", format!("Ran {}", first_line(&crate::team::short(&bare_command(item)), 80)))
+    ("Bash", format!("Ran {}", first_line(&crate::team::short(&bare_command(item)), WHOLE)))
 }
 
 /// What a file change changes, in the words of a step and of an approval.
