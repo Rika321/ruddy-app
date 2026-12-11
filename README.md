@@ -1,4 +1,8 @@
 <p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
   <img src="docs/images/banner.png" width="820" alt="Ruddy: all your coding agents, one cozy pond. Made for movies, games, design and music. Just the CLIs, no MCP, no skills, 5 MB." />
 </p>
 
