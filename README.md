@@ -30,6 +30,8 @@ Make a 60-second dev movie about how Ruddy works.
 
 Claude hands out the parts: Codex draws the storyboard, Claude Code records the voice and renders the MP4. You approve their commands from the cards.
 
+<img src="docs/images/team.png" alt="How the manager and its workers talk: Ruddy spawns Codex for the frames and Claude Code for the voice, both report back, Ruddy spawns the render, Claude Code asks to run a command, Ruddy allows it, the movie comes back to you" />
+
 <img src="docs/images/agents.png" alt="No MCP. No skills. Just your CLIs: claude, codex, dsh, pi" />
 
 Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP servers, skills, plugins or API keys to set up.
