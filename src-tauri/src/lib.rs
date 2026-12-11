@@ -27,6 +27,7 @@ mod runner;
 mod sent_files;
 mod side;
 mod team;
+mod texts;
 mod signin;
 mod store;
 mod strays;
@@ -1282,6 +1283,10 @@ pub fn run() {
             links::link_app,
             links::link_open,
             links::link_reveal,
+            texts::text_editor,
+            texts::text_open,
+            texts::text_read,
+            texts::text_write,
             pi::providers::pi_providers,
             pi::providers::pi_provider_sign_in,
             pi::providers::pi_provider_reply,

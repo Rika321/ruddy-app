@@ -45,6 +45,9 @@ import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { FullMark, ModelMenuBody } from "./TeamModel";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
+import { useEditor, useTextFiles } from "../lib/textFiles";
+import { TeamTexts } from "./TeamTexts";
+import type { SheetText } from "./TeamTexts";
 
 interface Props {
   setup: TeamSetup;
@@ -87,6 +90,9 @@ const RUDDY = "ruddy";
 /** Assemble's wand, and the mark of a kind of work you wrote. */
 const WAND = "M4 20 15 9M18 3v4M16 5h4M20 11v3M18.5 12.5h3";
 const YOURS = "M7 4h10v16l-5-4-5 4z";
+/** Open large, and open in the code editor. */
+const EXPAND = "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7";
+const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4";
 
 function Mark({ name, size }: { name: "plus" | "close" | "check" | "back"; size: number }) {
   const paths = { plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6 6 18", check: "m5 12.5 4.5 4.5L19 7.5", back: "m15 6-6 6 6 6" };
@@ -119,6 +125,8 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   const [query, setQuery] = useState("");
   /** Whose texts the Advanced view shows. */
   const [part, setPart] = useState(RUDDY);
+  /** The text shown large over the window, by its key. */
+  const [sheet, setSheet] = useState<string | null>(null);
   const panel = useRef<HTMLElement>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -180,6 +188,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     setView("rows");
     setQuery("");
     setPart(RUDDY);
+    setSheet(null);
     setKind(kindAt(setup.key));
     setKindWords("");
     setAskError(null);
@@ -445,45 +454,119 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     return isOwn(member.reads, member.tags.join(" · ")) || isOwn(member.brief, setup.words.briefs[id] ?? "");
   };
 
-  function field(key: string, label: string, text: string, own: boolean, grow: boolean, set: (value: string | null) => void) {
-    const id = `tp-${key}`;
+  /** Every text, whose it is and how it is set: the fields show one part's, the large view all of them. */
+  interface Text extends SheetText {
+    part: string;
+    /** A longer text, which takes the room left and can be opened large or in the editor. */
+    grow: boolean;
+  }
+  const texts: Text[] = parts.flatMap((p): Text[] => {
+    if (p.id === RUDDY) {
+      const usualText = setup.words.instructions;
+      return [
+        {
+          key: "ruddy-instructions",
+          part: RUDDY,
+          group: "Ruddy",
+          icon: <Logo cell={1} />,
+          label: "Instructions",
+          text: team.instructions ?? usualText,
+          own: isOwn(team.instructions, usualText),
+          grow: true,
+          set: (value) => onDraft({ ...team, instructions: value === usualText ? null : value }),
+        },
+      ];
+    }
+    const member = memberOf(team, p.id);
+    const tags = member.tags.join(" · ");
+    const brief = setup.words.briefs[p.id] ?? "";
+    const icon = <AgentLogo agent={p.id} size={15} />;
+    return [
+      {
+        key: `${p.id}-reads`,
+        part: p.id,
+        group: p.name,
+        icon,
+        label: "Ruddy reads",
+        text: member.reads ?? tags,
+        own: isOwn(member.reads, tags),
+        grow: false,
+        set: (value) => change(p.id, { reads: value === tags ? null : value }),
+      },
+      {
+        key: `${p.id}-brief`,
+        part: p.id,
+        group: p.name,
+        icon,
+        label: "Start of every brief",
+        text: briefOf(member, p.id, setup.words),
+        own: isOwn(member.brief, brief),
+        grow: true,
+        set: (value) => change(p.id, { brief: value === brief ? null : value }),
+      },
+    ];
+  });
+  const editor = useEditor();
+  const textFiles = useTextFiles(setup.key, texts);
+  const fileName = (t: Text) => (t.part === RUDDY ? "Ruddy instructions" : `${t.group} - ${t.label.toLowerCase()}`);
+  const openFile = (key: string) => {
+    const t = texts.find((x) => x.key === key);
+    if (t) void textFiles.open(t.key, fileName(t), t.text);
+  };
+  const editorWords = editor ? `Open in ${editor.name}` : "Open in your editor";
+
+  function field(t: Text) {
+    const id = `tp-${t.key}`;
+    const linked = textFiles.linked(t.key);
     return (
-      <div className={grow ? "tp-field grow" : "tp-field"} key={key}>
+      <div className={t.grow ? "tp-field grow" : "tp-field"} key={t.key}>
         <div className="tp-field-head">
-          <label htmlFor={id}>{label}</label>
-          {own && (
-            <button type="button" className="tp-reset small" title="Back to Ruddy’s own words" onClick={() => set(null)}>
+          <label htmlFor={id}>{t.label}</label>
+          {t.own && (
+            <button type="button" className="tp-reset small" title="Back to Ruddy’s own words" onClick={() => t.set(null)}>
               Reset
             </button>
           )}
+          {t.grow && (
+            <button type="button" className="tp-text-btn" aria-label="Open large" title="Open large" onClick={() => setSheet(t.key)}>
+              <svg className="tp-mark" viewBox="0 0 24 24" width={15} height={15} aria-hidden="true">
+                <path d={EXPAND} />
+              </svg>
+            </button>
+          )}
+          {t.grow &&
+            (linked ? (
+              <button type="button" className="tp-text-live" title={`${editorWords}. Saving there changes it here.`} onClick={() => openFile(t.key)}>
+                <span className="tp-text-dot" aria-hidden="true" />
+                {editor?.short ?? "Editor"}
+              </button>
+            ) : (
+              <button type="button" className="tp-text-btn" aria-label={editorWords} title={editorWords} onClick={() => openFile(t.key)}>
+                <svg className="tp-mark" viewBox="0 0 24 24" width={15} height={15} aria-hidden="true">
+                  <path d={OUT} />
+                </svg>
+              </button>
+            ))}
         </div>
         {/* A line is one row tall; a longer text takes the room that is left. */}
-        <textarea id={id} rows={grow ? 3 : 1} value={text} spellCheck={false} onChange={(event) => set(event.target.value)} />
+        <textarea id={id} rows={t.grow ? 3 : 1} value={t.text} spellCheck={false} onChange={(event) => t.set(event.target.value)} />
       </div>
     );
   }
 
-  const fields = (() => {
-    if (partNow === RUDDY) {
-      const usualText = setup.words.instructions;
-      return [
-        field("ruddy-instructions", "Instructions", team.instructions ?? usualText, isOwn(team.instructions, usualText), true, (value) =>
-          onDraft({ ...team, instructions: value === usualText ? null : value }),
-        ),
-      ];
-    }
-    const member = memberOf(team, partNow);
-    const tags = member.tags.join(" · ");
-    const brief = setup.words.briefs[partNow] ?? "";
-    return [
-      field(`${partNow}-reads`, "Ruddy reads", member.reads ?? tags, isOwn(member.reads, tags), false, (value) =>
-        change(partNow, { reads: value === tags ? null : value }),
-      ),
-      field(`${partNow}-brief`, "Start of every brief", briefOf(member, partNow, setup.words), isOwn(member.brief, brief), true, (value) =>
-        change(partNow, { brief: value === brief ? null : value }),
-      ),
-    ];
-  })();
+  const fields = texts.filter((t) => t.part === partNow).map(field);
+
+  const sheetView = sheet && texts.some((t) => t.key === sheet) && (
+    <TeamTexts
+      texts={texts}
+      at={sheet}
+      onPick={setSheet}
+      onClose={() => setSheet(null)}
+      editor={editor}
+      linked={textFiles.linked}
+      onOpenFile={openFile}
+    />
+  );
 
   /** Every capability, in groups, for one agent: pressed ones are its tags. */
   const addView = (() => {
@@ -883,6 +966,11 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
       </div>
       <div className="tp-fields" role="tabpanel" id="tp-texts" aria-labelledby={`tp-tab-${partNow}`}>
         {fields}
+        {textFiles.error && (
+          <p className="tp-ask-error" role="alert">
+            {textFiles.error}
+          </p>
+        )}
         {partNow === RUDDY && (
           <div className="tp-field">
             <div className="tp-field-head">
@@ -992,6 +1080,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
           {rowsBlock}
           {wordsBlock}
           {modelMenu}
+          {sheetView}
         </>
       )}
       {foot &&
