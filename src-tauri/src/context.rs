@@ -343,7 +343,7 @@ fn plain_id(id: &str) -> bool {
 }
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from)
+    crate::sys::home_var().filter(|home| !home.is_empty()).map(PathBuf::from)
 }
 
 /// Claude Code's record of a session: `<config>/projects/<folder>/<session>.jsonl`.

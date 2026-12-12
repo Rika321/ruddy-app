@@ -259,7 +259,7 @@ fn find_in(root: &Path, names: &[String], list: impl Fn(&Path) -> Arc<Listing>) 
     let Ok(root) = root.canonicalize() else {
         return Vec::new();
     };
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::sys::home_text().unwrap_or_default();
     let mut listed: Option<Arc<Listing>> = None;
     let mut found = Vec::new();
     for name in names.iter().take(MAX_NAMES) {

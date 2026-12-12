@@ -93,6 +93,8 @@ fn find_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let names: Vec<String> = if cfg!(windows) { vec![format!("{name}.exe"), format!("{name}.cmd")] } else { vec![name.to_string()] };
     dirs.iter()
         .filter(|dir| dir.is_absolute())
+        // Store apps' aliases: Claude's desktop app puts a `claude.exe` there that is not Claude Code.
+        .filter(|dir| !(cfg!(windows) && dir.ends_with(r"Microsoft\WindowsApps")))
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|path| runnable(path))
 }
@@ -121,7 +123,31 @@ fn executable(_: &Path) -> bool {
 /// shell's folders first, in the shell's own order, as a terminal would have them.
 pub fn search_path() -> OsString {
     let dirs: Vec<PathBuf> = shell_dirs().into_iter().chain(ruddy_dirs()).chain(folders()).collect();
-    env::join_paths(unique(dirs)).unwrap_or_else(|_| env::var_os("PATH").unwrap_or_default())
+    let dirs = with_resources(unique(dirs));
+    env::join_paths(dirs).unwrap_or_else(|_| env::var_os("PATH").unwrap_or_default())
+}
+
+/// Codex on Windows runs helpers from a `codex-resources` folder beside its `codex.exe`, and
+/// finds them on PATH only (openai/codex#28278): each such folder goes right after Codex's.
+fn with_resources(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return dirs;
+    }
+    let mut out = Vec::new();
+    for dir in dirs {
+        let resources: Vec<PathBuf> = if dir.join("codex.exe").is_file() {
+            [Some(dir.join("codex-resources")), dir.parent().map(|up| up.join("codex-resources"))].into_iter().flatten().filter(|res| res.is_dir()).collect()
+        } else {
+            Vec::new()
+        };
+        out.push(dir);
+        for res in resources {
+            if !out.contains(&res) {
+                out.push(res);
+            }
+        }
+    }
+    out
 }
 
 fn unique(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -140,10 +166,11 @@ fn ruddy_dirs() -> Vec<PathBuf> {
 }
 
 fn home() -> Option<PathBuf> {
-    env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from)
+    crate::sys::home_var().map(PathBuf::from)
 }
 
 /// The folders the agents' own installers use, and Homebrew's.
+#[cfg(not(windows))]
 fn folders() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = home() {
@@ -155,7 +182,42 @@ fn folders() -> Vec<PathBuf> {
     dirs
 }
 
+/// The folders the agents' installers use on Windows: Claude Code's and Pi's own, WinGet's
+/// links, npm's, pnpm's and Bun's, Codex's own, Scoop's, and Node's for the npm launchers.
+#[cfg(windows)]
+fn folders() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let var = |name: &str| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    if let Some(home) = home() {
+        for extra in [r".local\bin", r".pi\agent\bin", r".bun\bin", r"scoop\shims", r".cargo\bin"] {
+            dirs.push(home.join(extra));
+        }
+    }
+    if let Some(local) = var("LOCALAPPDATA") {
+        for extra in [r"Microsoft\WinGet\Links", r"Programs\OpenAI\Codex\bin", "pnpm", r"pi-node\current"] {
+            dirs.push(local.join(extra));
+        }
+    }
+    if let Some(roaming) = var("APPDATA") {
+        dirs.push(roaming.join("npm"));
+    }
+    if let Some(programs) = var("ProgramFiles") {
+        dirs.push(programs.join("nodejs"));
+    }
+    dirs
+}
+
 /// The folders inside an agent's own app that hold its command.
+#[cfg(windows)]
+fn app_dirs(name: &str) -> Vec<PathBuf> {
+    match name {
+        crate::dsh::ID => crate::dsh::windows_install().map(|dir| dir.join(r"resources\runtime\cli\bin")).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The folders inside an agent's own app that hold its command.
+#[cfg(not(windows))]
 fn app_dirs(name: &str) -> Vec<PathBuf> {
     let applications = [Some(PathBuf::from("/Applications")), home().map(|home| home.join("Applications"))];
     match name {
@@ -166,9 +228,11 @@ fn app_dirs(name: &str) -> Vec<PathBuf> {
 }
 
 /// OpenAI's ChatGPT app, which carries a Codex of its own: its name, its id and its executable.
+#[cfg_attr(windows, allow(dead_code))]
 const CHATGPT: (&str, &str, &str) = ("ChatGPT.app", "com.openai.codex", "ChatGPT");
 
 /// The folder of the Codex inside `app`, if `app` is OpenAI's ChatGPT and the Codex stays inside it.
+#[cfg_attr(windows, allow(dead_code))]
 fn chatgpt_cli_dir(app: &Path) -> Option<PathBuf> {
     let about = fs::symlink_metadata(app).ok()?;
     if !about.is_dir() || about.file_type().is_symlink() {
@@ -310,9 +374,64 @@ pub fn shell_dirs() -> Vec<PathBuf> {
     }
 }
 
+#[cfg(not(windows))]
 fn ask_shell() -> Result<Vec<PathBuf>, String> {
     let shell = login_shell().ok_or("no login shell")?;
     probe(&shell, &home().ok_or("no home folder")?)
+}
+
+/// On Windows there is no login shell to ask: the PATH Windows keeps for this user and for the
+/// computer is read instead, as it is now. Ruddy's own was copied when it started, and misses
+/// an agent installed since.
+#[cfg(windows)]
+fn ask_shell() -> Result<Vec<PathBuf>, String> {
+    use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
+    let read = |key: &windows_registry::Key, path: &str| key.open(path).and_then(|key| key.get_string("Path")).ok();
+    // The computer's first, then the user's: the order Windows builds a PATH in.
+    let system = read(LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
+    let user = read(CURRENT_USER, "Environment");
+    let dirs: Vec<PathBuf> = [system, user]
+        .into_iter()
+        .flatten()
+        .flat_map(|path| expanded(&path).split(';').map(str::trim).filter(|dir| !dir.is_empty()).map(PathBuf::from).collect::<Vec<_>>())
+        .filter(|dir| dir.is_absolute())
+        .collect();
+    if dirs.is_empty() {
+        return Err("Windows keeps no PATH".into());
+    }
+    Ok(dirs)
+}
+
+/// `%NAME%` in a PATH Windows keeps, as this process's variables have it. A name it does not
+/// have is left as written.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn expanded(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            Some(end) if end > 0 => {
+                let name = &after[..end];
+                match env::var(name) {
+                    Ok(value) => out.push_str(&value),
+                    Err(_) => {
+                        out.push('%');
+                        out.push_str(name);
+                        out.push('%');
+                    }
+                }
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Asks the shell ahead of the first look, as Ruddy starts.
@@ -339,7 +458,8 @@ pub fn ask_shell_again() {
 
 /// A terminal's shell exports SHLVL of one or more; launchd, the Dock and `open` export none.
 fn launched_from_terminal() -> bool {
-    shell_level_says_terminal(env::var_os("SHLVL").as_deref())
+    // On Windows what Windows keeps is read, not a shell: it is never in the way.
+    !cfg!(windows) && shell_level_says_terminal(env::var_os("SHLVL").as_deref())
 }
 
 fn shell_level_says_terminal(level: Option<&OsStr>) -> bool {
@@ -347,6 +467,7 @@ fn shell_level_says_terminal(level: Option<&OsStr>) -> bool {
 }
 
 /// SHELL, or the account's own login shell when the launch left SHELL out.
+#[cfg_attr(windows, allow(dead_code))]
 fn login_shell() -> Option<PathBuf> {
     env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.is_absolute()).or_else(account_shell)
 }
@@ -369,12 +490,14 @@ fn account_shell() -> Option<PathBuf> {
 }
 
 #[cfg(not(unix))]
+#[allow(dead_code)]
 fn account_shell() -> Option<PathBuf> {
     None
 }
 
 /// Runs `shell -i -l -c` in `home` and reads back only its PATH, between two copies of a random
 /// mark so nothing the startup files print can pass for it. Bash and zsh only: their flags are known.
+#[cfg_attr(windows, allow(dead_code))]
 fn probe(shell: &Path, home: &Path) -> Result<Vec<PathBuf>, String> {
     let known = shell.file_name().and_then(OsStr::to_str).is_some_and(|name| matches!(name, "zsh" | "bash"));
     if !known {
@@ -391,6 +514,7 @@ fn probe(shell: &Path, home: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 /// The one block between two marks, as absolute folders.
+#[cfg_attr(windows, allow(dead_code))]
 fn marked_path(said: &[u8], mark: &str) -> Result<Vec<PathBuf>, String> {
     let said = String::from_utf8_lossy(said);
     let mut parts = said.split(mark);

@@ -260,7 +260,7 @@ fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join(".codex")))
+        .or_else(|| crate::sys::home_var().filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join(".codex")))
 }
 
 /// The socket Codex's server listens on.

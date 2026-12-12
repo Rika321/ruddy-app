@@ -46,7 +46,7 @@ fn package(bin: &Path) -> Option<PathBuf> {
 
 /// The Node that runs the script: the one Pi's installer brought, which is not on the PATH, or the user's.
 fn node() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::sys::home_var().map(PathBuf::from);
     let data = std::env::var_os("XDG_DATA_HOME").filter(|data| !data.is_empty()).map(PathBuf::from).or_else(|| home.map(|home| home.join(".local").join("share")));
     let own = data.map(|data| data.join("pi-node").join("current").join("bin").join("node")).filter(|node| node.is_file());
     own.or_else(|| agents::find_bin("node"))
@@ -179,7 +179,7 @@ type Sink = Arc<dyn Fn(Value) + Send + Sync>;
 /// Opens a sign-in page in the user's browser. Only a web address is opened.
 fn open_page(url: &str) {
     if url.starts_with("https://") || url.starts_with("http://") {
-        let _ = crate::sys::command("/usr/bin/open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = crate::sys::open_url(url);
     }
 }
 

@@ -7,7 +7,7 @@ fn main() {
     build_dictation_helper();
     // Naming the commands makes each one need a grant in `capabilities/`. Only
     // Ruddy's own interface has those; the pages in the Page tab have none.
-    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+    tauri_build::try_build(windows_manifest(tauri_build::Attributes::new()).app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "load",
             "agents_status",
@@ -95,6 +95,20 @@ fn main() {
         ]),
     ))
     .expect("failed to run tauri-build");
+}
+
+/// On Windows, Tauri's manifest (Common Controls 6) goes in through the linker rather than as a
+/// resource of the app alone, so the test programs get it too: without it they cannot start
+/// (STATUS_ENTRYPOINT_NOT_FOUND).
+fn windows_manifest(attributes: tauri_build::Attributes) -> tauri_build::Attributes {
+    println!("cargo:rerun-if-changed=windows-app-manifest.xml");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        return attributes;
+    }
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR")).join("windows-app-manifest.xml");
+    println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    attributes.windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest())
 }
 
 /// Builds `dictate/main.swift` into `ruddy-dictate`, next to Ruddy's own executable, and copies

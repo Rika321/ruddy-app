@@ -146,9 +146,9 @@ fn version_in(said: &str) -> Option<String> {
 
 /// A path as the window shows it: the home folder written as `~`.
 pub(crate) fn short_path(path: &Path) -> String {
-    let home = env::var_os("HOME").map(PathBuf::from);
+    let home = crate::sys::home_var().map(PathBuf::from);
     match home.as_ref().and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) => format!("~/{}", rest.display()),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
         None => path.display().to_string(),
     }
 }
@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn paths_and_plan_names_read_well() {
-        let home = env::var_os("HOME").map(PathBuf::from).expect("tests run with a home folder");
+        let home = crate::sys::home_var().map(PathBuf::from).expect("tests run with a home folder");
         assert_eq!(short_path(&home.join(".local/bin/claude")), "~/.local/bin/claude");
         assert_eq!(short_path(Path::new("/opt/homebrew/bin/codex")), "/opt/homebrew/bin/codex");
         assert_eq!(title_case("team_premium"), "Team Premium");

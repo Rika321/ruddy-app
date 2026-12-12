@@ -25,7 +25,7 @@ use tauri::{AppHandle, Manager};
 /// Ruddy's own folder for the harness, as the app has it, so a test asks about the same
 /// session the app does and leaves no second one behind.
 fn as_the_app_does() {
-    let home = PathBuf::from(std::env::var_os("HOME").expect("tests run with a home folder"));
+    let home = PathBuf::from(crate::sys::home_var().expect("tests run with a home folder"));
     dsh::settle(&home.join("Library/Application Support/dev.ruddy.desktop/dsh"));
 }
 
@@ -53,7 +53,7 @@ impl Drop for Tidy {
 /// An app with one project, "p", under the home folder and not among the temporary ones:
 /// the harness lets every mode write to those.
 fn app_with_a_project_at_home() -> (AppHandle<MockRuntime>, PathBuf, PathBuf, Tidy) {
-    let home = PathBuf::from(std::env::var_os("HOME").expect("tests run with a home folder"));
+    let home = PathBuf::from(crate::sys::home_var().expect("tests run with a home folder"));
     let root = home.join(format!(".ruddy-dsh-e2e-{}", new_id()));
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();

@@ -14,11 +14,89 @@ const NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(windows)]
 const NEW_GROUP: u32 = 0x0000_0200;
 
-/// `program`, to be started with no window of its own.
+/// `program`, to be started with no window of its own. On Windows an npm launcher (`codex.cmd`)
+/// is started as what it runs, `node` and a script: through `cmd.exe` the arguments would be
+/// cmd's to read, and ending the launcher would leave the agent running.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
+    #[cfg(windows)]
+    if let Some(shim::Target { program, script }) = shim::target(Path::new(program.as_ref())) {
+        let mut command = Command::new(program);
+        command.args(script);
+        hide(&mut command);
+        return command;
+    }
     let mut command = Command::new(program);
     hide(&mut command);
     command
+}
+
+/// What an npm, pnpm or Yarn launcher (`.cmd`) on Windows runs.
+#[cfg(any(windows, test))]
+pub mod shim {
+    use std::path::{Path, PathBuf};
+
+    #[derive(Debug, PartialEq)]
+    pub struct Target {
+        /// `node.exe`, or the program the launcher runs itself.
+        pub program: PathBuf,
+        /// The script `node` is given.
+        pub script: Option<PathBuf>,
+    }
+
+    /// What the launcher at `path` runs, if it is one Ruddy can read. None for anything else,
+    /// which is then started as it is.
+    #[cfg(windows)]
+    pub fn target(path: &Path) -> Option<Target> {
+        let is_cmd = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"));
+        if !is_cmd {
+            return None;
+        }
+        let text = std::fs::read_to_string(path).ok()?;
+        read(&text, path.parent()?, |name| find_node(name))
+    }
+
+    /// `node.exe` on the PATH Ruddy gives its agents.
+    #[cfg(windows)]
+    fn find_node(name: &str) -> Option<PathBuf> {
+        std::env::split_paths(&crate::agents::child_path()).filter(|dir| dir.is_absolute()).map(|dir| dir.join(name)).find(|path| path.is_file())
+    }
+
+    /// The launcher's text, read: the line that hands over its arguments (`%*`), its quoted
+    /// paths beside the launcher (`%dp0%`, `%~dp0`), and whether that line runs `node`.
+    pub fn read(text: &str, dir: &Path, find: impl Fn(&str) -> Option<PathBuf>) -> Option<Target> {
+        let line = text.lines().rev().find(|line| line.contains("%*"))?;
+        // Only the launchers npm, pnpm and Yarn write: outside its quotes, the line has nothing
+        // but their own words. Anything more (a flag, a variable set for it) and the launcher is
+        // started as it is, by `cmd`.
+        let unquoted: String = line.split('"').step_by(2).collect::<Vec<_>>().join(" ");
+        const KNOWN: [&str; 12] = ["endLocal", "&", "goto", "#_undefined_#", "2>NUL", "||", "title", "%COMSPEC%", "node", "%*", "@", "exit"];
+        if !unquoted.split_whitespace().all(|word| KNOWN.iter().any(|known| word.eq_ignore_ascii_case(known)) || word == "/b") {
+            return None;
+        }
+        if text.lines().any(|line| {
+            let line = line.trim().trim_start_matches('@').to_ascii_lowercase();
+            line.starts_with("set ") && !["set dp0=", "set \"_prog=", "set pathext=", "set \"node_path="].iter().any(|known| line.starts_with(known))
+        }) {
+            return None;
+        }
+        let beside = |quoted: &str| -> Option<PathBuf> {
+            let rest = quoted.strip_prefix("%dp0%").or_else(|| quoted.strip_prefix("%~dp0"))?;
+            let rest = rest.trim_start_matches(['\\', '/']);
+            Some(rest.split(['\\', '/']).filter(|part| !part.is_empty()).fold(dir.to_path_buf(), |path, part| path.join(part)))
+        };
+        let quoted: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+        let paths: Vec<PathBuf> = quoted.iter().filter_map(|quoted| beside(quoted)).collect();
+        let is_node = |path: &PathBuf| path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("node.exe") || name.eq_ignore_ascii_case("node"));
+        let target = paths.iter().find(|path| !is_node(path))?.clone();
+        let runs_node = line.contains("%_prog%") || line.contains("node.exe") || line.split_whitespace().any(|word| word == "node");
+        let is_script = target.extension().is_some_and(|ext| ["js", "mjs", "cjs"].iter().any(|js| ext.eq_ignore_ascii_case(js)));
+        if !runs_node && !is_script {
+            return Some(Target { program: target, script: None });
+        }
+        let node = dir.join("node.exe");
+        let program = if node.is_file() { node } else { find("node.exe")? };
+        Some(Target { program, script: Some(target) })
+    }
 }
 
 /// No window of its own for a command made elsewhere. Nothing changes on macOS.
@@ -82,6 +160,21 @@ pub fn end_group(child: &mut Child) {
         crate::strays::end_below(child.id());
     }
     let _ = child.kill();
+}
+
+/// The home folder's variable: HOME, or on Windows USERPROFILE, where the agents keep their
+/// folders (`.claude`, `.codex`) there.
+pub fn home_var() -> Option<std::ffi::OsString> {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE");
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+    home.filter(|home| !home.is_empty())
+}
+
+/// The same as text.
+pub fn home_text() -> Result<String, std::env::VarError> {
+    home_var().ok_or(std::env::VarError::NotPresent)?.into_string().map_err(std::env::VarError::NotUnicode)
 }
 
 /// Opens a web page in the user's browser.
@@ -159,6 +252,32 @@ pub const MOD: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    const NPM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n";
+    const PNPM: &str = "@SETLOCAL\r\n@IF NOT DEFINED NODE_PATH (\r\n  @SET \"NODE_PATH=x\"\r\n)\r\n@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\..\\pi\\dist\\cli.js\" %*\r\n) ELSE (\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\..\\pi\\dist\\cli.js\" %*\r\n)\r\n";
+    const NATIVE: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\tool\\bin\\tool.exe\"   %*\r\n";
+
+    #[test]
+    fn an_npm_launcher_runs_node_and_its_script() {
+        let dir = Path::new("/npm");
+        let node = || Some(PathBuf::from("/nodejs/node.exe"));
+        let found = shim::read(NPM, dir, |_| node()).unwrap();
+        assert_eq!(found.program, PathBuf::from("/nodejs/node.exe"));
+        assert_eq!(found.script, Some(dir.join("node_modules").join("@openai").join("codex").join("bin").join("codex.js")));
+        let found = shim::read(PNPM, dir, |_| node()).unwrap();
+        assert_eq!(found.script, Some(dir.join("..").join("pi").join("dist").join("cli.js")));
+        let found = shim::read(NATIVE, dir, |_| None).unwrap();
+        assert_eq!(found, shim::Target { program: dir.join("node_modules").join("tool").join("bin").join("tool.exe"), script: None });
+        // With no node to be found, the launcher is started as it is.
+        assert_eq!(shim::read(NPM, dir, |_| None), None);
+        assert_eq!(shim::read("@echo hello\r\n", dir, |_| node()), None);
+        // A launcher that sets more up, or gives more than its arguments, runs as it is.
+        let electron = "@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n\"%~dp0..\\app.exe\" \"%~dp0..\\cli.js\" %*\r\n";
+        assert_eq!(shim::read(electron, dir, |_| node()), None);
+        let flagged = "@echo off\r\n\"%~dp0..\\app.exe\" --expose-internals \"%~dp0..\\cli.js\" %*\r\n";
+        assert_eq!(shim::read(flagged, dir, |_| node()), None);
+    }
 
     #[test]
     fn a_hidden_command_still_runs() {

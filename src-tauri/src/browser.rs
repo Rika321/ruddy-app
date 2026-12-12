@@ -361,7 +361,7 @@ fn find_chromium() -> Option<Chromium> {
     if Path::new("/Applications").join(chrome).is_file() {
         return Some(Chromium::Found);
     }
-    let own = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications").join(chrome));
+    let own = crate::sys::home_var().map(|home| PathBuf::from(home).join("Applications").join(chrome));
     if let Some(path) = own.filter(|path| path.is_file()) {
         return Some(Chromium::At(path));
     }
@@ -372,8 +372,26 @@ fn find_chromium() -> Option<Chromium> {
     chromium.is_file().then(|| Chromium::At(chromium.to_path_buf()))
 }
 
+/// On Windows: Chrome where its installer puts it, for everyone or for this user; else Edge,
+/// which Windows comes with.
+#[cfg(windows)]
+fn find_chromium() -> Option<Chromium> {
+    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let chrome = r"Google\Chrome\Application\chrome.exe";
+    let everyone = ["ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(|name| var(name)).map(|dir| dir.join(chrome));
+    if everyone.into_iter().any(|path| path.is_file()) {
+        return Some(Chromium::Found);
+    }
+    if let Some(own) = var("LOCALAPPDATA").map(|dir| dir.join(chrome)).filter(|path| path.is_file()) {
+        return Some(Chromium::At(own));
+    }
+    let edge = r"Microsoft\Edge\Application\msedge.exe";
+    let has_edge = ["ProgramFiles(x86)", "ProgramFiles"].into_iter().filter_map(|name| var(name)).any(|dir| dir.join(edge).is_file());
+    has_edge.then_some(Chromium::Named("msedge"))
+}
+
 /// Elsewhere the server looks for Chrome by itself, and says so if there is none.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn find_chromium() -> Option<Chromium> {
     Some(Chromium::Found)
 }

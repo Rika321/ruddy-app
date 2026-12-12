@@ -117,7 +117,7 @@ fn pi_home(env: &[(String, String)]) -> Option<PathBuf> {
     let named = env.iter().find(|(name, _)| name == "PI_CODING_AGENT_DIR").map(|(_, home)| PathBuf::from(home));
     named
         .or_else(|| std::env::var_os("PI_CODING_AGENT_DIR").filter(|home| !home.is_empty()).map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".pi").join("agent")))
+        .or_else(|| crate::sys::home_var().map(|home| PathBuf::from(home).join(".pi").join("agent")))
 }
 
 /// Pi's own folder for the user's runs.

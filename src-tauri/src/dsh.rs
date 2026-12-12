@@ -156,7 +156,7 @@ fn harness_home() -> Option<PathBuf> {
     std::env::var_os("DSH_HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".dsh")))
+        .or_else(|| crate::sys::home_var().map(|home| PathBuf::from(home).join(".dsh")))
 }
 
 /// The harness home that runs in `cwd` use: the user's, unless a test set one up for the folder.
@@ -786,12 +786,43 @@ pub fn status() -> AgentStatus {
 }
 
 /// Opens the harness's own app, where signing in and out happens. Returns once macOS has taken the request.
+#[cfg(not(windows))]
 pub fn open_app() -> Result<(), String> {
     let opened = crate::sys::command("/usr/bin/open").args(["-b", BUNDLE]).stdin(Stdio::null()).output();
     match opened {
         Ok(out) if out.status.success() => Ok(()),
         _ => Err("The DeepSeek Harness app is not on this Mac. Sign in with DeepSeek Harness itself, then check again.".into()),
     }
+}
+
+/// On Windows: the app's program, in the folder it was installed to.
+#[cfg(windows)]
+pub fn open_app() -> Result<(), String> {
+    let program = windows_install().map(|dir| dir.join(WINDOWS_EXE)).filter(|exe| exe.is_file());
+    match program {
+        // Not `sys::command` and not in the agents' job: the app stays open after Ruddy.
+        Some(exe) => std::process::Command::new(exe).spawn().map(|_| ()).map_err(|err| format!("Could not open DeepSeek Harness: {err}")),
+        None => Err("The DeepSeek Harness app is not on this PC. Sign in with DeepSeek Harness itself, then check again.".into()),
+    }
+}
+
+/// The app's program on Windows.
+#[cfg(windows)]
+const WINDOWS_EXE: &str = "DeepSeek Harness.exe";
+
+/// Where DeepSeek Harness is installed on Windows: the folder its command setup wrote down, or
+/// else the installer's own.
+#[cfg(windows)]
+pub fn windows_install() -> Option<PathBuf> {
+    let noted = windows_registry::CURRENT_USER
+        .open(r"Software\DeepSeekHarness\Command")
+        .and_then(|key| key.get_string("Directory"))
+        .ok()
+        .map(PathBuf::from)
+        // The command's folder is `<install>\resources\runtime\cli\bin`.
+        .and_then(|bin| bin.ancestors().nth(4).map(Path::to_path_buf));
+    let usual = std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("Programs").join("DeepSeek Harness"));
+    [noted, usual].into_iter().flatten().find(|dir| dir.join(WINDOWS_EXE).is_file())
 }
 
 /// The models, thinking levels and modes to offer, as the harness lists them.

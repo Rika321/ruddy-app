@@ -8,9 +8,7 @@ use crate::model::{Item, Status, Thread};
 use crate::{agents, attach, loops, pi, pictures, runner, update_thread, AppState};
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use tauri::menu::{MenuItemBuilder, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -147,16 +145,7 @@ const NO_SESSION: &str = "The agent has not started this thread yet.";
 pub fn copy_session_id<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Result<(), String> {
     let (_, session, _) = place(&app, &thread_id)?;
     let session = session.ok_or(NO_SESSION)?;
-    let mut child = crate::sys::command("/usr/bin/pbcopy")
-        .env("LANG", "en_US.UTF-8")
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|err| format!("Could not copy: {err}"))?;
-    if let Some(mut input) = child.stdin.take() {
-        input.write_all(session.as_bytes()).map_err(|err| format!("Could not copy: {err}"))?;
-    }
-    child.wait().map_err(|err| format!("Could not copy: {err}"))?;
-    Ok(())
+    crate::sys::copy(&session).map_err(|err| format!("Could not copy: {err}"))
 }
 
 /// The agent's own command that carries the session on, in the agent's interactive mode.
@@ -171,11 +160,13 @@ fn resume_command(agent: &str, session: &str) -> Result<(PathBuf, Vec<String>), 
 }
 
 /// A word the shell takes as it is.
+#[cfg_attr(windows, allow(dead_code))]
 fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 /// The script Terminal runs: the agent's command in the project's folder, on the PATH Ruddy gives its agents.
+#[cfg_attr(windows, allow(dead_code))]
 fn script(cwd: &str, bin: &Path, args: &[String]) -> String {
     let path = agents::child_path();
     let command: Vec<String> = std::iter::once(quoted(&bin.to_string_lossy())).chain(args.iter().map(|a| quoted(a))).collect();
@@ -199,15 +190,20 @@ pub fn open_in_terminal<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Res
     std::fs::create_dir_all(&dir).map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     // Thread ids are Ruddy's own UUIDs; anything else is left out of the file's name all the same.
     let name: String = thread_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-    let file = dir.join(format!("{name}.command"));
-    std::fs::write(&file, script(&cwd, &bin, &args)).map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
+    open_terminal(&dir.join(&name), &cwd, &bin, &args)
+}
+
+#[cfg(not(windows))]
+fn open_terminal(base: &Path, cwd: &str, bin: &Path, args: &[String]) -> Result<(), String> {
+    let file = base.with_extension("command");
+    std::fs::write(&file, script(cwd, bin, args)).map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700))
             .map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     }
-    let status = crate::sys::command("/usr/bin/open")
+    let status = std::process::Command::new("/usr/bin/open")
         .args(["-a", "Terminal"])
         .arg(&file)
         .status()
@@ -216,6 +212,38 @@ pub fn open_in_terminal<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Res
         return Err("Could not open Terminal.".into());
     }
     Ok(())
+}
+
+/// On Windows: a batch file with the agent's command, run by `cmd` in Windows Terminal when
+/// it is there, else in a console window of its own.
+#[cfg(windows)]
+fn open_terminal(base: &Path, cwd: &str, bin: &Path, args: &[String]) -> Result<(), String> {
+    let file = base.with_extension("cmd");
+    std::fs::write(&file, batch(cwd, bin, args)).map_err(|err| format!("Could not write the script for the terminal: {err}"))?;
+    let terminal = std::env::var_os("LOCALAPPDATA").map(|local| Path::new(&local).join("Microsoft").join("WindowsApps").join("wt.exe"));
+    let cmd = crate::sys::system32("cmd.exe");
+    // Not `sys::command`: these are meant to be seen.
+    let started = match terminal.filter(|wt| wt.exists()) {
+        Some(wt) => std::process::Command::new(wt).arg("-d").arg(cwd).arg(&cmd).arg("/k").arg(&file).spawn(),
+        None => std::process::Command::new(&cmd).arg("/c").arg("start").arg("Ruddy").arg(&cmd).arg("/k").arg(&file).spawn(),
+    };
+    started.map(|_| ()).map_err(|err| format!("Could not open a terminal: {err}"))
+}
+
+/// The batch file the terminal runs: the agent's command in the project's folder, on the PATH
+/// Ruddy gives its agents. `%` is doubled, as a batch file reads it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn batch(cwd: &str, bin: &Path, args: &[String]) -> String {
+    let plain = |text: &str| text.replace('%', "%%");
+    let word = |text: &str| if text.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/\\".contains(c)) { plain(text) } else { format!("\"{}\"", plain(text)) };
+    let path = agents::child_path();
+    let command: Vec<String> = std::iter::once(format!("\"{}\"", plain(&bin.to_string_lossy()))).chain(args.iter().map(|arg| word(arg))).collect();
+    format!(
+        "@echo off\r\nset \"PATH={}\"\r\ncd /d \"{}\" || exit /b 1\r\ncls\r\n{}\r\n",
+        plain(&path.to_string_lossy()),
+        plain(cwd),
+        command.join(" ")
+    )
 }
 
 /// Thread › …: New Thread and Fork Thread, what the thread's menu in the column does, and

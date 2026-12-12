@@ -36,6 +36,7 @@ pub struct TextFile {
     pub modified: u64,
 }
 
+#[cfg(not(windows))]
 fn editor_in(folders: &[PathBuf]) -> Option<(Editor, PathBuf)> {
     EDITORS.iter().find_map(|(name, short)| {
         folders.iter().map(|folder| folder.join(format!("{name}.app"))).find(|app| app.is_dir()).map(|app| {
@@ -44,12 +45,46 @@ fn editor_in(folders: &[PathBuf]) -> Option<(Editor, PathBuf)> {
     })
 }
 
+#[cfg(not(windows))]
 fn app_folders() -> Vec<PathBuf> {
     let mut folders = vec![PathBuf::from("/Applications")];
-    if let Ok(home) = std::env::var("HOME") {
+    if let Ok(home) = crate::sys::home_text() {
         folders.push(Path::new(&home).join("Applications"));
     }
     folders
+}
+
+/// Where Windows programs are installed: for this user, then for everyone.
+#[cfg(windows)]
+fn app_folders() -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        folders.push(PathBuf::from(local).join("Programs"));
+    }
+    for name in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(dir) = std::env::var_os(name) {
+            folders.push(PathBuf::from(dir));
+        }
+    }
+    folders
+}
+
+/// The editors' programs on Windows, by their folder and file in the install folders.
+#[cfg(windows)]
+const WINDOWS_EDITORS: &[(&str, &str)] = &[
+    ("Microsoft VS Code", "Code.exe"),
+    ("cursor", "Cursor.exe"),
+    ("Zed", "Zed.exe"),
+    ("Sublime Text", "sublime_text.exe"),
+];
+
+#[cfg(windows)]
+fn editor_in(folders: &[PathBuf]) -> Option<(Editor, PathBuf)> {
+    EDITORS.iter().zip(WINDOWS_EDITORS).find_map(|((name, short), (dir, exe))| {
+        folders.iter().map(|folder| folder.join(dir).join(exe)).find(|program| program.is_file()).map(|program| {
+            (Editor { name: (*name).into(), short: (*short).into() }, program)
+        })
+    })
 }
 
 fn folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -118,16 +153,29 @@ pub fn text_open<R: Runtime>(app: AppHandle<R>, name: String, text: String) -> R
     fs::create_dir_all(&dir).map_err(|err| format!("Could not make {}: {err}", dir.display()))?;
     let path = dir.join(file_name(&name));
     let modified = write(&path, &text)?;
+    open_in_editor(&path)?;
+    Ok(TextFile { path: path.to_string_lossy().into_owned(), text, modified })
+}
+
+#[cfg(not(windows))]
+fn open_in_editor(path: &Path) -> Result<(), String> {
     let mut open = crate::sys::command("/usr/bin/open");
     match editor_in(&app_folders()) {
         Some((_, bundle)) => open.arg("-a").arg(bundle),
         None => open.arg("-t"),
     };
-    let status = open.arg(&path).status().map_err(|err| format!("Could not open the editor: {err}"))?;
+    let status = open.arg(path).status().map_err(|err| format!("Could not open the editor: {err}"))?;
     if !status.success() {
         return Err("The editor did not open.".into());
     }
-    Ok(TextFile { path: path.to_string_lossy().into_owned(), text, modified })
+    Ok(())
+}
+
+/// On Windows the editor's program is started with the file; with none, Notepad opens it.
+#[cfg(windows)]
+fn open_in_editor(path: &Path) -> Result<(), String> {
+    let program = editor_in(&app_folders()).map(|(_, program)| program).unwrap_or_else(|| crate::sys::system32("notepad.exe"));
+    crate::sys::command(program).arg(path).spawn().map(|_| ()).map_err(|err| format!("Could not open the editor: {err}"))
 }
 
 /// The text as it is in its file now.

@@ -414,7 +414,7 @@ fn root_of(state: &AppState, project_id: Option<&str>) -> Option<PathBuf> {
 #[tauri::command(async)]
 pub fn links_about(state: tauri::State<AppState>, project_id: Option<String>, hrefs: Vec<String>) -> Vec<LinkFile> {
     let root = root_of(&state, project_id.as_deref());
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::sys::home_text().unwrap_or_default();
     hrefs
         .iter()
         .take(MAX_LINKS)

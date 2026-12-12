@@ -1833,7 +1833,7 @@ fn app_with_the_harness() -> (AppHandle<MockRuntime>, PathBuf, PathBuf, Tidy) {
 /// As `app_with_the_harness`, with more said of the stand-in model: lines of YAML under its id.
 fn app_with_the_harness_on(model: &str) -> (AppHandle<MockRuntime>, PathBuf, PathBuf, Tidy) {
     let bin = find().expect("DeepSeek Harness is on this machine");
-    let home = PathBuf::from(std::env::var_os("HOME").expect("tests run with a home folder"));
+    let home = PathBuf::from(crate::sys::home_var().expect("tests run with a home folder"));
     let root = home.join(format!(".ruddy-dsh-test-{}", new_id()));
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();

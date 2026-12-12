@@ -2622,7 +2622,7 @@ mod tests {
     #[ignore = "runs the real Claude Code and Codex CLIs"]
     fn real_claude_code_leading_answers_what_codex_asks() {
         // Outside the project, and outside the folders Codex may write in Auto.
-        let outside = PathBuf::from(std::env::var("HOME").unwrap()).join("Library/Caches").join(format!("ruddy-proof-{}", &new_id()[..8]));
+        let outside = PathBuf::from(crate::sys::home_text().unwrap()).join("Library/Caches").join(format!("ruddy-proof-{}", &new_id()[..8]));
         assert!(!outside.exists());
         let (app, root, lead) = a_real_lead_with(
             "codex",

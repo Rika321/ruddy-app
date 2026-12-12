@@ -833,16 +833,28 @@ fn cancel_dictation<R: Runtime>(app: AppHandle<R>) {
 /// Opens the privacy pane where the user can let Ruddy use the microphone or the screen.
 #[tauri::command]
 fn open_privacy_settings(pane: String) -> Result<(), String> {
-    let anchor = match pane.as_str() {
-        "microphone" => "Privacy_Microphone",
-        "screen" => "Privacy_ScreenCapture",
-        _ => return Err("Ruddy does not know that settings pane.".into()),
-    };
-    crate::sys::command("open")
-        .arg(format!("x-apple.systempreferences:com.apple.preference.security?{anchor}"))
-        .status()
-        .map(|_| ())
-        .map_err(|err| format!("Could not open System Settings: {err}"))
+    #[cfg(windows)]
+    {
+        let page = match pane.as_str() {
+            "microphone" => "ms-settings:privacy-microphone",
+            "screen" => "ms-settings:privacy",
+            _ => return Err("Ruddy does not know that settings page.".into()),
+        };
+        return sys::open_url(page).map_err(|err| format!("Could not open Settings: {err}"));
+    }
+    #[cfg(not(windows))]
+    {
+        let anchor = match pane.as_str() {
+            "microphone" => "Privacy_Microphone",
+            "screen" => "Privacy_ScreenCapture",
+            _ => return Err("Ruddy does not know that settings pane.".into()),
+        };
+        crate::sys::command("open")
+            .arg(format!("x-apple.systempreferences:com.apple.preference.security?{anchor}"))
+            .status()
+            .map(|_| ())
+            .map_err(|err| format!("Could not open System Settings: {err}"))
+    }
 }
 
 #[tauri::command]

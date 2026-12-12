@@ -1118,7 +1118,7 @@ fn a_follow_up_that_missed_the_run_starts_the_next_turn() {
 
 /// Claude Code's own record of a session, read from where it keeps them.
 fn record_of(session: &str) -> Option<String> {
-    let projects = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".claude/projects");
+    let projects = std::path::PathBuf::from(crate::sys::home_var()?).join(".claude/projects");
     std::fs::read_dir(projects).ok()?.flatten().find_map(|folder| std::fs::read_to_string(folder.path().join(format!("{session}.jsonl"))).ok())
 }
 
