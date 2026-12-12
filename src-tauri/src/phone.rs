@@ -854,11 +854,13 @@ fn link_taken() -> Option<String> {
         .1;
     let query = "select 1 from logs where ts > strftime('%s','now') - 30 and target like '%remote_control%' \
                  and feedback_log_body like '%409 Conflict%' limit 1;";
-    let out = crate::sys::command("/usr/bin/sqlite3").arg("-readonly").arg(&newest).arg(query).stderr(Stdio::null()).output().ok()?;
+    let sqlite = if cfg!(windows) { "sqlite3" } else { "/usr/bin/sqlite3" };
+    let out = crate::sys::command(sqlite).arg("-readonly").arg(&newest).arg(query).stderr(Stdio::null()).output().ok()?;
     if String::from_utf8_lossy(&out.stdout).trim() != "1" {
         return None;
     }
-    let chatgpt = crate::sys::command("/bin/ps")
+    let chatgpt = cfg!(target_os = "macos")
+        && crate::sys::command("/bin/ps")
         .args(["-Ao", "command"])
         .output()
         .map(|out| {
@@ -867,7 +869,8 @@ fn link_taken() -> Option<String> {
                 .any(|line| line.contains("/ChatGPT.app/") && line.contains("/codex ") && line.contains(" app-server"))
         })
         .unwrap_or(false);
-    Some(if chatgpt { "The ChatGPT app has the phone link".into() } else { "Another Codex on this Mac has the phone link".into() })
+    let here = if cfg!(windows) { "this PC" } else { "this Mac" };
+    Some(if chatgpt { "The ChatGPT app has the phone link".into() } else { format!("Another Codex on {here} has the phone link") })
 }
 
 /// The version in a user agent such as `codex-tui/0.163.0-alpha.10.2 (Mac OS 27.2.1; arm64) …`.

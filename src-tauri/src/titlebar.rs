@@ -31,6 +31,9 @@ fn action(setting: Option<&str>) -> Action {
 
 /// A key of the global domain as `defaults` prints it, or None when it is not set.
 fn global_default(key: &str) -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
     let out = crate::sys::command("/usr/bin/defaults").args(["read", "-g", key]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }

@@ -35,8 +35,8 @@ uuid = { version = "1", features = ["v4"] }
 zstd = "0.14"
 
 [target.'cfg(windows)'.dependencies]
-# Ends Ruddy's agents with Ruddy (a job object), lists processes, and opens no console window
-# for what it starts (src/sys.rs, src/strays_windows.rs).
+# Ends Ruddy's agents with Ruddy (a job object), lists processes, opens no console window
+# for what it starts (src/sys.rs, src/strays_windows.rs), and finds who has a file open (src/dsh.rs).
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",
@@ -44,6 +44,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Memory",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_JobObjects",
+  "Win32_System_RestartManager",
   "Win32_System_Threading",
 ] }
 # The team command's way in: Windows 10 has Unix sockets too, which std leaves out (src/team.rs).

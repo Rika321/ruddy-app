@@ -74,6 +74,9 @@ fn look_up(id: &str) -> String {
     if !bundle {
         return id.to_string();
     }
+    if !cfg!(target_os = "macos") {
+        return id.rsplit('.').next().unwrap_or(id).to_string();
+    }
     let found = crate::sys::command("/usr/bin/mdfind")
         .arg(format!("kMDItemCFBundleIdentifier == '{id}'"))
         .output()

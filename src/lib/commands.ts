@@ -4,7 +4,7 @@
 import { EFFORT_NAMES, fit, modesFor, pickedModel } from "./options";
 import type { Theme } from "./theme";
 import type { AgentOptions, CommandOption, Repeat, RunOptions } from "./types";
-import { keys } from "./platform";
+import { isMac, keys } from "./platform";
 
 export type CommandKind = "thread" | "run" | "agent" | "app";
 
@@ -594,7 +594,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     run: ctx.onSidebar,
   });
   const themes: [Theme | null, string, string][] = [
-    [null, "Match the Mac", "light or dark as the Mac is"],
+    [null, isMac ? "Match the Mac" : "Match Windows", isMac ? "light or dark as the Mac is" : "light or dark as Windows is"],
     ["light", "Light", ""],
     ["dark", "Dark", ""],
   ];
@@ -602,7 +602,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     id: "theme",
     kind: "app",
     name: "Theme",
-    desc: themes.find(([value]) => value === ctx.theme)?.[1] ?? "Match the Mac",
+    desc: themes.find(([value]) => value === ctx.theme)?.[1] ?? themes[0][1],
     typed: "/theme",
     aliases: ["appearance"],
     icon: "theme",

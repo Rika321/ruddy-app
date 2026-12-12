@@ -384,9 +384,20 @@ struct HeldOpen(std::process::Child);
 
 impl HeldOpen {
     fn new(file: &Path) -> Self {
+        #[cfg(unix)]
         let child = crate::sys::command("/bin/sh").arg("-c").arg("exec 3>>\"$0\"; exec sleep 30").arg(file).spawn().unwrap();
+        #[cfg(windows)]
+        let child = {
+            let path = file.to_string_lossy().replace('\'', "''");
+            crate::sys::command(crate::sys::system32("WindowsPowerShell\\v1.0\\powershell.exe"))
+                .args(["-NoProfile", "-NonInteractive", "-Command"])
+                .arg(format!("$f = [IO.File]::Open('{path}', 'Append', 'Write', 'ReadWrite'); Start-Sleep 30"))
+                .spawn()
+                .unwrap()
+        };
         let held = Self(child);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // A PowerShell can take seconds to start on a busy machine.
+        let deadline = Instant::now() + Duration::from_secs(20);
         while !holders(file).iter().any(|holder| holder.pid == held.0.id()) {
             assert!(Instant::now() < deadline, "the file was never held");
             thread::sleep(Duration::from_millis(20));
@@ -452,6 +463,30 @@ fn a_conversation_another_process_has_open_says_who_has_it() {
     assert_eq!(error_text(&json!({ "code": -32603, "message": "Internal error" })), "Internal error");
     // Any other refusal is said as the harness said it.
     assert_eq!(held("session cwd does not match: /elsewhere", &cwd, "held-1", None), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_process_that_has_a_file_open_is_named_on_windows() {
+    let dir = std::env::temp_dir().join(format!("ruddy-held-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("session.lock");
+    std::fs::write(&file, "").unwrap();
+    let shell = HeldOpen::new(&file);
+    let found = holders(&file);
+    let holder = found.iter().find(|holder| holder.pid == shell.0.id()).expect("the shell is listed");
+    assert_eq!(holder.program.to_lowercase(), "powershell.exe");
+    assert!(holder.command.contains("Start-Sleep"), "{}", holder.command);
+    drop(shell);
+    assert!(holders(&file).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_harness_app_is_told_by_its_path_on_windows_too() {
+    let app = r"C:\Users\me\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe --expose-internals C:\Users\me\AppData\Local\Programs\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\index.js";
+    let cli = r"C:\Users\me\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe C:\Users\me\AppData\Local\Programs\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js --profile acp";
+    assert!(is_the_app(app) && !is_the_app(cli));
 }
 
 /// A run with a session and a turn under way.

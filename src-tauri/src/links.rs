@@ -145,6 +145,10 @@ fn forms(href: &str) -> Vec<String> {
             text = &text[9..];
         }
     }
+    // `file:///C:/Users/…` on Windows: the slash before the drive is the URL's, not the path's.
+    if url && cfg!(windows) && text.len() > 3 && text.starts_with('/') && text.as_bytes()[1].is_ascii_alphabetic() && text.as_bytes()[2] == b':' {
+        text = &text[1..];
+    }
     let mut written: Vec<String> = Vec::new();
     for form in [decoded(text), (!url).then(|| text.to_string())].into_iter().flatten() {
         // Decoded, an unseen space may show (`%E2%80%8B/Users/…`).
@@ -168,7 +172,7 @@ fn candidates(href: &str, root: Option<&Path>, home: &str) -> Vec<PathBuf> {
     forms(href)
         .iter()
         .filter_map(|form| {
-            if let Some(rest) = form.strip_prefix("~/") {
+            if let Some(rest) = form.strip_prefix("~/").or_else(|| form.strip_prefix("~\\").filter(|_| cfg!(windows))) {
                 (!home.is_empty()).then(|| Path::new(home).join(rest))
             } else if Path::new(form).is_absolute() {
                 Some(PathBuf::from(form))

@@ -2378,10 +2378,11 @@ fn held_by(holders: Vec<Holder>) -> String {
 /// Whether a command line is the harness's own app. Its window's host runs `lib/index.js`;
 /// the command-line harness, Ruddy's runs among them, runs `lib/cli.js` from the same place.
 fn is_the_app(command: &str) -> bool {
-    command.contains("/dsh-desktop-host/lib/index.js")
+    command.replace('\\', "/").contains("/dsh-desktop-host/lib/index.js")
 }
 
 /// The processes that have a file open. Asked of the system only when a session is refused.
+#[cfg(unix)]
 fn holders(file: &Path) -> Vec<Holder> {
     let quiet = |command: &mut Command| command.stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
     let Some(listed) = quiet(crate::sys::command("/usr/sbin/lsof").arg("-t").arg("--").arg(file)) else {
@@ -2399,6 +2400,69 @@ fn holders(file: &Path) -> Vec<Holder> {
             let path = said(pid, "comm=");
             let program = Path::new(&path).file_name().map_or(path.clone(), |name| name.to_string_lossy().into_owned());
             Holder { pid, program, command: said(pid, "command=") }
+        })
+        .collect()
+}
+
+/// The processes that have a file open, as the Restart Manager lists them, with
+/// their names and command lines from WMI. Asked only when a session is refused.
+#[cfg(windows)]
+fn holders(file: &Path) -> Vec<Holder> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_MORE_DATA;
+    use windows_sys::Win32::System::RestartManager::{RmEndSession, RmGetList, RmRegisterResources, RmStartSession, CCH_RM_SESSION_KEY, RM_PROCESS_INFO};
+    let wide: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+    let mut session = 0u32;
+    let mut pids: Vec<u32> = Vec::new();
+    // SAFETY: every buffer outlives the calls that are given it, and the list is sized as asked.
+    unsafe {
+        if RmStartSession(&mut session, 0, key.as_mut_ptr()) != 0 {
+            return Vec::new();
+        }
+        let names = [wide.as_ptr()];
+        if RmRegisterResources(session, 1, names.as_ptr(), 0, std::ptr::null(), 0, std::ptr::null()) == 0 {
+            let mut infos: Vec<RM_PROCESS_INFO> = Vec::new();
+            // The list can grow between asking its size and reading it.
+            for _ in 0..3 {
+                let (mut needed, mut count, mut reasons) = (0u32, infos.len() as u32, 0u32);
+                let said = RmGetList(session, &mut needed, &mut count, infos.as_mut_ptr(), &mut reasons);
+                if said == 0 {
+                    pids = infos[..count as usize].iter().map(|info| info.Process.dwProcessId).collect();
+                    break;
+                }
+                if said != ERROR_MORE_DATA {
+                    break;
+                }
+                infos = vec![std::mem::zeroed(); needed as usize + 2];
+            }
+        }
+        RmEndSession(session);
+    }
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let filter = pids.iter().map(|pid| format!("ProcessId={pid}")).collect::<Vec<_>>().join(" OR ");
+    let script = format!("Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }}");
+    let listed = crate::sys::command(crate::sys::system32("WindowsPowerShell\\v1.0\\powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let mut said: HashMap<u32, (String, String)> = listed
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.trim_end_matches('\r').splitn(3, '\t');
+            let pid = parts.next()?.trim().parse().ok()?;
+            Some((pid, (parts.next().unwrap_or_default().to_string(), parts.next().unwrap_or_default().to_string())))
+        })
+        .collect();
+    pids.into_iter()
+        .map(|pid| {
+            let (program, command) = said.remove(&pid).unwrap_or_default();
+            Holder { pid, program, command }
         })
         .collect()
 }
