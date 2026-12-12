@@ -635,7 +635,12 @@ fn build<R: Runtime>(app: &AppHandle<R>, kind: Kind, url: Url, rect: Rect) -> Re
         // Without an answer here, a page would be given the camera and microphone.
         .on_permission_request(|_view, _kind| PermissionResponse::Deny);
     let bounds = bounds(rect);
-    window.add_child(builder, bounds.position, bounds.size).map(|_| ()).map_err(|err| err.to_string())
+    let view = window.add_child(builder, bounds.position, bounds.size).map_err(|err| err.to_string())?;
+    #[cfg(windows)]
+    crate::sys::pass_menu_keys(&view);
+    #[cfg(not(windows))]
+    let _ = view;
+    Ok(())
 }
 
 /// Called as the page itself starts and finishes loading an address.

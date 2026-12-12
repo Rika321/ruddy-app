@@ -368,6 +368,64 @@ pub fn menu_text(text: &str, keys: Option<&str>) -> String {
     }
 }
 
+/// The menu item a key pressed with Ctrl stands for on Windows, by its virtual-key code: the
+/// same keys as `menuKeyOf` in src/lib/platform.ts, which reads them in Ruddy's own view.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn menu_key(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str> {
+    if !ctrl {
+        return None;
+    }
+    match (shift, alt, key) {
+        (false, false, 0x4E) => Some("new-thread"),    // N
+        (false, false, 0x42) => Some("sidebar"),       // B
+        (false, false, 0xBA) => Some("side-chat"),     // ;
+        (false, false, 0xBC) => Some("settings"),      // ,
+        (false, false, 0xBE) => Some("stop"),          // .
+        (true, false, 0x55) => Some("unread-thread"),  // U
+        (false, true, 0x41) => Some("archive-thread"), // A
+        _ => None,
+    }
+}
+
+/// Ruddy's keys in a Page tab view. The view has the keyboard while a page is clicked, and on
+/// Windows no menu takes the keys first, so they are read here before the page sees them.
+#[cfg(windows)]
+pub fn pass_menu_keys<R: tauri::Runtime>(view: &tauri::Webview<R>) {
+    use tauri::{Emitter, Manager};
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+    let app = view.app_handle().clone();
+    let _ = view.with_webview(move |inner| {
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+            let mut key = 0u32;
+            // SAFETY: both are written by WebView2 during the call.
+            unsafe {
+                args.KeyEventKind(&mut kind)?;
+                args.VirtualKey(&mut key)?;
+            }
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                return Ok(());
+            }
+            // SAFETY: GetKeyState only reads this thread's keyboard state.
+            let down = |key: u16| unsafe { GetKeyState(key as i32) } < 0;
+            if let Some(id) = menu_key(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) {
+                // SAFETY: a plain setter on the event's own arguments.
+                unsafe { args.SetHandled(true)? };
+                let _ = app.emit_to("main", "ruddy:menu", id);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        // SAFETY: the controller is the view's own, and WebView2 keeps the handler while the view lives.
+        let _ = unsafe { inner.controller().add_AcceleratorKeyPressed(&handler, &mut token) };
+    });
+}
+
 /// What shows files in their folders, by name.
 pub const FILES: &str = if cfg!(windows) { "File Explorer" } else { "Finder" };
 
@@ -402,6 +460,17 @@ mod tests {
         assert_eq!(&pixels[..8], &[255, 0, 0, 255, 255, 255, 255, 255]);
         assert_eq!(&pixels[8..], &[0, 0, 255, 255, 0, 255, 0, 255]);
         assert_eq!(dib_to_png(&dib[..30]), None);
+    }
+
+    #[test]
+    fn ctrl_keys_stand_for_the_same_menu_items_as_in_the_window() {
+        assert_eq!(menu_key(0x4E, true, false, false), Some("new-thread"));
+        assert_eq!(menu_key(0x4E, false, false, false), None);
+        assert_eq!(menu_key(0x4E, true, true, false), None);
+        assert_eq!(menu_key(0xBC, true, false, false), Some("settings"));
+        assert_eq!(menu_key(0x55, true, true, false), Some("unread-thread"));
+        assert_eq!(menu_key(0x41, true, false, true), Some("archive-thread"));
+        assert_eq!(menu_key(0x43, true, false, false), None);
     }
 
     #[test]

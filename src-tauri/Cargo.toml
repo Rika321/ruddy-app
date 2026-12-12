@@ -48,6 +48,8 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
 ] }
+# Ruddy's keys while a Page tab view has the keyboard (src/sys.rs): the same WebView2 crate as Tauri's.
+webview2-com = "0.39"
 # The team command's way in: Windows 10 has Unix sockets too, which std leaves out (src/team.rs).
 uds_windows = "1"
 # A screenshot from Windows' snipping tool, as a PNG when the clipboard holds only a bitmap (src/sys.rs).
