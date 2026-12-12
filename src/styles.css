@@ -759,6 +759,81 @@ p {
   color: var(--text-2);
 }
 
+/* Windows: Ruddy's own title strip (TitleBar.tsx), 40px over everything, with the
+   sidebar button, the duck and the name at the left and the window buttons in the
+   corner. The projects' own top row gives way to it. chrome.ts sets data-titlebar. */
+.titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 40px;
+  padding-left: 46px;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.titlebar .side-brand {
+  flex: none;
+}
+
+.winbtns {
+  display: flex;
+  align-self: stretch;
+  margin-left: auto;
+}
+
+/* As Windows 11 draws its caption buttons: 46px wide, flat, Close red under the pointer. */
+.winbtn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.winbtn:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.winbtn:active {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
+}
+
+.winbtn.close:hover {
+  color: #fff;
+  background: #c42b1c;
+}
+
+.winbtn.close:active {
+  color: rgb(255 255 255 / 0.8);
+  background: #c42b1ce6;
+}
+
+:root[data-focus="off"] .winbtn:not(:hover) {
+  opacity: 0.45;
+}
+
+:root[data-titlebar="own"] .side-top {
+  display: none;
+}
+
+:root[data-titlebar="own"] .side-toggle {
+  top: 4px;
+}
+
+:root[data-titlebar="own"] .body {
+  padding-top: 4px;
+}
+
+/* The sidebar button is in the strip, so a card's head no longer makes room for it. */
+:root[data-titlebar="own"] .app.no-side .card-head {
+  padding-left: 22px;
+}
+
 /* In a background window macOS greys its window buttons; the duck and the sidebar
    button fade with them. chrome.ts sets data-focus. */
 .side-brand,

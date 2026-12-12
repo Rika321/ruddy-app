@@ -71,6 +71,10 @@
   padding-left: 42px;
 }
 
+:root[data-titlebar="own"] .app.no-side .card.review-wide .rv-head {
+  padding-left: 18px;
+}
+
 :root[data-lights="on"] .app.no-side .card.review-wide .rv-head {
   padding-left: 124px;
 }

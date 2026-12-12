@@ -76,4 +76,19 @@ mod tests {
         let _ = global_default("AppleActionOnDoubleClick");
         assert_eq!(global_default("RuddyNoSuchKeyForATest"), None);
     }
+
+    /// Windows has Ruddy's own title strip (TitleBar.tsx): tauri.windows.conf.json turns the
+    /// system's off, and its window replaces tauri.conf.json's whole. So the two must agree on
+    /// all but the title bar.
+    #[test]
+    fn the_windows_window_is_the_same_window_without_its_title_bar() {
+        let main: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows: serde_json::Value = serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+        let mut expected = main["app"]["windows"][0].as_object().unwrap().clone();
+        for mac_only in ["titleBarStyle", "hiddenTitle", "trafficLightPosition"] {
+            expected.remove(mac_only);
+        }
+        expected.insert("decorations".into(), false.into());
+        assert_eq!(windows["app"]["windows"], serde_json::json!([expected]));
+    }
 }

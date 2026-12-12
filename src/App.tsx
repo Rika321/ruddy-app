@@ -20,6 +20,7 @@ import type { Showing } from "./components/ResizeHandle";
 import { SavedLine } from "./components/SavedLine";
 import { SidePane } from "./components/SidePane";
 import { Sidebar } from "./components/Sidebar";
+import { TitleBar } from "./components/TitleBar";
 import type { SideMark } from "./components/Sidebar";
 import { ThreadView } from "./components/ThreadView";
 import { storeOff, storedOff } from "./lib/agents";
@@ -1656,6 +1657,7 @@ export default function App() {
   const sidebarShowing: Showing = { onDrag: setSidebarDrag, onEnd: settleSidebar };
   return (
     <div className={sidebarShown ? "app" : "app no-side"}>
+      {document.documentElement.dataset.titlebar === "own" && <TitleBar sideShown={sidebarShown} />}
       {undo && (
         <div className="undo-toast" role="status">
           <span>{undo.text}</span>
