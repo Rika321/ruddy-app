@@ -522,8 +522,11 @@ mod tests {
             let file = at(&root, href);
             assert_eq!((file.kind, file.shown.as_str()), ("file", "main.rs"), "{href}");
         }
-        fs::write(root.join("odd:12"), b"x").unwrap();
-        assert_eq!(at(&root, "odd:12").shown, "odd:12");
+        // Windows has no ':' in file names: there it names a stream of the file "odd".
+        if cfg!(unix) {
+            fs::write(root.join("odd:12"), b"x").unwrap();
+            assert_eq!(at(&root, "odd:12").shown, "odd:12");
+        }
         assert_eq!(without_line("a.rs"), None);
         assert_eq!(without_line(":12"), None);
         fs::remove_dir_all(root).unwrap();

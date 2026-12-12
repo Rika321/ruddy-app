@@ -348,7 +348,8 @@ mod tests {
         if std::env::var_os("RUDDY_JOB_CHILD").is_some() {
             let (child, below) = a_shell_with_a_child();
             started(&child, OsStr::new("powershell"));
-            println!("{} {below}", child.id());
+            // The test runner may have put its own words on the line already.
+            println!("\nPIDS {} {below}", child.id());
             std::mem::forget(child);
             // Ends with everything still running; the job's handle closes with this process.
             std::process::exit(0);
@@ -360,8 +361,9 @@ mod tests {
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&out.stdout);
-        let line = said.lines().find(|line| line.split(' ').count() == 2 && line.split(' ').all(|word| word.parse::<u32>().is_ok())).unwrap_or_else(|| panic!("no numbers in {said:?}"));
-        let pids: Vec<u32> = line.split(' ').map(|word| word.parse().unwrap()).collect();
+        let line = said.lines().find_map(|line| line.strip_prefix("PIDS ")).unwrap_or_else(|| panic!("no numbers in {said:?}"));
+        let pids: Vec<u32> = line.split_whitespace().map(|word| word.parse().unwrap()).collect();
+        assert_eq!(pids.len(), 2, "{said:?}");
         for pid in pids {
             assert!(gone(pid, Duration::from_secs(10)), "{pid} outlived its Ruddy");
         }
