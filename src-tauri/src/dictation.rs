@@ -40,6 +40,32 @@ pub fn helper() -> Option<PathBuf> {
     [beside, built].into_iter().flatten().find(|path| path.is_file())
 }
 
+/// Windows' own voice typing (Win+H), which types into the box that has the focus.
+/// The helper above is the Mac's; Windows has its own.
+#[cfg(windows)]
+pub fn voice_typing() -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_H, VK_LWIN,
+    };
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 } },
+    };
+    let keys = [key(VK_LWIN, false), key(VK_H, false), key(VK_H, true), key(VK_LWIN, true)];
+    // SAFETY: the keys are a whole array of INPUT, and its size is given.
+    let sent = unsafe { SendInput(keys.len() as u32, keys.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize == keys.len() {
+        Ok(())
+    } else {
+        Err("Windows did not open voice typing. Press Win+H.".into())
+    }
+}
+
+#[cfg(not(windows))]
+pub fn voice_typing() -> Result<(), String> {
+    Err("Voice typing is Windows’ own.".into())
+}
+
 /// Starts listening and returns the session id. A session still running is cancelled first.
 pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<u64, String> {
     let bin = helper().ok_or("Dictation is not part of this build of Ruddy.")?;

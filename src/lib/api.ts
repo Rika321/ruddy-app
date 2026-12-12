@@ -179,6 +179,8 @@ export interface Api {
   /** Stops listening and keeps the words; a `done` event follows. */
   stopDictation(): Promise<void>;
   cancelDictation(): Promise<void>;
+  /** Windows' own voice typing (Win+H), into the box that has the focus. */
+  voiceTyping(): Promise<void>;
   onDictation(handler: (event: DictationEvent) => void): () => void;
   /** Files dragged over the window. Only the app reports these; the browser preview uses drag events. */
   onFileDrag(handler: (event: FileDrag) => void): () => void;
@@ -380,6 +382,7 @@ const tauriApi: Api = {
   startDictation: () => invoke("start_dictation"),
   stopDictation: () => invoke("stop_dictation"),
   cancelDictation: () => invoke("cancel_dictation"),
+  voiceTyping: () => invoke("voice_typing"),
   onDictation: (handler) => subscribe("ruddy:dictation", handler),
   onFileDrag(handler) {
     let stop = () => {};

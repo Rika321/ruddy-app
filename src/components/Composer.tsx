@@ -32,7 +32,7 @@ import { Icon } from "./Icon";
 import { PasteCard } from "./PasteCard";
 import { TextSheet } from "./TextSheet";
 import "../waiting.css";
-import { keys, SYSTEM_SETTINGS } from "../lib/platform";
+import { isMac, keys, SYSTEM_SETTINGS } from "../lib/platform";
 
 interface Props {
   /** Doubles as the placeholder and the accessible name. */
@@ -729,6 +729,12 @@ export function Composer(props: Props) {
     if (blocked || listening) return;
     setMenuOpen(false);
     setNotice(null);
+    if (!isMac) {
+      // Windows' own voice typing types into the box, so the box has to have the focus.
+      focusEnd();
+      api.voiceTyping().catch((error) => setNotice({ text: String(error) }));
+      return;
+    }
     void dictation.start();
   }
 
@@ -1182,7 +1188,7 @@ export function Composer(props: Props) {
               type="button"
               className="round plain mic"
               aria-label="Dictate"
-              title={`Dictate  ${keys("⌘⇧Space")}`}
+              title={isMac ? `Dictate  ${keys("⌘⇧Space")}` : "Voice typing  Win+H"}
               disabled={blocked}
               onClick={startDictation}
             >

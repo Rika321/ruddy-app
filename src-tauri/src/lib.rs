@@ -832,6 +832,11 @@ fn cancel_dictation<R: Runtime>(app: AppHandle<R>) {
     dictation::cancel(&app);
 }
 
+#[tauri::command]
+fn voice_typing() -> Result<(), String> {
+    dictation::voice_typing()
+}
+
 /// Opens the privacy pane where the user can let Ruddy use the microphone or the screen.
 #[tauri::command]
 fn open_privacy_settings(pane: String) -> Result<(), String> {
@@ -1293,6 +1298,7 @@ pub fn run() {
             start_dictation,
             stop_dictation,
             cancel_dictation,
+            voice_typing,
             open_privacy_settings,
             sidebar_shown,
             titlebar::title_bar_double_click,
