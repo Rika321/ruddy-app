@@ -1,0 +1,57 @@
+name: Windows
+
+# Builds Ruddy's Rust side on Windows and runs its tests. Runs on a push to
+# the windows branch and by hand.
+on:
+  push:
+    branches:
+      - windows
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the window
+        run: npm run build
+
+      - name: Check
+        working-directory: src-tauri
+        run: cargo check --all-targets --message-format short 2>&1 | Tee-Object -FilePath check.txt; exit $LASTEXITCODE
+
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --no-fail-fast
+
+      - name: Keep the check's output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-output
+          path: src-tauri/check.txt
+          if-no-files-found: ignore
