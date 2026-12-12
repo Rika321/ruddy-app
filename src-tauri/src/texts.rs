@@ -2,6 +2,7 @@
 //! files a code editor can open. Ruddy writes the text into its data folder, opens it in the
 //! editor, and the window reads it back after each save there.
 
+use crate::sys::RealPath;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -130,7 +131,7 @@ fn write(path: &Path, text: &str) -> Result<u64, String> {
 /// Only files in Ruddy's own folder of texts are read or written.
 fn inside(dir: &Path, path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
-    let ok = path.parent().zip(dir.canonicalize().ok()).is_some_and(|(parent, dir)| parent.canonicalize().ok() == Some(dir))
+    let ok = path.parent().zip(dir.real_path().ok()).is_some_and(|(parent, dir)| parent.real_path().ok() == Some(dir))
         && path.extension().is_some_and(|ending| ending == "md");
     if ok {
         Ok(path)
@@ -246,6 +247,8 @@ mod tests {
         assert!(inside(&dir, &deeper.join("a.md").to_string_lossy()).is_err());
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn an_editor_is_found_by_its_app() {
         let dir = scratch("apps");

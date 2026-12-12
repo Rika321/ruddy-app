@@ -28,6 +28,8 @@ serde = { version = "1", features = ["derive"] }
 # Reads the Info.plist of the ChatGPT app, to check it is OpenAI's before using its Codex (src/find.rs).
 plist = "1"
 serde_json = "1"
+# Real paths without Windows' `\\?\` prefix, which the window would show and nothing else writes.
+dunce = "1"
 uuid = { version = "1", features = ["v4"] }
 # DeepSeek Harness keeps each session as zstd frames. A fork reads and writes them (src/dsh/record.rs).
 zstd = "0.14"
@@ -38,12 +40,16 @@ zstd = "0.14"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_JobObjects",
   "Win32_System_Threading",
 ] }
 # The team command's way in: Windows 10 has Unix sockets too, which std leaves out (src/team.rs).
 uds_windows = "1"
+# A screenshot from Windows' snipping tool, as a PNG when the clipboard holds only a bitmap (src/sys.rs).
+png = "0.18"
 # The user's local app data, where the team command's way in is (src/team.rs).
 dirs = "7"
 # The PATH Windows keeps, for agents installed after Ruddy started (src/find.rs).

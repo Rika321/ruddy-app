@@ -49,6 +49,7 @@ mod e2e_phone;
 #[cfg(all(test, unix))]
 mod e2e_runs;
 
+use crate::sys::RealPath;
 use model::{
     new_id, now_ms, summarize, Attachment, FollowUp, Item, Project, RunOptions, Status, Thread, ThreadEvent,
     ThreadSummary,
@@ -434,6 +435,7 @@ fn dispatch_as<R: Runtime>(
             if options.ruddy && thread.team.is_none() && thread.asked.is_none() {
                 thread.team = Some(team::Lead::new());
             }
+            let agent = thread.agent.clone();
             if let Some(lead) = thread.team.as_mut() {
                 let for_thread = how.team_scope.as_deref() == Some("thread");
                 // Back on the usual team: the thread has none of its own from now on, and follows
@@ -448,7 +450,7 @@ fn dispatch_as<R: Runtime>(
                 if !team::is_command(words) {
                     told = Some(format!(
                         "{}{}{}{words}",
-                        team::preamble(&turn, &team::call(lead)),
+                        team::preamble(&turn, &team::call(lead, &agent)),
                         fork_note.as_deref().unwrap_or_default(),
                         held_reports.as_deref().unwrap_or_default()
                     ));
@@ -596,7 +598,7 @@ fn browser_status(state: tauri::State<AppState>) -> browser::Status {
 #[tauri::command]
 fn add_project(state: tauri::State<AppState>, path: String) -> Result<Project, String> {
     let dir = Path::new(&path)
-        .canonicalize()
+        .real_path()
         .map_err(|_| "That folder could not be opened.".to_string())?;
     if !dir.is_dir() {
         return Err("Pick a folder, not a file.".into());
@@ -837,6 +839,7 @@ fn open_privacy_settings(pane: String) -> Result<(), String> {
     {
         let page = match pane.as_str() {
             "microphone" => "ms-settings:privacy-microphone",
+            // Windows asks nothing for screenshots.
             "screen" => "ms-settings:privacy",
             _ => return Err("Ruddy does not know that settings page.".into()),
         };
@@ -1007,13 +1010,13 @@ const PASTE_TEXT_ITEM: &str = "paste-text";
 /// as a key press (macOS takes it as Cancel), so the shortcut has to be a menu
 /// item. ⌘B is one too, so it works while a page has the keys.
 fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+    use tauri::menu::{Menu, PredefinedMenuItem, SubmenuBuilder};
     let menu = Menu::default(app)?;
     // New Thread opens the project's home, where a thread starts. The rest is the open thread's.
     let thread = threads::submenu(app)?;
     menu.append(&thread)?;
     // Settings… goes where macOS apps keep it: in the app's own menu, under About.
-    let settings = MenuItemBuilder::with_id("settings", "Settings…").accelerator("Cmd+,").build(app)?;
+    let settings = sys::menu_item("settings", "Settings…", Some("CmdOrCtrl+,")).build(app)?;
     match menu.items()?.first().and_then(|first| first.as_submenu()) {
         Some(own) => {
             own.insert(&PredefinedMenuItem::separator(app)?, 1)?;
@@ -1023,9 +1026,9 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
     // Apple's View menu has Show or Hide Sidebar above Enter Full Screen. The window
     // renames it as the sidebar opens and closes (`sidebar_shown`).
-    let sidebar = MenuItemBuilder::with_id(SIDEBAR_ITEM, "Hide Sidebar").accelerator("Cmd+B").build(app)?;
+    let sidebar = sys::menu_item(SIDEBAR_ITEM, "Hide Sidebar", Some("CmdOrCtrl+B")).build(app)?;
     // The open thread's side chat (`side.rs`), on the key Claude gives it.
-    let side_chat = MenuItemBuilder::with_id("side-chat", "Side Chat").accelerator("Cmd+;").build(app)?;
+    let side_chat = sys::menu_item("side-chat", "Side Chat", Some("CmdOrCtrl+;")).build(app)?;
     let view = menu.items()?.into_iter().find_map(|item| {
         item.as_submenu().filter(|sub| sub.text().is_ok_and(|text| text == "View")).cloned()
     });
@@ -1040,7 +1043,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     // Edit › Paste as Text (⌘⇧V) puts a long paste in the box as it is, where ⌘V
     // makes it a card. A page cannot read the clipboard without asking, so the text
     // is read here and sent to the window.
-    let paste_text = MenuItemBuilder::with_id(PASTE_TEXT_ITEM, "Paste as Text").accelerator("Cmd+Shift+V").build(app)?;
+    let paste_text = sys::menu_item(PASTE_TEXT_ITEM, "Paste as Text", Some("CmdOrCtrl+Shift+V")).build(app)?;
     let edit = menu.items()?.into_iter().find_map(|item| {
         item.as_submenu().filter(|sub| sub.text().is_ok_and(|text| text == "Edit")).cloned()
     });
@@ -1068,19 +1071,28 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The clipboard's text, as plain text. macOS only, through `pbpaste`.
+/// The clipboard's text, as plain text: through `pbpaste` on macOS, from the clipboard itself
+/// on Windows.
 fn clipboard_text() -> Option<String> {
-    if !cfg!(target_os = "macos") {
-        return None;
+    #[cfg(windows)]
+    {
+        sys::paste_text()
     }
-    let out = crate::sys::command("/usr/bin/pbpaste")
-        .args(["-Prefer", "txt"])
-        // pbpaste writes in the locale's encoding, and an app opened from the Dock may have none.
-        .env("LANG", "en_US.UTF-8")
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    (out.status.success() && !text.is_empty()).then_some(text)
+    #[cfg(target_os = "macos")]
+    {
+        let out = crate::sys::command("/usr/bin/pbpaste")
+            .args(["-Prefer", "txt"])
+            // pbpaste writes in the locale's encoding, and an app opened from the Dock may have none.
+            .env("LANG", "en_US.UTF-8")
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.success() && !text.is_empty()).then_some(text)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
+    }
 }
 
 /// Names the sidebar's item in the View menu after what choosing it does now:
@@ -1094,7 +1106,7 @@ fn sidebar_shown<R: Runtime>(app: AppHandle<R>, shown: bool) -> Result<(), Strin
     for item in menu.items().map_err(|e| e.to_string())? {
         let found = item.as_submenu().and_then(|sub| sub.get(SIDEBAR_ITEM));
         if let Some(entry) = found.as_ref().and_then(|found| found.as_menuitem()) {
-            entry.set_text(text).map_err(|e| e.to_string())?;
+            entry.set_text(sys::menu_text(text, Some("CmdOrCtrl+B"))).map_err(|e| e.to_string())?;
         }
     }
     Ok(())

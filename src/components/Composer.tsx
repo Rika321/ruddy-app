@@ -32,6 +32,7 @@ import { Icon } from "./Icon";
 import { PasteCard } from "./PasteCard";
 import { TextSheet } from "./TextSheet";
 import "../waiting.css";
+import { keys, SYSTEM_SETTINGS } from "../lib/platform";
 
 interface Props {
   /** Doubles as the placeholder and the accessible name. */
@@ -187,8 +188,8 @@ export function Composer(props: Props) {
       setNotice(
         code === "mic-denied"
           ? {
-              text: "Ruddy can’t use the microphone. Allow it in System Settings, then try again.",
-              action: { label: "Open System Settings", run: () => void api.openPrivacySettings("microphone") },
+              text: `Ruddy can’t use the microphone. Allow it in ${SYSTEM_SETTINGS}, then try again.`,
+              action: { label: `Open ${SYSTEM_SETTINGS}`, run: () => void api.openPrivacySettings("microphone") },
             }
           : { text: message },
       );
@@ -629,7 +630,7 @@ export function Composer(props: Props) {
       const [id] = add([pasted(words, pastes.current)]);
       if (id !== undefined && !toldAboutPlainPaste) {
         toldAboutPlainPaste = true;
-        setNotice({ text: "A long paste goes in as a card. ⌘⇧V pastes it as text.", action: { label: "Put it in the box", run: () => moveIntoBox(id) } });
+        setNotice({ text: `A long paste goes in as a card. ${keys("⌘⇧V")} pastes it as text.`, action: { label: "Put it in the box", run: () => moveIntoBox(id) } });
       }
     }
   }
@@ -675,7 +676,7 @@ export function Composer(props: Props) {
     } catch (err) {
       setNotice({
         text: String(err),
-        action: { label: "Open System Settings", run: () => void api.openPrivacySettings("screen") },
+        action: { label: `Open ${SYSTEM_SETTINGS}`, run: () => void api.openPrivacySettings("screen") },
       });
     }
   }
@@ -905,7 +906,7 @@ export function Composer(props: Props) {
               >
                 <Icon name="paperclip" />
                 <span className="add-label">Files and images</span>
-                <kbd>⌘U</kbd>
+                <kbd>{keys("⌘U")}</kbd>
               </button>
               <button type="button" role="menuitem" title="Pick a window or drag over an area" onClick={() => void takeScreenshot()}>
                 <Icon name="screenshot" />
@@ -1169,7 +1170,7 @@ export function Composer(props: Props) {
                 type="button"
                 className="rec-stop"
                 aria-label="Stop listening and keep the words"
-                title="Stop  ⌘⇧Space"
+                title={`Stop  ${keys("⌘⇧Space")}`}
                 disabled={dictation.phase === "finishing"}
                 onClick={dictation.stop}
               >
@@ -1181,7 +1182,7 @@ export function Composer(props: Props) {
               type="button"
               className="round plain mic"
               aria-label="Dictate"
-              title="Dictate  ⌘⇧Space"
+              title={`Dictate  ${keys("⌘⇧Space")}`}
               disabled={blocked}
               onClick={startDictation}
             >
@@ -1192,11 +1193,11 @@ export function Composer(props: Props) {
             <button type="button" className="queue-btn tap" title="Sent when this turn ends" disabled={!canSend} onClick={() => sendNow(true)}>
               <Icon name="list" small />
               Queue
-              <kbd>⌘↩</kbd>
+              <kbd>{keys("⌘↩")}</kbd>
             </button>
           )}
           {onStop && (
-            <button type="button" className="round send halt tap" aria-label="Stop the agent" title="Stop  ⌘." onClick={onStop}>
+            <button type="button" className="round send halt tap" aria-label="Stop the agent" title={`Stop  ${keys("⌘.")}`} onClick={onStop}>
               <Icon name="stop" />
             </button>
           )}
@@ -1220,7 +1221,7 @@ export function Composer(props: Props) {
               type="button"
               className="round send tap"
               aria-label={midTurn ? "Send now" : "Send"}
-              title={midTurn ? "Send now  ↩" : canFork ? "Send  ↩     Send in a fork  ⌘⌥↩" : "Send  ↩"}
+              title={midTurn ? `Send now  ${keys("↩")}` : canFork ? `Send  ${keys("↩")}     Send in a fork  ${keys("⌘⌥↩")}` : `Send  ${keys("↩")}`}
               disabled={!canSend}
               onClick={() => sendNow()}
             >

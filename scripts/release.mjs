@@ -3,6 +3,9 @@
 //   node scripts/release.mjs version 0.1.1   set the version in package.json, Cargo.toml and tauri.conf.json
 //   node scripts/release.mjs check v0.1.1    a tag must name the version all three files carry
 //   node scripts/release.mjs build           build, sign, notarize, check, and lay out what a release holds
+//   node scripts/release.mjs build-windows   build the Windows installer (not code-signed), sign it for the updater
+//   node scripts/release.mjs add-windows <latest.json> <windows-x86_64.json>
+//                                            add the Windows installer to a latest.json
 //
 // `build` signs the updater archive when TAURI_SIGNING_PRIVATE_KEY is set, and
 // with RUDDY_RELEASE=1 (the release workflow) it insists on everything a release
@@ -85,6 +88,28 @@ export function dmgName(version) {
 
 /** The DMG under a name that stays, for the README's download link. */
 export const STABLE_DMG = "ruddy_aarch64.dmg";
+
+/** The Windows installer, as Tauri's NSIS bundle names it. Installed copies update from it too. */
+export function setupName(version) {
+  return `ruddy_${version}_x64-setup.exe`;
+}
+
+/** The Windows installer under a name that stays, for the download links. */
+export const STABLE_SETUP = "ruddy_x64-setup.exe";
+
+/** latest.json's entry for Windows: the installer and its updater signature. */
+export function windowsEntry({ version, signature, repo = REPO }) {
+  if (!SEMVER.test(version)) throw new Error(`${version} is not MAJOR.MINOR.PATCH.`);
+  if (!signature || !signature.trim()) throw new Error("The Windows installer has no signature.");
+  return { signature: signature.trim(), url: `https://github.com/${repo}/releases/download/v${version}/${setupName(version)}` };
+}
+
+/** `latest` with Windows in it too. The entry must be for the same version. */
+export function addWindows(latest, entry) {
+  if (!latest?.platforms || !latest.version) throw new Error("That latest.json has no version or platforms.");
+  if (!entry.url.includes(`/v${latest.version}/`)) throw new Error(`The Windows installer is not for ${latest.version}.`);
+  return { ...latest, platforms: { ...latest.platforms, "windows-x86_64": entry } };
+}
 
 function setVersion(next) {
   if (!SEMVER.test(next)) throw new Error(`${next} is not MAJOR.MINOR.PATCH.`);
@@ -237,6 +262,38 @@ function build() {
   console.log(`\nReady in ${out}:\n${read("ls", ["-1", out])}`);
 }
 
+/** The Windows installer, signed for the updater: what a release holds for Windows, in bundle/release. */
+function buildWindows() {
+  const release = process.env.RUDDY_RELEASE === "1";
+  const signed = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY);
+  if (release && !signed) throw new Error("RUDDY_RELEASE needs TAURI_SIGNING_PRIVATE_KEY.");
+  const pubkey = JSON.parse(readFileSync(TAURI, "utf8")).plugins?.updater?.pubkey ?? "";
+  if (signed && !pubkeyLooksReal(pubkey)) throw new Error("tauri.conf.json has no updater public key.");
+  const { version } = JSON.parse(readFileSync(PACKAGE, "utf8"));
+  const problem = tagProblem(`v${version}`, versions());
+  if (problem) throw new Error(problem);
+
+  const overlay = signed ? ["--config", JSON.stringify({ bundle: { createUpdaterArtifacts: true } })] : [];
+  // The CLI's own script through node: on Windows `npx` is a batch file, which Node runs only through a shell.
+  run(process.execPath, [join(ROOT, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--bundles", "nsis", ...overlay]);
+
+  const setup = join(BUNDLE, "nsis", setupName(version));
+  must(existsSync(setup), `Expected ${setupName(version)}`);
+  const cli = join(ROOT, "src-tauri", "target", "release", "ruddy-cli.exe");
+  must(read(cli, ["--version"]).trim() === `ruddy-cli ${version}`, `Expected ruddy-cli to say ${version}`);
+  const out = join(BUNDLE, "release");
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  copyFileSync(setup, join(out, setupName(version)));
+  copyFileSync(setup, join(out, STABLE_SETUP));
+  if (signed) {
+    const signature = readFileSync(`${setup}.sig`, "utf8");
+    if (minisignKeyId(signature) !== minisignKeyId(pubkey)) throw new Error("The updater key that signed this build is not the one in tauri.conf.json.");
+    writeFileSync(join(out, "windows-x86_64.json"), `${JSON.stringify(windowsEntry({ version, signature }), null, 2)}\n`);
+  }
+  console.log(`\nReady in ${out}.`);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, arg] = process.argv.slice(2);
   try {
@@ -246,7 +303,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (problem) throw new Error(problem);
       console.log(`${arg} matches package.json, Cargo.toml and tauri.conf.json.`);
     } else if (command === "build") build();
-    else throw new Error("Usage: node scripts/release.mjs version <x.y.z> | check <vX.Y.Z> | build");
+    else if (command === "build-windows") buildWindows();
+    else if (command === "add-windows") {
+      const [latestFile, entryFile] = [arg, process.argv[4]];
+      if (!latestFile || !entryFile) throw new Error("Usage: node scripts/release.mjs add-windows <latest.json> <windows-x86_64.json>");
+      const merged = addWindows(JSON.parse(readFileSync(latestFile, "utf8")), JSON.parse(readFileSync(entryFile, "utf8")));
+      writeFileSync(latestFile, `${JSON.stringify(merged, null, 2)}\n`);
+      console.log(`${latestFile} now has windows-x86_64.`);
+    } else throw new Error("Usage: node scripts/release.mjs version <x.y.z> | check <vX.Y.Z> | build | build-windows | add-windows <latest.json> <entry.json>");
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

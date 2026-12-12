@@ -633,6 +633,8 @@ mod tests {
         assert_eq!(codex_plan("Logged in"), None);
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn paths_and_plan_names_read_well() {
         let home = crate::sys::home_var().map(PathBuf::from).expect("tests run with a home folder");

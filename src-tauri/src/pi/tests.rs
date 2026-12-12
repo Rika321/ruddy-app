@@ -11,6 +11,7 @@
 //! It spends nothing and touches nothing of the user's: Pi gets a home of its own
 //! and a model that is no model, a few lines of this file that answer on this machine.
 
+use crate::sys::RealPath;
 use super::*;
 use crate::e2e::{current, last_reply, settled};
 use crate::model::{FollowUp, Project};
@@ -826,6 +827,8 @@ fn the_models_are_offered_by_provider_with_pis_own_first() {
     assert!(real.usual.is_none());
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn steps_and_questions_are_worded_as_the_other_agents_are() {
     let said = |tool: &str, input: Value| {
@@ -1054,7 +1057,7 @@ fn app_with_pi_on(more: Value) -> (AppHandle<MockRuntime>, PathBuf, Tidy) {
     for folder in ["project", "pi-home"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
     }
-    let root = root.canonicalize().unwrap();
+    let root = root.real_path().unwrap();
     let tidy = Tidy(root.clone());
     let project = root.join("project");
 
@@ -1579,7 +1582,7 @@ fn pi_account_runs_a_turn_and_asks_before_its_command() {
     for folder in ["project", "sessions"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
     }
-    let root = root.canonicalize().unwrap();
+    let root = root.real_path().unwrap();
     let _tidy = Tidy(root.clone());
     let project = root.join("project");
     let env = vec![("PI_CODING_AGENT_SESSION_DIR".to_string(), root.join("sessions").to_string_lossy().into_owned())];

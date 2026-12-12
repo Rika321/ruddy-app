@@ -162,6 +162,18 @@ pub fn end_group(child: &mut Child) {
     let _ = child.kill();
 }
 
+/// A path with every link and `..` resolved, as `canonicalize` gives it, but on Windows without
+/// the `\\?\` it puts in front, so it reads as the user and the agents write it.
+pub trait RealPath {
+    fn real_path(&self) -> std::io::Result<std::path::PathBuf>;
+}
+
+impl RealPath for Path {
+    fn real_path(&self) -> std::io::Result<std::path::PathBuf> {
+        dunce::canonicalize(self)
+    }
+}
+
 /// The home folder's variable: HOME, or on Windows USERPROFILE, where the agents keep their
 /// folders (`.claude`, `.codex`) there.
 pub fn home_var() -> Option<std::ffi::OsString> {
@@ -197,24 +209,6 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
-/// Opens a file or folder in the app the system gives it.
-pub fn open_path(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let status = Command::new("/usr/bin/open").arg(path).status().map_err(|err| err.to_string())?;
-        if status.success() { Ok(()) } else { Err(format!("open said {status}")) }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        tauri_plugin_opener::open_path(path, None::<&str>).map_err(|err| err.to_string())
-    }
-}
-
-/// Shows a file in its folder: the Finder on macOS, File Explorer on Windows.
-pub fn reveal(path: &Path) -> Result<(), String> {
-    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|err| err.to_string())
-}
-
 /// Puts `text` on the clipboard.
 pub fn copy(text: &str) -> Result<(), String> {
     use std::io::Write;
@@ -237,6 +231,115 @@ pub fn copy(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The clipboard's text on Windows, if it holds text.
+#[cfg(windows)]
+pub fn paste_text() -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    /// `CF_UNICODETEXT`.
+    const UNICODE_TEXT: u32 = 13;
+    // SAFETY: the clipboard is opened and closed here; the text is copied out while its memory is locked.
+    unsafe {
+        if IsClipboardFormatAvailable(UNICODE_TEXT) == 0 || OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let mut text = None;
+        let data = GetClipboardData(UNICODE_TEXT);
+        if !data.is_null() {
+            let locked = GlobalLock(data) as *const u16;
+            if !locked.is_null() {
+                let most = GlobalSize(data) / 2;
+                let units = std::slice::from_raw_parts(locked, most);
+                let end = units.iter().position(|unit| *unit == 0).unwrap_or(most);
+                text = Some(String::from_utf16_lossy(&units[..end]));
+                GlobalUnlock(data);
+            }
+        }
+        CloseClipboard();
+        text.filter(|text| !text.is_empty())
+    }
+}
+
+/// The clipboard's count of changes: a new picture on it changes it.
+#[cfg(windows)]
+pub fn clipboard_count() -> u32 {
+    // SAFETY: reads a number.
+    unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+
+/// The picture on the clipboard, as PNG bytes: the PNG a snipping tool puts there, or else
+/// its bitmap, turned into one.
+#[cfg(windows)]
+pub fn paste_picture() -> Option<Vec<u8>> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    /// `CF_DIB`.
+    const DIB: u32 = 8;
+    let png_name: Vec<u16> = "PNG".encode_utf16().chain([0]).collect();
+    // SAFETY: the clipboard is opened and closed here; each block is copied out while locked.
+    unsafe {
+        let png = RegisterClipboardFormatW(png_name.as_ptr());
+        let format = [png, DIB].into_iter().find(|format| *format != 0 && IsClipboardFormatAvailable(*format) != 0)?;
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let mut bytes = None;
+        let data = GetClipboardData(format);
+        if !data.is_null() {
+            let locked = GlobalLock(data) as *const u8;
+            if !locked.is_null() {
+                bytes = Some(std::slice::from_raw_parts(locked, GlobalSize(data)).to_vec());
+                GlobalUnlock(data);
+            }
+        }
+        CloseClipboard();
+        let bytes = bytes?;
+        if format == png { Some(bytes) } else { dib_to_png(&bytes) }
+    }
+}
+
+/// A device-independent bitmap (24 or 32 bits a pixel, as the clipboard holds one) as a PNG.
+#[cfg(windows)]
+pub fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
+    let u32_at = |at: usize| dib.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let header = u32_at(0)? as usize;
+    let width = i32::from_le_bytes(dib.get(4..8)?.try_into().ok()?);
+    let height = i32::from_le_bytes(dib.get(8..12)?.try_into().ok()?);
+    let bits = u16::from_le_bytes(dib.get(14..16)?.try_into().ok()?);
+    let compression = u32_at(16)?;
+    if width <= 0 || height == 0 || !(bits == 24 || bits == 32) || !(compression == 0 || compression == 3) {
+        return None;
+    }
+    // BI_BITFIELDS with the short header: three masks follow it.
+    let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+    let (width, rows) = (width as usize, height.unsigned_abs() as usize);
+    let step = (bits as usize / 8 * width).div_ceil(4) * 4;
+    let pixels = dib.get(header + masks..)?;
+    if pixels.len() < step * rows {
+        return None;
+    }
+    let has_alpha = bits == 32 && pixels.chunks(4).take(width * rows).any(|px| px.len() == 4 && px[3] != 0);
+    let mut rgba = Vec::with_capacity(width * rows * 4);
+    for row in 0..rows {
+        // Rows go from the bottom up unless the height is negative.
+        let from = if height > 0 { rows - 1 - row } else { row };
+        let line = &pixels[from * step..from * step + step];
+        for x in 0..width {
+            let px = &line[x * bits as usize / 8..];
+            rgba.extend_from_slice(&[px[2], px[1], px[0], if has_alpha { px[3] } else { 255 }]);
+        }
+    }
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width as u32, rows as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().ok()?;
+        writer.write_image_data(&rgba).ok()?;
+    }
+    Some(out)
+}
+
 /// A program in Windows' own folder, by its whole path: never one a project folder or PATH
 /// puts first.
 #[cfg(windows)]
@@ -245,9 +348,28 @@ pub fn system32(program: &str) -> std::path::PathBuf {
     Path::new(&root).join("System32").join(program)
 }
 
-/// The modifier key's name as menus and tooltips show it: ⌘ on macOS, Ctrl elsewhere.
-#[allow(dead_code)]
-pub const MOD: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+/// A menu item with its keys. On macOS the menu takes the keys. On Windows they are only written
+/// beside the name: the window reads them itself (WebView2 keeps keys from the menu), and a
+/// key the menu took too would act twice.
+pub fn menu_item(id: &str, text: &str, keys: Option<&str>) -> tauri::menu::MenuItemBuilder {
+    use tauri::menu::MenuItemBuilder;
+    match keys {
+        Some(keys) if cfg!(windows) => MenuItemBuilder::with_id(id, menu_text(text, Some(keys))),
+        Some(keys) => MenuItemBuilder::with_id(id, text).accelerator(keys),
+        None => MenuItemBuilder::with_id(id, text),
+    }
+}
+
+/// An item's name as the menu shows it: on Windows with its keys after a tab, as Windows writes them.
+pub fn menu_text(text: &str, keys: Option<&str>) -> String {
+    match keys {
+        Some(keys) if cfg!(windows) => format!("{text}\t{}", keys.replace("CmdOrCtrl", "Ctrl")),
+        _ => text.to_string(),
+    }
+}
+
+/// What shows files in their folders, by name.
+pub const FILES: &str = if cfg!(windows) { "File Explorer" } else { "Finder" };
 
 #[cfg(test)]
 mod tests {
@@ -257,6 +379,30 @@ mod tests {
     const NPM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n";
     const PNPM: &str = "@SETLOCAL\r\n@IF NOT DEFINED NODE_PATH (\r\n  @SET \"NODE_PATH=x\"\r\n)\r\n@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\..\\pi\\dist\\cli.js\" %*\r\n) ELSE (\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\..\\pi\\dist\\cli.js\" %*\r\n)\r\n";
     const NATIVE: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\tool\\bin\\tool.exe\"   %*\r\n";
+
+    #[cfg(windows)]
+    #[test]
+    fn a_bitmap_from_the_clipboard_becomes_a_png() {
+        // Two pixels wide, two high, 24 bits, bottom row first: blue, green / red, white.
+        let mut dib = Vec::new();
+        dib.extend(40u32.to_le_bytes());
+        dib.extend(2i32.to_le_bytes());
+        dib.extend(2i32.to_le_bytes());
+        dib.extend(1u16.to_le_bytes());
+        dib.extend(24u16.to_le_bytes());
+        dib.extend([0u8; 24]);
+        dib.extend([255, 0, 0, 0, 255, 0, 0, 0]);
+        dib.extend([0, 0, 255, 255, 255, 255, 0, 0]);
+        let png = dib_to_png(&dib).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        assert_eq!(&pixels[..8], &[255, 0, 0, 255, 255, 255, 255, 255]);
+        assert_eq!(&pixels[8..], &[0, 0, 255, 255, 0, 255, 0, 255]);
+        assert_eq!(dib_to_png(&dib[..30]), None);
+    }
 
     #[test]
     fn an_npm_launcher_runs_node_and_its_script() {
@@ -308,9 +454,15 @@ mod tests {
         };
         own_group(&mut shell).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = shell.spawn().unwrap();
-        let mut line = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
-        let below: u32 = line.trim().parse().unwrap_or_else(|_| panic!("no number: {line:?}"));
+        let mut reader = std::io::BufReader::new(child.stdout.take().unwrap());
+        // PowerShell may put an empty line out first.
+        let below: u32 = loop {
+            let mut line = String::new();
+            assert!(std::io::BufRead::read_line(&mut reader, &mut line).unwrap() > 0, "no number");
+            if let Ok(number) = line.trim().parse() {
+                break number;
+            }
+        };
         end_group(&mut child);
         let _ = child.wait();
         let until = Instant::now() + Duration::from_secs(10);

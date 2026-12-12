@@ -11,6 +11,7 @@ import { copy } from "./CopyButton";
 import { RowMenu } from "./RowMenu";
 import type { Line } from "./RowMenu";
 import "../links.css";
+import { FILES } from "../lib/platform";
 
 type LinkAction = "open" | "page" | "view" | "finder" | "copy";
 
@@ -18,14 +19,14 @@ type LinkAction = "open" | "page" | "view" | "finder" | "copy";
 function menuLines(file: LinkFile, app: LinkApp | null, page: boolean, viewable: MediaFile | undefined): Line<LinkAction>[] {
   const copyPath: Line<LinkAction> = { action: "copy", label: "Copy path", icon: "copy" };
   if (file.kind === "gone") return [copyPath];
-  if (file.kind === "folder") return [{ action: "open", label: "Open in Finder", icon: "folder" }, "sep", copyPath];
+  if (file.kind === "folder") return [{ action: "open", label: `Open in ${FILES}`, icon: "folder" }, "sep", copyPath];
   const lines: Line<LinkAction>[] = [];
   if (page) lines.push({ action: "page", label: "Show in Page tab", icon: "window" });
   // Until macOS says which app, the item reads Open; it is left out if Ruddy would only show the file.
   if (!app) lines.push({ action: "open", label: "Open", icon: "external" });
   else if (app.opens && app.app) lines.push({ action: "open", label: `Open in ${app.app}`, icon: "external" });
   if (viewable) lines.push({ action: "view", label: viewable.kind === "image" ? "View in Ruddy" : "Play in Ruddy", icon: viewable.kind === "image" ? "eye" : "play" });
-  lines.push({ action: "finder", label: "Show in Finder", icon: "folder" }, "sep", copyPath);
+  lines.push({ action: "finder", label: `Show in ${FILES}`, icon: "folder" }, "sep", copyPath);
   return lines;
 }
 

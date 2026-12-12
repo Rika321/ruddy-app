@@ -9,6 +9,7 @@
 //! Agents often write a path from a folder inside the project (`build/x.mp4` for
 //! `jamming-anime/build/x.mp4`): one not found from the project's folder is looked for by its ending.
 
+use crate::sys::RealPath;
 use crate::AppState;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -263,10 +264,10 @@ fn by_ending(root: &Path, form: &str, listing: &Listing) -> Option<PathBuf> {
 /// else the first place, as gone.
 fn resolve(href: &str, root: Option<&Path>, home: &str) -> Option<LinkFile> {
     let places = candidates(href, root, home);
-    let root = root.and_then(|root| root.canonicalize().ok());
+    let root = root.and_then(|root| root.real_path().ok());
     let there = |place: &Path| {
         let meta = fs::metadata(place).ok()?;
-        Some((place.canonicalize().ok()?, meta.is_dir()))
+        Some((place.real_path().ok()?, meta.is_dir()))
     };
     let found = places.iter().find_map(|place| there(place)).or_else(|| {
         // Not there from the project's folder: perhaps written from a folder inside it.
@@ -315,7 +316,7 @@ fn executable(meta: &fs::Metadata) -> bool {
 fn decide(path: &Path, meta: &fs::Metadata, app: Option<String>, alias: bool) -> LinkApp {
     let ending = ending(path);
     if meta.is_dir() && ending.is_none() {
-        return LinkApp { app: Some("Finder".into()), opens: true };
+        return LinkApp { app: Some(crate::sys::FILES.into()), opens: true };
     }
     let runs = alias
         || ending.as_deref().is_some_and(|ending| RUNS.contains(&ending))
@@ -445,7 +446,7 @@ pub fn link_open<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Opened, 
         app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|err| format!("Could not open {}: {err}", name_of(&path)))?;
         return Ok(Opened { how: "app", app: with.app });
     }
-    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in Finder: {err}", name_of(&path)))?;
+    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in {}: {err}", name_of(&path), crate::sys::FILES))?;
     Ok(Opened { how: "finder", app: None })
 }
 
@@ -457,7 +458,7 @@ pub fn link_reveal<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), St
     if !is_known(&path) {
         return Err("Ruddy shows only the files that replies link to.".into());
     }
-    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in Finder: {err}", name_of(&path)))
+    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in {}: {err}", name_of(&path), crate::sys::FILES))
 }
 
 #[cfg(test)]
@@ -471,13 +472,15 @@ mod tests {
         fs::write(dir.join("out/clips/wreck and drop.mp4"), b"x").unwrap();
         fs::write(dir.join("main.rs"), b"fn main() {}").unwrap();
         fs::write(dir.join("中文.mp4"), b"x").unwrap();
-        dir.canonicalize().unwrap()
+        dir.real_path().unwrap()
     }
 
     fn at(root: &Path, href: &str) -> LinkFile {
         resolve(href, Some(root), "/Users/nobody").unwrap()
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_link_stands_for_a_whole_path_a_path_in_the_project_or_a_file_url() {
         let root = scratch("forms");
@@ -522,6 +525,8 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_missing_file_is_gone_and_a_file_outside_the_project_is_not_in_it() {
         let root = scratch("gone");
@@ -540,6 +545,8 @@ mod tests {
         fs::remove_dir_all(other).unwrap();
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_path_written_from_a_folder_inside_the_project_is_found_by_its_ending() {
         let root = scratch("ending");
@@ -560,6 +567,8 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn of_files_with_the_same_ending_the_newest_is_taken_and_packages_are_left_out() {
         let root = scratch("newest");

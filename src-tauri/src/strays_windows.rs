@@ -148,6 +148,28 @@ pub fn alive(pid: u32) -> bool {
     }
 }
 
+/// Whether a process runs whose program is called `name` (`ScreenClippingHost.exe`).
+pub fn running(name: &str) -> bool {
+    let mut found = false;
+    // SAFETY: a snapshot read and closed here; each entry is a plain struct.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry: PROCESSENTRY32W = zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more && !found {
+            let end = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+            found = String::from_utf16_lossy(&entry.szExeFile[..end]).eq_ignore_ascii_case(name);
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    found
+}
+
 /// Every process now, by id, with its parent and when it started.
 fn table() -> HashMap<u32, Process> {
     let mut found = HashMap::new();
@@ -269,10 +291,24 @@ mod tests {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = shell.spawn().unwrap();
-        let mut line = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
-        let below = line.trim().parse().unwrap_or_else(|_| panic!("no number: {line:?}"));
+        let below = said_number(&mut child);
         (child, below)
+    }
+
+    /// The first line of `child`'s output that is a number. PowerShell may put an empty line out first.
+    pub(crate) fn said_number(child: &mut Child) -> u32 {
+        let mut reader = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut said = Vec::new();
+        loop {
+            let mut line = String::new();
+            if std::io::BufRead::read_line(&mut reader, &mut line).unwrap() == 0 || said.len() > 20 {
+                panic!("no number in {said:?}");
+            }
+            if let Ok(number) = line.trim().parse() {
+                return number;
+            }
+            said.push(line);
+        }
     }
 
     #[test]

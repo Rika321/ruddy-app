@@ -11,6 +11,7 @@
 //! It spends nothing and touches nothing of the user's: the harness gets a home of its own
 //! and a model that is no model, a few lines of this file that answer on this machine.
 
+use crate::sys::RealPath;
 use super::record::tests::{dir_of, lines_of, session, write_session, Home};
 use super::*;
 use crate::e2e::{current, last_reply, settled};
@@ -205,6 +206,8 @@ fn the_approval(thread: &Thread) -> (String, String, String, String) {
         .unwrap_or_else(|| panic!("no approval waits in {thread:#?}"))
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_recorded_session_becomes_a_thread_ruddy_can_carry_on() {
     let wire = Wire::default();
@@ -399,6 +402,8 @@ impl Drop for HeldOpen {
     }
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_conversation_another_process_has_open_says_who_has_it() {
     let home = Home::new();
@@ -693,6 +698,8 @@ fn pictures_and_text_go_with_the_message_and_a_pdf_is_refused() {
     assert!(blocks(&[Message { id: "m".into(), text: "Read it.".into(), attachments: vec![pdf] }], true).is_err());
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn steps_are_worded_as_claude_codes_are() {
     let said = |tool: &str, input: Value| {
@@ -727,6 +734,8 @@ fn steps_are_worded_as_claude_codes_are() {
     assert_eq!(step("write", &json!({ "file_path": "src/main.rs" }), "/work/project", None).page, None);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn an_approval_says_what_is_wanted_where_and_why() {
     let asked = |tool: &str, input: Value, mode: &str| {
@@ -1127,6 +1136,8 @@ fn a_run_that_plans(wire: &Wire, thread: &mut Thread) -> (Run, String) {
     (run, session)
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_plan_is_put_to_the_user_and_carried_out_once_it_is_approved() {
     let wire = Wire::default();
@@ -1836,7 +1847,7 @@ fn app_with_the_harness_on(model: &str) -> (AppHandle<MockRuntime>, PathBuf, Pat
     let home = PathBuf::from(crate::sys::home_var().expect("tests run with a home folder"));
     let root = home.join(format!(".ruddy-dsh-test-{}", new_id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = root.real_path().unwrap();
     let tidy = Tidy(root.clone());
     for folder in ["project", "outside", "dsh-home"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();

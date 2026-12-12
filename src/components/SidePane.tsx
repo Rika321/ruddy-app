@@ -9,6 +9,7 @@ import { Markdown } from "./Markdown";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
 import "../side.css";
+import { keys } from "../lib/platform";
 
 interface Props {
   /** The tabs the pane shares with Review and Page. */
@@ -100,7 +101,7 @@ export function SidePane(props: Props) {
           className="mini rv-close"
           aria-label="Close side chat"
           aria-keyshortcuts="Escape Meta+;"
-          title="Close  ⌘;"
+          title={`Close  ${keys("⌘;")}`}
           onClick={props.onClose}
         >
           <Icon name="close" small />

@@ -9,6 +9,7 @@
 //! against a stand-in for Codex's app-server (`stand-in.sh`). Plans come last,
 //! with tests of both kinds.
 
+use crate::sys::RealPath;
 use super::*;
 use crate::e2e::{app_with_a_project, current, last_reply, left_in, settled};
 use crate::model::FollowUp;
@@ -1360,6 +1361,8 @@ pub(super) fn stand_in_for(cwd: &str) -> Option<PathBuf> {
 }
 
 /// An app with one project, "p", whose Codex is the stand-in. Returns the folder to remove afterwards.
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_paste_names_its_thread_and_can_be_read_back_whole() {
     let (app, root) = app_with_a_stand_in();
@@ -1420,7 +1423,7 @@ pub(crate) fn app_with_a_stand_in() -> (AppHandle<MockRuntime>, PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let folder = root.join("project").canonicalize().unwrap();
+    let folder = root.join("project").real_path().unwrap();
     STAND_INS.lock().unwrap().insert(folder.to_string_lossy().into_owned(), script);
     (app, root)
 }
@@ -1458,6 +1461,8 @@ fn by_hand(app: &AppHandle<MockRuntime>, agent: &str, session: Option<&str>) -> 
     id
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_prompt_for_codex_runs_there_and_never_joins_another_agents_thread() {
     let (app, root) = app_with_a_stand_in();
@@ -1502,6 +1507,8 @@ fn a_fork_from_a_message_asks_codex_for_a_copy_that_stops_before_it() {
     assert_eq!((&asked["params"]["threadId"], &asked["params"]["lastTurnId"]), (&json!(RECORDED_THREAD), &json!("turn-7")));
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_fork_takes_the_earlier_turns_along_and_leaves_its_thread_as_it_was() {
     let (app, root) = app_with_a_stand_in();
@@ -1556,6 +1563,8 @@ fn a_fork_takes_the_earlier_turns_along_and_leaves_its_thread_as_it_was() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_reply_with_another_agents_model_starts_a_thread_of_its_own() {
     let (app, root) = app_with_a_stand_in();
@@ -1570,6 +1579,8 @@ fn a_reply_with_another_agents_model_starts_a_thread_of_its_own() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn an_approval_makes_the_thread_wait_and_each_answer_reaches_codex() {
     let cases = [
@@ -1600,6 +1611,8 @@ fn an_approval_makes_the_thread_wait_and_each_answer_reaches_codex() {
     }
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_follow_up_joins_the_turn_the_agent_is_on() {
     let (app, root) = app_with_a_stand_in();
@@ -1621,6 +1634,8 @@ fn a_follow_up_joins_the_turn_the_agent_is_on() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_follow_up_that_missed_the_turn_gets_the_next_one() {
     let (app, root) = app_with_a_stand_in();
@@ -1646,6 +1661,8 @@ fn a_follow_up_that_missed_the_turn_gets_the_next_one() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn stop_ends_the_turn_and_a_follow_up_it_never_read_is_kept_as_not_sent() {
     let (app, root) = app_with_a_stand_in();
@@ -1673,6 +1690,8 @@ fn stop_ends_the_turn_and_a_follow_up_it_never_read_is_kept_as_not_sent() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_codex_that_dies_leaves_the_thread_failed_with_what_it_said() {
     let (app, root) = app_with_a_stand_in();
@@ -1686,6 +1705,8 @@ fn a_codex_that_dies_leaves_the_thread_failed_with_what_it_said() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_thread_archived_in_codex_is_brought_back_and_carried_on() {
     let (app, root) = app_with_a_stand_in();
@@ -1750,10 +1771,12 @@ fn approvals(thread: &Thread) -> Vec<ApprovalState> {
     thread.items.iter().filter_map(|item| match item { Item::Approval { state, .. } => Some(*state), _ => None }).collect()
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_page_codex_opens_shows_its_screenshots_and_always_covers_the_browser_in_the_project() {
     let (app, root) = app_with_a_stand_in_and_a_browser();
-    let project = root.join("project").canonicalize().unwrap();
+    let project = root.join("project").real_path().unwrap();
     let sent = dispatch(&app, "p", OPEN_THE_SHOP, Choice::New, on_codex(), Vec::new()).unwrap();
     let thread = settled(&app, &sent.thread_id);
     assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
@@ -1813,6 +1836,8 @@ fn a_page_codex_opens_shows_its_screenshots_and_always_covers_the_browser_in_the
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn each_answer_about_a_page_reaches_codex_and_only_always_is_kept() {
     let (app, root) = app_with_a_stand_in_and_a_browser();
@@ -1860,6 +1885,8 @@ fn each_answer_about_a_page_reaches_codex_and_only_always_is_kept() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_codex_run_without_a_browser_still_shows_what_its_steps_returned() {
     // The browser is not ready, so the thread is given none. Steps of a server the user set up
@@ -2162,6 +2189,8 @@ fn a_waiting_plan(app: &AppHandle<MockRuntime>) -> (String, String) {
     (sent.thread_id, all[0].0.clone())
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_plan_waits_with_no_process_behind_it_and_approving_has_codex_carry_it_out() {
     let (app, root) = app_with_a_stand_in();
@@ -2198,6 +2227,8 @@ fn a_plan_waits_with_no_process_behind_it_and_approving_has_codex_carry_it_out()
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn not_yet_keeps_the_plan_and_a_message_in_its_place_starts_the_next_turn() {
     let (app, root) = app_with_a_stand_in();
@@ -2239,6 +2270,8 @@ fn not_yet_keeps_the_plan_and_a_message_in_its_place_starts_the_next_turn() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn stop_leaves_a_waiting_plan_unanswered() {
     let (app, root) = app_with_a_stand_in();
@@ -2264,6 +2297,8 @@ fn stop_leaves_a_waiting_plan_unanswered() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_message_that_missed_the_planning_turn_gets_a_plan_of_its_own() {
     let (app, root) = app_with_a_stand_in();
@@ -2295,6 +2330,8 @@ fn a_message_that_missed_the_planning_turn_gets_a_plan_of_its_own() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_plan_not_approved_is_carried_out_in_read_only_once_its_change_is_allowed() {
     let cases = [(Answer::Once, true, "Bash Ok: Ran mkdir made-by-plan", "says Made it as planned, in a read-only sandbox."),
@@ -2482,6 +2519,8 @@ fn sent(thread: &Thread) -> Vec<(String, Option<String>, Option<String>)> {
         .collect()
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_loop_sends_its_message_again_when_its_time_has_come() {
     let (app, root) = app_with_a_stand_in();
@@ -2675,6 +2714,8 @@ fn a_review_runs_in_a_turn_inside_the_one_codex_names_and_ends_under_that_ones_i
     assert_eq!(run.turn.as_deref(), Some("turn-9"));
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_command_of_codexs_own_sent_mid_turn_waits_and_is_asked_for_when_the_turn_ends() {
     let (app, root) = app_with_a_stand_in();
@@ -2919,4 +2960,13 @@ fn a_long_command_or_search_is_shown_whole() {
     let query = "readme-art /private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/29dda503-5e1a-4bd6-9f0c-0d2f3b6a1c77";
     let search = json!({ "command": format!("rg {query}"), "commandActions": [{ "type": "search", "command": format!("rg {query}"), "query": query }] });
     assert_eq!(command_step(&search, "/work"), ("Grep", format!("Searched for {query}")));
+}
+
+#[test]
+fn a_powershell_command_line_is_read_for_its_script() {
+    let line = r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -Command "& 'C:\Users\a b\ruddy-cli.exe' team x list""#;
+    assert_eq!(unwrap_shell(line), r"& 'C:\Users\a b\ruddy-cli.exe' team x list");
+    assert_eq!(unwrap_shell("powershell.exe -NoLogo -ExecutionPolicy Bypass -c Get-ChildItem"), "Get-ChildItem");
+    assert_eq!(unwrap_shell("pwsh.exe -File run.ps1"), "pwsh.exe -File run.ps1");
+    assert_eq!(unwrap_shell("/bin/zsh -lc 'ls -la'"), "ls -la");
 }

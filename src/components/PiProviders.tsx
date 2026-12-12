@@ -7,6 +7,7 @@ import type { PiListed, PiPrompt, PiProvider } from "../lib/piTypes";
 import "../pi.css";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
+import { THIS_COMPUTER } from "../lib/platform";
 
 /** What the list calls the place where a local or custom endpoint is explained. */
 const CUSTOM = "+custom";
@@ -477,7 +478,7 @@ function Custom({ listed }: { listed: PiListed }) {
           {listed.modelsFileThere ? "Add a provider to it, then press Check again." : "Make it with something like the lines below, then press Check again."}
         </Row>
       </div>
-      <h3 className="pip-sub">For a model Ollama serves on this Mac</h3>
+      <h3 className="pip-sub">For a model Ollama serves on {THIS_COMPUTER}</h3>
       <pre className="pip-sample">{sample}</pre>
       <div>
         <CopyButton text={sample} label="Copy these lines" />

@@ -4,6 +4,7 @@
 import { EFFORT_NAMES, fit, modesFor, pickedModel } from "./options";
 import type { Theme } from "./theme";
 import type { AgentOptions, CommandOption, Repeat, RunOptions } from "./types";
+import { keys } from "./platform";
 
 export type CommandKind = "thread" | "run" | "agent" | "app";
 
@@ -284,7 +285,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
 
   // This thread
   if (ctx.busy) {
-    all.push({ id: "stop", kind: "thread", name: "Stop", desc: "Stop the agent", typed: "/stop", aliases: [], hint: "⌘.", icon: "stop", run: ctx.onStop });
+    all.push({ id: "stop", kind: "thread", name: "Stop", desc: "Stop the agent", typed: "/stop", aliases: [], hint: keys("⌘."), icon: "stop", run: ctx.onStop });
   }
   if (has("/goal")) {
     const planning = NO_GOAL_IN_PLAN.has(ctx.agent) && (picked.mode ?? offered?.defaultMode) === "plan";
@@ -447,7 +448,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     desc: "Start a new thread in this project",
     typed: "/new",
     aliases: ["clear", "reset"],
-    hint: "⌘N",
+    hint: keys("⌘N"),
     icon: "plus",
     run: ctx.onNewThread,
   });
@@ -577,7 +578,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     desc: "Agents, sign-ins and the look",
     typed: "/settings",
     aliases: ["config", "login", "logout", "account"],
-    hint: "⌘,",
+    hint: keys("⌘,"),
     icon: "settings",
     run: ctx.onSettings,
   });
@@ -588,7 +589,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     desc: ctx.sidebarOpen ? "Give the thread the whole window" : "Bring the projects back",
     typed: "/sidebar",
     aliases: [],
-    hint: "⌘B",
+    hint: keys("⌘B"),
     icon: "sidebar",
     run: ctx.onSidebar,
   });

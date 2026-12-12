@@ -9,6 +9,7 @@
 //! its two sessions in the harness's own list, under a folder named `.ruddy-dsh-e2e-…`.
 //! Everything else about the harness is checked without an account (`dsh/tests.rs`).
 
+use crate::sys::RealPath;
 use crate::e2e::{current, last_reply, settled, RED_PNG};
 use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Item, Project, RunOptions, Status, Thread,
@@ -56,7 +57,7 @@ fn app_with_a_project_at_home() -> (AppHandle<MockRuntime>, PathBuf, PathBuf, Ti
     let home = PathBuf::from(crate::sys::home_var().expect("tests run with a home folder"));
     let root = home.join(format!(".ruddy-dsh-e2e-{}", new_id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = root.real_path().unwrap();
     let tidy = Tidy(root.clone());
     let (project, outside) = (root.join("project"), root.join("outside"));
     std::fs::create_dir_all(&project).unwrap();

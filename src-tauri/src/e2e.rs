@@ -3,6 +3,7 @@
 //!
 //!     RUDDY_MODEL=haiku cargo test -- --ignored
 
+use crate::sys::RealPath;
 use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, BackgroundState, FollowUp, Item, Project, RunOptions, Status,
     Thread,
@@ -56,7 +57,7 @@ fn runs_resumes_and_asks_for_approval() {
     let root = std::env::temp_dir().join(format!("ruddy-e2e-{}", new_id()));
     let folder = root.join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let folder = folder.canonicalize().unwrap();
+    let folder = folder.real_path().unwrap();
 
     let app = tauri::test::mock_app();
     let mut store = Store::load(root.join("state.json"));
@@ -297,7 +298,7 @@ fn attachments_reach_the_agent() {
     let root = std::env::temp_dir().join(format!("ruddy-e2e-{}", new_id()));
     let folder = root.join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let folder = folder.canonicalize().unwrap();
+    let folder = folder.real_path().unwrap();
 
     let app = tauri::test::mock_app();
     let mut store = Store::load(root.join("state.json"));
@@ -361,7 +362,7 @@ pub(crate) fn app_with_a_project() -> (AppHandle<tauri::test::MockRuntime>, std:
     let root = std::env::temp_dir().join(format!("ruddy-e2e-{}", new_id()));
     let folder = root.join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let folder = folder.canonicalize().unwrap();
+    let folder = folder.real_path().unwrap();
 
     let app = tauri::test::mock_app();
     let mut store = Store::load(root.join("state.json"));

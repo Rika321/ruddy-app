@@ -10,6 +10,7 @@
 //! to open, a code to type on the provider's page, and how it ended. A key the user types
 //! passes through here on its way to Pi, and is neither kept nor written down.
 
+use crate::sys::RealPath;
 use super::{forget_listing, own_file, pi_home, running_on, work_dir, Launch};
 use crate::agents;
 use serde::Serialize;
@@ -30,7 +31,7 @@ const PATIENCE: Duration = Duration::from_secs(25);
 
 /// Pi's own code, found from its command: the package the command belongs to.
 fn package(bin: &Path) -> Option<PathBuf> {
-    let real = bin.canonicalize().ok()?;
+    let real = bin.real_path().ok()?;
     // Installed with npm, the command is a file inside the package.
     if let Some(folder) = real.ancestors().find(|folder| folder.ends_with("@earendil-works/pi-coding-agent")) {
         return Some(folder.to_path_buf());

@@ -21,6 +21,7 @@ import { PhoneSettings } from "./PhoneSettings";
 import { PiProviders } from "./PiProviders";
 import { UpdateSettings } from "./Updates";
 import { WhoDoesWhat } from "./WhoDoesWhat";
+import { THIS_COMPUTER } from "../lib/platform";
 
 interface Props {
   agents: AgentStatus[] | null;
@@ -607,7 +608,7 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
             ? models?.length
               ? `${models.length} ${models.length === 1 ? "model" : "models"}`
               : null
-            : `${agent.name} runs on model providers. Sign in to one with an account, give it a key, or point it at a model on this Mac.`}
+            : `${agent.name} runs on model providers. Sign in to one with an account, give it a key, or point it at a model on ${THIS_COMPUTER}.`}
         </Detail>
         {where}
       </>

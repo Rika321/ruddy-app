@@ -60,6 +60,7 @@ import type {
   Thread,
   ThreadSummary,
 } from "./lib/types";
+import { isMac, keys, menuKeyOf } from "./lib/platform";
 
 const LAST_PROJECT = "ruddy:last-project";
 const SIDEBAR = "ruddy:sidebar";
@@ -215,6 +216,8 @@ export default function App() {
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
   const threadIdRef = useRef(threadId);
+  /** What a choice in the menu does, for the keys the window reads on Windows. */
+  const menuChoice = useRef<(id: string) => void>(() => {});
   threadIdRef.current = threadId;
   const summariesRef = useRef(summaries);
   summariesRef.current = summaries;
@@ -416,7 +419,7 @@ export default function App() {
   // Sidebar (⌘B), which then works while a page in the Page tab has the keys.
   useEffect(
     () =>
-      api.onMenu((id) => {
+      api.onMenu((menuChoice.current = (id) => {
         const open = threadIdRef.current;
         const status = open ? summariesRef.current[open]?.status : undefined;
         if (id === "stop" && open && (status === "working" || status === "waiting")) api.stop(open).catch(fail);
@@ -438,7 +441,7 @@ export default function App() {
         if (id === "export-thread") act("export");
         if (id === "archive-thread") act(summary.archived ? "unarchive" : "archive");
         if (id === "delete-thread") act("delete");
-      }),
+      })),
     [fail],
   );
 
@@ -758,6 +761,13 @@ export default function App() {
   stepRef.current = step;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // On Windows the menu only shows its keys: the window reads them and does what the menu would.
+      const menuItem = inApp && !isMac ? menuKeyOf(event) : null;
+      if (menuItem) {
+        event.preventDefault();
+        menuChoice.current(menuItem);
+        return;
+      }
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (event.metaKey && event.ctrlKey) {
@@ -1675,7 +1685,7 @@ export default function App() {
         {!sidebarOpen && <UpdateDot />}
         <span className="tip" aria-hidden="true">
           {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-          <kbd>⌘B</kbd>
+          <kbd>{keys("⌘B")}</kbd>
         </span>
       </button>
       <div className="body" data-tauri-drag-region>

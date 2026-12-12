@@ -10,6 +10,7 @@
 //!
 //! Checked against Tauri 2.12.7 and claude.ai on 2026-11-26.
 
+use crate::sys::RealPath;
 use crate::model::Page;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -456,7 +457,7 @@ impl Pane {
 /// The address a project's file is shown at. The file has to be an HTML or SVG
 /// file inside a folder Ruddy knows as a project.
 fn file_url(state: &AppState, path: &str) -> Result<Url, String> {
-    let file = Path::new(path).canonicalize().map_err(|_| "That file is no longer there.".to_string())?;
+    let file = Path::new(path).real_path().map_err(|_| "That file is no longer there.".to_string())?;
     if !file.is_file() || !is_page_file(&file.to_string_lossy()) {
         return Err("Only HTML and SVG files open in the Page tab.".into());
     }
@@ -466,7 +467,7 @@ fn file_url(state: &AppState, path: &str) -> Result<Url, String> {
             .data
             .projects
             .iter()
-            .filter_map(|project| Path::new(&project.path).canonicalize().ok())
+            .filter_map(|project| Path::new(&project.path).real_path().ok())
             .any(|root| file.starts_with(root))
     };
     if !in_a_project {
@@ -507,7 +508,7 @@ fn read_under(root: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     if relative.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
         return None;
     }
-    let file = root.join(&relative).canonicalize().ok()?;
+    let file = root.join(&relative).real_path().ok()?;
     if !file.starts_with(root) || !file.is_file() {
         return None;
     }
@@ -1003,7 +1004,7 @@ mod tests {
         fs::write(root.join("sub/my page.css"), "h1{}").unwrap();
         fs::write(root.join(".env"), "KEY=1").unwrap();
         fs::write(base.join("outside.txt"), "no").unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = root.real_path().unwrap();
 
         assert_eq!(read_under(&root, "/index.html").unwrap().1, "text/html; charset=utf-8");
         assert_eq!(read_under(&root, "/").unwrap().0, b"<h1>hi</h1>");

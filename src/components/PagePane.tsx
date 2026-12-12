@@ -10,6 +10,7 @@ import type { IconName } from "./Icon";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
 import "../pane.css";
+import { FILES } from "../lib/platform";
 
 interface Props {
   project: Project;
@@ -375,8 +376,8 @@ export function PagePane(props: Props) {
           <button
             type="button"
             className="mini"
-            aria-label="Show in Finder"
-            title="Show in Finder"
+            aria-label={`Show in ${FILES}`}
+            title={`Show in ${FILES}`}
             onClick={() => void api.revealFile(target.path).catch(() => {})}
           >
             <Icon name="folder" small />

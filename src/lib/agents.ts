@@ -1,6 +1,7 @@
 // Which agents are switched on, and how an agent's sign-in reads in words (Settings).
 
 import type { AgentStatus } from "./types";
+import { isMac } from "./platform";
 
 const OFF = "ruddy:agents-off";
 
@@ -55,10 +56,20 @@ export function footLine(agent: AgentStatus): { ready: boolean; name: string; no
   return { ready, name: agent.name, note: ready ? null : note };
 }
 
-/** What to run to install each agent. DeepSeek Harness comes as its app, which also holds its command and its sign-in. */
-export const INSTALL: Record<string, string> = {
-  claude: "curl -fsSL https://claude.ai/install.sh | bash",
-  codex: "npm install -g @openai/codex",
-  dsh: "brew install --cask deepseek-harness",
-  pi: "curl -fsSL https://pi.dev/install.sh | sh",
-};
+/**
+ * What to run to install each agent: in a terminal on a Mac, in PowerShell on Windows. DeepSeek
+ * Harness comes as its app, which also holds its command and its sign-in.
+ */
+export const INSTALL: Record<string, string> = isMac
+  ? {
+      claude: "curl -fsSL https://claude.ai/install.sh | bash",
+      codex: "npm install -g @openai/codex",
+      dsh: "brew install --cask deepseek-harness",
+      pi: "curl -fsSL https://pi.dev/install.sh | sh",
+    }
+  : {
+      claude: "irm https://claude.ai/install.ps1 | iex",
+      codex: "npm install -g @openai/codex",
+      dsh: "irm https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe -OutFile $env:TEMP\\dsh-setup.exe; & $env:TEMP\\dsh-setup.exe",
+      pi: "irm https://pi.dev/install.ps1 | iex",
+    };

@@ -1,7 +1,7 @@
 // node --test scripts/release.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STABLE_DMG, archiveName, dmgName, manifest, minisignKeyId, pubkeyLooksReal, tagProblem, versions } from "./release.mjs";
+import { STABLE_DMG, STABLE_SETUP, addWindows, archiveName, dmgName, manifest, minisignKeyId, pubkeyLooksReal, setupName, tagProblem, versions, windowsEntry } from "./release.mjs";
 
 const files = (pkg, cargo, tauri) => ({
   pkg: JSON.stringify({ name: "ruddy", version: pkg }),
@@ -60,4 +60,17 @@ test("a signature's key ID is compared with the public key's", () => {
   const sig = Buffer.from(`untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), id, Buffer.alloc(64)]).toString("base64")}\ntrusted comment: x\nabc\n`).toString("base64");
   assert.equal(minisignKeyId(pub), "0123456789abcdef");
   assert.equal(minisignKeyId(sig), minisignKeyId(pub));
+});
+
+test("Windows joins latest.json with its installer, for the same version only", () => {
+  const latest = manifest({ version: "0.1.5", signature: "mac", pubDate: "2026-12-12T00:00:00.000Z" });
+  const entry = windowsEntry({ version: "0.1.5", signature: "win\n" });
+  assert.deepEqual(entry, { signature: "win", url: "https://github.com/Rika321/ruddy-app/releases/download/v0.1.5/ruddy_0.1.5_x64-setup.exe" });
+  const both = addWindows(latest, entry);
+  assert.deepEqual(Object.keys(both.platforms), ["darwin-aarch64", "windows-x86_64"]);
+  assert.equal(both.platforms["darwin-aarch64"].signature, "mac");
+  assert.throws(() => addWindows(latest, windowsEntry({ version: "0.1.4", signature: "win" })), /not for 0\.1\.5/);
+  assert.throws(() => windowsEntry({ version: "0.1.5", signature: " " }), /signature/);
+  assert.equal(setupName("0.1.5"), "ruddy_0.1.5_x64-setup.exe");
+  assert.equal(STABLE_SETUP, "ruddy_x64-setup.exe");
 });

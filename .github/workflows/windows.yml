@@ -56,3 +56,40 @@ jobs:
           name: check-output
           path: src-tauri/check.txt
           if-no-files-found: ignore
+
+  installer:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: installer
+          cache-on-failure: true
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Not signed for the updater: an installer to try by hand.
+      - name: Build the installer
+        run: node scripts/release.mjs build-windows
+
+      - name: Keep the installer on the workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruddy-windows-installer
+          path: src-tauri/target/release/bundle/release/ruddy_x64-setup.exe
+          if-no-files-found: error

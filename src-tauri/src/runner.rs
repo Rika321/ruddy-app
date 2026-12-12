@@ -2284,6 +2284,8 @@ mod tests {
         assert_eq!(approval_detail("Artifact", &publish, "/work/app"), "Publish docs/page.html to claude.ai");
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn written_pages_are_offered_and_other_files_are_not() {
         let page = json!({ "file_path": "/work/app/docs/page.html" });

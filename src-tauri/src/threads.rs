@@ -9,7 +9,7 @@ use crate::{agents, attach, loops, pi, pictures, runner, update_thread, AppState
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use tauri::menu::{MenuItemBuilder, Submenu, SubmenuBuilder};
+use tauri::menu::{Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
 /// The agents whose own command carries on one of their sessions in a terminal.
@@ -155,7 +155,7 @@ fn resume_command(agent: &str, session: &str) -> Result<(PathBuf, Vec<String>), 
         "claude" => (found(agents::find_bin("claude"), "Claude Code")?, vec!["--resume".into(), session.into()]),
         "codex" => (found(agents::find_bin("codex"), "Codex")?, vec!["resume".into(), session.into()]),
         pi::ID => (found(pi::find(), "Pi")?, vec!["--session".into(), session.into()]),
-        _ => return Err("This agent cannot carry on a thread in Terminal.".into()),
+        _ => return Err("This agent cannot carry on a thread in a terminal.".into()),
     })
 }
 
@@ -249,31 +249,36 @@ fn batch(cwd: &str, bin: &Path, args: &[String]) -> String {
 /// Thread › …: New Thread and Fork Thread, what the thread's menu in the column does, and
 /// Stop. The items for the open thread start greyed; the window sends what is open.
 pub fn submenu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
-    let item = |id: &str, text: &str, keys: Option<&str>| {
-        let mut builder = MenuItemBuilder::with_id(id, text).enabled(id == "new-thread");
-        if let Some(keys) = keys {
-            builder = builder.accelerator(keys);
-        }
-        builder.build(app)
-    };
+    let item = |id: &str, text: &str| crate::sys::menu_item(id, text, keys_of(id)).enabled(id == "new-thread").build(app);
     SubmenuBuilder::new(app, "Thread")
-        .item(&item("new-thread", "New Thread", Some("Cmd+N"))?)
-        .item(&item("fork-thread", "Fork Thread", None)?)
+        .item(&item("new-thread", "New Thread")?)
+        .item(&item("fork-thread", "Fork Thread")?)
         .separator()
-        .item(&item("rename-thread", "Rename Thread", None)?)
-        .item(&item("pin-thread", "Pin Thread", None)?)
-        // Mail's keys: ⇧⌘U marks unread, ⌃⌘A archives.
-        .item(&item("unread-thread", "Mark as Unread", Some("Cmd+Shift+U"))?)
+        .item(&item("rename-thread", "Rename Thread")?)
+        .item(&item("pin-thread", "Pin Thread")?)
+        .item(&item("unread-thread", "Mark as Unread")?)
         .separator()
-        .item(&item("terminal-thread", "Open in Terminal", None)?)
-        .item(&item("copy-session", "Copy Session ID", None)?)
-        .item(&item("export-thread", "Export…", None)?)
+        .item(&item("terminal-thread", "Open in Terminal")?)
+        .item(&item("copy-session", "Copy Session ID")?)
+        .item(&item("export-thread", "Export…")?)
         .separator()
-        .item(&item("stop", "Stop the Agent", Some("Cmd+."))?)
+        .item(&item("stop", "Stop the Agent")?)
         .separator()
-        .item(&item("archive-thread", "Archive Thread", Some("Ctrl+Cmd+A"))?)
-        .item(&item("delete-thread", "Delete Thread…", None)?)
+        .item(&item("archive-thread", "Archive Thread")?)
+        .item(&item("delete-thread", "Delete Thread…")?)
         .build()
+}
+
+/// The keys of the Thread menu's items. Mail's: ⇧⌘U marks unread, ⌃⌘A archives (Ctrl+Alt+A
+/// on Windows, which has no second key for it).
+fn keys_of(id: &str) -> Option<&'static str> {
+    match id {
+        "new-thread" => Some("CmdOrCtrl+N"),
+        "unread-thread" => Some("CmdOrCtrl+Shift+U"),
+        "stop" => Some("CmdOrCtrl+."),
+        "archive-thread" => Some(if cfg!(windows) { "Ctrl+Alt+A" } else { "Ctrl+Cmd+A" }),
+        _ => None,
+    }
 }
 
 /// What the window says of the open thread, for the Thread menu.
@@ -326,7 +331,7 @@ pub fn thread_menu<R: Runtime>(app: AppHandle<R>, open: Option<Open>) -> Result<
         let Some(entry) = found.as_menuitem() else { continue };
         entry.set_enabled(enabled).map_err(|e| e.to_string())?;
         if let Some(text) = text {
-            entry.set_text(text).map_err(|e| e.to_string())?;
+            entry.set_text(crate::sys::menu_text(text, keys_of(id))).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -346,6 +351,8 @@ mod tests {
         assert!(made.ends_with("\nexec '/opt/bin/claude' '--resume' 'abc-1'\n"));
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn the_script_runs_in_zsh_with_its_words_intact() {
         // A folder and a session with a quote and a space, and echo standing in for the agent.

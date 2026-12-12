@@ -22,6 +22,7 @@
 //! against, as in Claude's own app (`claude_said`). The model's window from a run's start or
 //! result never widens it (`claude_window_known`).
 
+use crate::sys::RealPath;
 use crate::model::{Thread, Tokens};
 use crate::{pi, runner, update_thread, AppState};
 use serde::Serialize;
@@ -92,7 +93,7 @@ pub fn pi_reserve(cwd: &str, home: Option<&Path>, model: Option<&str>) -> u64 {
 fn pi_trusts(cwd: &Path, home: &Path) -> bool {
     let read = |name: &str| std::fs::read_to_string(home.join(name)).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or_default();
     let decided = read("trust.json");
-    let place = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let place = cwd.real_path().unwrap_or_else(|_| cwd.to_path_buf());
     let nearest = place.ancestors().find_map(|folder| decided.get(folder.to_string_lossy().as_ref()).and_then(Value::as_bool));
     nearest.unwrap_or_else(|| read("settings.json")["defaultProjectTrust"] == "always")
 }
@@ -754,11 +755,11 @@ mod tests {
         assert!(!pi_trusts(&project, &home));
         assert_eq!(pi_reserve(&cwd, Some(&home), None), PI_RESERVE);
         // A folder above it trusted, as Pi saves it.
-        let work = dir.0.join("work").canonicalize().unwrap();
+        let work = dir.0.join("work").real_path().unwrap();
         std::fs::write(home.join("trust.json"), json!({ work.to_string_lossy(): true }).to_string()).unwrap();
         assert_eq!(pi_reserve(&cwd, Some(&home), None), 4000);
         // The nearest folder decides.
-        let place = project.canonicalize().unwrap();
+        let place = project.real_path().unwrap();
         std::fs::write(home.join("trust.json"), json!({ work.to_string_lossy(): true, place.to_string_lossy(): false }).to_string()).unwrap();
         assert_eq!(pi_reserve(&cwd, Some(&home), None), PI_RESERVE);
         // With no decision, the user's default.

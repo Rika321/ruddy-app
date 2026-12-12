@@ -15,6 +15,7 @@
 //! the run, a screenshot the agent gave a file name included.
 //! Checked against @playwright/mcp 0.0.86, Claude Code 2.1.326 and Codex 0.171.0.
 
+use crate::sys::RealPath;
 use crate::agents;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -266,13 +267,13 @@ impl Browser {
         let roots: Vec<PathBuf> = [run_folder(&out, thread_id), Some(PathBuf::from(project))]
             .into_iter()
             .flatten()
-            .filter_map(|folder| folder.canonicalize().ok())
+            .filter_map(|folder| folder.real_path().ok())
             .collect();
         let mut found: Vec<PathBuf> = Vec::new();
         for link in result.iter().flat_map(|text| saved(text)) {
             // A link given relative to the server's workspace is read from the project:
             // that is the workspace of a browser the user set up themself.
-            let Ok(file) = Path::new(project).join(link).canonicalize() else { continue };
+            let Ok(file) = Path::new(project).join(link).real_path() else { continue };
             if file.is_file() && roots.iter().any(|root| file.starts_with(root)) && !found.contains(&file) {
                 found.push(file);
             }
@@ -965,6 +966,8 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_browser_that_is_not_ready_adds_nothing() {
         let browser = Browser::default();
@@ -1045,7 +1048,7 @@ mod tests {
         .join("\n");
         let project_path = project.to_string_lossy();
         let found = browser.saved_pictures("thread-1", &project_path, &[&result]);
-        assert_eq!(found, [out.join("shot.png").canonicalize().unwrap(), project.join("kept.png").canonicalize().unwrap()]);
+        assert_eq!(found, [out.join("shot.png").real_path().unwrap(), project.join("kept.png").real_path().unwrap()]);
         // Another run's folder is not this run's to read from.
         let other = browser.saved_pictures("thread-2", &elsewhere.join("nowhere").to_string_lossy(), &[&link(&out.join("shot.png"))]);
         assert!(other.is_empty(), "{other:?}");

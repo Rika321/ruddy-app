@@ -12,6 +12,7 @@
 //! Only Ruddy's own interface is answered, only for a file inside a folder the
 //! user added as a project, and only if it is a picture, a video or a sound.
 
+use crate::sys::RealPath;
 use crate::AppState;
 use serde::Serialize;
 use std::fs::{self, File};
@@ -169,7 +170,7 @@ fn inside(root: &Path, relative: &str) -> Option<(PathBuf, Kind, &'static str)> 
     if relative.is_empty() || relative.contains('\0') {
         return None;
     }
-    let file = root.join(relative).canonicalize().ok()?;
+    let file = root.join(relative).real_path().ok()?;
     if !file.starts_with(root) || !file.is_file() {
         return None;
     }
@@ -256,7 +257,7 @@ pub fn find(root: &Path, names: &[String]) -> Vec<Found> {
 
 /// As `find`, with the project's listing from `list` if a name has to be searched for.
 fn find_in(root: &Path, names: &[String], list: impl Fn(&Path) -> Arc<Listing>) -> Vec<Found> {
-    let Ok(root) = root.canonicalize() else {
+    let Ok(root) = root.real_path() else {
         return Vec::new();
     };
     let home = crate::sys::home_text().unwrap_or_default();
@@ -315,7 +316,7 @@ pub fn media_find(state: tauri::State<AppState>, project_id: String, names: Vec<
 fn serve(root_of: impl Fn(&str) -> Option<PathBuf>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let located = crate::pane::percent_decode(request.uri().path().trim_start_matches('/')).and_then(|path| {
         let (project, relative) = path.split_once('/')?;
-        let root = root_of(project)?.canonicalize().ok()?;
+        let root = root_of(project)?.real_path().ok()?;
         // A path in the project, never one that stands on its own.
         if Path::new(relative).is_absolute() {
             return None;
@@ -418,7 +419,7 @@ mod tests {
     #[test]
     fn names_are_found_by_path_by_whole_path_and_by_their_end() {
         let (base, root) = project();
-        let whole = root.canonicalize().unwrap().join("out/voice.wav");
+        let whole = root.real_path().unwrap().join("out/voice.wav");
         let asked = names(&[
             "poster.png",
             "./out/dive.gif",

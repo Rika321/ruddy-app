@@ -2,6 +2,7 @@ import { api } from "../lib/api";
 import type { Saved } from "../lib/types";
 import { Icon } from "./Icon";
 import "../saved.css";
+import { FILES } from "../lib/platform";
 
 interface Props {
   saved: Saved;
@@ -43,8 +44,8 @@ export function SavedLine({ saved, onDismiss, onFail }: Props) {
       <button
         type="button"
         className="round plain"
-        aria-label="Show in Finder"
-        title="Show in Finder"
+        aria-label={`Show in ${FILES}`}
+        title={`Show in ${FILES}`}
         onClick={() => api.revealFile(saved.path).catch(() => onFail(`${name} is no longer there.`))}
       >
         <Icon name="folder" />

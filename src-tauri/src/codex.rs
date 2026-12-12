@@ -2132,6 +2132,9 @@ fn bare_command(item: &Value) -> String {
 }
 
 fn unwrap_shell(command: &str) -> String {
+    if let Some(script) = unwrap_powershell(command) {
+        return script;
+    }
     for flag in [" -lc ", " -c "] {
         if let Some((shell, script)) = command.split_once(flag) {
             if shell.ends_with("sh") && !shell.contains(' ') {
@@ -2148,6 +2151,34 @@ fn unwrap_shell(command: &str) -> String {
         }
     }
     command.to_string()
+}
+
+/// The script in a PowerShell command line, as Codex runs commands on Windows:
+/// `"C:\\…\\pwsh.exe" -NoProfile -Command "<script>"`. None for anything else.
+fn unwrap_powershell(command: &str) -> Option<String> {
+    let command = command.trim();
+    let (program, rest) = match command.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"')?,
+        None => command.split_once(' ')?,
+    };
+    let name = program.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+    if !matches!(name.as_str(), "pwsh" | "pwsh.exe" | "powershell" | "powershell.exe") {
+        return None;
+    }
+    let mut rest = rest.trim_start();
+    loop {
+        let (flag, after) = rest.split_once(' ').unwrap_or((rest, ""));
+        match flag.to_ascii_lowercase().as_str() {
+            "-noprofile" | "-nologo" | "-noninteractive" => rest = after.trim_start(),
+            "-executionpolicy" => rest = after.trim_start().split_once(' ').map_or("", |(_, more)| more).trim_start(),
+            "-command" | "-c" => {
+                let script = after.trim();
+                let quoted = script.len() >= 2 && script.starts_with('"') && script.ends_with('"');
+                return Some(if quoted { script[1..script.len() - 1].replace("\\\"", "\"") } else { script.to_string() });
+            }
+            _ => return None,
+        }
+    }
 }
 
 /// A command as a step: the tool it stands for, and what the step says.

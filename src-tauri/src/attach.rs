@@ -322,9 +322,43 @@ pub fn screenshot() -> Result<Option<Attachment>, String> {
     picture.map(Some)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// On Windows: Windows' own snipping overlay (`ms-screenclip:`, as Win+Shift+S opens it). It
+/// puts the picture on the clipboard, where Ruddy takes it. `None` once the overlay has gone with
+/// nothing new on the clipboard (Escape), or after a while with no picture.
+#[cfg(windows)]
 pub fn screenshot() -> Result<Option<Attachment>, String> {
-    Err("Screenshots only work on macOS for now.".into())
+    use std::time::{Duration, Instant};
+    const OVERLAY: &str = "ScreenClippingHost.exe";
+    let before = crate::sys::clipboard_count();
+    crate::sys::open_url("ms-screenclip:").map_err(|err| format!("Could not open the snipping tool: {err}"))?;
+    let started = Instant::now();
+    let mut seen_overlay = false;
+    let mut quiet_since: Option<Instant> = None;
+    while started.elapsed() < Duration::from_secs(90) {
+        std::thread::sleep(Duration::from_millis(150));
+        if crate::sys::clipboard_count() != before {
+            if let Some(png) = crate::sys::paste_picture() {
+                return from_bytes("screenshot.png", &png).map(Some);
+            }
+        }
+        // The overlay's own process, where Windows has one: once it has gone with nothing taken,
+        // the user pressed Escape. A picture can follow it by a moment.
+        if crate::strays::running(OVERLAY) {
+            seen_overlay = true;
+            quiet_since = None;
+        } else if seen_overlay {
+            let since = *quiet_since.get_or_insert_with(Instant::now);
+            if since.elapsed() > Duration::from_millis(1500) {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn screenshot() -> Result<Option<Attachment>, String> {
+    Err("Screenshots only work on macOS and Windows for now.".into())
 }
 
 #[cfg(test)]

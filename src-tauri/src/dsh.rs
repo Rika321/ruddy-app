@@ -49,6 +49,7 @@
 //! loosely: a message Ruddy does not know is passed over. Checked against
 //! DeepSeek Harness 0.2.2-rc.5.
 
+use crate::sys::RealPath;
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState,
@@ -666,7 +667,7 @@ fn list(launch: &Launch) -> Result<Listing, String> {
     let folder = work_dir().join("models");
     std::fs::create_dir_all(&folder).map_err(|err| format!("Could not make {}: {err}", folder.display()))?;
     // The harness knows a folder by where it really is.
-    let folder = folder.canonicalize().unwrap_or(folder);
+    let folder = folder.real_path().unwrap_or(folder);
     let mut talk = Talk::start(launch.command("acp", &folder, &[]))?;
     let listing = (|| -> Result<Listing, String> {
         talk.ask("initialize", hello())?;

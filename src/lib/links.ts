@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { FILES } from "./platform";
 
 export type LinkKind = "file" | "folder" | "gone";
 
@@ -148,8 +149,8 @@ export function linkAppOf(path: string): Promise<LinkApp | null> {
 /** The link's tooltip: what a click does, then where the file is. */
 export function linkTitle(file: LinkFile, app: LinkApp | null, page: boolean): string {
   if (file.kind === "gone") return `Not found\n${file.shown}`;
-  if (file.kind === "folder") return `Open in Finder\n${file.shown}`;
+  if (file.kind === "folder") return `Open in ${FILES}\n${file.shown}`;
   if (page) return `Show in Page tab\n${file.shown}`;
   if (!app) return file.shown;
-  return `${app.opens && app.app ? `Open in ${app.app}` : "Show in Finder"}\n${file.shown}`;
+  return `${app.opens && app.app ? `Open in ${app.app}` : `Show in ${FILES}`}\n${file.shown}`;
 }
