@@ -10,7 +10,7 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use tauri::menu::{MenuItemBuilder, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -147,7 +147,7 @@ const NO_SESSION: &str = "The agent has not started this thread yet.";
 pub fn copy_session_id<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Result<(), String> {
     let (_, session, _) = place(&app, &thread_id)?;
     let session = session.ok_or(NO_SESSION)?;
-    let mut child = Command::new("/usr/bin/pbcopy")
+    let mut child = crate::sys::command("/usr/bin/pbcopy")
         .env("LANG", "en_US.UTF-8")
         .stdin(Stdio::piped())
         .spawn()
@@ -207,7 +207,7 @@ pub fn open_in_terminal<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Res
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700))
             .map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     }
-    let status = Command::new("/usr/bin/open")
+    let status = crate::sys::command("/usr/bin/open")
         .args(["-a", "Terminal"])
         .arg(&file)
         .status()
@@ -327,7 +327,7 @@ mod tests {
         let made = script(&folder.to_string_lossy(), Path::new("/bin/echo"), &["--resume".into(), "a'b c".into()]);
         let file = root.join("t.command");
         std::fs::write(&file, made).unwrap();
-        let out = Command::new("/bin/zsh").arg(&file).env("TERM", "dumb").output().unwrap();
+        let out = crate::sys::command("/bin/zsh").arg(&file).env("TERM", "dumb").output().unwrap();
         let said = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert!(said.trim_end().ends_with("--resume a'b c"), "{said:?}");

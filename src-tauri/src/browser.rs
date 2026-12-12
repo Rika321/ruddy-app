@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -329,7 +329,7 @@ pub fn prepare(dir: &Path) -> Result<Launch, Status> {
         )
     };
     let node = agents::find_bin("node").ok_or_else(no_node)?;
-    let version = Command::new(&node).arg("--version").output().ok();
+    let version = crate::sys::command(&node).arg("--version").output().ok();
     let major = version.and_then(|out| node_major(&String::from_utf8_lossy(&out.stdout)));
     if major.is_none_or(|major| major < NODE_MAJOR) {
         return Err(no_node());
@@ -388,7 +388,7 @@ fn fetch(npm: &Path, dir: &Path) -> Result<(), String> {
     let log_path = dir.join("fetch.log");
     let log = File::create(&log_path).map_err(|err| format!("Could not write {}: {err}", log_path.display()))?;
     let errors = log.try_clone().map_err(|err| err.to_string())?;
-    let mut child = Command::new(npm)
+    let mut child = crate::sys::command(npm)
         .arg("install")
         .arg("--prefix")
         .arg(&part)

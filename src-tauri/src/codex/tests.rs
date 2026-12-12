@@ -1412,11 +1412,14 @@ fn full_access_still_lets_an_app_step_ask() {
 }
 
 pub(crate) fn app_with_a_stand_in() -> (AppHandle<MockRuntime>, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let (app, root) = app_with_a_project();
     let script = root.join("codex-stand-in.sh");
     std::fs::write(&script, include_str!("stand-in.sh")).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let folder = root.join("project").canonicalize().unwrap();
     STAND_INS.lock().unwrap().insert(folder.to_string_lossy().into_owned(), script);
     (app, root)

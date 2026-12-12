@@ -60,7 +60,7 @@ fn bridge(launch: &Launch, verb: &[&str]) -> Result<Command, String> {
     let script = own_file("bridge.mjs", BRIDGE)?;
     let folder = work_dir();
     std::fs::create_dir_all(&folder).map_err(|err| format!("Could not make {}: {err}", folder.display()))?;
-    let mut command = Command::new(node);
+    let mut command = crate::sys::command(node);
     command.arg(script).arg(package).args(verb).current_dir(folder).env("PATH", agents::child_path());
     for (name, value) in launch.env() {
         command.env(name, value);
@@ -179,7 +179,7 @@ type Sink = Arc<dyn Fn(Value) + Send + Sync>;
 /// Opens a sign-in page in the user's browser. Only a web address is opened.
 fn open_page(url: &str) {
     if url.starts_with("https://") || url.starts_with("http://") {
-        let _ = Command::new("/usr/bin/open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = crate::sys::command("/usr/bin/open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 }
 

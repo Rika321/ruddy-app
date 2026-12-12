@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
@@ -178,7 +178,7 @@ fn opener_of(path: &Path) -> Option<String> {
         return None;
     }
     const ASK: &str = "function run(argv) { ObjC.import('AppKit'); const app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.fileURLWithPath(argv[0])); return app.isNil() ? '' : ObjC.unwrap(app.path); }";
-    let mut child = Command::new("/usr/bin/osascript")
+    let mut child = crate::sys::command("/usr/bin/osascript")
         .args(["-l", "JavaScript", "-e", ASK])
         .arg(path)
         .stdin(Stdio::null())
@@ -248,6 +248,7 @@ mod tests {
         assert_eq!(file_name(&"long ".repeat(40)).chars().count(), 59 + 3);
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_a_markdown_file_an_export_saved_opens() {
         let dir = std::env::temp_dir().join(format!("ruddy-export-{}", std::process::id()));

@@ -550,7 +550,7 @@ impl Launch {
 
     /// The harness on one of its profiles, in `cwd`, with pipes to talk through.
     fn command(&self, profile: &str, cwd: &Path, patches: &[PathBuf]) -> Command {
-        let mut command = Command::new(&self.bin);
+        let mut command = crate::sys::command(&self.bin);
         command.arg("--profile").arg(profile);
         for patch in self.patches.iter().chain(patches) {
             command.arg("--patch").arg(patch);
@@ -787,7 +787,7 @@ pub fn status() -> AgentStatus {
 
 /// Opens the harness's own app, where signing in and out happens. Returns once macOS has taken the request.
 pub fn open_app() -> Result<(), String> {
-    let opened = Command::new("/usr/bin/open").args(["-b", BUNDLE]).stdin(Stdio::null()).output();
+    let opened = crate::sys::command("/usr/bin/open").args(["-b", BUNDLE]).stdin(Stdio::null()).output();
     match opened {
         Ok(out) if out.status.success() => Ok(()),
         _ => Err("The DeepSeek Harness app is not on this Mac. Sign in with DeepSeek Harness itself, then check again.".into()),
@@ -2352,11 +2352,11 @@ fn is_the_app(command: &str) -> bool {
 /// The processes that have a file open. Asked of the system only when a session is refused.
 fn holders(file: &Path) -> Vec<Holder> {
     let quiet = |command: &mut Command| command.stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
-    let Some(listed) = quiet(Command::new("/usr/sbin/lsof").arg("-t").arg("--").arg(file)) else {
+    let Some(listed) = quiet(crate::sys::command("/usr/sbin/lsof").arg("-t").arg("--").arg(file)) else {
         return Vec::new();
     };
     let said = |pid: u32, column: &str| {
-        quiet(Command::new("/bin/ps").args(["-o", column, "-p", &pid.to_string()]))
+        quiet(crate::sys::command("/bin/ps").args(["-o", column, "-p", &pid.to_string()]))
             .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
             .unwrap_or_default()
     };

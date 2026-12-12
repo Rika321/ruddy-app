@@ -919,7 +919,7 @@ fn compact_now_runs_while_the_command_the_agent_was_on_runs_on() {
 
 /// Whether a process whose command line has `words` in it runs.
 fn running(words: &str) -> bool {
-    let listed = std::process::Command::new("/bin/ps").args(["-axww", "-o", "command="]).output();
+    let listed = crate::sys::command("/bin/ps").args(["-axww", "-o", "command="]).output();
     listed.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().any(|line| line.contains(words) && !line.contains("ps -axww")))
 }
 

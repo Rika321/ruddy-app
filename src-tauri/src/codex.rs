@@ -36,7 +36,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, LazyLock, Mutex};
 use std::thread::{self, JoinHandle};
@@ -2390,7 +2390,7 @@ fn start_as<R: Runtime>(
                 (None, Box::new(phone::ws::Lines::new(to.clone())), Box::new(from), thread::spawn(String::new), Some(to))
             }
             None => {
-                let mut child = Command::new(bin)
+                let mut child = crate::sys::command(bin)
                     .arg("app-server")
                     .current_dir(&args.cwd)
                     .env("PATH", agents::child_path())
@@ -2564,7 +2564,7 @@ pub fn side(thread_id: &str, cwd: &str, codex_thread: &str, question: &str) -> R
 
 /// Asks an idle thread a question on the side, in a process that goes once it has answered.
 fn side_once(bin: &Path, cwd: &str, codex_thread: &str, question: &str) -> Result<String, String> {
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .arg("app-server")
         .current_dir(cwd)
         .env("PATH", agents::child_path())
@@ -3124,7 +3124,7 @@ fn connect_to_worker_server() -> Option<(phone::ws::Sender, phone::ws::Receiver)
 /// Asks Codex a few questions that start no turn, and returns its answers in
 /// order. This uses none of the user's allowance.
 pub(crate) fn ask(bin: &Path, cwd: &Path, questions: &[(&str, Value)], patience: Duration) -> Result<Vec<Value>, String> {
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .arg("app-server")
         .current_dir(cwd)
         .env("PATH", agents::child_path())

@@ -48,7 +48,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::{mpsc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -267,7 +267,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
     let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
     // RUDDY_MODEL sets the model for runs that did not pick one, e.g. a cheaper one while testing.
     let fallback_model = std::env::var("RUDDY_MODEL").ok().filter(|m| !m.is_empty());
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::sys::command(bin);
     cmd.current_dir(&args.cwd)
         .args(cli_args(&args, fallback_model)?)
         // A browser of the run's own, when one is ready (`browser.rs`), and the user's own Chrome (`chrome.rs`).
@@ -1482,7 +1482,7 @@ pub fn side<R: Runtime>(
 /// Asks an idle thread: a process carries the session on just long enough to answer, and is given no message.
 fn side_once(cwd: &str, session: &str, model: Option<&str>, id: &str, question: &str, earlier: &[(String, String)]) -> Result<String, String> {
     let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::sys::command(bin);
     cmd.current_dir(cwd).args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--resume", session]);
     if let Some(model) = model.filter(|model| is_model_name(model)) {
         cmd.args(["--model", model]);
@@ -1596,7 +1596,7 @@ fn ask_once(cwd: &str, session: Option<&str>, model: Option<&str>, requests: &[V
     let Some(bin) = agents::find_bin("claude") else {
         return all("Claude Code is not installed.".into());
     };
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::sys::command(bin);
     cmd.current_dir(cwd).args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
     if let Some(session) = session {
         cmd.args(["--resume", session]);

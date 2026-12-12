@@ -9,7 +9,7 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{mpsc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -98,7 +98,7 @@ pub fn test_command(id: &str) -> Result<String, String> {
 
 /// What `bin --version` says, for Test.
 fn tested(bin: &Path, timeout: Duration) -> Result<String, String> {
-    let mut command = Command::new(bin);
+    let mut command = crate::sys::command(bin);
     command.arg("--version").env("PATH", child_path());
     let (ended, said) = find::run(&mut command, timeout, 16 * 1024).map_err(|why| format!("Ruddy could not run it: {why}."))?;
     let said = String::from_utf8_lossy(&said);
@@ -121,7 +121,7 @@ pub(crate) fn version(bin: &Path) -> Option<String> {
             return version.clone();
         }
     }
-    let version = Command::new(bin)
+    let version = crate::sys::command(bin)
         .arg("--version")
         .env("PATH", child_path())
         .stdin(Stdio::null())
@@ -223,7 +223,7 @@ fn claude_status() -> AgentStatus {
     status.installed = true;
     status.version = version(&bin);
     status.path = Some(short_path(&bin));
-    let account = Command::new(bin)
+    let account = crate::sys::command(bin)
         .args(["auth", "status", "--json"])
         .env("PATH", child_path())
         .stdin(Stdio::null())
@@ -259,7 +259,7 @@ fn codex_status() -> AgentStatus {
     status.installed = true;
     status.version = version(&bin);
     status.path = Some(short_path(&bin));
-    let answer = Command::new(bin)
+    let answer = crate::sys::command(bin)
         .args(["login", "status"])
         .env("PATH", child_path())
         .stdin(Stdio::null())
@@ -400,7 +400,7 @@ pub const MODES: [(&str, &str, &str, bool); 5] = [
 /// of the user's allowance. Takes a second or two.
 pub fn options() -> Result<Options, String> {
     let bin = find_bin("claude").ok_or("Claude Code is not installed.")?;
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .current_dir(env::temp_dir())
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
         .env("PATH", child_path())

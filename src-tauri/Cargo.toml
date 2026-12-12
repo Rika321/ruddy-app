@@ -32,6 +32,23 @@ uuid = { version = "1", features = ["v4"] }
 # DeepSeek Harness keeps each session as zstd frames. A fork reads and writes them (src/dsh/record.rs).
 zstd = "0.14"
 
+[target.'cfg(windows)'.dependencies]
+# Ends Ruddy's agents with Ruddy (a job object), lists processes, and opens no console window
+# for what it starts (src/sys.rs, src/strays_windows.rs).
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+# The team command's way in: Windows 10 has Unix sockets too, which std leaves out (src/team.rs).
+uds_windows = "1"
+# The user's local app data, where the team command's way in is (src/team.rs).
+dirs = "7"
+# The PATH Windows keeps, for agents installed after Ruddy started (src/find.rs).
+windows-registry = "0.6"
+
 [dev-dependencies]
 # `tauri::test` gives the end-to-end test an app without a window.
 tauri = { version = "2", features = ["test"] }

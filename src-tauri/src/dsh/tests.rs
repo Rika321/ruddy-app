@@ -381,7 +381,7 @@ struct HeldOpen(std::process::Child);
 
 impl HeldOpen {
     fn new(file: &Path) -> Self {
-        let child = Command::new("/bin/sh").arg("-c").arg("exec 3>>\"$0\"; exec sleep 30").arg(file).spawn().unwrap();
+        let child = crate::sys::command("/bin/sh").arg("-c").arg("exec 3>>\"$0\"; exec sleep 30").arg(file).spawn().unwrap();
         let held = Self(child);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !holders(file).iter().any(|holder| holder.pid == held.0.id()) {

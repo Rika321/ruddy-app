@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::Mutex;
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -59,7 +59,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<u64, String> {
         });
     }
 
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -149,10 +149,10 @@ pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::helper;
-    use std::process::Command;
+    
 
     /// Speech made with `say`, turned back into text by the helper. Needs macOS 26 and its speech model.
     #[test]
@@ -165,12 +165,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ruddy-dictate-{}", crate::model::new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let speech = dir.join("speech.aiff");
-        let made = Command::new("say").arg("-o").arg(&speech).arg("Ruddy listens to the microphone.").status();
+        let made = crate::sys::command("say").arg("-o").arg(&speech).arg("Ruddy listens to the microphone.").status();
         if !made.is_ok_and(|s| s.success()) {
             eprintln!("skipped: `say` is not available");
             return;
         }
-        let out = Command::new(bin).arg("--file").arg(&speech).output().unwrap();
+        let out = crate::sys::command(bin).arg("--file").arg(&speech).output().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let lines = String::from_utf8_lossy(&out.stdout);
         if lines.contains("\"code\":\"macos\"") || lines.contains("\"code\":\"locale\"") {

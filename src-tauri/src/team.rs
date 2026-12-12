@@ -32,8 +32,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -992,11 +996,32 @@ fn mark_of(data: &Path) -> String {
 }
 
 fn socket_of(mark: &str) -> PathBuf {
-    PathBuf::from(format!("/tmp/ruddy-ctl-{mark}.sock"))
+    ctl_dir().join(format!("ruddy-ctl-{mark}.sock"))
 }
 
 fn spool_of(mark: &str) -> PathBuf {
-    PathBuf::from(format!("/tmp/ruddy-ctl-{mark}.q"))
+    ctl_dir().join(format!("ruddy-ctl-{mark}.q"))
+}
+
+/// Where the way in is: `/tmp` on macOS; on Windows the user's own local app data, found the
+/// same way by the app and by the command whatever an agent's shell did to TEMP.
+fn ctl_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("ruddy");
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+    #[cfg(not(windows))]
+    PathBuf::from("/tmp")
+}
+
+/// Only this user may reach the way in. On Windows the folder it is in is the user's alone.
+fn private(path: &Path, mode: u32) {
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    #[cfg(not(unix))]
+    let _ = (path, mode);
 }
 
 /// Opens the way in for the command, and keeps reports moving while Ruddy runs.
@@ -1009,7 +1034,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
     let _ = std::fs::remove_file(&socket);
     match UnixListener::bind(&socket) {
         Ok(listener) => {
-            let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
+            private(&socket, 0o600);
             let app = app.clone();
             std::thread::spawn(move || {
                 for stream in listener.incoming().flatten() {
@@ -1023,7 +1048,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
     // Requests left as files, by a command whose sandbox let it open no socket.
     let spool = spool_of(&mark);
     let _ = std::fs::create_dir_all(&spool);
-    let _ = std::fs::set_permissions(&spool, std::fs::Permissions::from_mode(0o700));
+    private(&spool, 0o700);
     {
         let app = app.clone();
         std::thread::spawn(move || loop {

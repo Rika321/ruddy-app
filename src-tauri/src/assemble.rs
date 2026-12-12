@@ -368,7 +368,7 @@ fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], tex
             let shape = dir.join("schema.json");
             let last = dir.join("last.txt");
             let _ = fs::write(&shape, schema(ids).to_string());
-            let mut command = Command::new(bin);
+            let mut command = crate::sys::command(bin);
             command.current_dir(cwd).args(["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only"]);
             if let Some(model) = model {
                 command.args(["-m", model]);
@@ -387,7 +387,7 @@ fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], tex
             let bin = crate::pi::find().ok_or("Pi is not installed.")?;
             // Pi has no answer shape of its own: the shape goes with the rules.
             let rules = format!("{}\n\nAnswer with one JSON object of this JSON Schema and nothing else:\n{}", system(), schema(ids));
-            let mut command = Command::new(bin);
+            let mut command = crate::sys::command(bin);
             command.current_dir(cwd).args(["-p", "--no-tools", "--no-session", "--thinking", "low"]);
             if let Some(model) = model {
                 command.args(["--model", model]);
@@ -399,7 +399,7 @@ fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], tex
         // Claude Code, and the manager for an agent that has no one-off mode (DeepSeek Harness).
         _ => {
             let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
-            let mut command = Command::new(bin);
+            let mut command = crate::sys::command(bin);
             command.current_dir(cwd).args(["-p", "--output-format", "json", "--json-schema"]).arg(schema(ids).to_string());
             if let Some(model) = model.filter(|_| agent == "claude") {
                 command.args(["--model", model]);

@@ -5,7 +5,6 @@
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -119,7 +118,7 @@ pub fn text_open<R: Runtime>(app: AppHandle<R>, name: String, text: String) -> R
     fs::create_dir_all(&dir).map_err(|err| format!("Could not make {}: {err}", dir.display()))?;
     let path = dir.join(file_name(&name));
     let modified = write(&path, &text)?;
-    let mut open = Command::new("/usr/bin/open");
+    let mut open = crate::sys::command("/usr/bin/open");
     match editor_in(&app_folders()) {
         Some((_, bundle)) => open.arg("-a").arg(bundle),
         None => open.arg("-t"),

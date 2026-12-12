@@ -279,7 +279,7 @@ fn a_follow_up_with_no_step_left_is_still_answered_by_codex() {
 
 /// Whether a process with these words in its command line is running.
 fn running(words: &str) -> bool {
-    std::process::Command::new("pgrep").args(["-f", words]).output().is_ok_and(|out| out.status.success())
+    crate::sys::command("pgrep").args(["-f", words]).output().is_ok_and(|out| out.status.success())
 }
 
 #[test]
@@ -738,7 +738,7 @@ fn codex_shortens_a_conversation_reviews_a_change_and_says_what_a_thread_has_use
     let folder = root.join("project");
     // A change that is not committed, with a mistake in it, for the review to find.
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").args(args).current_dir(&folder).output().unwrap();
+        let out = crate::sys::command("git").args(args).current_dir(&folder).output().unwrap();
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
     std::fs::write(folder.join("stats.py"), "def mean(xs):\n    return sum(xs) / len(xs)\n").unwrap();

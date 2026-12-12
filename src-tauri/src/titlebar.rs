@@ -6,7 +6,6 @@
 //! it (`data-tauri-drag-region`), and Tauri's script for those always zooms. The
 //! window sends the double-click here instead (`src/lib/chrome.ts`).
 
-use std::process::Command;
 use tauri::{Runtime, Window};
 
 /// What a double-click on the title bar does.
@@ -32,7 +31,7 @@ fn action(setting: Option<&str>) -> Action {
 
 /// A key of the global domain as `defaults` prints it, or None when it is not set.
 fn global_default(key: &str) -> Option<String> {
-    let out = Command::new("/usr/bin/defaults").args(["read", "-g", key]).output().ok()?;
+    let out = crate::sys::command("/usr/bin/defaults").args(["read", "-g", key]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 

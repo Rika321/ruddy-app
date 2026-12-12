@@ -381,7 +381,7 @@ fn probe(shell: &Path, home: &Path) -> Result<Vec<PathBuf>, String> {
         return Err(format!("{} is not a shell Ruddy knows", shell.display()));
     }
     let mark = uuid::Uuid::new_v4().simple().to_string();
-    let mut command = Command::new(shell);
+    let mut command = crate::sys::command(shell);
     command
         .args(["-i", "-l", "-c", &format!("printf '%s' '{mark}' \"$PATH\" '{mark}'")])
         .current_dir(home)
@@ -409,8 +409,7 @@ fn marked_path(said: &[u8], mark: &str) -> Result<Vec<PathBuf>, String> {
 /// group goes, and so does a helper it started that still holds the output once it has ended.
 pub fn run(command: &mut Command, timeout: Duration, limit: usize) -> Result<(ExitStatus, Vec<u8>), String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(command, 0);
+    crate::sys::own_group(command);
     let mut until = Instant::now() + timeout;
     let mut child = command.spawn().map_err(|err| format!("it did not start ({err})"))?;
     let Some(mut out) = child.stdout.take() else {
@@ -489,6 +488,9 @@ fn stop_group(child: &Child) {
             libc::killpg(group, libc::SIGKILL);
         }
     }
+    // Windows has no groups to signal: what is below it goes.
+    #[cfg(windows)]
+    crate::strays::end_below(child.id());
 }
 
 #[cfg(all(test, unix))]
@@ -672,7 +674,7 @@ mod tests {
         script(&bash, &format!("sleep 60 & echo $! > '{}'\nsleep 60", pid_file.display()));
         // Long enough for the stand-in to start its helper on a busy machine; far short of its sleep.
         let started = Instant::now();
-        assert!(run(&mut Command::new(&bash), Duration::from_millis(1500), 1024).unwrap_err().contains("no answer in"));
+        assert!(run(&mut crate::sys::command(&bash), Duration::from_millis(1500), 1024).unwrap_err().contains("no answer in"));
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(gone(&pid_file), "the helper went with the shell");
         let _ = fs::remove_dir_all(root);
@@ -685,7 +687,7 @@ mod tests {
         let bash = root.join("bash");
         script(&bash, &format!("sleep 60 & echo $! > '{}'\nprintf 'said'", pid_file.display()));
         let started = Instant::now();
-        let (status, said) = run(&mut Command::new(&bash), Duration::from_secs(10), 1024).unwrap();
+        let (status, said) = run(&mut crate::sys::command(&bash), Duration::from_secs(10), 1024).unwrap();
         assert!(status.success());
         assert_eq!(said, b"said");
         assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
@@ -698,7 +700,7 @@ mod tests {
         let root = folder();
         let chatty = root.join("chatty");
         script(&chatty, "head -c 5000 /dev/zero");
-        assert!(run(&mut Command::new(&chatty), Duration::from_secs(5), 1024).unwrap_err().contains("too much"));
+        assert!(run(&mut crate::sys::command(&chatty), Duration::from_secs(5), 1024).unwrap_err().contains("too much"));
         let _ = fs::remove_dir_all(root);
     }
 

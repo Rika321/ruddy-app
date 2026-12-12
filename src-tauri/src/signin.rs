@@ -17,10 +17,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::os::unix::process::CommandExt;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use crate::sys::Start;
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::thread;
@@ -108,7 +109,7 @@ fn page(url: &str) -> Option<String> {
 /// Opens a sign-in page in the user's browser. Only a page on the web is opened.
 pub fn open_page(url: &str) {
     if let Some(url) = page(url) {
-        let _ = Command::new("/usr/bin/open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = crate::sys::open_url(&url);
     }
 }
 
@@ -122,6 +123,13 @@ struct Catcher {
 }
 
 impl Catcher {
+    /// None on Windows: `BROWSER` is not a script there, and the agent opens the page itself.
+    #[cfg(not(unix))]
+    fn new(_session: u64) -> Option<Catcher> {
+        None
+    }
+
+    #[cfg(unix)]
     fn new(session: u64) -> Option<Catcher> {
         let dir = std::env::temp_dir().join(format!("ruddy-sign-in-{}-{session}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -165,11 +173,7 @@ impl Drop for Catcher {
 /// Stops a sign-in and whatever it started. Each runs in a process group of its own: npm's
 /// `codex` is a launcher whose real program would otherwise go on holding its port and pipes.
 fn stop(child: &mut Child) {
-    // Once it has been waited for, its number may be another's: only its own exit is left to see.
-    if matches!(child.try_wait(), Ok(None)) {
-        unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
-    }
-    let _ = child.kill();
+    crate::sys::end_group(child);
 }
 
 /// Starts `bin args…` as the sign-in of `agent`. Returns the session its events carry.
@@ -180,14 +184,14 @@ pub fn start(agent: &str, bin: &Path, args: &[&str], sink: Sink) -> Result<u64, 
     }
     let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
     let mut catcher = Catcher::new(session);
-    let mut command = Command::new(bin);
+    let mut command = crate::sys::command(bin);
     command
         .args(args)
         .env("PATH", agents::child_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0);
+        .own_group();
     if let Some(catcher) = &catcher {
         command.env("BROWSER", catcher.browser());
     }
@@ -423,14 +427,14 @@ pub fn start_codex(agent: &str, bin: &Path, sink: Sink) -> Result<u64, String> {
     if RUNNING.lock().unwrap().contains_key(agent) {
         return Err(BUSY.into());
     }
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .arg("app-server")
         .current_dir(std::env::temp_dir())
         .env("PATH", agents::child_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .process_group(0)
+        .own_group()
         .spawn()
         .map_err(|err| format!("Could not start Codex: {err}"))?;
     let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
@@ -572,7 +576,7 @@ pub fn sign_out(agent: &str, bin: &Path, args: &[&str]) -> Result<(), String> {
     if RUNNING.lock().unwrap().contains_key(agent) {
         return Err("A sign-in is still running. Cancel it first.".into());
     }
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .args(args)
         .env("PATH", agents::child_path())
         .stdin(Stdio::null())
@@ -674,7 +678,8 @@ pub fn agent_sign_out<R: Runtime>(app: AppHandle<R>, agent: String) -> Result<()
     sign_out(&agent, &bin, args)
 }
 
-#[cfg(test)]
+// The stand-ins are shell scripts.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::fs;
@@ -861,7 +866,7 @@ exit 1
         let mut catcher = Catcher::new(u64::MAX - 1).unwrap();
         let script = catcher.browser();
         assert!(script.exists());
-        let run = |url: &str| assert!(Command::new(&script).arg(url).status().unwrap().success());
+        let run = |url: &str| assert!(crate::sys::command(&script).arg(url).status().unwrap().success());
         run("https://a.test/one");
         run("file:///etc/passwd");
         run("https://a.test/two words");

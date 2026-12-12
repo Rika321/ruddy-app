@@ -305,7 +305,7 @@ pub fn forget(dir: &Path, message_id: &str) {
 #[cfg(target_os = "macos")]
 pub fn screenshot() -> Result<Option<Attachment>, String> {
     let file = std::env::temp_dir().join(format!("ruddy-screenshot-{}.png", crate::model::new_id()));
-    let status = std::process::Command::new("/usr/sbin/screencapture")
+    let status = crate::sys::command("/usr/sbin/screencapture")
         .args(["-i", "-x", "-t", "png"])
         .arg(&file)
         .status()

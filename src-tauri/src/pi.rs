@@ -300,7 +300,7 @@ impl Launch {
 
     /// Pi in its RPC mode, in `cwd`, with pipes to talk through.
     fn command(&self, cwd: &Path) -> Command {
-        let mut command = Command::new(&self.bin);
+        let mut command = crate::sys::command(&self.bin);
         command.arg("--mode").arg("rpc").current_dir(cwd).env("PATH", agents::child_path());
         for (name, value) in &self.env {
             command.env(name, value);

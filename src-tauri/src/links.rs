@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Runtime};
@@ -338,7 +338,7 @@ fn ask_macos(path: &Path) -> (Option<String>, bool) {
         const alias = Ref(); url.getResourceValueForKeyError(alias, $.NSURLIsAliasFileKey, null); \
         const app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(url); \
         return (alias[0] && ObjC.unwrap(alias[0]) ? 'alias' : 'plain') + '\\n' + (app.isNil() ? '' : ObjC.unwrap(app.path)); }";
-    let Ok(mut child) = Command::new("/usr/bin/osascript")
+    let Ok(mut child) = crate::sys::command("/usr/bin/osascript")
         .args(["-l", "JavaScript", "-e", ASK])
         .arg(path)
         .stdin(Stdio::null())
@@ -573,6 +573,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_through_a_symbolic_link_stands_for_what_it_points_at() {
         let root = scratch("symlink");
@@ -581,6 +582,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn files_that_would_run_install_or_import_are_only_shown() {
         let root = scratch("runs");

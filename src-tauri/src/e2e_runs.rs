@@ -8,7 +8,6 @@ use crate::model::{new_id, BackgroundState, FollowUp, Item, RunOptions, Status, 
 use crate::runner::{self, Message, StartArgs};
 use crate::{dispatch, dispatch_as, Choice, How};
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Runtime};
 
@@ -337,7 +336,7 @@ fn with_stand_in(case: &str, script: &str) {
     std::fs::write(&claude, script).unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
-    let out = Command::new(std::env::current_exe().unwrap())
+    let out = crate::sys::command(std::env::current_exe().unwrap())
         .args(["e2e_runs::case", "--exact", "--ignored", "--nocapture"])
         .env(CASE, case)
         .env("PATH", path)
@@ -415,7 +414,7 @@ fn said(words: &str) -> impl Fn(&Thread) -> bool + '_ {
 }
 
 fn gone(pid: u32) -> bool {
-    let out = Command::new("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+    let out = crate::sys::command("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().is_empty()
 }
 
@@ -588,7 +587,7 @@ fn over_but_left_running(thread: &Thread) -> bool {
 }
 
 fn running(pattern: &str) -> bool {
-    Command::new("/usr/bin/pgrep").args(["-f", pattern]).output().is_ok_and(|out| !out.stdout.is_empty())
+    crate::sys::command("/usr/bin/pgrep").args(["-f", pattern]).output().is_ok_and(|out| !out.stdout.is_empty())
 }
 
 fn waits_on_a_command<R: Runtime>(app: &AppHandle<R>) {

@@ -30,7 +30,10 @@ mod team;
 mod texts;
 mod signin;
 mod store;
+// On Windows a job object does the watcher's work.
+#[cfg_attr(windows, path = "strays_windows.rs")]
 mod strays;
+mod sys;
 mod threads;
 mod titlebar;
 
@@ -42,7 +45,8 @@ mod e2e_codex;
 mod e2e_dsh;
 #[cfg(test)]
 mod e2e_phone;
-#[cfg(test)]
+// Its stand-ins for Claude Code are shell scripts.
+#[cfg(all(test, unix))]
 mod e2e_runs;
 
 use model::{
@@ -834,7 +838,7 @@ fn open_privacy_settings(pane: String) -> Result<(), String> {
         "screen" => "Privacy_ScreenCapture",
         _ => return Err("Ruddy does not know that settings pane.".into()),
     };
-    std::process::Command::new("open")
+    crate::sys::command("open")
         .arg(format!("x-apple.systempreferences:com.apple.preference.security?{anchor}"))
         .status()
         .map(|_| ())
@@ -1057,7 +1061,7 @@ fn clipboard_text() -> Option<String> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    let out = std::process::Command::new("/usr/bin/pbpaste")
+    let out = crate::sys::command("/usr/bin/pbpaste")
         .args(["-Prefer", "txt"])
         // pbpaste writes in the locale's encoding, and an app opened from the Dock may have none.
         .env("LANG", "en_US.UTF-8")
