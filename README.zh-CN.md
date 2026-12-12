@@ -9,11 +9,13 @@
 <p align="center">
   <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg"><img src="docs/images/zh-CN/download.png" height="58" alt="下载 Mac 版" /></a>
   &nbsp;
+  <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_x64-setup.exe"><img src="docs/images/zh-CN/download-windows.png" height="58" alt="下载 Windows 版" /></a>
+  &nbsp;
   <a href="https://ruddy-ai.com"><img src="docs/images/website.png" height="58" alt="ruddy-ai.com" /></a>
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · DeepSeek Harness · Pi</b>，装进一个 Mac 应用，按项目整理。
+  <b>Claude Code · Codex · DeepSeek Harness · Pi</b>，装进一个 Mac 和 Windows 都能用的应用，按项目整理。
 </p>
 
 ## 工作原理
@@ -36,7 +38,7 @@ Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。�
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> 快速开始
 
-1. **[下载 DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)**（Apple 芯片），把 **ruddy** 拖进“应用程序”。之后它会自动更新。
+1. **[下载 DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)**（Apple 芯片），把 **ruddy** 拖进“应用程序”；或运行 **[Windows 安装程序](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_x64-setup.exe)**（x64；SmartScreen 提示时点“更多信息 › 仍要运行”）。之后它会自动更新。
 2. **登录一个 Agent：** `claude auth login`、`codex login`、DeepSeek Harness 应用，或在 `pi` 里选一个模型提供商。
 3. 点 **+** **添加项目**，输入任务，按 **↩**。
 
@@ -77,7 +79,7 @@ Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。�
 npm install
 npm run tauri dev     # 运行应用
 npm run dev           # 只运行界面，使用示例数据
-npm run tauri build   # 打包你自己的 .dmg
+npm run tauri build   # 打包你自己的 .dmg 或 .exe
 ```
 
 全部功能详解：[docs/guide.md](docs/guide.md)（英文）。发布流程：[docs/RELEASING.md](docs/RELEASING.md)（英文）。
@@ -88,5 +90,5 @@ npm run tauri build   # 打包你自己的 .dmg
 
 <p align="center">
   <img src="docs/images/goodbye.png" width="260" alt="大鸭子和四只小鸭在荷叶上睡着了" /><br />
-  <sub>早期原型，仅支持 macOS。<a href="docs/guide.md#not-built-yet">尚未完成的功能</a>（英文）。截图使用示例数据。</sub>
+  <sub>早期原型，支持 macOS 和 Windows。<a href="docs/guide.md#not-built-yet">尚未完成的功能</a>（英文）。截图使用示例数据。</sub>
 </p>

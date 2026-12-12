@@ -9,11 +9,13 @@
 <p align="center">
   <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg"><img src="docs/images/download.png" height="58" alt="Download for Mac" /></a>
   &nbsp;
+  <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_x64-setup.exe"><img src="docs/images/download-windows.png" height="58" alt="Download for Windows" /></a>
+  &nbsp;
   <a href="https://ruddy-ai.com"><img src="docs/images/website.png" height="58" alt="ruddy-ai.com" /></a>
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · DeepSeek Harness · Pi</b> in one Mac app, organized by project.
+  <b>Claude Code · Codex · DeepSeek Harness · Pi</b> in one app for Mac and Windows, organized by project.
 </p>
 
 ## How it works
@@ -36,7 +38,7 @@ Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP serve
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> Get started
 
-1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications. It updates itself.
+1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications, or run the **[Windows installer](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_x64-setup.exe)** (x64; SmartScreen: More info › Run anyway). It updates itself.
 2. **Sign in to an agent:** `claude auth login`, `codex login`, the DeepSeek Harness app, or a provider in `pi`.
 3. **Add a project** with **+**, type a task, press **↩**.
 
@@ -77,7 +79,7 @@ Needs [Rust](https://rustup.rs) and Node 22+.
 npm install
 npm run tauri dev     # run the app
 npm run dev           # the interface only, with sample data
-npm run tauri build   # make your own .dmg
+npm run tauri build   # make your own .dmg or .exe
 ```
 
 Every feature in detail: [docs/guide.md](docs/guide.md). Releases: [docs/RELEASING.md](docs/RELEASING.md).
@@ -88,5 +90,5 @@ Every feature in detail: [docs/guide.md](docs/guide.md). Releases: [docs/RELEASI
 
 <p align="center">
   <img src="docs/images/goodbye.png" width="260" alt="The duck and its four ducklings asleep on a lily pad" /><br />
-  <sub>Early prototype, macOS only. See what's <a href="docs/guide.md#not-built-yet">not built yet</a>. Screenshots use sample data.</sub>
+  <sub>Early prototype for macOS and Windows. See what's <a href="docs/guide.md#not-built-yet">not built yet</a>. Screenshots use sample data.</sub>
 </p>
