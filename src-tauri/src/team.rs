@@ -1833,6 +1833,7 @@ mod tests {
     use tauri::test::MockRuntime;
 
     /// The starter team, where the user said Ruddy is not to answer for it.
+    #[cfg_attr(windows, allow(dead_code))]
     fn quiet() -> Team {
         Team { answers: false, ..starter() }
     }

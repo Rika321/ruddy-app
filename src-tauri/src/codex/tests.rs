@@ -9,6 +9,9 @@
 //! against a stand-in for Codex's app-server (`stand-in.sh`). Plans come last,
 //! with tests of both kinds.
 
+// The stand-in is a shell script: on Windows its tests, and some helpers, go unused.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
 use crate::sys::RealPath;
 use super::*;
 use crate::e2e::{app_with_a_project, current, last_reply, left_in, settled};

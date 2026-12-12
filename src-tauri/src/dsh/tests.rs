@@ -11,6 +11,9 @@
 //! It spends nothing and touches nothing of the user's: the harness gets a home of its own
 //! and a model that is no model, a few lines of this file that answer on this machine.
 
+// Some tests need a Unix shell: on Windows a few helpers go unused.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
 use crate::sys::RealPath;
 use super::record::tests::{dir_of, lines_of, session, write_session, Home};
 use super::*;
