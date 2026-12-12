@@ -72,9 +72,12 @@ use tauri::{AppHandle, Manager, Runtime};
 pub const ID: &str = "dsh";
 pub const NAME: &str = "DeepSeek Harness";
 /// The app the command comes in, and where the command is inside it.
+#[cfg_attr(windows, allow(dead_code))]
 const APP: &str = "DeepSeek Harness.app";
+#[cfg_attr(windows, allow(dead_code))]
 const INSIDE: &str = "Contents/Resources/runtime/cli/bin/dsh";
 /// What macOS knows the app by.
+#[cfg_attr(windows, allow(dead_code))]
 const BUNDLE: &str = "com.deepseek.dsh";
 
 /// What the harness may do without asking: value, name, description, risky.
@@ -147,6 +150,7 @@ pub fn find() -> Option<PathBuf> {
 }
 
 /// The folder of the command inside the harness's app, in `applications`.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn cli_dir(applications: &Path) -> PathBuf {
     let inside = Path::new(INSIDE);
     applications.join(APP).join(inside.parent().unwrap_or(inside))

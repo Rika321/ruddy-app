@@ -348,6 +348,7 @@ impl Record {
 /// Puts a session's file in place the way the harness does: written under another name,
 /// and given its own only once it is whole. The harness skips a folder with no record yet.
 fn publish(dir: &Path, content: &[u8]) -> std::io::Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut make = std::fs::DirBuilder::new();
     let mut open = std::fs::OpenOptions::new();
     open.write(true).create_new(true);
