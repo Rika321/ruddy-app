@@ -1358,11 +1358,19 @@ impl Run {
         }
         let asked = &params["toolCall"];
         let (tool, input) = tool_of(asked);
-        let wanted = wanted(&tool, &input, asked, &self.cwd);
         let option = |kind: &str| {
             let offered = params["options"].as_array().into_iter().flatten();
             offered.filter(|option| option["kind"] == kind).find_map(|option| option["optionId"].as_str()).map(str::to_string)
         };
+        // Ruddy's own command, which a thread it leads reaches its team with: let through unasked.
+        if tool == "run_command" && input["CommandLine"].as_str().is_some_and(|command| crate::team::own_call(command).is_some()) {
+            if let Some(allow) = option("allow_once").or_else(|| option("allow_always")) {
+                let outcome = json!({ "outcome": "selected", "optionId": allow });
+                let _ = self.send(&json!({ "jsonrpc": "2.0", "id": request, "result": { "outcome": outcome } }));
+                return Vec::new();
+            }
+        }
+        let wanted = wanted(&tool, &input, asked, &self.cwd);
         let pending = Pending {
             request: request.clone(),
             allow: option("allow_once").or_else(|| option("allow_always")),

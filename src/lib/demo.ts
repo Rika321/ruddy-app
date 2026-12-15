@@ -1739,6 +1739,7 @@ let demoTeam: import("./types").Team = {
   members: {
     claude: { on: true, tags: ["writes code", "reviews code"] },
     codex: { on: true, tags: ["writes code", "makes pictures"] },
+    agy: { on: true, tags: ["writes code", "writes articles", "writes docs", "searches the web", "reads long files", "makes pictures"] },
     dsh: { on: true, tags: ["writes code", "writes tests"] },
     pi: { on: false, tags: [] },
   },

@@ -136,15 +136,28 @@ pub fn words() -> Words {
     }
 }
 
-/// The team before the user has set one: the agents that write code, and Codex for pictures.
+/// The team before the user has set one: the agents that write code, Codex for pictures, and
+/// Antigravity for words, look-ups and pictures as well as code.
 pub fn starter() -> Team {
     let member = |tags: &[&str]| Member { on: true, tags: tags.iter().map(|t| t.to_string()).collect(), ..Default::default() };
     let mut members = BTreeMap::new();
     members.insert("claude".to_string(), member(&["writes code"]));
     members.insert("codex".to_string(), member(&["writes code", "makes pictures"]));
+    members.insert(
+        crate::agy::ID.to_string(),
+        member(&["writes code", "writes articles", "writes docs", "searches the web", "reads long files", "makes pictures"]),
+    );
     members.insert(crate::dsh::ID.to_string(), member(&["writes code"]));
     members.insert(crate::pi::ID.to_string(), Member::default());
     Team { members, instructions: None, answers: true }
+}
+
+/// Gives a usual team the starter's word on each agent it does not name: one saved before that
+/// agent came to Ruddy. An agent it names, on or off, is left as the user set it.
+pub fn add_new_agents(team: &mut Team) {
+    for (id, member) in starter().members {
+        team.members.entry(id).or_insert(member);
+    }
 }
 
 /// On a thread Ruddy leads.
@@ -1656,6 +1669,22 @@ mod tests {
         odd.members.insert("nobody".into(), Member::default());
         set_usual(&mut data, Some(odd), Some("p3"));
         assert!(!data.project_teams["p3"].members.contains_key("nobody"));
+    }
+
+    #[test]
+    fn a_usual_team_saved_before_antigravity_came_gets_the_starter_s_word_on_it() {
+        let mut old = starter();
+        old.members.remove(crate::agy::ID);
+        old.members.get_mut("codex").unwrap().on = false;
+        add_new_agents(&mut old);
+        let agy = &old.members[crate::agy::ID];
+        assert!(agy.on && agy.tags.contains(&"writes articles".to_string()), "{agy:?}");
+        assert!(!old.members["codex"].on, "what the user set stays");
+        // One that says Antigravity is off keeps it off.
+        let mut set = starter();
+        set.members.get_mut(crate::agy::ID).unwrap().on = false;
+        add_new_agents(&mut set);
+        assert!(!set.members[crate::agy::ID].on);
     }
 
     #[test]

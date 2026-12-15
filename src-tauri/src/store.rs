@@ -62,6 +62,13 @@ impl Store {
                 goal.note = Some("Ruddy was closed while the agent was at work on it.".into());
             }
         }
+        // A usual team saved before an agent came to Ruddy never said what that agent is for.
+        if let Some(team) = data.team.as_mut() {
+            crate::team::add_new_agents(team);
+        }
+        for team in data.project_teams.values_mut() {
+            crate::team::add_new_agents(team);
+        }
         Self { file, data }
     }
 

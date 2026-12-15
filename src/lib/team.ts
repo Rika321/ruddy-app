@@ -18,10 +18,10 @@ export function needsYou(thread: Pick<ThreadSummary, "status" | "wants">): boole
 /** What an agent can be asked for, in the groups the Team panel's "+" lists them in. */
 export const CAPABILITIES: { name: string; caps: string[] }[] = [
   { name: "Code", caps: ["writes code", "fixes bugs", "writes tests", "reviews code", "refactors"] },
-  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound"] },
+  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models"] },
   { name: "Look up", caps: ["searches the web", "reads long files", "analyses data"] },
   { name: "Computer", caps: ["uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types"] },
-  { name: "Words", caps: ["writes docs", "plans the work", "translates"] },
+  { name: "Words", caps: ["writes articles", "writes docs", "plans the work", "translates"] },
   { name: "Manner", caps: ["fast", "cheap", "careful"] },
 ];
 
@@ -68,13 +68,23 @@ export const PRESETS: Preset[] = [
     id: "code",
     name: "Code",
     icon: "M9 7 4 12l5 5M15 7l5 5-5 5",
-    members: { claude: { tags: ["writes code", "reviews code"] }, codex: { tags: ["writes code", "fixes bugs"] }, dsh: { tags: ["writes tests"] } },
+    members: {
+      claude: { tags: ["writes code", "reviews code"] },
+      codex: { tags: ["writes code", "fixes bugs"] },
+      agy: { tags: ["writes code", "reviews code"] },
+      dsh: { tags: ["writes tests"] },
+    },
   },
   {
     id: "game",
     name: "Game maker",
     icon: "M7 8h10a4 4 0 0 1 4 4v1.5a2.5 2.5 0 0 1-4.6 1.4L15 13H9l-1.4 1.9A2.5 2.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4zM8 10.5v3M6.5 12h3M15.5 11.2v.1M17.5 12.8v.1",
-    members: { claude: { tags: ["writes code", "plans the work"] }, codex: { tags: ["makes pictures", "makes sound"] }, dsh: { tags: ["writes tests"] } },
+    members: {
+      claude: { tags: ["writes code", "plans the work"] },
+      codex: { tags: ["makes pictures", "makes sound"] },
+      agy: { tags: ["makes pictures", "uses a browser"] },
+      dsh: { tags: ["writes tests"] },
+    },
   },
   {
     // Claude Code writes the code, cuts the video and the rest; Codex draws, with the computer to
@@ -88,16 +98,31 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    // Antigravity writes; Claude Code edits it; Codex draws for it.
+    id: "writing",
+    name: "Writing",
+    icon: "M4 20l4-1 11-11-3-3L5 16zM14 7l3 3M4 20h16",
+    members: {
+      agy: { tags: ["writes articles", "searches the web", "plans the work"] },
+      claude: { tags: ["writes docs", "careful"] },
+      codex: { tags: ["makes pictures"] },
+    },
+  },
+  {
     id: "research",
     name: "Research",
     icon: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20",
-    members: { claude: { tags: ["searches the web", "reads long files"] }, dsh: { tags: ["analyses data"] } },
+    members: {
+      claude: { tags: ["searches the web", "reads long files"] },
+      agy: { tags: ["searches the web", "reads long files", "writes articles"] },
+      dsh: { tags: ["analyses data"] },
+    },
   },
   {
     id: "review",
     name: "Review",
     icon: "M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6zM9 12l2.2 2.2L15.5 10",
-    members: { claude: { tags: ["reviews code", "careful"] }, codex: { tags: ["reviews code"] } },
+    members: { claude: { tags: ["reviews code", "careful"] }, codex: { tags: ["reviews code"] }, agy: { tags: ["reviews code"] } },
   },
 ];
 

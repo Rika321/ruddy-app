@@ -973,3 +973,26 @@ fn real_antigravity_plans_then_carries_its_plan_out() {
     assert!(docs.iter().any(|title| title == "Plan"), "{docs:?}");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_manager_s_own_team_command_is_let_through_unasked() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Make the game")]));
+    let asks = |id: u64, command: &str| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": { "sessionId": "s1",
+            "toolCall": { "toolCallId": format!("c{id}"), "name": "run_command", "kind": "execute", "title": command,
+                "rawInput": { "CommandLine": command, "WaitMsBeforeAsync": 500 } },
+            "options": [{ "optionId": "allow", "kind": "allow_once", "name": "Allow" }, { "optionId": "deny", "kind": "reject_once", "name": "Deny" }] } })
+    };
+    let team = crate::team::call(&crate::team::Lead::new());
+    apply(&mut thread, run.on_message(&asks(7, &format!("{team} spawn --agent codex --name art 'Draw six sprites.'"))));
+    assert!(waiting(&thread).is_none(), "Ruddy's own command asks nothing");
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": 7, "result": { "outcome": { "outcome": "selected", "optionId": "allow" } } }));
+    // Anything the shell would act on beside it is asked for as usual.
+    apply(&mut thread, run.on_message(&asks(8, &format!("{team} list; rm -rf ."))));
+    assert!(waiting(&thread).is_some());
+    apply(&mut thread, run.on_message(&asks(9, "npm test")));
+    assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Approval { .. })).count(), 2);
+}
