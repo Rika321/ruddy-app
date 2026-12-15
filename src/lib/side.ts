@@ -23,9 +23,11 @@ export interface SideChat {
   exchanges: SideExchange[];
 }
 
-/** The agents that can answer on the side. */
+/** The agents that can answer on the side: Claude Code and Codex by their own means, the others in a copy Ruddy makes. */
+const ANSWER_ASIDE = new Set(["claude", "codex", "agy", "dsh", "pi"]);
+
 export function canAnswerAside(agent: string): boolean {
-  return agent === "claude" || agent === "codex";
+  return ANSWER_ASIDE.has(agent);
 }
 
 export function answering(exchange: SideExchange): boolean {

@@ -8,13 +8,14 @@
 //!
 //!     cargo test -- --ignored real_antigravity
 //!
-//! It takes a few short turns on Gemini 4 Carbon at Low from the user's plan, and leaves its
-//! conversations in `agy conversations list`.
+//! It takes a few short turns on Gemini 4 Carbon at Low from the user's plan, a goal, a
+//! compaction and two questions on the side, and leaves its conversations in
+//! `agy conversations list`. The copies the side questions are asked in are deleted.
 
 use super::*;
 use crate::e2e::{app_with_a_project, current, last_reply, settled};
 use crate::{dispatch, Choice};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 
 /// Keeps what a run writes to Antigravity.
 #[derive(Clone, Default)]
@@ -420,6 +421,243 @@ fn a_message_steers_only_a_turn_under_way() {
     assert!(!run.steer(&message("m3", "late")));
 }
 
+/// A run whose session is open, with nothing sent yet.
+fn a_ready_run(wire: &Wire) -> Run {
+    let mut run = a_run(wire, Opening::Resume("s1".into()), on("gemini-4-carbon", "low", "default"));
+    run.session = Some("s1".into());
+    run.first = None;
+    run
+}
+
+fn chunk(text: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": {
+        "sessionUpdate": "agent_message_chunk", "messageId": "r1", "content": { "type": "text", "text": text } } } })
+}
+
+fn replies(thread: &Thread) -> Vec<String> {
+    thread.items.iter().filter_map(|item| match item { Item::Text { text, .. } => Some(text.clone()), _ => None }).collect()
+}
+
+#[test]
+fn a_message_that_is_one_of_antigravity_s_commands_is_known() {
+    let only = |text: &str| command_of(&[message("m1", text)]);
+    assert_eq!(only("/goal make the tests pass"), Some(Own::Goal("make the tests pass".into())));
+    assert_eq!(only("  /goal   Clear "), Some(Own::GoalEnds));
+    assert_eq!(only("/compact"), Some(Own::Compact));
+    assert_eq!(only("/compact keep the file names"), Some(Own::Compact));
+    for words in ["/goal", "/goals are good", "/compacting", "say /goal", "/browser open it"] {
+        assert_eq!(only(words), None, "{words}");
+    }
+    // Two messages, or one with a file, are words for the agent.
+    assert_eq!(command_of(&[message("m1", "/compact"), message("m2", "and this")]), None);
+}
+
+#[test]
+fn the_mark_a_goal_s_turn_ends_with_is_not_shown() {
+    assert_eq!(unmarked("Done.\n\n<!-- GOAL_COMPLETE -->", true), ("Done.\n\n".into(), Some(GoalEnd::Met)));
+    assert_eq!(unmarked("I can't.\n<!-- GOAL_CANCELLED -->\n", true), ("I can't.\n\n".into(), Some(GoalEnd::GivenUp)));
+    // A mark still coming is held back, and words that only look alike are not.
+    assert_eq!(unmarked("Done.\n<!-- GOAL_COMP", true), ("Done.\n".into(), None));
+    assert_eq!(unmarked("See <!-- a note -->", true), ("See <!-- a note -->".into(), None));
+    // Outside a goal's turn the words are as they came.
+    assert_eq!(unmarked("Done. <!-- GOAL_COMPLETE -->", false), ("Done. <!-- GOAL_COMPLETE -->".into(), None));
+}
+
+#[test]
+fn a_goal_is_worked_on_for_its_turn_and_its_strip_says_how_it_went() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    let effects = run.prompt(&[message("m1", "/goal write hello.txt")]);
+    assert!(apply(&mut thread, effects).is_none());
+    // Antigravity is told the command as it was typed, and the thread has the goal.
+    assert_eq!(wire.last()["params"]["prompt"], json!([{ "type": "text", "text": "/goal write hello.txt" }]));
+    let goal = thread.goal.clone().expect("the goal is the thread's");
+    assert_eq!((goal.text.as_str(), goal.state), ("write hello.txt", GoalState::Active));
+    assert_eq!(goal.options.model.as_deref(), Some("gemini-4-carbon"), "carrying it on uses what it was set with");
+    for piece in ["Wrote hello.txt.\n\n<!-- GOAL_", "COMPLETE -->"] {
+        apply(&mut thread, run.on_message(&chunk(piece)));
+        assert_eq!(replies(&thread), ["Wrote hello.txt."]);
+    }
+    let effects = run.on_message(&json!({ "jsonrpc": "2.0", "id": run.last_prompt, "result": { "stopReason": "end_turn" } }));
+    assert_eq!(apply(&mut thread, effects), Some(Outcome::Completed));
+    // What `turn_ended` does with it.
+    assert_eq!((run.turn, run.goal_end), (Turn::Goal, Some(GoalEnd::Met)));
+    goal_settled(&mut thread, run.goal_end, true, false);
+    assert_eq!(thread.goal.as_ref().map(|goal| goal.state), Some(GoalState::Met));
+
+    // A turn that ends with no mark leaves the goal to be carried on, and Stop does the same.
+    for (went_well, failed, note) in [(true, false, "The turn ended before it was met."), (false, false, "Stopped."), (false, true, "The turn failed.")] {
+        thread.goal.as_mut().unwrap().state = GoalState::Active;
+        goal_settled(&mut thread, None, went_well, failed);
+        let goal = thread.goal.as_ref().unwrap();
+        assert_eq!((goal.state, goal.note.as_deref()), (GoalState::Paused, Some(note)));
+    }
+    goal_settled(&mut thread, Some(GoalEnd::GivenUp), true, false);
+    assert_eq!(thread.goal.as_ref().map(|goal| goal.state), Some(GoalState::Stuck));
+
+    // `/goal clear` is Ruddy's: Antigravity keeps no goal past its turn, and is told nothing.
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let before = wire.lines().len();
+    let effects = run.prompt(&[message("m2", "/goal clear")]);
+    assert_eq!(apply(&mut thread, effects), Some(Outcome::Completed));
+    assert_eq!(thread.goal, None);
+    assert_eq!(wire.lines().len(), before);
+}
+
+#[test]
+fn compact_is_sent_as_typed_and_the_count_waits_for_the_next_reply() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    thread.tokens = Some(Tokens { context: 11_504, ..Default::default() });
+    apply(&mut thread, run.prompt(&[message("m1", "/compact")]));
+    assert_eq!(wire.last()["params"]["prompt"], json!([{ "type": "text", "text": "/compact" }]));
+    assert!(thread.compacting.is_some());
+    assert_eq!(run.turn, Turn::Compact);
+    // Antigravity says how full it was before it compacted: that is not kept.
+    let usage = json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": {
+        "sessionUpdate": "usage_update", "used": 12_000, "size": 1_048_576 } } });
+    apply(&mut thread, run.on_message(&usage));
+    assert_eq!(thread.tokens.as_ref().map(|count| count.context), Some(11_504));
+    // Any other turn keeps it.
+    run.turn = Turn::Words;
+    apply(&mut thread, run.on_message(&usage));
+    assert_eq!(thread.tokens.as_ref().map(|count| count.context), Some(12_000));
+}
+
+#[test]
+fn a_command_waits_for_the_turn_to_end() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    run.prompt(&[message("m1", "first")]);
+    assert!(!run.steer(&message("m2", "/compact")));
+    assert!(!run.steer(&message("m3", "/goal finish")));
+    assert!(run.steer(&message("m4", "and this")));
+}
+
+#[test]
+fn the_slash_list_has_antigravity_s_own_commands_and_skills() {
+    notes_here();
+    let _ = std::fs::remove_file(commands_file());
+    let names = || own_commands().into_iter().map(|command| command.name).collect::<Vec<_>>();
+    // Before any run: what 1.5.31 lists, without what Ruddy has elsewhere or cannot keep going.
+    assert_eq!(names(), ["goal", "compact", "browser", "grill-me", "teamwork", "learn", "boost", "swarm"]);
+    let goal = own_commands().into_iter().find(|command| command.name == "goal").unwrap();
+    assert_eq!((goal.typed.as_str(), goal.hint.as_str()), ("/goal", "<what must be true>"));
+    // What a run is told is kept, skills and all. A name that could not follow a slash is left out.
+    keep_commands(&json!([
+        { "name": "goal", "description": "Run until the specified goal is completely finished." },
+        { "name": "plan", "description": "Plan carefully before executing a task." },
+        { "name": "antigravity-guide", "description": "Guide and live docs workflow for Google Antigravity." },
+        { "name": "rm -rf", "description": "no" },
+    ]));
+    assert_eq!(names(), ["goal", "antigravity-guide"]);
+    let _ = std::fs::remove_file(commands_file());
+}
+
+/// The answer to the last request, once the talk is over.
+fn deadline_passed(tell: &mpsc::Sender<Value>, lines: &[Value]) {
+    for line in lines.iter().filter(|line| line["method"] == "session/close") {
+        let _ = tell.send(json!({ "jsonrpc": "2.0", "id": line["id"], "result": null }));
+    }
+}
+
+/// Plays Antigravity for a question on the side: answers each request as agy 1.5.31 did, and
+/// asks once to run a command, which must be refused.
+fn plays_antigravity(copy: &'static str) -> (Wire, mpsc::Receiver<Value>, std::thread::JoinHandle<()>) {
+    let wire = Wire::default();
+    let (tell, said) = mpsc::channel();
+    let heard = wire.clone();
+    let player = std::thread::spawn(move || {
+        let mut answered = 0;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            // Only whole lines: Ruddy may be writing one.
+            let lines: Vec<Value> = {
+                let written = heard.0.lock().unwrap();
+                let text = String::from_utf8_lossy(&written).into_owned();
+                let whole = text.rfind('\n').map_or("", |end| &text[..end]).to_string();
+                whole.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+            };
+            if lines[answered..].iter().any(|line| line["method"] == "session/close") {
+                deadline_passed(&tell, &lines[answered..]);
+                return;
+            }
+            for line in &lines[answered..] {
+                let id = line["id"].clone();
+                let answer = |result: Value| json!({ "jsonrpc": "2.0", "id": id, "result": result });
+                let says = |text: &str| json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": copy, "update": {
+                    "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": text } } } });
+                let sent = match line["method"].as_str() {
+                    Some("initialize") => vec![answer(json!({ "protocolVersion": 1 }))],
+                    Some("session/fork") => vec![answer(json!({ "sessionId": copy }))],
+                    Some("session/set_config_option") => vec![answer(json!({ "configOptions": [] }))],
+                    Some("session/prompt") => vec![
+                        json!({ "jsonrpc": "2.0", "id": 0, "method": "session/request_permission", "params": { "sessionId": copy,
+                            "toolCall": { "toolCallId": "c1", "title": "ls" },
+                            "options": [{ "optionId": "allow", "kind": "allow_once" }, { "optionId": "deny", "kind": "reject_once" }] } }),
+                        // The thread's own session says something meanwhile: that is not the answer.
+                        json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": {
+                            "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "busy" } } } }),
+                        says("main"),
+                        says(".rs"),
+                        answer(json!({ "stopReason": "end_turn" })),
+                    ],
+                    Some("session/close") => vec![answer(Value::Null)],
+                    _ => Vec::new(),
+                };
+                for message in sent {
+                    let _ = tell.send(message);
+                }
+            }
+            answered = lines.len();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    (wire, said, player)
+}
+
+#[test]
+fn a_question_on_the_side_is_asked_in_a_copy_that_does_nothing() {
+    let copy = "5fd137db-5d11-4720-856e-79b5647fe97a";
+    let (wire, said, player) = plays_antigravity(copy);
+    let asking = side::Asking { cwd: "/work/project", session: "cd7b2109-6560-45fa-9152-bd6a7c353f72", model: Some("gemini-4-carbon"), question: "Which file?" };
+    let mut out = wire.clone();
+    let mut made = None;
+    let answer = side::converse(&mut out, &said, Instant::now() + Duration::from_secs(5), &asking, &mut made);
+    assert_eq!(answer.as_deref(), Ok("main.rs"));
+    assert_eq!(made.as_deref(), Some(copy), "the copy is known, to be deleted");
+    let lines = wire.lines();
+    let asked: Vec<&str> = lines.iter().filter_map(|line| line["method"].as_str()).collect();
+    let set = "session/set_config_option";
+    assert_eq!(asked, ["initialize", "session/fork", set, set, set, "session/prompt", "session/close"]);
+    assert_eq!(lines[1]["params"], json!({ "sessionId": "cd7b2109-6560-45fa-9152-bd6a7c353f72", "cwd": "/work/project", "mcpServers": [] }));
+    assert_eq!(lines[2]["params"]["value"], "gemini-4-carbon");
+    assert_eq!(lines[3]["params"], json!({ "sessionId": copy, "configId": "thought_level", "value": "low" }));
+    assert_eq!(lines[4]["params"], json!({ "sessionId": copy, "configId": "mode", "value": "default" }));
+    assert_eq!(lines[5]["params"]["sessionId"], copy);
+    assert_eq!(lines[5]["params"]["prompt"][0]["text"], crate::side::prompt("Which file?"));
+    // The step it asked to take was refused.
+    let refused = lines.iter().find(|line| line["id"] == 0 && line["method"].is_null()).expect("the request was answered");
+    assert_eq!(refused["result"], json!({ "outcome": { "outcome": "selected", "optionId": "deny" } }));
+    player.join().unwrap();
+
+    // Only a whole id is ever taken for a copy, and so deleted.
+    assert!(side::whole_id(copy));
+    for not in ["5fd137db", "", "--yes", "5fd137db-5d11-4720-856e-79b5647fe97a-x", "5fd137db-5d11-4720-856e-79b5647fe97g"] {
+        assert!(!side::whole_id(not), "{not}");
+    }
+    let (wire, said, player) = plays_antigravity("5fd137db");
+    let mut out = wire.clone();
+    let mut made = None;
+    let answer = side::converse(&mut out, &said, Instant::now() + Duration::from_secs(5), &asking, &mut made);
+    assert!(answer.is_err());
+    assert_eq!(made, None);
+    player.join().unwrap();
+}
+
 #[test]
 fn a_session_that_cannot_be_carried_on_says_why() {
     let wire = Wire::default();
@@ -478,6 +716,20 @@ fn real_antigravity_runs_threads_end_to_end() {
     let session = thread.session_id.clone().expect("Antigravity's id of the session was kept");
     gone(&first.thread_id);
 
+    // A question on the side is answered in a copy, which is deleted after.
+    let conversations = PathBuf::from(std::env::var_os("HOME").unwrap()).join(".gemini/antigravity-cli/conversations");
+    let side_answer = |question: &str| {
+        let asked = Instant::now();
+        let answer = crate::side::side_question(app.clone(), first.thread_id.clone(), question.into());
+        let copy = side::MADE.lock().unwrap().last().cloned().expect("a copy was made");
+        println!("asked on the side in {:?}: {answer:?}", asked.elapsed());
+        assert!(!conversations.join(format!("{copy}.db")).exists(), "the copy {copy} was deleted");
+        assert_ne!(copy, session);
+        answer.unwrap()
+    };
+    let asked = "What exact text did I ask you to reply with? Reply with only that text.";
+    assert!(side_answer(asked).contains("ruddy-agy-e2e"));
+
     // 2. Carried on: a command is asked for, allowed, and run in the project.
     let resume = || Choice::Resume { thread_id: first.thread_id.clone() };
     dispatch(&app, "p", "Run exactly this shell command in the project folder: echo e2e > e2e.txt  Then reply: done", resume(), options(), Vec::new()).unwrap();
@@ -507,6 +759,9 @@ fn real_antigravity_runs_threads_end_to_end() {
         assert!(Instant::now() < deadline, "the command never ran: {thread:#?}");
         thread::sleep(Duration::from_millis(200));
     }
+    // The side question is answered while the turn goes on.
+    assert!(side_answer(asked).contains("ruddy-agy-e2e"));
+    assert_eq!(current(&app, &first.thread_id).status, Status::Working);
     dispatch(&app, "p", "Change of plan: reply only: steered", resume(), options(), Vec::new()).unwrap();
     let thread = settled(&app, &first.thread_id);
     assert_eq!(thread.status, Status::Idle, "{thread:#?}");
@@ -531,6 +786,30 @@ fn real_antigravity_runs_threads_end_to_end() {
     assert!(last_reply(&forked).contains("ruddy-agy-e2e"), "{forked:#?}");
     assert_ne!(forked.session_id.as_deref(), Some(session.as_str()));
     gone(&fork.thread_id);
+
+    // 5. A goal is worked on for its turn; the mark that says it is met is not shown.
+    dispatch(&app, "p", "/goal Reply with exactly the word ready and nothing else.", resume(), options(), Vec::new()).unwrap();
+    let thread = settled(&app, &first.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    let goal = thread.goal.clone().expect("the thread has the goal");
+    assert_eq!(goal.state, crate::model::GoalState::Met, "{thread:#?}");
+    assert!(last_reply(&thread).contains("ready") && !last_reply(&thread).contains("GOAL"), "{thread:#?}");
+    gone(&first.thread_id);
+
+    // 6. Compact: Antigravity says nothing, and Ruddy says it was done.
+    dispatch(&app, "p", "/compact", resume(), options(), Vec::new()).unwrap();
+    let thread = settled(&app, &first.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert!(notices(&thread).last().is_some_and(|said| said.starts_with("Conversation compacted")), "{thread:#?}");
+    assert_eq!(thread.tokens.as_ref().map(|count| count.context), Some(0));
+    assert_eq!(thread.compacting, None);
+    gone(&first.thread_id);
+    // What it was told before is still known after.
+    dispatch(&app, "p", "What exact text did I ask you to reply with in my first message? Reply with only that text.", resume(), options(), Vec::new()).unwrap();
+    let thread = settled(&app, &first.thread_id);
+    assert!(last_reply(&thread).contains("ruddy-agy-e2e"), "{thread:#?}");
+    assert!(thread.tokens.as_ref().is_some_and(|count| count.context > 0));
+    gone(&first.thread_id);
 
     let _ = std::fs::remove_dir_all(root);
 }

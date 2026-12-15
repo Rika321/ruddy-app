@@ -8,8 +8,8 @@ export const WARN_AT = 75;
 /** From here it is red, and a line under the box says when the agent compacts by itself. */
 export const FULL_AT = 90;
 
-/** The agents whose conversation Ruddy can have compacted when asked: all four. */
-const COMPACTS = new Set(["claude", "codex", "dsh", "pi"]);
+/** The agents whose conversation Ruddy can have compacted when asked: all five. */
+const COMPACTS = new Set(["claude", "codex", "dsh", "pi", "agy"]);
 
 export function canCompact(agent: string): boolean {
   return COMPACTS.has(agent);

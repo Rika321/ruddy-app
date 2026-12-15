@@ -10,7 +10,7 @@ import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
 import type { PageEvent } from "./pages";
 import { demoAssemble } from "./demoAssemble";
-import type { SideChat, SideExchange } from "./side";
+import { canAnswerAside, type SideChat, type SideExchange } from "./side";
 import type {
   AgentOptions,
   AgentStatus,
@@ -2100,7 +2100,7 @@ export const demoApi: Api = {
   async sideAsk(threadId, question) {
     const target = find(threadId);
     // As in the app: only some agents can be asked on the side.
-    if (target.agent !== "claude" && target.agent !== "codex") throw "This agent cannot answer on the side yet.";
+    if (!canAnswerAside(target.agent)) throw "This agent cannot answer on the side yet.";
     const asked: SideExchange = { id: id(), question, askedAt: Date.now() };
     const chat = [...(sideChats.get(threadId) ?? []), asked];
     sideChats.set(threadId, chat);

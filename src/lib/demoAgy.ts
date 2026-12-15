@@ -47,7 +47,18 @@ export const agyOffered: AgentOptions = {
     { value: "plan", name: "Plan", description: "plans first, asks before edits and commands", risky: false },
   ],
   defaultMode: "default",
-  commands: [],
+  // As agy.rs offers them: its own commands and a skill, without Plan, Usage and Schedule.
+  commands: [
+    { name: "goal", typed: "/goal", description: "Run until the specified goal is completely finished.", hint: "<what must be true>" },
+    { name: "compact", typed: "/compact", description: "Compact the conversation now (summarize history to free up the context window).", hint: "" },
+    { name: "browser", typed: "/browser", description: "Invoke a browser agent for web tasks.", hint: "" },
+    { name: "grill-me", typed: "/grill-me", description: "Interview me to align on a plan.", hint: "" },
+    { name: "teamwork", typed: "/teamwork", description: "Invoke a team of agents to autonomously tackle large projects.", hint: "" },
+    { name: "learn", typed: "/learn", description: "Reflect on recent successes or corrections to capture reusable skills or rules.", hint: "" },
+    { name: "boost", typed: "/boost", description: "Invoke the Boost multi-agent orchestrator for complex tasks.", hint: "" },
+    { name: "swarm", typed: "/swarm", description: "Run a swarm: several agents working in parallel on one task, each in its own conversation.", hint: "" },
+    { name: "antigravity-guide", typed: "/antigravity-guide", description: "Guide and live docs workflow for Google Antigravity.", hint: "" },
+  ],
 };
 
 const DAY = 86_400_000;

@@ -880,6 +880,7 @@ fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String) -
             done
         }
         "goal-clear" | "goal-resume" | "goal-dismiss" if dsh::runs(&app, &thread_id) => dsh::goal_do(&app, &thread_id, &action),
+        "goal-clear" | "goal-resume" | "goal-dismiss" if agy::runs(&app, &thread_id) => agy::goal_do(&app, &thread_id, &action),
         "goal-clear" | "goal-resume" | "goal-dismiss" => codex::goal_do(&app, &thread_id, &action),
         _ if action.starts_with("waiting-") => waiting_do(&app, &thread_id, &action),
         // Stop on a card for something the agent left running in the background.

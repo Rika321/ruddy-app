@@ -26,10 +26,10 @@
 //! Checked against agy 1.5.31.
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
-use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Item, Page, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState};
 use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, find, pane, pictures, update_thread, AppState};
+use crate::{attach, browser, chrome, find, pane, pictures, update_thread, AppState, Choice, How};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -64,6 +64,13 @@ const LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", 
 
 /// What the thread says when a turn ended on a step the user denied.
 const ENDED_THERE: &str = "Antigravity ended the turn there.";
+
+/// What Antigravity ends the reply of a goal's turn with, once the goal holds, and once it gave
+/// the goal up. The thread shows neither: the goal's strip says it.
+const GOAL_MET: &str = "<!-- GOAL_COMPLETE -->";
+const GOAL_GIVEN_UP: &str = "<!-- GOAL_CANCELLED -->";
+/// The words that end a goal. Claude Code and Codex take the same ones.
+const GOAL_ENDS: [&str; 6] = ["clear", "stop", "off", "reset", "none", "cancel"];
 
 /// The version of the protocol Ruddy speaks.
 const PROTOCOL: u64 = 1;
@@ -252,8 +259,63 @@ fn offered(models: &[Listed]) -> Options {
             })
             .collect(),
         default_mode: Some(USUAL_MODE.to_string()),
-        commands: Vec::new(),
+        commands: own_commands(),
     }
+}
+
+/// Antigravity's own commands as 1.5.31 listed them, for before a run has said which there are.
+const COMMANDS: [(&str, &str); 11] = [
+    ("goal", "Run until the specified goal is completely finished."),
+    ("compact", "Compact the conversation now (summarize history to free up the context window)."),
+    ("schedule", "Run an instruction on a recurring schedule or as a one-time timer."),
+    ("browser", "Invoke a browser agent for web tasks."),
+    ("plan", "Plan carefully before executing a task."),
+    ("grill-me", "Interview me to align on a plan."),
+    ("teamwork", "Invoke a team of agents to autonomously tackle large projects."),
+    ("learn", "Reflect on recent successes or corrections to capture reusable skills or rules."),
+    ("boost", "Invoke the Boost multi-agent orchestrator for complex tasks."),
+    ("swarm", "Run a swarm: several agents working in parallel on one task, each in its own conversation."),
+    ("usage", "Show session token usage and account quota"),
+];
+
+/// Commands Ruddy does not offer. Plan is a mode in the Mode menu, and Usage is Ruddy's own.
+/// A schedule needs Antigravity to stay, and Ruddy closes it once a turn is over: Loop does that.
+const NOT_OFFERED: [&str; 3] = ["plan", "usage", "schedule"];
+
+/// The file the commands a run was last told of are kept in, skills included.
+fn commands_file() -> PathBuf {
+    work_dir().join("commands.json")
+}
+
+/// Antigravity's own commands and the user's skills, as the last run was told of them.
+fn own_commands() -> Vec<agents::CommandOption> {
+    let kept: Option<Vec<(String, String)>> = std::fs::read(commands_file()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let listed = kept.unwrap_or_else(|| COMMANDS.iter().map(|(name, about)| (name.to_string(), about.to_string())).collect());
+    listed
+        .iter()
+        .filter(|(name, _)| agents::is_command_name(name) && !NOT_OFFERED.contains(&name.as_str()))
+        .map(|(name, about)| {
+            let hint = if name == "goal" { "<what must be true>" } else { "" };
+            agents::CommandOption::new(name, format!("/{name}"), about, hint)
+        })
+        .collect()
+}
+
+/// Keeps the commands a run was told of, for the "/" list.
+fn keep_commands(listed: &Value) {
+    let Some(listed) = listed.as_array() else { return };
+    let named: Vec<(String, String)> = listed
+        .iter()
+        .filter_map(|command| Some((command["name"].as_str()?.to_string(), command["description"].as_str().unwrap_or_default().to_string())))
+        .collect();
+    if named.is_empty() {
+        return;
+    }
+    let Ok(bytes) = serde_json::to_vec(&named) else { return };
+    if std::fs::read(commands_file()).is_ok_and(|was| was == bytes) {
+        return;
+    }
+    let _ = std::fs::create_dir_all(work_dir()).and_then(|()| std::fs::write(commands_file(), bytes));
 }
 
 /// The file the plan's name is kept in. It names no one.
@@ -621,6 +683,90 @@ pub struct Run {
     settled: bool,
     /// What the run was started with, for follow-ups that start the next run.
     options: RunOptions,
+    /// What the turn under way is: one of Antigravity's own commands, or plain words.
+    turn: Turn,
+    /// How the reply of a goal's turn said the goal ended, if it did.
+    goal_end: Option<GoalEnd>,
+}
+
+/// What a turn is, for what Ruddy does around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Turn {
+    #[default]
+    Words,
+    /// `/goal <what must be true>`: Antigravity works on it for the whole turn.
+    Goal,
+    /// `/compact`: Antigravity sums the conversation up and says nothing. What it says of how
+    /// full the conversation is meanwhile is how it was before, so the thread keeps that.
+    Compact,
+}
+
+/// How a goal's turn said the goal ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GoalEnd {
+    Met,
+    GivenUp,
+}
+
+/// What a turn's messages ask of Antigravity's own commands, if they are one and nothing else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Own {
+    Goal(String),
+    /// `/goal clear` and the like. Antigravity keeps no goal past its turn, so this is Ruddy's.
+    GoalEnds,
+    Compact,
+}
+
+fn command_of(messages: &[Message]) -> Option<Own> {
+    let [only] = messages else { return None };
+    if !only.attachments.is_empty() {
+        return None;
+    }
+    let text = only.text.trim();
+    let after = |word: &str| text.strip_prefix(word).filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)).map(str::trim);
+    if after("/compact").is_some() {
+        return Some(Own::Compact);
+    }
+    let goal = after("/goal").filter(|goal| !goal.is_empty())?;
+    Some(if GOAL_ENDS.contains(&goal.to_lowercase().as_str()) { Own::GoalEnds } else { Own::Goal(goal.to_string()) })
+}
+
+/// A reply as the thread shows it: in a goal's turn, the mark it ends with is taken out, and so
+/// is the start of one still coming. Says how the goal ended, if the reply has said so.
+fn unmarked(words: &str, goal: bool) -> (String, Option<GoalEnd>) {
+    if !goal {
+        return (words.to_string(), None);
+    }
+    let mut text = words.to_string();
+    let mut end = None;
+    for (mark, said) in [(GOAL_MET, GoalEnd::Met), (GOAL_GIVEN_UP, GoalEnd::GivenUp)] {
+        if text.contains(mark) {
+            text = text.replace(mark, "");
+            end = Some(said);
+        }
+    }
+    if let Some(at) = text.rfind("<!--") {
+        let tail = text[at..].trim_end();
+        if [GOAL_MET, GOAL_GIVEN_UP].iter().any(|mark| mark.starts_with(tail)) {
+            text.truncate(at);
+        }
+    }
+    (text, end)
+}
+
+/// Where a thread's goal stands once its turn is over.
+fn goal_settled(thread: &mut Thread, end: Option<GoalEnd>, went_well: bool, failed: bool) {
+    let Some(goal) = thread.goal.as_mut() else { return };
+    let (state, note) = match end {
+        Some(GoalEnd::Met) => (GoalState::Met, None),
+        Some(GoalEnd::GivenUp) => (GoalState::Stuck, Some("Antigravity gave it up.")),
+        None if failed => (GoalState::Paused, Some("The turn failed.")),
+        None if went_well => (GoalState::Paused, Some("The turn ended before it was met.")),
+        None => (GoalState::Paused, Some("Stopped.")),
+    };
+    goal.state = state;
+    goal.note = note.map(str::to_string);
+    goal.secs = now_ms().saturating_sub(goal.since) / 1000;
 }
 
 /// Live runs, by thread id. A thread has at most one.
@@ -659,6 +805,8 @@ impl Run {
             closing: false,
             settled: false,
             options,
+            turn: Turn::Words,
+            goal_end: None,
         }
     }
 
@@ -748,6 +896,17 @@ impl Run {
     /// Sends a turn's messages. The agent has them from here on.
     fn prompt(&mut self, messages: &[Message]) -> Vec<Effect> {
         let Some(session) = self.session.clone() else { return Vec::new() };
+        let ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
+        let command = command_of(messages);
+        // Antigravity keeps no goal past the turn it works on it in, so there is none of its own to end.
+        if command == Some(Own::GoalEnds) {
+            self.settled = true;
+            return vec![
+                read_now(ids),
+                change(true, |thread| thread.goal = None),
+                Effect::TurnEnded(Outcome::Completed),
+            ];
+        }
         let prompt = match blocks(messages, self.images) {
             Ok(prompt) => prompt,
             Err(why) => return self.fail(why),
@@ -755,10 +914,26 @@ impl Run {
         self.settled = false;
         self.prompting = true;
         self.denied = false;
-        let ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
+        self.goal_end = None;
+        let mut effects = vec![read_now(ids)];
+        self.turn = match command {
+            Some(Own::Goal(text)) => {
+                let options = self.options.clone();
+                effects.push(change(true, move |thread| {
+                    let since = now_ms();
+                    thread.goal = Some(Goal { text, state: GoalState::Active, since, tokens: 0, secs: 0, note: None, options });
+                }));
+                Turn::Goal
+            }
+            Some(Own::Compact) => {
+                effects.push(change(false, |thread| thread.compacting = Some(now_ms())));
+                Turn::Compact
+            }
+            _ => Turn::Words,
+        };
         let id = self.ask("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Asked::Prompt);
         self.last_prompt = Some(id);
-        vec![read_now(ids)]
+        effects
     }
 
     /// Hands a message to the turn under way, which it steers. False if there is no turn to
@@ -766,6 +941,10 @@ impl Run {
     fn steer(&mut self, message: &Message) -> bool {
         let Some(session) = self.session.clone() else { return false };
         if !self.prompting || self.settled || self.closing || self.input.is_none() || self.first.is_some() {
+            return false;
+        }
+        // A command is read only where a turn begins. It waits, and starts the next one.
+        if message.text.trim_start().starts_with('/') {
             return false;
         }
         let Ok(prompt) = blocks(std::slice::from_ref(message), self.images) else { return false };
@@ -951,9 +1130,16 @@ impl Run {
                 self.step_started(update)
             }
             Some("tool_call_update") => self.step_changed(update),
+            Some("available_commands_update") => {
+                keep_commands(&update["availableCommands"]);
+                Vec::new()
+            }
             // How full the context is, said during each turn.
             Some("usage_update") => {
                 let (Some(used), window) = (update["used"].as_u64(), update["size"].as_u64()) else { return Vec::new() };
+                if self.turn == Turn::Compact {
+                    return Vec::new();
+                }
                 vec![change(false, move |thread| {
                     let count = thread.tokens.get_or_insert_with(Tokens::default);
                     count.context = used;
@@ -970,7 +1156,11 @@ impl Run {
     fn says(&mut self, key: String, more: &str) -> Vec<Effect> {
         let (item, words) = self.said.entry(key).or_insert_with(|| (new_id(), String::new()));
         words.push_str(more);
-        let (id, text) = (item.clone(), words.trim().to_string());
+        let (text, end) = unmarked(words, self.turn == Turn::Goal);
+        let (id, text) = (item.clone(), text.trim().to_string());
+        if end.is_some() {
+            self.goal_end = end;
+        }
         if text.is_empty() {
             return Vec::new();
         }
@@ -1638,6 +1828,23 @@ fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd:
         let stopped = run.as_ref().is_none_or(|run| run.stopped);
         tidy(thread);
         let went_well = outcome == Outcome::Completed && !stopped;
+        let failed = matches!(outcome, Outcome::Failed(_));
+        let (turn, goal_end) = run.as_mut().map_or((Turn::Words, None), |run| (std::mem::take(&mut run.turn), run.goal_end.take()));
+        match turn {
+            Turn::Goal => goal_settled(thread, goal_end, went_well, failed),
+            Turn::Compact => {
+                thread.compacting = None;
+                if went_well {
+                    let before = thread.tokens.as_ref().map(|count| count.context);
+                    thread.notice(crate::context::compacted_from(before));
+                    // How full it is now comes with the next reply.
+                    if let Some(count) = thread.tokens.as_mut() {
+                        count.context = 0;
+                    }
+                }
+            }
+            Turn::Words => {}
+        }
         match outcome {
             Outcome::Failed(why) => {
                 thread.status = Status::Failed;
@@ -1673,6 +1880,38 @@ fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd:
         carry_out(app, thread_id, serial, cwd, effect);
     }
 }
+
+/// What the strip over the composer does to the thread's goal. Antigravity works on a goal for
+/// the turn it is set in, so carrying it on sets it again in a new turn.
+pub fn goal_do<R: Runtime>(app: &AppHandle<R>, thread_id: &str, action: &str) -> Result<(), String> {
+    let (goal, project, working) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|t| t.id == thread_id).ok_or("That thread is no longer there.")?;
+        (thread.goal.clone(), thread.project_id.clone(), matches!(thread.status, Status::Working | Status::Waiting))
+    };
+    let goal = goal.ok_or("This thread has no goal.")?;
+    match action {
+        "goal-dismiss" | "goal-clear" => {
+            // A goal at work is the turn under way, and ends with it.
+            if action == "goal-clear" && working && goal.state == GoalState::Active {
+                crate::runner::stop(app, thread_id);
+            }
+            update_thread(app, thread_id, true, |thread| thread.goal = None);
+            Ok(())
+        }
+        "goal-resume" => {
+            if working {
+                return Err("The agent is at work in this thread.".into());
+            }
+            let again = Choice::Resume { thread_id: thread_id.to_string() };
+            crate::dispatch_as(app, &project, &format!("/goal {}", goal.text), again, goal.options, Vec::new(), How::default()).map(|_| ())
+        }
+        _ => Err("Ruddy does not know that.".into()),
+    }
+}
+
+pub mod side;
 
 #[cfg(test)]
 mod tests;
