@@ -1,3 +1,5 @@
+import "../caps.css";
+
 /**
  * An 8 by 8 pixel icon for each capability in the Team panel's groups, and for the other
  * kinds of change a message's team note can carry. Drawn in the text colour around it.

@@ -1,0 +1,70 @@
+/* A capability's look: a tint and a text colour for each group of the Team panel's list (Code blue,
+   Make pink, Look up green, Computer purple, Words orange, Manner yellow, your own words plain), and
+   its 8 by 8 pixel icon (CapIcon). Used by the Team panel, Settings' Who does what and a message's
+   team note. An element with `data-look` gets `--look-bg` and `--look-fg`. */
+:root {
+  --cap-code: #dbe8fb;
+  --cap-code-text: #2f5d9e;
+  --cap-make: #fbdde6;
+  --cap-make-text: #a8395e;
+  --cap-lookup: #d9f0de;
+  --cap-lookup-text: #2a6b3d;
+  --cap-computer: #e7defa;
+  --cap-computer-text: #6542a8;
+  --cap-words: #fde3cc;
+  --cap-words-text: #8f4815;
+  --cap-manner: #fbefc4;
+  --cap-manner-text: #765510;
+  --cap-yours: rgba(51, 39, 27, 0.07);
+  --cap-yours-text: #4c3d2c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cap-code: rgba(120, 160, 230, 0.2);
+    --cap-code-text: #b3cff7;
+    --cap-make: rgba(230, 120, 160, 0.2);
+    --cap-make-text: #f4b3c8;
+    --cap-lookup: rgba(110, 190, 130, 0.2);
+    --cap-lookup-text: #a8dcb5;
+    --cap-computer: rgba(170, 140, 240, 0.22);
+    --cap-computer-text: #cdbdf5;
+    --cap-words: rgba(240, 150, 90, 0.2);
+    --cap-words-text: #f5c19b;
+    --cap-manner: rgba(230, 195, 90, 0.2);
+    --cap-manner-text: #eed78e;
+    --cap-yours: rgba(251, 243, 221, 0.1);
+    --cap-yours-text: #e3d6b9;
+  }
+}
+
+:root[data-theme="dark"] {
+  --cap-code: rgba(120, 160, 230, 0.2);
+  --cap-code-text: #b3cff7;
+  --cap-make: rgba(230, 120, 160, 0.2);
+  --cap-make-text: #f4b3c8;
+  --cap-lookup: rgba(110, 190, 130, 0.2);
+  --cap-lookup-text: #a8dcb5;
+  --cap-computer: rgba(170, 140, 240, 0.22);
+  --cap-computer-text: #cdbdf5;
+  --cap-words: rgba(240, 150, 90, 0.2);
+  --cap-words-text: #f5c19b;
+  --cap-manner: rgba(230, 195, 90, 0.2);
+  --cap-manner-text: #eed78e;
+  --cap-yours: rgba(251, 243, 221, 0.1);
+  --cap-yours-text: #e3d6b9;
+}
+
+[data-look="code"] { --look-bg: var(--cap-code); --look-fg: var(--cap-code-text); }
+[data-look="make"] { --look-bg: var(--cap-make); --look-fg: var(--cap-make-text); }
+[data-look="lookup"] { --look-bg: var(--cap-lookup); --look-fg: var(--cap-lookup-text); }
+[data-look="computer"] { --look-bg: var(--cap-computer); --look-fg: var(--cap-computer-text); }
+[data-look="words"] { --look-bg: var(--cap-words); --look-fg: var(--cap-words-text); }
+[data-look="manner"] { --look-bg: var(--cap-manner); --look-fg: var(--cap-manner-text); }
+[data-look="yours"] { --look-bg: var(--cap-yours); --look-fg: var(--cap-yours-text); }
+
+.cap-icon {
+  display: block;
+  flex: none;
+  shape-rendering: crispEdges;
+}

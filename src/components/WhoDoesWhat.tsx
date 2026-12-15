@@ -5,6 +5,8 @@ import type { Offered } from "../lib/team";
 import type { AgentStatus, Team, TeamMember } from "../lib/types";
 import "../team.css";
 import { AgentLogo } from "./AgentLogo";
+import { CapIcon } from "./CapIcon";
+import { capIcon, capLook } from "../lib/teamNote";
 import { Icon } from "./Icon";
 import { TeamModel } from "./TeamModel";
 
@@ -161,7 +163,8 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
               {can && (
                 <div className="who-tags">
                   {tags.map((tag) => (
-                    <span className="who-tag" key={tag} data-new={isNew(a.id, tag)}>
+                    <span className="who-tag" key={tag} data-new={isNew(a.id, tag)} data-look={capLook(tag)}>
+                      <CapIcon name={capIcon(tag)} />
                       {tag}
                       <button type="button" className="tp-x" aria-label={`Remove ${tag} from ${a.name}`} onClick={() => remove(a.id, tag)}>
                         <svg className="tp-mark" viewBox="0 0 24 24" width={11} height={11} aria-hidden="true">
@@ -174,10 +177,11 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
                     COMMON.filter((tag) => !tags.includes(tag))
                       .slice(0, 2)
                       .map((tag) => (
-                        <button type="button" className="who-sugg" key={tag} onClick={() => add(a.id, tag)}>
+                        <button type="button" className="who-sugg" key={tag} data-look={capLook(tag)} onClick={() => add(a.id, tag)}>
                           <svg className="tp-mark" viewBox="0 0 24 24" width={12} height={12} aria-hidden="true">
                             <path d="M12 5v14M5 12h14" />
                           </svg>
+                          <CapIcon name={capIcon(tag)} />
                           {tag}
                         </button>
                       ))}

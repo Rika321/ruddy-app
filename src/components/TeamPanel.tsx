@@ -45,6 +45,8 @@ import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { FullMark, ModelMenuBody } from "./TeamModel";
+import { CapIcon } from "./CapIcon";
+import { capIcon, capLook } from "../lib/teamNote";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import { useEditor, useTextFiles } from "../lib/textFiles";
 import { TeamTexts } from "./TeamTexts";
@@ -377,7 +379,8 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
         {member.on && (
           <div className="tp-tags">
             {member.tags.map((tag) => (
-              <span className="tp-tag" key={tag} data-new={!usualTags.includes(tag)}>
+              <span className="tp-tag" key={tag} data-new={!usualTags.includes(tag)} data-look={capLook(tag)}>
+                <CapIcon name={capIcon(tag)} />
                 {tag}
                 <button
                   type="button"
@@ -390,8 +393,16 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
               </span>
             ))}
             {dropped.map((tag) => (
-              <button type="button" className="tp-sugg" key={tag} onClick={() => change(a.id, { tags: [...member.tags, tag] })}>
+              <button
+                type="button"
+                className="tp-sugg"
+                key={tag}
+                data-look={capLook(tag)}
+                title="Add back"
+                onClick={() => change(a.id, { tags: [...member.tags, tag] })}
+              >
                 <Mark name="plus" size={11} />
+                <CapIcon name={capIcon(tag)} />
                 {tag}
               </button>
             ))}
@@ -630,16 +641,18 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
                 {group.caps.map((cap) => {
                   const on = member.tags.includes(cap);
                   return (
-                    <button type="button" className="tp-cap" key={cap} aria-pressed={on} onClick={() => flip(cap)}>
-                      {on && <Mark name="check" size={12} />}
+                    <button type="button" className="tp-cap" key={cap} aria-pressed={on} data-look={capLook(cap)} onClick={() => flip(cap)}>
+                      <CapIcon name={capIcon(cap)} />
                       {cap}
+                      {on && <Mark name="check" size={12} />}
                     </button>
                   );
                 })}
                 {/* The words being written, to add as they are. */}
                 {group.name === "Yours" && addable && (
-                  <button type="button" className="tp-sugg" title="Add  ↩" onClick={addWord}>
+                  <button type="button" className="tp-sugg" data-look="yours" title="Add  ↩" onClick={addWord}>
                     <Mark name="plus" size={11} />
+                    <CapIcon name="yours" />
                     {word}
                   </button>
                 )}

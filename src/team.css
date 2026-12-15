@@ -225,7 +225,8 @@
   background: var(--active);
 }
 
-/* What an agent is asked for. A tag that is not one of its usual ones has a line round it. */
+/* What an agent is asked for, each tag in its capability group's tint with its pixel icon (caps.css).
+   A tag that is not one of its usual ones has a line round it, in its own colour. */
 .tp-tags {
   display: flex;
   flex-wrap: wrap;
@@ -239,17 +240,23 @@
   align-items: center;
   gap: 1px;
   height: 26px;
-  padding: 0 3px 0 9px;
-  background: var(--active);
+  padding: 0 3px 0 8px;
+  background: var(--look-bg, var(--active));
   border: 2px solid transparent;
   border-radius: 999px;
+  color: var(--look-fg, inherit);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
 }
 
+.tp-tag .cap-icon,
+.who-tag .cap-icon {
+  margin-right: 5px;
+}
+
 .tp-tag[data-new="true"] {
-  border-color: var(--line);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
 .tp-x {
@@ -273,24 +280,37 @@
   color: var(--text);
 }
 
-/* A usual tag that was taken off, to put back. */
+/* On a tinted tag the cross is drawn in the tag's colour. */
+:is(.tp-tag, .who-tag) .tp-x {
+  color: inherit;
+  opacity: 0.7;
+}
+
+:is(.tp-tag, .who-tag) .tp-x:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  color: inherit;
+  opacity: 1;
+}
+
+/* A usual tag that was taken off, to put back: dashed and faded, in its own colour. */
 .tp-sugg {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: 26px;
   padding: 0 9px 0 6px;
   background: transparent;
-  border: 2px dashed var(--line-soft);
+  border: 2px dashed color-mix(in srgb, var(--look-fg, var(--text)) 32%, transparent);
   border-radius: 999px;
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--look-fg, var(--text)) 72%, transparent);
   font-size: 12.5px;
   white-space: nowrap;
 }
 
 .tp-sugg:hover {
-  border-color: var(--line);
-  color: var(--text-1);
+  background: var(--look-bg, transparent);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 55%, transparent);
+  color: var(--look-fg, var(--text-1));
 }
 
 .tp-more,
@@ -579,12 +599,13 @@
   gap: 5px;
 }
 
+/* Each capability with its icon in its group's colour; a pressed one is tinted, with a tick. */
 .tp-cap {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 10px 0 8px;
   background: transparent;
   border: 2px solid var(--line-soft);
   border-radius: 999px;
@@ -592,7 +613,12 @@
   white-space: nowrap;
 }
 
+.tp-cap .cap-icon {
+  color: var(--look-fg, var(--text-1));
+}
+
 .tp-cap .tp-mark {
+  margin-right: -2px;
   stroke-width: 3;
 }
 
@@ -601,8 +627,9 @@
 }
 
 .tp-cap[aria-pressed="true"] {
-  background: var(--active);
-  border-color: var(--line);
+  background: var(--look-bg, var(--active));
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
+  color: var(--look-fg, inherit);
   font-weight: 600;
 }
 
@@ -869,9 +896,10 @@
   align-items: center;
   gap: 2px;
   height: 28px;
-  padding: 0 4px 0 11px;
-  background: var(--active);
+  padding: 0 4px 0 10px;
+  background: var(--look-bg, var(--active));
   border-radius: 999px;
+  color: var(--look-fg, inherit);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
@@ -882,6 +910,7 @@
   height: 20px;
 }
 
+/* A common tag to add: dashed and faded, in its group's colour. */
 .who-sugg {
   display: inline-flex;
   align-items: center;
@@ -889,16 +918,17 @@
   height: 28px;
   padding: 0 11px 0 7px;
   background: transparent;
-  border: 2px dashed var(--line-soft);
+  border: 2px dashed color-mix(in srgb, var(--look-fg, var(--text)) 32%, transparent);
   border-radius: 999px;
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--look-fg, var(--text)) 72%, transparent);
   font-size: 13px;
   white-space: nowrap;
 }
 
 .who-sugg:hover {
-  border-color: var(--line);
-  color: var(--text-1);
+  background: var(--look-bg, transparent);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 55%, transparent);
+  color: var(--look-fg, var(--text-1));
 }
 
 .who-own {
@@ -1250,7 +1280,7 @@
 
 /* A tag the project has and every project's team does not. */
 .who-tag[data-new="true"] {
-  box-shadow: inset 0 0 0 2px var(--line);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
 /* The model an agent is given, at the end of its name's line. */

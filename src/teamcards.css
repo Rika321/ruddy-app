@@ -511,61 +511,19 @@
 }
 
 /* Under a message: what was different about the team for its turn (TurnNotes). One line with
-   each agent's mark and a tile per change, in its capability group's colour; it opens to a list. */
+   each agent's mark and a tile per change, in its capability group's colour (caps.css); it opens to a list. */
 :root {
   --note-chip: rgba(51, 39, 27, 0.07);
-  --cap-code: #dbe8fb;
-  --cap-code-text: #2f5d9e;
-  --cap-make: #fbdde6;
-  --cap-make-text: #a8395e;
-  --cap-lookup: #d9f0de;
-  --cap-lookup-text: #2a6b3d;
-  --cap-computer: #e7defa;
-  --cap-computer-text: #6542a8;
-  --cap-words: #fde3cc;
-  --cap-words-text: #8f4815;
-  --cap-manner: #fbefc4;
-  --cap-manner-text: #765510;
-  --cap-yours: rgba(51, 39, 27, 0.07);
-  --cap-yours-text: #4c3d2c;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --note-chip: rgba(251, 243, 221, 0.08);
-    --cap-code: rgba(120, 160, 230, 0.2);
-    --cap-code-text: #b3cff7;
-    --cap-make: rgba(230, 120, 160, 0.2);
-    --cap-make-text: #f4b3c8;
-    --cap-lookup: rgba(110, 190, 130, 0.2);
-    --cap-lookup-text: #a8dcb5;
-    --cap-computer: rgba(170, 140, 240, 0.22);
-    --cap-computer-text: #cdbdf5;
-    --cap-words: rgba(240, 150, 90, 0.2);
-    --cap-words-text: #f5c19b;
-    --cap-manner: rgba(230, 195, 90, 0.2);
-    --cap-manner-text: #eed78e;
-    --cap-yours: rgba(251, 243, 221, 0.1);
-    --cap-yours-text: #e3d6b9;
   }
 }
 
 :root[data-theme="dark"] {
   --note-chip: rgba(251, 243, 221, 0.08);
-  --cap-code: rgba(120, 160, 230, 0.2);
-  --cap-code-text: #b3cff7;
-  --cap-make: rgba(230, 120, 160, 0.2);
-  --cap-make-text: #f4b3c8;
-  --cap-lookup: rgba(110, 190, 130, 0.2);
-  --cap-lookup-text: #a8dcb5;
-  --cap-computer: rgba(170, 140, 240, 0.22);
-  --cap-computer-text: #cdbdf5;
-  --cap-words: rgba(240, 150, 90, 0.2);
-  --cap-words-text: #f5c19b;
-  --cap-manner: rgba(230, 195, 90, 0.2);
-  --cap-manner-text: #eed78e;
-  --cap-yours: rgba(251, 243, 221, 0.1);
-  --cap-yours-text: #e3d6b9;
 }
 
 .turn-notes {
@@ -714,12 +672,6 @@
 
 .turn-notes-list {
   --dot-ring: var(--band3);
-}
-
-.cap-icon {
-  display: block;
-  flex: none;
-  shape-rendering: crispEdges;
 }
 
 .turn-tile,
