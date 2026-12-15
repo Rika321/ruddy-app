@@ -396,6 +396,29 @@ pub const MODES: [(&str, &str, &str, bool); 5] = [
     ("bypassPermissions", "Full access", "changes files and runs commands without asking", true),
 ];
 
+/// Whether Claude Code offers Auto with a model, by the name a run is given (`opus`; None for its
+/// default). Its list is asked for at most every ten minutes; a model not on it, or no answer, is
+/// taken to have none. Tests take every model to have it, and ask nothing.
+pub fn auto_mode(model: Option<&str>) -> bool {
+    if cfg!(test) {
+        return true;
+    }
+    static KNOWN: Mutex<Option<(std::time::Instant, Vec<ModelOption>)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|err| err.into_inner());
+    if !known.as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(600)) {
+        match options() {
+            Ok(listed) => *known = Some((std::time::Instant::now(), listed.models)),
+            Err(_) => return false,
+        }
+    }
+    known.as_ref().is_some_and(|(_, models)| {
+        models
+            .iter()
+            .find(|m| m.value.as_deref() == model || (model.is_some() && m.resolved.as_deref() == model))
+            .is_some_and(|m| m.auto_mode)
+    })
+}
+
 /// Asks Claude Code what it can run on. No prompt is sent, so this uses none
 /// of the user's allowance. Takes a second or two.
 pub fn options() -> Result<Options, String> {

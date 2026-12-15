@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { FULL_LABEL, canBeFast, foldModels, fullTitle, isFast, levelName, levelsFor, modelWords, modelsFor, withLevel, withModel } from "../lib/team";
+import { FULL_LABEL, canBeFast, foldModels, fullTitle, isFast, levelName, levelsFor, modelWords, modelsFor, withLevel, withModel, workerMode } from "../lib/team";
 import type { AgentOptions, TeamMember } from "../lib/types";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import "../team.css";
@@ -15,6 +15,8 @@ interface Props {
   member: TeamMember;
   /** What the agent has listed. */
   offered: AgentOptions | null | undefined;
+  /** The manager, where there is one: Full control's tooltip names the mode the agent works in without it. */
+  lead?: { agent: string; mode?: string | null } | null;
   onChange(change: Partial<TeamMember>): void;
 }
 
@@ -55,7 +57,11 @@ export function SpeedPick({ member, offered, onChange }: { member: TeamMember; o
 }
 
 /** Full control, at the foot of an agent's model menu: a switch, in red while it is on. */
-export function FullSwitch({ agent, member, onChange }: { agent: string; member: TeamMember; onChange(change: Partial<TeamMember>): void }) {
+export function FullSwitch({ agent, member, offered, lead, onChange }: Pick<Props, "agent" | "member" | "offered" | "lead" | "onChange">) {
+  // Without it, the agent works at the manager's level (team.rs mode_of): its tooltip names that mode.
+  const autoOk = offered?.models.find((m) => m.value === (member.model ?? null))?.autoMode ?? true;
+  const off = lead ? workerMode(lead.agent, lead.mode ?? null, agent, false, autoOk) : null;
+  const offName = off ? (offered?.modes.find((m) => m.value === off)?.name ?? null) : null;
   return (
     <div className="tp-access">
       <button
@@ -63,7 +69,7 @@ export function FullSwitch({ agent, member, onChange }: { agent: string; member:
         role="switch"
         className="tp-full"
         aria-checked={Boolean(member.full)}
-        title={fullTitle(agent)}
+        title={offName ? `${fullTitle(agent)}\nOff: ${offName}` : fullTitle(agent)}
         onClick={() => onChange({ full: !member.full })}
       >
         <span className="tp-switch" aria-hidden="true" />
@@ -78,7 +84,7 @@ export function FullSwitch({ agent, member, onChange }: { agent: string; member:
  * older ones of a long list folded under one line), beside the reasoning levels; speed and full
  * control on one line under them.
  */
-export function ModelMenuBody({ agent, name, member, offered, onChange }: Props) {
+export function ModelMenuBody({ agent, name, member, offered, lead, onChange }: Props) {
   const [older, setOlder] = useState(false);
   const models = modelsFor(offered);
   const levels = levelsFor(member, models);
@@ -153,7 +159,7 @@ export function ModelMenuBody({ agent, name, member, offered, onChange }: Props)
       </div>
       <div className="tp-foot">
         <SpeedPick member={member} offered={offered} onChange={onChange} />
-        <FullSwitch agent={agent} member={member} onChange={onChange} />
+        <FullSwitch agent={agent} member={member} offered={offered} lead={lead} onChange={onChange} />
       </div>
     </>
   );

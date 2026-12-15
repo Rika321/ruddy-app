@@ -173,7 +173,53 @@ export function presetWords(wants: PresetMember, offered: AgentOptions | null | 
 /** What the switch for full control is called, and what it does on this agent. */
 export const FULL_LABEL = "Full control";
 export function fullTitle(agent: string): string {
-  return agent === "codex" ? "Full access, and any app on the computer without asking" : "Full access, whatever Ruddy’s own mode";
+  if (agent === "codex") return "Full access, and any app on the computer without asking";
+  // Antigravity has no Full access: its Auto is the most it gets.
+  return agent === "agy" ? "Auto, whatever Ruddy’s own mode" : "Full access, whatever Ruddy’s own mode";
+}
+
+/**
+ * How freely each agent's modes let it work, lowest first, as team.rs `level` has them: asks (0),
+ * edits (1), auto (2), full access (3). Plan has none.
+ */
+const MODE_LEVELS: Record<string, Record<string, number>> = {
+  claude: { default: 0, acceptEdits: 1, auto: 2, bypassPermissions: 3 },
+  codex: { "read-only": 0, auto: 2, "full-access": 3 },
+  agy: { default: 0, "accept-edits": 1, auto: 2 },
+  dsh: { "read-only": 0, "workspace-write": 2, "danger-full-access": 3 },
+  pi: { read: 0, ask: 0, full: 3 },
+};
+
+/** The mode an agent's run takes when given none, as team.rs `usual_mode`. Claude Code's is taken as Ask first. */
+const USUAL_MODES: Record<string, string> = { claude: "default", codex: "auto", agy: "default", dsh: "workspace-write", pi: "ask" };
+
+/**
+ * The mode a worker works in, as team.rs `mode_of` decides it: with full control, its freest; else, on
+ * the manager's agent, the manager's mode; else its freest mode at the manager's level, never below its
+ * usual one. Claude Code's Auto needs a model that has it (`autoOk`), else Accept edits.
+ * Returns the mode's value, its usual one included.
+ */
+export function workerMode(leadAgent: string, leadMode: string | null, agent: string, full: boolean, autoOk: boolean): string | null {
+  const levels = MODE_LEVELS[agent];
+  const usual = USUAL_MODES[agent];
+  if (!levels || !usual) return null;
+  const at = (level: number): string => {
+    const wanted = Math.max(level, levels[usual] ?? 0);
+    let best: string | null = null;
+    for (const [mode, l] of Object.entries(levels)) {
+      if (l > wanted) continue;
+      if (best === null || l > levels[best] || (l === levels[best] && mode === usual)) best = mode;
+    }
+    if (agent === "claude" && best === "auto" && !autoOk) return at(1);
+    return best ?? usual;
+  };
+  if (full) return at(3);
+  if (agent === leadAgent) {
+    if (agent === "claude" && leadMode === "auto" && !autoOk) return "acceptEdits";
+    return leadMode ?? usual;
+  }
+  const leadLevel = MODE_LEVELS[leadAgent]?.[leadMode ?? USUAL_MODES[leadAgent] ?? ""];
+  return leadLevel === undefined ? usual : at(leadLevel);
 }
 
 /** The note a message keeps when it changed that: `codex:full control`, `codex:full control off`. */

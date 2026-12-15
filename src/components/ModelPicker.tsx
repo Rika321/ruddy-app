@@ -671,7 +671,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 onDraft={teamBox.onDraft}
                 onOnce={teamBox.onOnce}
                 manager={managerChip}
-                lead={leading ? { agent, model: model.value, name: modelLabel } : null}
+                lead={leading ? { agent, model: model.value, name: modelLabel, mode: picked.mode } : null}
                 message={teamBox.message ?? ""}
                 foot={footBox}
                 narrow={narrow}

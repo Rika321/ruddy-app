@@ -438,6 +438,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
           name={menuAgent.name}
           member={member}
           offered={setup.offered[menuAgent.id]}
+          lead={lead}
           onChange={(next) => change(menuAgent.id, next)}
         />
       </div>,

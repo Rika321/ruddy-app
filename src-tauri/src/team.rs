@@ -1152,9 +1152,9 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Re
             }
             // Why it was denied goes to the agent as a message, in its turn if it is still in one.
             if let Some(why) = why {
-                let asked = thread.asked.clone().unwrap_or_default();
+                let options = asked_options(app, &lead, &thread);
                 let how = How { by: Some("ruddy".into()), ..Default::default() };
-                crate::dispatch_as(app, &thread.project_id, &format!("That was denied: {why}"), Choice::Resume { thread_id: thread.id.clone() }, asked.options, Vec::new(), how)?;
+                crate::dispatch_as(app, &thread.project_id, &format!("That was denied: {why}"), Choice::Resume { thread_id: thread.id.clone() }, options, Vec::new(), how)?;
                 // Where that message began a turn of its own, the answer still belongs to it.
                 update_thread(app, &thread.id, true, |thread| {
                     if let Some(last) = thread.asked.as_mut().and_then(|asked| asked.last.as_mut()) {
@@ -1175,14 +1175,9 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Re
         "send" => {
             let [name, message] = rest else { return Err(USAGE.into()) };
             let thread = named(name)?;
-            let mut asked = thread.asked.clone().unwrap_or_default();
-            // One asked before agents took the leading thread's Full access works so from its next turn.
-            if asked.options.mode.is_none() {
-                let full = lead.team.as_ref().and_then(|l| l.now.as_ref()).and_then(|t| t.members.get(&thread.agent)).is_some_and(|m| m.on && m.full);
-                asked.options.mode = mode_of(&lead.agent, lead.team.as_ref().and_then(|l| l.options.mode.as_deref()), &thread.agent, full);
-            }
+            let options = asked_options(app, &lead, &thread);
             let how = How { by: Some("ruddy".into()), ..Default::default() };
-            crate::dispatch_as(app, &thread.project_id, message, Choice::Resume { thread_id: thread.id.clone() }, asked.options, Vec::new(), how)?;
+            crate::dispatch_as(app, &thread.project_id, message, Choice::Resume { thread_id: thread.id.clone() }, options, Vec::new(), how)?;
             Ok(format!("Sent to {name}. Its report reaches you when its turn ends."))
         }
         "stop" => {
@@ -1229,12 +1224,14 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thr
         return Err(format!("“{name}” is taken. `send {name} '<message>'` carries that one on, or pick another name."));
     }
     let brief = brief.map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).ok_or("The brief is missing: what to do, in which files, and what to end with.")?;
+    // What the user picked for this agent stands, whatever the call asks for.
+    let model = member.model.clone().or(model.filter(|m| crate::runner::is_model_name(m)));
+    let auto_ok = || agent == "claude" && crate::agents::auto_mode(model.as_deref());
     let options = RunOptions {
         agent: Some(agent.clone()),
-        // What the user picked for this agent stands, whatever the call asks for.
-        model: member.model.clone().or(model.filter(|m| crate::runner::is_model_name(m))),
+        mode: mode_of(&lead.agent, team.options.mode.as_deref(), &agent, member.full, &auto_ok),
+        model,
         effort: member.effort.clone(),
-        mode: mode_of(&lead.agent, team.options.mode.as_deref(), &agent, member.full),
         // Pi has no fast output, and refuses a run that asks for one.
         speed: member.speed.clone().filter(|_| agent != crate::pi::ID),
         ..Default::default()
@@ -1254,35 +1251,117 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thr
     Ok(format!("{name} started on {}. Its report reaches you as a message when its turn ends.", name_of(&agent)))
 }
 
-/// The mode in which an agent changes files and runs commands without asking: its Full access.
-fn full_access(agent: &str) -> Option<&'static str> {
+/// How freely an agent works, lowest first. A worker works at its manager's level, in its own modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Level {
+    /// Asks before edits and commands.
+    Asks,
+    /// Edits without asking.
+    Edits,
+    /// Works without asking inside the project, or past a safety check: Auto.
+    Auto,
+    /// Works without asking: Full access.
+    Full,
+}
+
+/// An agent's modes, by the names a run is given.
+fn modes(agent: &str) -> Vec<&'static str> {
     match agent {
-        "claude" => crate::agents::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
-        "codex" => crate::codex::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
-        crate::agy::ID => crate::agy::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
-        crate::dsh::ID => crate::dsh::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
-        crate::pi::ID => crate::pi::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
+        "claude" => crate::agents::MODES.iter().map(|mode| mode.0).collect(),
+        "codex" => crate::codex::MODES.iter().map(|mode| mode.0).collect(),
+        crate::agy::ID => crate::agy::MODES.iter().map(|mode| mode.0).collect(),
+        crate::dsh::ID => crate::dsh::MODES.iter().map(|mode| mode.0).collect(),
+        crate::pi::ID => crate::pi::MODES.iter().map(|mode| mode.0).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The mode an agent's run takes when given none. Claude Code's is its user's own setting, taken as Ask first.
+fn usual_mode(agent: &str) -> Option<&'static str> {
+    match agent {
+        "claude" => Some("default"),
+        "codex" => Some(crate::codex::USUAL_MODE),
+        crate::agy::ID => Some(crate::agy::USUAL_MODE),
+        crate::dsh::ID => Some(crate::dsh::USUAL_MODE),
+        crate::pi::ID => Some(crate::pi::USUAL_MODE),
         _ => None,
     }
 }
 
-/// The mode an asked agent works in: its Full access where the user gave it full control, else as `mode_for`.
-fn mode_of(lead_agent: &str, lead_mode: Option<&str>, agent: &str, full: bool) -> Option<String> {
-    match full.then(|| full_access(agent)).flatten() {
-        Some(mode) => Some(mode.to_string()),
-        None => mode_for(lead_agent, lead_mode, agent),
+/// The level of one of an agent's modes. Plan has none: it is a way of working, not of asking.
+fn level(agent: &str, mode: &str) -> Option<Level> {
+    match (agent, mode) {
+        ("claude", "default") | ("codex", "read-only") | ("agy", "default") | ("dsh", "read-only") | ("pi", "read" | "ask") => Some(Level::Asks),
+        ("claude", "acceptEdits") | ("agy", "accept-edits") => Some(Level::Edits),
+        ("claude", "auto") | ("codex", "auto") | ("agy", "auto") | ("dsh", "workspace-write") => Some(Level::Auto),
+        ("claude", "bypassPermissions") | ("codex", "full-access") | ("dsh", "danger-full-access") | ("pi", "full") => Some(Level::Full),
+        _ => None,
     }
 }
 
-/// The mode an asked agent works in. The same agent works as the leading thread does. Another
-/// one gets its own Full access where the leading thread has Full access, and otherwise keeps
-/// to its own way of asking.
-fn mode_for(lead_agent: &str, lead_mode: Option<&str>, agent: &str) -> Option<String> {
+/// The mode `agent` works in at `wanted`: its freest mode at or below it, and never below its usual
+/// one. None where that is its usual mode, which its run takes when given none. Claude Code's Auto
+/// needs a model that has it (`auto_ok`); on one without, it works in Accept edits.
+fn mode_at(agent: &str, wanted: Level, auto_ok: &dyn Fn() -> bool) -> Option<String> {
+    let usual = usual_mode(agent)?;
+    let wanted = wanted.max(level(agent, usual).unwrap_or(Level::Asks));
+    let mut best: Option<(Level, &str)> = None;
+    for mode in modes(agent) {
+        let Some(at) = level(agent, mode).filter(|at| *at <= wanted) else { continue };
+        // Of two at one level, the usual one.
+        if best.is_none_or(|(was, _)| at > was || (at == was && mode == usual)) {
+            best = Some((at, mode));
+        }
+    }
+    let (_, mode) = best?;
+    if agent == "claude" && mode == "auto" && !auto_ok() {
+        return mode_at(agent, Level::Edits, auto_ok);
+    }
+    (mode != usual).then(|| mode.to_string())
+}
+
+/// The mode an asked agent works in: at Full access where the user gave it full control (Antigravity,
+/// which has none, in its Auto), else as `mode_for`.
+fn mode_of(lead_agent: &str, lead_mode: Option<&str>, agent: &str, full: bool, auto_ok: &dyn Fn() -> bool) -> Option<String> {
+    if full {
+        return mode_at(agent, Level::Full, auto_ok);
+    }
+    mode_for(lead_agent, lead_mode, agent, auto_ok)
+}
+
+/// The mode an asked agent works in. The same agent works as the leading thread does. Another one
+/// works at the leading thread's level in its own modes (Auto under Auto), never below its usual
+/// mode; a leading thread that plans passes nothing on.
+fn mode_for(lead_agent: &str, lead_mode: Option<&str>, agent: &str, auto_ok: &dyn Fn() -> bool) -> Option<String> {
     if agent == lead_agent {
+        if agent == "claude" && lead_mode == Some("auto") && !auto_ok() {
+            return Some("acceptEdits".into());
+        }
         return lead_mode.map(str::to_string);
     }
-    let full = lead_mode.is_some() && lead_mode == full_access(lead_agent);
-    full.then(|| full_access(agent)).flatten().map(str::to_string)
+    let lead = lead_mode.or(usual_mode(lead_agent)).and_then(|mode| level(lead_agent, mode))?;
+    mode_at(agent, lead, auto_ok)
+}
+
+/// What a message to an asked thread goes with: what it was started with. One started in its
+/// agent's usual mode works at the leading thread's level from its next turn, and keeps that, so
+/// its own box shows it.
+fn asked_options<R: Runtime>(app: &AppHandle<R>, lead: &Thread, thread: &Thread) -> RunOptions {
+    let mut options = thread.asked.clone().unwrap_or_default().options;
+    if options.mode.is_some() {
+        return options;
+    }
+    let full = lead.team.as_ref().and_then(|l| l.now.as_ref()).and_then(|t| t.members.get(&thread.agent)).is_some_and(|m| m.on && m.full);
+    let model = options.model.clone();
+    options.mode = mode_of(&lead.agent, lead.team.as_ref().and_then(|l| l.options.mode.as_deref()), &thread.agent, full, &|| crate::agents::auto_mode(model.as_deref()));
+    if let Some(mode) = options.mode.clone() {
+        update_thread(app, &thread.id, true, |thread| {
+            if let Some(asked) = thread.asked.as_mut() {
+                asked.options.mode = Some(mode);
+            }
+        });
+    }
+    options
 }
 
 /// Holds a call until one of the asked threads has a report, or the time is up.
@@ -1486,24 +1565,67 @@ mod tests {
         assert!(said.contains("(n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11 and 3 more)"), "{said}");
     }
 
-    /// An agent of the same kind works as the leading thread does. Another gets its own Full access
-    /// where the leading thread has Full access, and otherwise keeps to its own way of asking.
+    /// An agent of the same kind works as the leading thread does. Another works at the leading
+    /// thread's level in its own modes, never below its usual one.
     #[test]
-    fn an_asked_agent_gets_full_access_where_its_lead_has_it() {
-        assert_eq!(mode_for("claude", Some("bypassPermissions"), "codex").as_deref(), Some("full-access"));
-        assert_eq!(mode_for("claude", Some("bypassPermissions"), crate::dsh::ID).as_deref(), Some("danger-full-access"));
-        assert_eq!(mode_for("claude", Some("bypassPermissions"), crate::pi::ID).as_deref(), Some("full"));
-        assert_eq!(mode_for("codex", Some("full-access"), "claude").as_deref(), Some("bypassPermissions"));
-        assert_eq!(mode_for("claude", Some("auto"), "codex"), None);
-        assert_eq!(mode_for("claude", Some("acceptEdits"), "codex"), None);
-        assert_eq!(mode_for("claude", None, "codex"), None);
-        assert_eq!(mode_for("codex", Some("auto"), "codex").as_deref(), Some("auto"));
-        assert_eq!(mode_for("claude", Some("plan"), "claude").as_deref(), Some("plan"));
-        assert_eq!(mode_for("claude", None, "claude"), None);
-        // Full control: its own Full access, whatever the leading thread's mode.
-        assert_eq!(mode_of("claude", None, "codex", true).as_deref(), Some("full-access"));
-        assert_eq!(mode_of("claude", Some("auto"), "claude", true).as_deref(), Some("bypassPermissions"));
-        assert_eq!(mode_of("claude", Some("auto"), "codex", false), None);
+    fn an_asked_agent_works_at_its_lead_s_level() {
+        let yes = || true;
+        let no = || false;
+        let of = |lead: &str, mode: Option<&str>, agent: &str| mode_for(lead, mode, agent, &yes);
+        // Full access passes on as it did.
+        assert_eq!(of("claude", Some("bypassPermissions"), "codex").as_deref(), Some("full-access"));
+        assert_eq!(of("claude", Some("bypassPermissions"), crate::dsh::ID).as_deref(), Some("danger-full-access"));
+        assert_eq!(of("claude", Some("bypassPermissions"), crate::pi::ID).as_deref(), Some("full"));
+        assert_eq!(of("codex", Some("full-access"), "claude").as_deref(), Some("bypassPermissions"));
+        // Antigravity has no Full access: its Auto is the most it gets.
+        assert_eq!(of("claude", Some("bypassPermissions"), crate::agy::ID).as_deref(), Some("auto"));
+        // An Antigravity manager in Auto: Claude Code in its Auto, the others in their usual modes,
+        // which are Auto for Codex and "This project" for DeepSeek Harness; Pi has none between.
+        assert_eq!(of(crate::agy::ID, Some("auto"), "claude").as_deref(), Some("auto"));
+        assert_eq!(of(crate::agy::ID, Some("auto"), "codex"), None);
+        assert_eq!(of(crate::agy::ID, Some("auto"), crate::dsh::ID), None);
+        assert_eq!(of(crate::agy::ID, Some("auto"), crate::pi::ID), None);
+        assert_eq!(of(crate::agy::ID, Some("auto"), crate::agy::ID).as_deref(), Some("auto"));
+        // A Claude model without Auto works in Accept edits.
+        assert_eq!(mode_for(crate::agy::ID, Some("auto"), "claude", &no).as_deref(), Some("acceptEdits"));
+        assert_eq!(mode_for("claude", Some("auto"), "claude", &no).as_deref(), Some("acceptEdits"));
+        // Accept edits passes on where there is one; Codex never goes below its usual Auto.
+        assert_eq!(of(crate::agy::ID, Some("accept-edits"), "claude").as_deref(), Some("acceptEdits"));
+        assert_eq!(of("claude", Some("acceptEdits"), crate::agy::ID).as_deref(), Some("accept-edits"));
+        assert_eq!(of("claude", Some("acceptEdits"), "codex"), None);
+        // Ask first leaves every one in its usual mode, as before.
+        for agent in ["claude", "codex", crate::agy::ID, crate::dsh::ID, crate::pi::ID] {
+            assert_eq!(of(crate::agy::ID, Some("default"), agent).filter(|_| agent != crate::agy::ID), None, "{agent}");
+            assert_eq!(of(crate::agy::ID, None, agent), None, "{agent}");
+            assert_eq!(of("claude", None, agent).filter(|_| agent != "claude"), None, "{agent}");
+        }
+        // A leading thread with no mode works in its agent's usual one: for Codex, Auto.
+        assert_eq!(of("codex", None, "claude").as_deref(), Some("auto"));
+        assert_eq!(of("claude", Some("auto"), "codex"), None);
+        assert_eq!(of("claude", Some("auto"), crate::agy::ID).as_deref(), Some("auto"));
+        // One that plans passes nothing on, except to its own kind.
+        assert_eq!(of(crate::agy::ID, Some("plan"), "claude"), None);
+        assert_eq!(of("claude", Some("plan"), "claude").as_deref(), Some("plan"));
+        assert_eq!(of("codex", Some("auto"), "codex").as_deref(), Some("auto"));
+        assert_eq!(of("claude", None, "claude"), None);
+        // Full control: its own Full access, whatever the leading thread's mode; Antigravity's Auto.
+        assert_eq!(mode_of("claude", None, "codex", true, &yes).as_deref(), Some("full-access"));
+        assert_eq!(mode_of("claude", Some("auto"), "claude", true, &yes).as_deref(), Some("bypassPermissions"));
+        assert_eq!(mode_of(crate::agy::ID, Some("default"), crate::agy::ID, true, &yes).as_deref(), Some("auto"));
+        assert_eq!(mode_of("claude", Some("auto"), "codex", false, &yes), None);
+    }
+
+    /// Every mode of every agent but Plan has a level, so a mode added later is not passed over unseen.
+    #[test]
+    fn every_mode_has_a_level() {
+        for agent in ["claude", "codex", crate::agy::ID, crate::dsh::ID, crate::pi::ID] {
+            let all = modes(agent);
+            assert!(!all.is_empty(), "{agent}");
+            for mode in all {
+                assert_eq!(level(agent, mode).is_some(), mode != "plan", "{agent} {mode}");
+            }
+            assert!(usual_mode(agent).is_some_and(|usual| level(agent, usual).is_some()), "{agent}");
+        }
     }
 
     /// A request reaches a leading thread at work as a message, but not one that waits on the
@@ -1822,6 +1944,13 @@ mod tests {
         assert!(crate::apps::allowed(&app, &full.id).iter().any(|one| one.same(&crate::apps::App { id: "com.apple.Preview".into(), name: "Preview".into() })));
         settled(&app, &plain.id);
         settled(&app, &full.id);
+
+        // One started in its usual mode works at the leading thread's level from its next message,
+        // and keeps it, so its own box shows it.
+        update_thread(&app, "lead", true, |lead| lead.team.as_mut().unwrap().options.mode = Some("bypassPermissions".into()));
+        run(&["send", "plain", "Draw one more."]).unwrap();
+        assert_eq!(current(&app, &plain.id).asked.as_ref().unwrap().options.mode.as_deref(), Some("full-access"));
+        settled(&app, &plain.id);
         let _ = std::fs::remove_dir_all(root);
     }
 
