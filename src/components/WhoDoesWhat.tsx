@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { ANSWERS_LABEL, ANSWERS_TITLE, COMMON, answersOf, askable, memberOf, readsOf, tagOf, withMember } from "../lib/team";
 import type { Offered } from "../lib/team";
 import type { AgentStatus, Team, TeamMember } from "../lib/types";
 import "../team.css";
 import { AgentLogo } from "./AgentLogo";
+import { CapGroups, capSearch } from "./CapGroups";
 import { CapIcon } from "./CapIcon";
 import { capIcon, capLook } from "../lib/teamNote";
 import { Icon } from "./Icon";
+import { Mark } from "./Mark";
 import { TeamModel } from "./TeamModel";
 
 interface Props {
@@ -33,19 +35,30 @@ const FOLDER = "M3.5 6.5h6l2 2h9v10h-17z";
 /**
  * Settings: who does what (candidate A of the roles mocks, with "set once" A). One row for each
  * agent with the model and reasoning it is given and what Ruddy asks it for, as tags: taken off,
- * added from the common ones, or written in your own words. The usual team is every project's,
- * or the open project's own. Under the rows, the lines Ruddy reads. An agent with no tag is not asked.
+ * added from the common ones, or picked from every capability, which its "+" opens under the row
+ * (candidate A of the Settings list mocks) with a search that also takes your own words. The usual
+ * team is every project's, or the open project's own. Under the rows, the lines Ruddy reads. An
+ * agent with no tag is not asked.
  */
 export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered, project, projectTeam, onProjectTeam }: Props) {
-  /** The agent a tag is being written for, and the words so far. */
-  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
+  /** The agent whose every capability is open under its row, and the words in its search. */
+  const [open, setOpen] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  /** Each agent's "+", to go back to when its list closes from the keyboard. */
+  const pluses = useRef(new Map<string, HTMLButtonElement>());
   /** Whether the open project's usual team is shown, not every project's. */
   const [forProject, setForProject] = useState(projectTeam !== null);
+
+  /** Opens an agent's list, or closes the one open. */
+  function show(id: string | null) {
+    setOpen(id);
+    setQuery("");
+  }
 
   // Another project: its own team is shown where it has one.
   useEffect(() => {
     setForProject(projectTeam !== null);
-    setDraft(null);
+    show(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id]);
 
@@ -59,7 +72,6 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
   function add(id: string, words: string) {
     const member = memberOf(team, id);
     const tag = tagOf(words);
-    setDraft(null);
     if (!tag || (member.on && member.tags.includes(tag))) return;
     onTeam(withMember(team, id, { on: true, tags: member.tags.includes(tag) ? member.tags : [...member.tags, tag] }));
   }
@@ -71,6 +83,12 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
   }
 
   const change = (id: string, next: Partial<TeamMember>) => onTeam(withMember(team, id, next));
+
+  /** A capability pressed in the list: on if it was off, off if it was on. */
+  function flip(id: string, cap: string, tags: string[]) {
+    if (tags.includes(cap)) remove(id, cap);
+    else add(id, cap);
+  }
 
   /** A tag the project has and every project's team does not. */
   const isNew = (id: string, tag: string) => {
@@ -85,7 +103,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
     event.preventDefault();
     const next = !onProject;
     setForProject(next);
-    setDraft(null);
+    show(null);
     const group = event.currentTarget;
     requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
   }
@@ -108,7 +126,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
               tabIndex={onProject ? -1 : undefined}
               onClick={() => {
                 setForProject(false);
-                setDraft(null);
+                show(null);
               }}
             >
               Every project
@@ -121,7 +139,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
               title={projectTeam ? undefined : "Follows every project’s team until you change it here"}
               onClick={() => {
                 setForProject(true);
-                setDraft(null);
+                show(null);
               }}
             >
               <svg className="tp-mark" viewBox="0 0 24 24" width={13} height={13} aria-hidden="true">
@@ -138,7 +156,8 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
           const member = memberOf(team, a.id);
           const on = can && member.on;
           const tags = on ? member.tags : [];
-          const adding = draft?.id === a.id;
+          const listing = can && open === a.id;
+          const search = listing ? capSearch(tags, query) : null;
           return (
             <div className="who-row" key={a.id} data-on={on}>
               <span className="set-logo" aria-hidden="true">
@@ -173,7 +192,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
                       </button>
                     </span>
                   ))}
-                  {!adding &&
+                  {!listing &&
                     COMMON.filter((tag) => !tags.includes(tag))
                       .slice(0, 2)
                       .map((tag) => (
@@ -185,41 +204,66 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
                           {tag}
                         </button>
                       ))}
-                  {adding ? (
-                    <>
-                      <input
-                        type="text"
-                        className="who-input"
-                        value={draft.text}
-                        placeholder="your own words"
-                        aria-label={`Your own words for ${a.name}`}
-                        autoComplete="off"
-                        spellCheck={false}
-                        autoFocus
-                        onChange={(event) => setDraft({ id: a.id, text: event.target.value })}
-                        onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing) return;
-                          if (event.key === "Enter") add(a.id, draft.text);
-                          if (event.key === "Escape") setDraft(null);
-                        }}
-                        // Left empty, the field goes; with words in it, it waits for ↩.
-                        onBlur={() => setDraft((was) => (was && was.id === a.id && !was.text.trim() ? null : was))}
-                      />
+                  <button
+                    type="button"
+                    className="tp-more who-more"
+                    ref={(button) => {
+                      if (button) pluses.current.set(a.id, button);
+                      else pluses.current.delete(a.id);
+                    }}
+                    aria-expanded={listing}
+                    aria-controls={listing ? `who-list-${a.id}` : undefined}
+                    aria-label={`More for ${a.name}`}
+                    title={listing ? "Close" : "More"}
+                    onClick={() => show(listing ? null : a.id)}
+                  >
+                    <Mark name="plus" size={16} />
+                  </button>
+                </div>
+              )}
+              {listing && search && (
+                <div className="who-list-open" id={`who-list-${a.id}`} role="group" aria-label={`Every capability for ${a.name}`}>
+                  <label className="tp-search">
+                    <Icon name="search" small />
+                    <input
+                      type="text"
+                      value={query}
+                      placeholder="Search, or write your own"
+                      aria-label={`Search, or write your own, for ${a.name}`}
+                      autoComplete="off"
+                      spellCheck={false}
+                      autoFocus
+                      onChange={(event) => setQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === "Enter" && search.word) {
+                          event.preventDefault();
+                          // A listed one typed out is pressed like any other.
+                          add(a.id, search.word);
+                          setQuery("");
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          show(null);
+                          pluses.current.get(a.id)?.focus();
+                        }
+                      }}
+                    />
+                    {search.addable && (
                       <kbd className="tp-key" aria-hidden="true">
                         ↩
                       </kbd>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="who-own"
-                      aria-label={`Your own words for ${a.name}`}
-                      title="Your own words"
-                      onClick={() => setDraft({ id: a.id, text: "" })}
-                    >
-                      <Icon name="pencil" />
-                    </button>
-                  )}
+                    )}
+                  </label>
+                  <CapGroups
+                    tags={tags}
+                    query={query}
+                    onFlip={(cap) => flip(a.id, cap, tags)}
+                    onAdd={() => {
+                      add(a.id, search.word);
+                      setQuery("");
+                    }}
+                  />
                 </div>
               )}
             </div>

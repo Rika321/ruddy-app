@@ -837,7 +837,7 @@
   display: none;
 }
 
-/* Settings: who does what. One row for each agent: its tags, common ones to add, and a pencil for your own words. */
+/* Settings: who does what. One row for each agent: its tags, common ones to add, and a "+" that opens every capability under it. */
 
 .who-row {
   display: grid;
@@ -931,40 +931,62 @@
   color: var(--look-fg, var(--text-1));
 }
 
-.who-own {
-  display: grid;
-  flex: none;
-  place-items: center;
+.who-more {
   width: 28px;
   height: 28px;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 999px;
-  color: var(--text-1);
 }
 
-.who-own:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+.who-more .tp-mark {
+  transition: transform 0.15s;
+}
+
+/* Open, the "+" turns to a cross that closes the list. */
+.who-more[aria-expanded="true"] {
+  background: var(--active);
   color: var(--text);
 }
 
-.who-own .i {
-  width: 15px;
-  height: 15px;
+.who-more[aria-expanded="true"] .tp-mark {
+  transform: rotate(45deg);
 }
 
-.who-input {
-  width: 150px;
-  height: 28px;
-  padding: 0 11px;
+/* Every capability, under the row's tags and as wide as them: the search, then the groups. */
+.who-list-open {
+  grid-column: 2 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 12px 14px;
+  background: var(--band3);
+  border-radius: 16px;
+}
+
+.who-list-open .tp-search {
+  flex: none;
+  margin-left: 0;
   background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  outline: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
+}
+
+.who-list-open .tp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* Not the row's name: the group's, as in the Team panel. */
+.who-list-open .tp-group h3 {
+  flex: none;
+  width: 64px;
+  margin: 0;
+  padding-top: 4px;
+  overflow: visible;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .who-reads {
@@ -1018,7 +1040,8 @@
 
 /* In a narrow card a row's tags take the whole width under it. */
 @container (max-width: 560px) {
-  .who-tags {
+  .who-tags,
+  .who-list-open {
     grid-column: 1 / -1;
   }
 
@@ -1033,7 +1056,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tp-switch,
-  .tp-switch::after {
+  .tp-switch::after,
+  .who-more .tp-mark {
     transition: none;
   }
 }

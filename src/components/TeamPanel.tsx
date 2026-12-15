@@ -3,11 +3,9 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ANSWERS_TITLE,
-  CAPABILITIES,
   PRESETS,
   answersOf,
   briefOf,
-  isListed,
   isOwn,
   isPreset,
   presetWords,
@@ -16,7 +14,6 @@ import {
   readsOf,
   sameTeam,
   startingTeam,
-  tagOf,
   withMember,
 } from "../lib/team";
 import type { Preset, TeamSetup, UsualFor } from "../lib/team";
@@ -45,7 +42,9 @@ import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { FullMark, ModelMenuBody } from "./TeamModel";
+import { CapGroups, capSearch } from "./CapGroups";
 import { CapIcon } from "./CapIcon";
+import { Mark } from "./Mark";
 import { capIcon, capLook } from "../lib/teamNote";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import { useEditor, useTextFiles } from "../lib/textFiles";
@@ -96,15 +95,6 @@ const YOURS = "M7 4h10v16l-5-4-5 4z";
 /** Open large, and open in the code editor. */
 const EXPAND = "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7";
 const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4";
-
-function Mark({ name, size }: { name: "plus" | "close" | "check" | "back"; size: number }) {
-  const paths = { plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6 6 18", check: "m5 12.5 4.5 4.5L19 7.5", back: "m15 6-6 6 6 6" };
-  return (
-    <svg className="tp-mark" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
-      <path d={paths[name]} />
-    </svg>
-  );
-}
 
 /**
  * Ruddy's manager and workers, in the model picker's Ruddy tab (candidate A of the manager mocks;
@@ -586,12 +576,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     if (!drilled) return null;
     const member = memberOf(team, drilled.id);
     // The words in the field narrow the list, and are a tag of your own once ↩ adds them.
-    const word = tagOf(query);
-    const own = member.tags.filter((tag) => !isListed(tag));
-    const addable = Boolean(word) && !member.tags.includes(word) && !isListed(word);
-    const groups = [...CAPABILITIES, { name: "Yours", caps: own }]
-      .map((group) => ({ name: group.name, caps: group.caps.filter((cap) => !word || cap.includes(word)) }))
-      .filter((group) => group.caps.length > 0 || (group.name === "Yours" && addable));
+    const { word, addable } = capSearch(member.tags, query);
     const flip = (cap: string) =>
       change(drilled.id, { tags: member.tags.includes(cap) ? member.tags.filter((t) => t !== cap) : [...member.tags, cap] });
     const addWord = () => {
@@ -633,33 +618,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
             )}
           </label>
         </div>
-        <div className="tp-groups">
-          {groups.map((group) => (
-            <div className="tp-group" key={group.name}>
-              <h3>{group.name}</h3>
-              <div className="tp-caps">
-                {group.caps.map((cap) => {
-                  const on = member.tags.includes(cap);
-                  return (
-                    <button type="button" className="tp-cap" key={cap} aria-pressed={on} data-look={capLook(cap)} onClick={() => flip(cap)}>
-                      <CapIcon name={capIcon(cap)} />
-                      {cap}
-                      {on && <Mark name="check" size={12} />}
-                    </button>
-                  );
-                })}
-                {/* The words being written, to add as they are. */}
-                {group.name === "Yours" && addable && (
-                  <button type="button" className="tp-sugg" data-look="yours" title="Add  ↩" onClick={addWord}>
-                    <Mark name="plus" size={11} />
-                    <CapIcon name="yours" />
-                    {word}
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+        <CapGroups tags={member.tags} query={query} onFlip={flip} onAdd={addWord} />
       </>
     );
   })();
