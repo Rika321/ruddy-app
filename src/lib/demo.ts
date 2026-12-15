@@ -763,7 +763,6 @@ const threads: Thread[] = [
         detail: "rm -rf src-tauri/target",
         canAlways: false,
         plan: false,
-        note: "Antigravity has no Always: each step is asked for on its own.",
         state: "denied",
       },
       { kind: "notice", id: id(), at: now - 6 * MIN, text: "Antigravity ended the turn there." },

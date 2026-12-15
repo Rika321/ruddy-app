@@ -1388,7 +1388,7 @@ impl Run {
             plan: false,
             always_label: None,
             always_note: None,
-            note: Some("Antigravity has no Always: each step is asked for on its own.".into()),
+            note: None,
             app: None,
             state: ApprovalState::Pending,
         };
