@@ -660,6 +660,13 @@ pub struct Run {
     last_prompt: Option<u64>,
     /// Messages that steer the turn and that Antigravity has not taken yet.
     steering: Vec<String>,
+    /// The prompts that steer the turn, by their id: each one's message, its words, and whether it
+    /// was sent again after Antigravity refused it once.
+    steers: HashMap<u64, (String, Vec<Value>, bool)>,
+    /// Messages sent while a step waits on the user's answer, each with its words. Antigravity
+    /// takes no message then: they steer the turn once every step is allowed. After a Deny the
+    /// turn ends there, and they start the next one.
+    held: Vec<(String, Vec<Value>)>,
     asked: HashMap<u64, Asked>,
     next_id: u64,
     /// Approvals the user has not answered, by the id of their item in the thread.
@@ -831,6 +838,8 @@ impl Run {
             prompting: false,
             last_prompt: None,
             steering: Vec::new(),
+            steers: HashMap::new(),
+            held: Vec::new(),
             asked: HashMap::new(),
             next_id: 1,
             pending: HashMap::new(),
@@ -993,12 +1002,89 @@ impl Run {
             return false;
         }
         let Ok(prompt) = blocks(std::slice::from_ref(message), self.images) else { return false };
+        // While a step waits on the user Antigravity refuses a message. It waits for the answer.
+        if !self.pending.is_empty() {
+            self.held.push((message.id.clone(), prompt));
+            return true;
+        }
+        self.send_steer(session, message.id.clone(), prompt, false);
+        true
+    }
+
+    fn send_steer(&mut self, session: String, message: String, prompt: Vec<Value>, again: bool) {
         let id = self.ask("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Asked::Prompt);
         self.last_prompt = Some(id);
-        self.steering.push(message.id.clone());
+        self.steering.push(message.clone());
+        self.steers.insert(id, (message, prompt, again));
         // The agent goes on with the turn.
         self.denied = false;
-        true
+    }
+
+    /// Sends what waited for the user's answers, once none is left to give.
+    fn send_held(&mut self) {
+        let Some(session) = self.session.clone() else { return };
+        if !self.pending.is_empty() || !self.prompting || self.settled || self.closing || self.input.is_none() {
+            return;
+        }
+        for (message, prompt) in std::mem::take(&mut self.held) {
+            self.send_steer(session.clone(), message, prompt, false);
+        }
+    }
+
+    /// Antigravity refused a message that was to steer the turn: a step of it was waiting on the
+    /// user. The turn goes on as it was, under the prompt before it.
+    fn steer_refused(&mut self, id: u64, error: &str) -> Vec<Effect> {
+        let Some((message, prompt, again)) = self.steers.remove(&id) else { return Vec::new() };
+        self.steering.retain(|steering| *steering != message);
+        if self.last_prompt == Some(id) {
+            self.last_prompt = self.asked.iter().filter(|(_, asked)| matches!(asked, Asked::Prompt)).map(|(id, _)| *id).max();
+        }
+        if self.last_prompt.is_none() {
+            // No prompt of the turn is left to answer: the turn is over, and the message starts the next one.
+            return self.turn_over(None, &json!({ "stopReason": "end_turn" }));
+        }
+        if !self.pending.is_empty() {
+            self.held.push((message, prompt));
+            return Vec::new();
+        }
+        // The step was answered meanwhile (one that Ruddy answers by itself): sent once more.
+        if let (false, Some(session)) = (again, self.session.clone()) {
+            self.send_steer(session, message, prompt, true);
+            return Vec::new();
+        }
+        // It waits in the thread, and starts the next turn.
+        let said = first_line(&why(error), 300).to_string();
+        vec![change(false, move |thread| thread.notice(said))]
+    }
+
+    /// The answer to the turn's last prompt: the turn is over.
+    fn turn_over(&mut self, answer: Option<String>, result: &Value) -> Vec<Effect> {
+        if !self.prompting {
+            return Vec::new();
+        }
+        self.prompting = false;
+        self.settled = true;
+        self.pending.clear();
+        // What waited for an answer was never sent: it starts the next turn.
+        self.held.clear();
+        self.steers.clear();
+        let mut effects = vec![steered_now(std::mem::take(&mut self.steering))];
+        let (outcome, note) = match answer {
+            Some(error) => (Outcome::Failed(why(&error)), None),
+            None => match result["stopReason"].as_str() {
+                Some("cancelled") => (Outcome::Interrupted, None),
+                Some("max_tokens") => (Outcome::Completed, Some("The reply was cut short: it reached the model’s limit.")),
+                Some("max_turn_requests") => (Outcome::Completed, Some("Antigravity stopped: the turn had taken as many steps as it allows.")),
+                Some("refusal") => (Outcome::Completed, Some("The model declined to go on.")),
+                _ if self.denied => (Outcome::Completed, Some(ENDED_THERE)),
+                _ => (Outcome::Completed, None),
+            },
+        };
+        if let Some(note) = note {
+            effects.push(change(false, move |thread| thread.notice(note)));
+        }
+        effects.push(Effect::TurnEnded(outcome));
+        effects
     }
 
     /// Asks Antigravity to stop the running turn. False if there is none it could stop.
@@ -1007,6 +1093,8 @@ impl Run {
             return false;
         };
         self.tell("session/cancel", json!({ "sessionId": session }));
+        // What waited for an answer is not sent: it stays in the thread, marked so.
+        self.held.clear();
         // What Antigravity was waiting on is answered too, as the protocol asks.
         for (_, pending) in std::mem::take(&mut self.pending) {
             let _ = self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": Pending::unanswered() }));
@@ -1039,6 +1127,8 @@ impl Run {
         self.settled = true;
         self.prompting = false;
         self.pending.clear();
+        self.held.clear();
+        self.steers.clear();
         vec![Effect::TurnEnded(Outcome::Failed(why))]
     }
 
@@ -1109,40 +1199,20 @@ impl Run {
                 effects
             }
             (Asked::Set(what), Some(error)) => self.fail(format!("Antigravity would not take the {what} that was picked: {}", why(&error))),
-            (Asked::Prompt, answer) if self.last_prompt != Some(id) => {
-                // A message that steers the turn took this prompt's place: the turn goes on, and
-                // the agent has the message. A prompt that failed has its reason said.
-                let mut effects = vec![steered_now(std::mem::take(&mut self.steering))];
-                if let Some(said) = answer {
-                    let said = first_line(&why(&said), 300).to_string();
-                    effects.push(change(false, move |thread| thread.notice(said)));
-                }
-                effects
-            }
+            (Asked::Prompt, Some(error)) if self.steers.contains_key(&id) => self.steer_refused(id, &error),
             (Asked::Prompt, answer) => {
-                if !self.prompting {
-                    return Vec::new();
+                self.steers.remove(&id);
+                if self.last_prompt != Some(id) {
+                    // A message that steers the turn took this prompt's place: the turn goes on, and
+                    // the agent has the message. A prompt that failed has its reason said.
+                    let mut effects = vec![steered_now(std::mem::take(&mut self.steering))];
+                    if let Some(said) = answer {
+                        let said = first_line(&why(&said), 300).to_string();
+                        effects.push(change(false, move |thread| thread.notice(said)));
+                    }
+                    return effects;
                 }
-                self.prompting = false;
-                self.settled = true;
-                self.pending.clear();
-                let mut effects = vec![steered_now(std::mem::take(&mut self.steering))];
-                let (outcome, note) = match answer {
-                    Some(error) => (Outcome::Failed(why(&error)), None),
-                    None => match result["stopReason"].as_str() {
-                        Some("cancelled") => (Outcome::Interrupted, None),
-                        Some("max_tokens") => (Outcome::Completed, Some("The reply was cut short: it reached the model’s limit.")),
-                        Some("max_turn_requests") => (Outcome::Completed, Some("Antigravity stopped: the turn had taken as many steps as it allows.")),
-                        Some("refusal") => (Outcome::Completed, Some("The model declined to go on.")),
-                        _ if self.denied => (Outcome::Completed, Some(ENDED_THERE)),
-                        _ => (Outcome::Completed, None),
-                    },
-                };
-                if let Some(note) = note {
-                    effects.push(change(false, move |thread| thread.notice(note)));
-                }
-                effects.push(Effect::TurnEnded(outcome));
-                effects
+                self.turn_over(answer, result)
             }
             (Asked::Other, _) => Vec::new(),
         }
@@ -1414,7 +1484,14 @@ impl Run {
         if !yes {
             self.denied = true;
         }
-        self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": { "outcome": outcome } }))
+        self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": { "outcome": outcome } }))?;
+        if yes {
+            self.send_held();
+        } else {
+            // Antigravity ends the turn at a Deny: what waited starts the next one.
+            self.held.clear();
+        }
+        Ok(())
     }
 }
 

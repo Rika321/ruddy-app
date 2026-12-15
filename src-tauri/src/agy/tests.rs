@@ -1037,3 +1037,142 @@ fn ruddy_s_browser_and_a_look_in_chrome_ask_nothing() {
     apply(&mut thread, run.on_message(&asks(23, "ruddy-browser-two", "browser_take_screenshot", json!({}))));
     assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Approval { .. })).count(), 2);
 }
+
+/// What agy 1.5.31 answered a prompt sent while a step of the turn waited on the user (2026-12-15).
+fn refused(id: Option<u64>) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32603, "message": "Can't add this prompt to session s1: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again" } })
+}
+
+/// A command Antigravity asks to run.
+fn asks_to_run(id: u64, command: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": { "sessionId": "s1",
+        "toolCall": { "toolCallId": format!("c{id}"), "name": "run_command", "kind": "execute", "title": command,
+            "rawInput": { "CommandLine": command, "WaitMsBeforeAsync": 500 } },
+        "options": [{ "optionId": "allow", "kind": "allow_once", "name": "Allow" }, { "optionId": "deny", "kind": "reject_once", "name": "Deny" }] } })
+}
+
+/// A message the user sent while the turn ran, as the thread keeps it until the agent reads it.
+fn sent_mid_turn(thread: &mut Thread, id: &str, text: &str) {
+    thread.items.push(Item::User {
+        id: id.into(),
+        at: 0,
+        text: text.into(),
+        attachments: Vec::new(),
+        follow_up: Some(crate::model::FollowUp::Queued),
+        steered: false,
+        after: None,
+        lead: None,
+        by: None,
+        device: None,
+        about: Vec::new(),
+        team_note: Vec::new(),
+        team_shown: Vec::new(),
+    });
+}
+
+fn read(thread: &Thread, message: &str) -> bool {
+    thread.items.iter().any(|item| matches!(item, Item::User { id, follow_up: None, steered: true, .. } if id == message))
+}
+
+fn prompts_of(wire: &Wire) -> Vec<Value> {
+    wire.all("session/prompt").into_iter().map(|line| line["params"]["prompt"].clone()).collect()
+}
+
+fn words(text: &str) -> Value {
+    json!([{ "type": "text", "text": text }])
+}
+
+#[test]
+fn a_message_sent_while_a_step_waits_goes_once_it_is_allowed() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Check the level")]));
+    let first = run.last_prompt;
+    apply(&mut thread, run.on_message(&asks_to_run(7, "npm run vo")));
+    let (approval, ..) = waiting(&thread).expect("the command is asked for");
+    // Antigravity would refuse it now: it waits for the answer.
+    sent_mid_turn(&mut thread, "m2", "the slider moves too fast");
+    assert!(run.steer(&message("m2", "the slider moves too fast")));
+    assert_eq!(prompts_of(&wire), vec![words("Check the level")]);
+    // Allowed: the answer goes first, then the message.
+    run.answer(&approval, Answer::Once).unwrap();
+    let lines = wire.lines();
+    assert_eq!(lines[lines.len() - 2], json!({ "jsonrpc": "2.0", "id": 7, "result": { "outcome": { "outcome": "selected", "optionId": "allow" } } }));
+    assert_eq!(prompts_of(&wire), vec![words("Check the level"), words("the slider moves too fast")]);
+    // Taken: the prompt before it is answered, the turn goes on, and the message is read.
+    let effects = run.on_message(&json!({ "jsonrpc": "2.0", "id": first, "result": { "stopReason": "end_turn" } }));
+    assert!(apply(&mut thread, effects).is_none());
+    assert!(run.prompting);
+    assert!(read(&thread, "m2"), "{thread:#?}");
+    let effects = run.on_message(&json!({ "jsonrpc": "2.0", "id": run.last_prompt, "result": { "stopReason": "end_turn" } }));
+    assert_eq!(apply(&mut thread, effects), Some(Outcome::Completed));
+}
+
+#[test]
+fn a_message_antigravity_refuses_does_not_end_the_turn() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Check the level")]));
+    let first = run.last_prompt;
+    // The message goes just as a step is asked for, and Antigravity refuses it, as it did on 2026-12-15.
+    sent_mid_turn(&mut thread, "m2", "the slider moves too fast");
+    assert!(run.steer(&message("m2", "the slider moves too fast")));
+    let steer = run.last_prompt;
+    apply(&mut thread, run.on_message(&asks_to_run(7, "npm run vo")));
+    let effects = run.on_message(&refused(steer));
+    assert!(apply(&mut thread, effects).is_none(), "the turn goes on");
+    assert!(run.prompting && run.input.is_some());
+    assert_eq!(run.last_prompt, first);
+    assert!(notices(&thread).is_empty(), "{:?}", notices(&thread));
+    assert!(!read(&thread, "m2"));
+    // It goes once the step is allowed.
+    let (approval, ..) = waiting(&thread).unwrap();
+    run.answer(&approval, Answer::Once).unwrap();
+    assert_eq!(prompts_of(&wire).last(), Some(&words("the slider moves too fast")));
+    assert_eq!(prompts_of(&wire).len(), 3);
+
+    // A step Ruddy answers by itself can be asked in between too: the message is sent once more.
+    sent_mid_turn(&mut thread, "m3", "and the jump");
+    assert!(run.steer(&message("m3", "and the jump")));
+    let steer = run.last_prompt;
+    assert!(apply(&mut thread, run.on_message(&refused(steer))).is_none());
+    assert_eq!(prompts_of(&wire).len(), 5);
+    assert_eq!(prompts_of(&wire).last(), Some(&words("and the jump")));
+    // Refused twice, it waits for the next turn, with the reason said.
+    let steer = run.last_prompt;
+    assert!(apply(&mut thread, run.on_message(&refused(steer))).is_none());
+    assert_eq!(prompts_of(&wire).len(), 5);
+    assert_eq!(notices(&thread).len(), 1);
+    // The turn ends as it would have; the message is not read, so it starts the next one.
+    let effects = run.on_message(&json!({ "jsonrpc": "2.0", "id": first, "result": { "stopReason": "end_turn" } }));
+    assert!(apply(&mut thread, effects).is_none());
+    assert!(read(&thread, "m2"));
+    let effects = run.on_message(&json!({ "jsonrpc": "2.0", "id": run.last_prompt, "result": { "stopReason": "end_turn" } }));
+    assert_eq!(apply(&mut thread, effects), Some(Outcome::Completed));
+    thread.status = Status::Idle;
+    assert_eq!(thread.settle_follow_ups(true), vec![("m3".to_string(), "and the jump".to_string())]);
+}
+
+#[test]
+fn a_message_held_through_a_deny_starts_the_next_turn() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Check the level")]));
+    let first = run.last_prompt;
+    apply(&mut thread, run.on_message(&asks_to_run(7, "rm -rf build")));
+    let (approval, ..) = waiting(&thread).unwrap();
+    sent_mid_turn(&mut thread, "m2", "don't delete it, rename it");
+    assert!(run.steer(&message("m2", "don't delete it, rename it")));
+    run.answer(&approval, Answer::Deny).unwrap();
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": 7, "result": { "outcome": { "outcome": "selected", "optionId": "deny" } } }));
+    assert_eq!(prompts_of(&wire).len(), 1);
+    // Antigravity ends the turn at a Deny; the message starts the next one.
+    let effects = run.on_message(&json!({ "jsonrpc": "2.0", "id": first, "result": { "stopReason": "end_turn" } }));
+    assert_eq!(apply(&mut thread, effects), Some(Outcome::Completed));
+    assert!(!read(&thread, "m2"));
+    thread.status = Status::Idle;
+    assert_eq!(thread.settle_follow_ups(true), vec![("m2".to_string(), "don't delete it, rename it".to_string())]);
+}
