@@ -166,6 +166,25 @@ pub enum Page {
     },
     /// An HTML or SVG file the agent wrote, by its full path.
     File { path: String },
+    /// A document the agent wrote for the user to read, such as Antigravity's walkthrough. What
+    /// it says is kept here, as it was written: the Page tab shows it from the thread.
+    Doc { title: String, path: String, text: String },
+}
+
+/// One of the steps on an agent's checklist, and where it stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Todo {
+    pub title: String,
+    pub status: TodoState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TodoState {
+    Pending,
+    InProgress,
+    Done,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -294,6 +313,9 @@ pub enum Item {
     },
     /// The agent began a turn of its own, with no message: work it left in the background had ended.
     Woke { id: String, at: u64 },
+    /// The steps the agent set out for its work, and where each stands as it last said:
+    /// Antigravity's `update_steps`. One a turn, kept up to date where it was first set out.
+    Checklist { id: String, at: u64, steps: Vec<Todo> },
 }
 
 /// What a fork takes from the thread it is cut from.
@@ -1092,7 +1114,8 @@ mod tests {
                 | Item::Notice { id, .. }
                 | Item::Asked { id, .. }
                 | Item::Background { id, .. }
-                | Item::Woke { id, .. } => id.clone(),
+                | Item::Woke { id, .. }
+                | Item::Checklist { id, .. } => id.clone(),
             })
             .collect()
     }

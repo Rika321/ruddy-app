@@ -26,7 +26,9 @@
 //! Checked against agy 1.5.31.
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
-use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::model::{
+    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, RunOptions, Status, Thread, Todo, TodoState, Tokens, ToolState,
+};
 use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
 use crate::{attach, browser, chrome, find, pane, pictures, update_thread, AppState, Choice, How};
@@ -687,6 +689,10 @@ pub struct Run {
     turn: Turn,
     /// How the reply of a goal's turn said the goal ended, if it did.
     goal_end: Option<GoalEnd>,
+    /// The turn's checklist in the thread, by the id of its item, once Antigravity has set one out.
+    checklist: Option<String>,
+    /// A document Antigravity wrote this turn and asked the user to review: its plan.
+    plan: Option<PlanMade>,
 }
 
 /// What a turn is, for what Ruddy does around it.
@@ -771,6 +777,40 @@ fn goal_settled(thread: &mut Thread, end: Option<GoalEnd>, went_well: bool, fail
 
 /// Live runs, by thread id. A thread has at most one.
 static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Default::default);
+
+/// What Antigravity is told once its plan is approved. Over ACP it asks for no answer to a
+/// plan: it ends its turn, and approving is the next message.
+const CARRY_OUT: &str = "Approved. Go ahead.";
+
+/// The mode an approved plan is carried out in. While a plan is made the picker says Plan, so
+/// it cannot say this as well: the plan's answer does.
+const CARRIES_OUT: &str = "default";
+const CARRIES_OUT_NOTE: &str = "Approved, Antigravity carries it out in Ask first.";
+
+/// A plan that waits for its answer. Antigravity's turn is over and its process gone, so the
+/// answer starts the next run.
+#[derive(Debug)]
+struct Planned {
+    /// The plan's card in the thread, by the id of its item.
+    approval: String,
+    /// Antigravity's own id of the session the plan was made in.
+    session: String,
+    cwd: String,
+    /// What the run that planned was started with. The run that carries the plan out gets the
+    /// same, but for its mode.
+    options: RunOptions,
+}
+
+/// The plans that wait, by thread id. A thread has at most one. Held only for a moment, and
+/// never while asking for the thread itself.
+static PLANS: LazyLock<Mutex<HashMap<String, Planned>>> = LazyLock::new(Default::default);
+
+/// A plan Antigravity wrote in this turn, for the user to approve once the turn is over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlanMade {
+    title: String,
+    text: String,
+}
 static SERIAL: AtomicU64 = AtomicU64::new(1);
 
 impl Run {
@@ -807,6 +847,8 @@ impl Run {
             options,
             turn: Turn::Words,
             goal_end: None,
+            checklist: None,
+            plan: None,
         }
     }
 
@@ -896,6 +938,9 @@ impl Run {
     /// Sends a turn's messages. The agent has them from here on.
     fn prompt(&mut self, messages: &[Message]) -> Vec<Effect> {
         let Some(session) = self.session.clone() else { return Vec::new() };
+        // Each turn sets out its own steps, and has its own plan.
+        self.checklist = None;
+        self.plan = None;
         let ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
         let command = command_of(messages);
         // Antigravity keeps no goal past the turn it works on it in, so there is none of its own to end.
@@ -1184,12 +1229,32 @@ impl Run {
             return self.step_changed(update);
         }
         let (tool, input) = tool_of(update);
+        // Antigravity's checklist is no step: it is kept up to date, in one place.
+        if tool == STEPS_TOOL {
+            let effects = self.steps_are(&input);
+            self.calls.insert(id.to_string(), Call { item: String::new(), tool, input, over: false });
+            return effects;
+        }
         let item = new_id();
         if let Some(to) = browser::action(&tool).and_then(|action| browser::opens(action, &input)) {
             let before = self.browser_at.replace(to);
             self.opening_pages.insert(id.to_string(), before);
         }
-        let step = step(&tool, &input, update, &self.cwd, self.browser_at.as_deref());
+        // A document it writes for the user opens in the Page tab. One it asks the user to
+        // review is its plan, which waits for the user's answer once the turn is over.
+        let step = match written(&tool, &input) {
+            Some(doc) => {
+                if doc.review {
+                    self.plan = Some(PlanMade { title: review_title(&doc.title), text: doc.text.clone() });
+                }
+                Step {
+                    name: "Write".into(),
+                    summary: format!("Wrote the {}", doc.title.to_lowercase()),
+                    page: Some(Page::Doc { title: doc.title, path: doc.path, text: doc.text }),
+                }
+            }
+            None => step(&tool, &input, update, &self.cwd, self.browser_at.as_deref()),
+        };
         self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input, over: false });
         let mut effects = vec![change(false, move |thread| {
             thread.items.push(Item::Tool {
@@ -1221,6 +1286,10 @@ impl Run {
         };
         let Some(call) = self.calls.get_mut(id).filter(|call| !call.over) else { return Vec::new() };
         call.over = true;
+        if call.tool == STEPS_TOOL {
+            let (_, input) = tool_of(update);
+            return if input["steps"].is_array() { self.steps_are(&input) } else { Vec::new() };
+        }
         let (item, tool, input) = (call.item.clone(), call.tool.clone(), call.input.clone());
         // A command that ran and ended badly is a step that failed.
         if update["rawOutput"]["exit_code"].as_i64().is_some_and(|code| code != 0) {
@@ -1257,6 +1326,27 @@ impl Run {
             effects.push(Effect::Picture { step: item, images, said });
         }
         effects
+    }
+
+    /// Antigravity's checklist as it stands now. The turn's first one is put in the thread; later
+    /// ones change it where it is.
+    fn steps_are(&mut self, input: &Value) -> Vec<Effect> {
+        let steps = todos(input);
+        if steps.is_empty() {
+            return Vec::new();
+        }
+        let id = self.checklist.get_or_insert_with(new_id).clone();
+        vec![change(false, move |thread| {
+            let kept = thread.items.iter_mut().find_map(|item| match item {
+                Item::Checklist { id: mine, steps, .. } if *mine == id => Some(steps),
+                _ => None,
+            });
+            match kept {
+                Some(kept) => *kept = steps,
+                None => thread.items.push(Item::Checklist { id, at: now_ms(), steps }),
+            }
+            thread.last_active_at = now_ms();
+        })]
     }
 
     /// Antigravity asks Ruddy for something: the user's leave for a step.
@@ -1336,6 +1426,72 @@ fn path_in(input: &Value) -> &str {
         .iter()
         .find_map(|key| input[*key].as_str().filter(|path| !path.is_empty()))
         .unwrap_or_default()
+}
+
+/// The tool Antigravity sets out and ticks off the steps of its work with.
+const STEPS_TOOL: &str = "update_steps";
+
+/// The steps of Antigravity's checklist: `{"steps": [{"title", "status"}]}`, where a status is
+/// pending, in_progress or done.
+fn todos(input: &Value) -> Vec<Todo> {
+    let steps = input["steps"].as_array().into_iter().flatten();
+    steps
+        .filter_map(|step| {
+            let title = step["title"].as_str().map(str::trim).filter(|title| !title.is_empty())?;
+            let status = match step["status"].as_str() {
+                Some("done" | "completed") => TodoState::Done,
+                Some("in_progress") => TodoState::InProgress,
+                _ => TodoState::Pending,
+            };
+            Some(Todo { title: title.to_string(), status })
+        })
+        .collect()
+}
+
+/// A document Antigravity wrote for the user to read (`ArtifactMetadata.UserFacing`): its plan,
+/// its walkthrough. It asks the user to review it with `RequestFeedback`.
+#[derive(Debug, PartialEq, Eq)]
+struct Written {
+    title: String,
+    path: String,
+    text: String,
+    review: bool,
+}
+
+fn written(tool: &str, input: &Value) -> Option<Written> {
+    if !matches!(tool, "write_file" | "write_to_file") || input["ArtifactMetadata"]["UserFacing"] != true {
+        return None;
+    }
+    let path = path_in(input);
+    let text = input["Content"].as_str()?;
+    if path.is_empty() {
+        return None;
+    }
+    let review = input["ArtifactMetadata"]["RequestFeedback"] == true;
+    Some(Written { title: doc_title(path), path: path.to_string(), text: text.to_string(), review })
+}
+
+/// What a document of Antigravity's is called, by its file: `implementation_plan.md` is its plan.
+fn doc_title(path: &str) -> String {
+    let stem = Path::new(path).file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    match stem {
+        "implementation_plan" => "Plan".into(),
+        "" => "Document".into(),
+        other => {
+            let words = other.replace(['_', '-'], " ");
+            let mut letters = words.chars();
+            letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+        }
+    }
+}
+
+/// The title of the card a document waits for the user's answer under.
+fn review_title(title: &str) -> String {
+    if title == "Plan" {
+        "Antigravity has a plan".into()
+    } else {
+        format!("Antigravity asks you to review the {}", title.to_lowercase())
+    }
 }
 
 /// The server and tool whose description Antigravity reads before it uses one: it writes
@@ -1488,6 +1644,94 @@ fn settle_approval(thread: &mut Thread, approval: &str, now: ApprovalState) {
     }
 }
 
+/// A turn that ended well on a plan leaves the thread waiting for the user's answer to it,
+/// though the process goes like any other.
+fn leave_plan(thread: &mut Thread, run: &mut Run, went_well: bool) {
+    let plan = run.plan.take().filter(|_| went_well);
+    if let (Some(plan), Some(session)) = (plan, run.session.clone().or_else(|| thread.session_id.clone())) {
+        let approval = present(thread, plan);
+        PLANS.lock().unwrap().insert(thread.id.clone(), Planned { approval, session, cwd: run.cwd.clone(), options: run.options.clone() });
+    }
+}
+
+/// Puts the plan the turn ended on at the end of the thread, as a card that waits for the
+/// user's answer, and the thread waits with it. Returns the card's id.
+fn present(thread: &mut Thread, plan: PlanMade) -> String {
+    let id = new_id();
+    thread.items.push(Item::Approval {
+        id: id.clone(),
+        at: now_ms(),
+        tool: "Plan".into(),
+        title: plan.title,
+        detail: plan.text,
+        can_always: false,
+        plan: true,
+        always_label: None,
+        always_note: None,
+        note: Some(CARRIES_OUT_NOTE.into()),
+        app: None,
+        state: ApprovalState::Pending,
+    });
+    thread.status = Status::Waiting;
+    id
+}
+
+/// The plan the thread waits on, which stops waiting. With `approval`, only if that is its card.
+fn take_plan(thread_id: &str, approval: Option<&str>) -> Option<Planned> {
+    let mut plans = PLANS.lock().unwrap();
+    let wanted = plans.get(thread_id).is_some_and(|planned| approval.is_none_or(|id| planned.approval == id));
+    wanted.then(|| plans.remove(thread_id)).flatten()
+}
+
+/// Whether the thread waits on a plan of Antigravity's. It has no run then: a message for it
+/// starts the next turn.
+pub fn plan_waits(thread_id: &str) -> bool {
+    PLANS.lock().unwrap().contains_key(thread_id)
+}
+
+/// A message was sent to a thread that waited on a plan. That is the plan's answer: not yet,
+/// and the message says what to do instead. The caller holds the thread, and starts the turn.
+pub fn set_plan_aside(thread: &mut Thread) {
+    if let Some(planned) = take_plan(&thread.id, None) {
+        settle_approval(thread, &planned.approval, ApprovalState::Denied);
+    }
+}
+
+/// The user's answer to a plan. Approved, a run carries the thread on and tells Antigravity
+/// to go ahead. Otherwise nothing is said to it: the thread is ready for what the user wants changed.
+fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned, answer: Answer) {
+    let approved = !matches!(answer, Answer::Deny);
+    update_thread(app, thread_id, true, |thread| {
+        settle_approval(thread, &planned.approval, if approved { ApprovalState::Allowed } else { ApprovalState::Denied });
+        thread.status = if approved { Status::Working } else { Status::Idle };
+        thread.last_active_at = now_ms();
+    });
+    if !approved {
+        return;
+    }
+    if let Err(err) = start(app, carrying_out(thread_id, planned)) {
+        update_thread(app, thread_id, true, |thread| {
+            thread.status = Status::Failed;
+            thread.notice(err);
+        });
+    }
+}
+
+/// The run that carries an approved plan out: the plan's session, told to go ahead, in Ask
+/// first. What Ruddy says to Antigravity here is not something the user wrote, so it is no
+/// message in the thread: the steps follow the plan's card, in the turn it was made in.
+fn carrying_out(thread_id: &str, planned: Planned) -> StartArgs {
+    StartArgs {
+        thread_id: thread_id.to_string(),
+        cwd: planned.cwd,
+        messages: vec![Message { id: new_id(), text: CARRY_OUT.into(), attachments: Vec::new() }],
+        resume: Some(planned.session),
+        fork: false,
+        fork_at: None,
+        options: RunOptions { mode: Some(CARRIES_OUT.into()), ..planned.options },
+    }
+}
+
 /// Whether the thread runs on Antigravity. A thread stays on the agent it was started with.
 pub fn runs<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> bool {
     let state = app.state::<AppState>();
@@ -1620,6 +1864,11 @@ pub fn follow_up(thread_id: &str, message: &Message) -> Option<bool> {
 }
 
 pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answer: Answer) -> Result<(), String> {
+    // A plan waits with no run going.
+    if let Some(planned) = take_plan(thread_id, Some(approval_id)) {
+        answer_plan(app, thread_id, planned, answer);
+        return Ok(());
+    }
     {
         let mut runs = RUNS.lock().unwrap();
         let run = runs.get_mut(thread_id).ok_or("This run has already ended.")?;
@@ -1862,6 +2111,7 @@ fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd:
             next = Some(waiting);
         } else if let Some(run) = run.as_mut() {
             run.close();
+            leave_plan(thread, run, went_well);
         }
         thread.last_active_at = now_ms();
     });

@@ -674,6 +674,110 @@ fn a_session_that_cannot_be_carried_on_says_why() {
     assert!(why("Internal error: user is not signed in").contains("Sign in under Settings › Antigravity"));
 }
 
+/// A step Antigravity tells of, as it starts (`tool_call`) or as it ends (`tool_call_update`).
+fn a_call(update: &str, id: &str, name: &str, input: Value) -> Value {
+    let status = if update == "tool_call" { "in_progress" } else { "completed" };
+    json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": {
+        "sessionUpdate": update, "toolCallId": id, "name": name, "kind": "other", "title": format!("Run {name}"),
+        "status": status, "rawInput": input } } })
+}
+
+fn checklists(thread: &Thread) -> Vec<Vec<(String, TodoState)>> {
+    let lists = thread.items.iter().filter_map(|item| match item {
+        Item::Checklist { steps, .. } => Some(steps.iter().map(|step| (step.title.clone(), step.status)).collect()),
+        _ => None,
+    });
+    lists.collect()
+}
+
+#[test]
+fn antigravity_s_checklist_is_one_item_a_turn_kept_up_to_date() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Add a pause key")]));
+    let set_out = |done: usize| {
+        let steps: Vec<Value> = ["Add the flag", "Bind the keys"]
+            .iter()
+            .enumerate()
+            .map(|(at, title)| json!({ "title": title, "status": if at < done { "done" } else if at == done { "in_progress" } else { "pending" } }))
+            .collect();
+        json!({ "steps": steps })
+    };
+    for (id, done) in [("c1", 0), ("c2", 1)] {
+        apply(&mut thread, run.on_message(&a_call("tool_call", id, "update_steps", set_out(done))));
+        apply(&mut thread, run.on_message(&a_call("tool_call_update", id, "update_steps", set_out(done))));
+    }
+    // Each time it is told again, the one list changes where it was first set out, and no step row shows.
+    assert_eq!(checklists(&thread), [[("Add the flag".to_string(), TodoState::Done), ("Bind the keys".to_string(), TodoState::InProgress)]]);
+    assert!(steps(&thread).is_empty(), "{:?}", steps(&thread));
+    // The next turn sets out its own.
+    apply(&mut thread, run.prompt(&[message("m2", "And a resume key")]));
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c3", "update_steps", set_out(2))));
+    assert_eq!(checklists(&thread).len(), 2);
+    assert!(checklists(&thread)[1].iter().all(|(_, state)| *state == TodoState::Done));
+}
+
+#[test]
+fn a_walkthrough_opens_in_the_page_tab_and_a_plan_waits_for_its_answer() {
+    assert_eq!(doc_title("/b/implementation_plan.md"), "Plan");
+    assert_eq!(doc_title("/b/walkthrough.md"), "Walkthrough");
+    assert_eq!(doc_title("/b/release-notes.md"), "Release notes");
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    thread.session_id = Some("s1".into());
+    apply(&mut thread, run.prompt(&[message("m1", "Plan a pause key")]));
+    let brain = "/home/me/.gemini/antigravity-cli/brain/s1";
+    let wrote = |file: &str, text: &str, review: bool| {
+        json!({ "ArtifactMetadata": { "RequestFeedback": review, "Summary": "…", "UserFacing": true }, "Content": text, "Path": format!("{brain}/{file}"), "Overwrite": true })
+    };
+    // A file of its own that is not for the user stays an ordinary step.
+    let mine = json!({ "ArtifactMetadata": { "UserFacing": false }, "Content": "x", "Path": format!("{brain}/notes.md") });
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c0", "write_file", mine)));
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c1", "write_file", wrote("walkthrough.md", "# Walkthrough", false))));
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c2", "write_file", wrote("implementation_plan.md", "# Plan\n1. Do it", true))));
+    let pages: Vec<Option<Page>> = thread.items.iter().filter_map(|item| match item { Item::Tool { page, .. } => Some(page.clone()), _ => None }).collect();
+    assert_eq!(pages[0], None);
+    assert_eq!(pages[1], Some(Page::Doc { title: "Walkthrough".into(), path: format!("{brain}/walkthrough.md"), text: "# Walkthrough".into() }));
+    assert!(matches!(&pages[2], Some(Page::Doc { title, .. }) if title == "Plan"));
+    let summaries: Vec<String> = steps(&thread).into_iter().map(|(_, summary, _)| summary).collect();
+    assert_eq!(&summaries[1..], ["Wrote the walkthrough", "Wrote the plan"]);
+    assert_eq!(run.plan, Some(PlanMade { title: "Antigravity has a plan".into(), text: "# Plan\n1. Do it".into() }));
+
+    // A turn that did not end well leaves no plan to answer.
+    let mut stopped = thread.clone();
+    leave_plan(&mut stopped, &mut a_ready_run(&wire), false);
+    assert!(waiting(&stopped).is_none());
+
+    // Once the turn is over the plan waits, at the end of the thread, with no run behind it.
+    apply(&mut thread, run.on_message(&chunk("Have a look at the plan.")));
+    thread.status = Status::Idle;
+    leave_plan(&mut thread, &mut run, true);
+    let (approval, title, detail, tool) = waiting(&thread).expect("the plan waits");
+    assert_eq!((title.as_str(), detail.as_str(), tool.as_str()), ("Antigravity has a plan", "# Plan\n1. Do it", "Plan"));
+    assert!(matches!(thread.items.last(), Some(Item::Approval { plan: true, .. })));
+    assert_eq!(thread.status, Status::Waiting);
+    assert!(plan_waits(&thread.id));
+
+    // Approved, it is carried out in the plan's session, in Ask first, and the user's words are no message.
+    let planned = take_plan(&thread.id, Some(&approval)).expect("its card answers it");
+    assert!(!plan_waits(&thread.id));
+    let args = carrying_out(&thread.id, planned);
+    assert_eq!((args.resume.as_deref(), args.options.mode.as_deref(), args.options.model.as_deref()), (Some("s1"), Some("default"), Some("gemini-4-carbon")));
+    assert_eq!(args.messages.iter().map(|message| message.text.as_str()).collect::<Vec<_>>(), ["Approved. Go ahead."]);
+
+    // A message sent while it waits is its answer: not yet.
+    leave_plan(&mut thread, &mut run, true);
+    assert!(!plan_waits(&thread.id), "a plan is presented once");
+    run.plan = Some(PlanMade { title: "Antigravity has a plan".into(), text: "again".into() });
+    leave_plan(&mut thread, &mut run, true);
+    assert!(take_plan(&thread.id, Some("another card")).is_none() && plan_waits(&thread.id));
+    set_plan_aside(&mut thread);
+    assert!(!plan_waits(&thread.id));
+    assert!(waiting(&thread).is_none_or(|(id, ..)| id == approval), "the second plan is set aside");
+}
+
 #[test]
 fn steps_say_what_they_did() {
     let cwd = "/work/project";
@@ -811,5 +915,61 @@ fn real_antigravity_runs_threads_end_to_end() {
     assert!(thread.tokens.as_ref().is_some_and(|count| count.context > 0));
     gone(&first.thread_id);
 
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Runs the real Antigravity in Plan mode: a plan it writes for the user waits over the box,
+/// and, approved, is carried out with a checklist and a walkthrough. Only when asked:
+///
+///     cargo test -- --ignored real_antigravity_plans
+#[test]
+#[ignore]
+fn real_antigravity_plans_then_carries_its_plan_out() {
+    notes_here();
+    let (app, root) = app_with_a_project();
+    let ask = "Make a file named hello.txt in the project folder that holds the single line: hi from agy. \
+               Write an implementation plan for it first and ask me to review it.";
+    let first = dispatch(&app, "p", ask, Choice::New, on("gemini-4-carbon", "low", "plan"), Vec::new()).unwrap();
+    // It may ask to look around first; that is allowed, until the plan waits.
+    let deadline = Instant::now() + Duration::from_secs(240);
+    let thread = loop {
+        let thread = settled(&app, &first.thread_id);
+        match waiting(&thread) {
+            Some((id, _, _, tool)) if tool != "Plan" => crate::runner::answer(&app, &first.thread_id, &id, Answer::Once).unwrap(),
+            _ => break thread,
+        }
+        assert!(Instant::now() < deadline, "no plan: {thread:#?}");
+        thread::sleep(Duration::from_millis(300));
+    };
+    println!("{:#?}", thread.items);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    let (approval, title, detail, tool) = waiting(&thread).expect("the plan waits for its answer");
+    assert_eq!((title.as_str(), tool.as_str()), ("Antigravity has a plan", "Plan"));
+    assert!(detail.contains("hello.txt"), "{detail}");
+    assert!(plan_waits(&first.thread_id));
+    assert!(!root.join("project/hello.txt").exists(), "nothing is done before it is approved");
+
+    crate::runner::answer(&app, &first.thread_id, &approval, Answer::Once).unwrap();
+    // Carried out in Ask first: whatever it asks for on the way is allowed.
+    let deadline = Instant::now() + Duration::from_secs(240);
+    let thread = loop {
+        let thread = current(&app, &first.thread_id);
+        match waiting(&thread) {
+            Some((id, ..)) if thread.status == Status::Waiting => crate::runner::answer(&app, &first.thread_id, &id, Answer::Once).unwrap(),
+            None if thread.status != Status::Working && thread.status != Status::Waiting => break thread,
+            _ => {}
+        }
+        assert!(Instant::now() < deadline, "never finished: {thread:#?}");
+        thread::sleep(Duration::from_millis(300));
+    };
+    println!("{:#?}", thread.items);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(std::fs::read_to_string(root.join("project/hello.txt")).unwrap().trim(), "hi from agy");
+    let said: Vec<&str> = thread.items.iter().filter_map(|item| match item { Item::User { text, .. } => Some(text.as_str()), _ => None }).collect();
+    assert_eq!(said, [ask], "the approval is no message of the user's");
+    let lists = checklists(&thread);
+    let docs: Vec<String> = thread.items.iter().filter_map(|item| match item { Item::Tool { page: Some(Page::Doc { title, .. }), .. } => Some(title.clone()), _ => None }).collect();
+    println!("checklists: {lists:?}\ndocuments: {docs:?}");
+    assert!(docs.iter().any(|title| title == "Plan"), "{docs:?}");
     let _ = std::fs::remove_dir_all(root);
 }

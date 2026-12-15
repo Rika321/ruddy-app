@@ -2296,6 +2296,7 @@ mod tests {
                 Item::Asked { name, agent, .. } => format!("  asked {agent} as {name}"),
                 Item::Background { what, state, .. } => format!("  left running: {what} ({state:?})"),
                 Item::Woke { .. } => "  began a turn of its own".to_string(),
+                Item::Checklist { steps, .. } => format!("  steps: {}", steps.len()),
             })
             .collect::<Vec<_>>()
             .join("\n")

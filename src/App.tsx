@@ -1310,10 +1310,10 @@ export default function App() {
 
   const openStatus = openSummary?.status ?? openLoaded?.status;
   const openBusy = openStatus === "working" || openStatus === "waiting";
-  // Codex has finished its run while it waits for its plan to be approved.
-  const waitsForCodexPlan = threadAgent === "codex" && openStatus === "waiting"
+  // Codex and Antigravity have finished their run while they wait for their plan to be approved.
+  const waitsForPlan = (threadAgent === "codex" || threadAgent === "agy") && openStatus === "waiting"
     && openLoaded?.items.some((item) => item.kind === "approval" && item.plan && item.state === "pending");
-  const hasActiveRun = openBusy && !waitsForCodexPlan;
+  const hasActiveRun = openBusy && !waitsForPlan;
 
   // A message to Ruddy can change who it may ask: the thread keeps it, unless it is for that
   // message only. Save as usual keeps it for the project or for every project.

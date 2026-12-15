@@ -1824,7 +1824,8 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
     if codex::has_run(thread_id) || codex::plan_waits(thread_id) {
         return codex::answer(app, thread_id, approval_id, answer);
     }
-    if agy::has_run(thread_id) {
+    // So can one on Antigravity (`agy.rs`).
+    if agy::has_run(thread_id) || agy::plan_waits(thread_id) {
         return agy::answer(app, thread_id, approval_id, answer);
     }
     if dsh::has_run(thread_id) {

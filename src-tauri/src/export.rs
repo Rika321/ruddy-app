@@ -86,6 +86,14 @@ pub fn markdown(thread: &Thread) -> String {
                 out.push_str(&format!("\n_Left running in the background: {}_\n", one_line(what)));
                 (fresh, listing) = (false, false);
             }
+            Item::Checklist { steps, .. } => {
+                out.push('\n');
+                for step in steps {
+                    let mark = if step.status == crate::model::TodoState::Done { "x" } else { " " };
+                    out.push_str(&format!("- [{mark}] {}\n", one_line(&step.title)));
+                }
+                (fresh, listing) = (false, false);
+            }
             Item::Approval { .. } | Item::Woke { .. } => {}
         }
     }

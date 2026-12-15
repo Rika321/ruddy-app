@@ -1,0 +1,149 @@
+/* An agent's checklist, a plan's answer over the box, and its documents (Checklist.tsx). */
+
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.todo.done {
+  color: var(--text-2);
+}
+
+.todo-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line-soft);
+  border-radius: 50%;
+}
+
+.todo-mark.done {
+  background: var(--good);
+  border-color: var(--good);
+  color: var(--on-primary);
+}
+
+.todo-mark.done svg {
+  width: 11px;
+  height: 11px;
+}
+
+.todo-mark.on {
+  background: radial-gradient(circle, var(--primary) 0 3px, transparent 3.5px);
+  border-color: var(--primary);
+}
+
+/* A finished turn's checklist, opened under its row. */
+.todo-under {
+  margin: 2px 0 0 6px;
+  padding: 6px 0 2px 16px;
+  border-left: 2px solid var(--line-soft);
+}
+
+/* Over the box: the checklist of the turn under way, or a plan's answer. */
+.over-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 16px;
+}
+
+.over-box.plan-ask {
+  border-color: var(--line);
+}
+
+.over-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-1);
+  font-size: 14px;
+  text-align: left;
+}
+
+.over-head .grow {
+  flex: 1;
+}
+
+.over-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.over-count {
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.over-now {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.over-box .tag {
+  flex: none;
+  padding: 0 10px;
+  background: var(--band2);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.over-box .pill,
+.over-box .link {
+  flex: none;
+}
+
+/* A plan whose answer is over the box: shown short in the turn, with no buttons of its own. */
+.plan-body.clipped.short {
+  max-height: 9rem;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
+}
+
+.page-meta.doc-file,
+.pg-note.code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* A document the agent wrote, in the Page tab. */
+.pg-doc {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 10px 22px 24px;
+  font-size: 14px;
+}

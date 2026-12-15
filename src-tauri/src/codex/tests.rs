@@ -181,6 +181,7 @@ fn told(thread: &Thread) -> Vec<String> {
             Item::Asked { name, .. } => format!("asked {name}"),
             Item::Background { what, state, .. } => format!("left {state:?}: {what}"),
             Item::Woke { .. } => "woke".to_string(),
+            Item::Checklist { steps, .. } => format!("steps {}", steps.len()),
         })
         .collect()
 }

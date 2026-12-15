@@ -5,7 +5,7 @@ import type { Api, KeptDraft, Loaded } from "./api";
 import { fromFile, isPaste, lines, previewOf } from "./attachments";
 import { asksUser } from "./answers";
 import { demoPiAgent, demoPiApi, piOffered } from "./demoPi";
-import { agyOffered, demoAgyAgent, demoAgyApi } from "./demoAgy";
+import { agyCarryOut, agyOffered, agyPlanThreads, demoAgyAgent, demoAgyApi } from "./demoAgy";
 import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
 import type { PageEvent } from "./pages";
@@ -960,6 +960,8 @@ const threads: Thread[] = [
 // A thread Ruddy leads and the agents it asked, in a project of their own at the top (demoTeam.ts).
 projects.unshift(duckProject(now));
 threads.push(...duckThreads(now, id).map(thread));
+// Antigravity's plans, checklists and walkthroughs, in the same project (demoAgy.ts).
+threads.push(...agyPlanThreads(now, id).map(thread));
 
 // The Review panel's sample: a few kinds of change, with the files as they are
 // now so "⋯ unmodified lines" can open, and stand-in pictures for the previews.
@@ -1357,9 +1359,9 @@ function readFollowUps(target: Thread) {
   changed(target);
 }
 
-/** The plan a thread on Codex waits on. Codex's turn is over by then, so no run is behind the card. */
+/** The plan a thread on Codex or Antigravity waits on. Its turn is over by then, so no run is behind the card. */
 function waitingCodexPlan(target: Thread) {
-  if (target.agent !== "codex" || target.status !== "waiting") return null;
+  if ((target.agent !== "codex" && target.agent !== "agy") || target.status !== "waiting") return null;
   const item = target.items.find((i) => i.kind === "approval" && i.plan && i.state === "pending");
   return item?.kind === "approval" ? item : null;
 }
@@ -2182,7 +2184,7 @@ export const demoApi: Api = {
     if (options.agent && options.agent !== target.agent) {
       return demoApi.send(target.projectId, text, options, attachments, how);
     }
-    // As in the app: a message sent while a plan of Codex's waits is the plan's answer, not yet.
+    // As in the app: a message sent while a plan of Codex's or Antigravity's waits is the plan's answer, not yet.
     const plan = waitingCodexPlan(target);
     if (plan) {
       plan.state = "denied";
@@ -2252,7 +2254,8 @@ export const demoApi: Api = {
       if (answer === "deny") {
         target.status = "idle";
         changed(target);
-      } else carryOut(target);
+      } else if (target.agent === "agy") agyCarryOut(target, id, changed);
+      else carryOut(target);
       return;
     }
     item.state = answer === "once" ? "allowed" : answer === "always" ? "alwaysAllowed" : "denied";

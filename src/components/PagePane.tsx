@@ -5,7 +5,9 @@ import { editStamp, nameOf, pagesOf, sameTarget } from "../lib/pages";
 import type { PageTarget, Rect } from "../lib/pages";
 import { REVIEW } from "../lib/panels";
 import type { Project, Thread } from "../lib/types";
+import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
+import { Markdown } from "./Markdown";
 import type { IconName } from "./Icon";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
@@ -30,7 +32,7 @@ interface Props {
   onError(message: string): void;
 }
 
-const ICONS: Record<PageTarget["kind"], IconName> = { artifact: "window", file: "file", address: "globe" };
+const ICONS: Record<PageTarget["kind"], IconName> = { artifact: "window", file: "file", address: "globe", doc: "file" };
 /** Tauri does not report a page that failed to load, so a page still loading after this long is called failed. */
 const GIVE_UP_MS = 25_000;
 /** Things of Ruddy's that may open over the page. The page is a separate view on top of the window, so it steps aside for them. */
@@ -53,9 +55,18 @@ function folderOf(path: string): string {
   return path.slice(0, path.lastIndexOf("/") + 1);
 }
 
-/** The Page tab: a toolbar of Ruddy's, and under it the place where the backend lays the page (pane.rs). */
+/** The page's own key: one page is the same page however it is told of. */
+function keyOf(target: PageTarget): string {
+  return `${target.kind}:${target.kind === "file" || target.kind === "doc" ? target.path : target.url}`;
+}
+
+/**
+ * The Page tab: a toolbar of Ruddy's, and under it the place where the backend lays the page (pane.rs).
+ * A document the agent wrote is no page of the backend's: the tab shows it from the thread.
+ */
 export function PagePane(props: Props) {
   const { project, thread, target, reloadKey, wide, onError } = props;
+  const native = target?.kind === "doc" ? null : target;
   const slot = useRef<HTMLDivElement>(null);
   const sent = useRef<Rect | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
@@ -70,13 +81,13 @@ export function PagePane(props: Props) {
   const [left, setLeft] = useState<string | null>(null);
 
   const pages = useMemo(() => pagesOf(thread), [thread]);
-  const key = target ? `${target.kind}:${target.kind === "file" ? target.path : target.url}` : "";
-  const hidden = !target || state === "failed" || covered || dragging;
+  const key = native ? keyOf(native) : "";
+  const hidden = !native || state === "failed" || covered || dragging;
 
   // Open the page, and read it again when asked to.
   const asked = useRef({ key: "", reloadKey });
   useEffect(() => {
-    if (!target || !slot.current) return;
+    if (!native || !slot.current) return;
     const again = asked.current.key === key && asked.current.reloadKey !== reloadKey;
     asked.current = { key, reloadKey };
     const rect = rectOf(slot.current);
@@ -85,11 +96,11 @@ export function PagePane(props: Props) {
     setTyped(null);
     if (!again) {
       setTitle("");
-      setAddress(target.kind === "address" ? target.url : "");
+      setAddress(native.kind === "address" ? native.url : "");
     }
     let stale = false;
     api
-      .pageOpen(target, rect, again)
+      .pageOpen(native, rect, again)
       .then((shown) => {
         if (stale) return;
         if (shown.address) setAddress(shown.address);
@@ -103,12 +114,12 @@ export function PagePane(props: Props) {
     return () => {
       stale = true;
     };
-    // `target` is read through `key`: a new object for the same page is not a new page.
+    // `native` is read through `key`: a new object for the same page is not a new page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reloadKey, onError]);
 
   // The other view stays loaded in the background and may still send events.
-  const kind = !target ? null : target.kind === "artifact" ? "artifact" : "local";
+  const kind = !native ? null : native.kind === "artifact" ? "artifact" : "local";
   useEffect(() => {
     return api.onPage((event) => {
       if (!kind || (event.event !== "sent" && event.kind !== kind)) return;
@@ -267,7 +278,7 @@ export function PagePane(props: Props) {
             const on = sameTarget(page, target);
             return (
               <button
-                key={`${page.kind}:${page.kind === "file" ? page.path : page.url}`}
+                key={keyOf(page)}
                 type="button"
                 role="menuitemradio"
                 aria-checked={on}
@@ -342,9 +353,11 @@ export function PagePane(props: Props) {
         {target?.kind === "address" && pages.length > 1 && picker}
         {version ? <span className="pg-ver">v{version}</span> : null}
         {target?.kind === "file" && <span className="pg-note">Reloads when the agent edits it</span>}
+        {target?.kind === "doc" && <span className="pg-note code">{target.path.slice(target.path.lastIndexOf("/") + 1)}</span>}
         <span className="rv-gap-fill" />
-        {target && state === "loading" && <span className="spinner small" role="img" aria-label="Loading" />}
-        {target && state !== "loading" && (
+        {native && state === "loading" && <span className="spinner small" role="img" aria-label="Loading" />}
+        {target?.kind === "doc" && <CopyButton text={target.text} label={`Copy ${target.title.toLowerCase()}`} />}
+        {native && state !== "loading" && (
           <button type="button" className="mini" aria-label="Refresh" title="Refresh" onClick={retry}>
             <Icon name="refresh" small />
           </button>
@@ -371,7 +384,7 @@ export function PagePane(props: Props) {
             <Icon name="external" small />
           </button>
         )}
-        {target?.kind === "file" && (
+        {(target?.kind === "file" || target?.kind === "doc") && (
           <button
             type="button"
             className="mini"
@@ -408,10 +421,15 @@ export function PagePane(props: Props) {
             <p>Pages the agent publishes or writes in this thread appear here.</p>
           </div>
         )}
-        {target && state === "failed" && (
+        {target?.kind === "doc" && (
+          <div className="pg-doc">
+            <Markdown text={target.text} />
+          </div>
+        )}
+        {native && state === "failed" && (
           <div className="pg-mid">
             <p className="pg-mid-head">This page didn't load</p>
-            <p>{target.kind === "artifact" ? "claude.ai did not answer. Your sign-in is kept." : "Nothing answered at that address."}</p>
+            <p>{native.kind === "artifact" ? "claude.ai did not answer. Your sign-in is kept." : "Nothing answered at that address."}</p>
             <div className="pg-row">
               <button type="button" className="pill primary tap" onClick={retry}>
                 Try again
@@ -424,12 +442,12 @@ export function PagePane(props: Props) {
             </div>
           </div>
         )}
-        {target && state !== "failed" && covered && (
+        {native && state !== "failed" && covered && (
           <div className="pg-mid">
             <p>The page is hidden while this menu is open.</p>
           </div>
         )}
-        {target && state !== "failed" && !covered && !inApp && (
+        {native && state !== "failed" && !covered && !inApp && (
           <div className="pg-mid">
             <p className="pg-mid-head">{name}</p>
             <p>The page shows here in the desktop app. This browser preview has no page under the tab.</p>
