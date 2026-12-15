@@ -1775,6 +1775,8 @@ function keepDemoDrafts(all: Record<string, KeptDraft>) {
 
 /** The sample projects' own usual teams, as Settings or the Team panel saved them. */
 const demoProjectTeams: Record<string, import("./types").Team> = {};
+/** Whether a usual team for every project was saved: until then a new thread starts from the newest one's. */
+let demoTeamSaved = false;
 
 export const demoApi: Api = {
   ...demoPiApi,
@@ -1782,9 +1784,15 @@ export const demoApi: Api = {
   load: async () => ({ projects, threads: threads.map(summarize), team: demoTeam, projectTeams: { ...demoProjectTeams }, teamWords: demoTeamWords }),
   async setTeam(team, project) {
     if (!project) {
-      if (team) demoTeam = team;
+      if (team) [demoTeam, demoTeamSaved] = [team, true];
     } else if (team) demoProjectTeams[project] = team;
     else delete demoProjectTeams[project];
+  },
+  // As in the app: the newest thread Ruddy leads in the project, while no usual team was saved.
+  async teamCarried(project) {
+    if (demoTeamSaved || demoProjectTeams[project]) return null;
+    const newest = threads.filter((t) => t.projectId === project && t.team).sort((a, b) => b.createdAt - a.createdAt)[0];
+    return newest?.team?.own ? structuredClone(newest.team.own) : null;
   },
   async agentOptions(agent = "claude") {
     // As in the app: an agent that is signed out lists nothing.

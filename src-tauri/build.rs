@@ -27,6 +27,7 @@ fn main() {
             "stop",
             "thread_do",
             "team_set",
+            "team_carried",
             "team_assemble",
             "side_ask",
             "side_chats",

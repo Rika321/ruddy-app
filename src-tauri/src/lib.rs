@@ -1250,6 +1250,7 @@ pub fn run() {
             stop,
             thread_do,
             team::team_set,
+            team::team_carried,
             assemble::team_assemble,
             side::side_ask,
             side::side_chats,

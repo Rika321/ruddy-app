@@ -15,6 +15,7 @@ import {
   modelWords,
   readsOf,
   sameTeam,
+  startingTeam,
   tagOf,
   withMember,
 } from "../lib/team";
@@ -144,7 +145,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   place.current = setup.key;
 
   const usual = setup.usual;
-  const base = setup.own ?? usual;
+  const base = startingTeam(setup);
   const team = draft ?? base;
   const agents = setup.agents ?? [];
   const asked = agents.filter((a) => memberOf(team, a.id).on);

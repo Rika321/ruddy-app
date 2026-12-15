@@ -237,6 +237,11 @@ export interface TeamSetup {
   project: { id: string; name: string } | null;
   /** The thread's own team, when one was set for it. */
   own: Team | null;
+  /**
+   * For a new thread, where no usual team was saved: the team the project's newest thread kept,
+   * which it starts from as if picked again. Reset still goes back to the usual one.
+   */
+  carried?: Team | null;
   /** Ruddy's usual words: what a text is until the user writes one. */
   words: TeamWords;
   /** The agents Ruddy can ask now: installed, signed in and switched on. Null until they have said. */
@@ -471,6 +476,11 @@ export function shownTeam(team: Team, ids: string[], offered: Offered): TeamShow
   });
 }
 
+/** The team a place shows before anything is changed there: the thread's own, the one carried over, or the usual one. */
+export function startingTeam(setup: Pick<TeamSetup, "own" | "carried" | "usual">): Team {
+  return setup.own ?? setup.carried ?? setup.usual;
+}
+
 /**
  * What a message to Ruddy takes along. `draft` is the team as the panel has it, or null while
  * nothing was changed there. The team in force is the thread's own, or else the usual one.
@@ -478,7 +488,8 @@ export function shownTeam(team: Team, ids: string[], offered: Offered): TeamShow
  */
 export function outgoingTeam(setup: TeamSetup, draft: Team | null, once: boolean): Outgoing {
   const base = setup.own ?? setup.usual;
-  const edited = tidy(draft ?? base);
+  // A team carried over from the project's newest thread goes as a change of this thread's own.
+  const edited = tidy(draft ?? startingTeam(setup));
   const changed = !sameTeam(edited, base);
   // An agent that cannot be asked now is not on the team that goes out, whatever is kept of it.
   const ids = setup.agents?.map((a) => a.id) ?? null;

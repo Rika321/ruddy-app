@@ -55,6 +55,8 @@ export interface Api {
    * project, that project's own; null for a project takes its own away.
    */
   setTeam(team: import("./types").Team | null, project?: string | null): Promise<void>;
+  /** The team a new thread in the project starts from where no usual team was saved: its newest thread's own. */
+  teamCarried(project: string): Promise<import("./types").Team | null>;
   /** Every agent and where its command is. `fresh` asks the login shell for its PATH again. */
   agentsStatus(fresh?: boolean): Promise<AgentStatus[]>;
   /** Keeps the command chosen for an agent, or (null) goes back to finding it. Refuses a path it cannot run. */
@@ -272,6 +274,7 @@ function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
 const tauriApi: Api = {
   load: () => invoke("load"),
   setTeam: (team, project) => invoke("team_set", { team, project: project ?? null }),
+  teamCarried: (project) => invoke("team_carried", { project }),
   agentsStatus: (fresh) => invoke("agents_status", { fresh: fresh ?? false }),
   setAgentCommand: (agent, path) => invoke("agent_command_set", { agent, path }),
   testAgentCommand: (agent) => invoke("agent_command_test", { agent }),

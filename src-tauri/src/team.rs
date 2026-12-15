@@ -1440,6 +1440,28 @@ pub fn set_usual(data: &mut crate::store::Data, team: Option<Team>, project: Opt
     }
 }
 
+/// The team a new thread in a project starts from where no usual team was saved, for it or for
+/// every project: the one the newest thread Ruddy leads there kept of its own, so who is on and
+/// each one's model and level carry over (the user, 2026-12-15). None where a usual team was
+/// saved, or where that thread follows the usual one.
+pub fn carried(data: &crate::store::Data, project: &str) -> Option<Team> {
+    if data.team.is_some() || data.project_teams.contains_key(project) {
+        return None;
+    }
+    let newest = data.threads.iter().filter(|t| t.project_id == project && t.team.is_some()).max_by_key(|t| t.created_at)?;
+    let mut team = newest.team.as_ref()?.own.clone()?;
+    add_new_agents(&mut team);
+    Some(team)
+}
+
+/// What a new thread in the project starts from, as `carried` has it.
+#[tauri::command]
+pub fn team_carried<R: Runtime>(app: AppHandle<R>, project: String) -> Option<Team> {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().unwrap();
+    carried(&store.data, &project)
+}
+
 /// Saves a usual team, as Settings or the Team panel has it.
 #[tauri::command]
 pub fn team_set<R: Runtime>(app: AppHandle<R>, team: Option<Team>, project: Option<String>) {
@@ -1763,6 +1785,40 @@ mod tests {
             clean_note(&["dsh:+ makes pictures".into(), "x:nope".into(), "codex:".into(), "codex:off".into(), "ruddy:instructions".into()]),
             ["dsh:+ makes pictures", "codex:off", "ruddy:instructions"]
         );
+    }
+
+    #[test]
+    fn a_new_thread_starts_from_the_team_the_newest_thread_kept_while_no_usual_one_is_saved() {
+        let mut data = crate::store::Data::default();
+        assert_eq!(carried(&data, "p"), None);
+        // The newest thread Ruddy leads in the project kept its own: DeepSeek off, Codex on Max.
+        let mut picked = starter();
+        picked.members.get_mut("dsh").unwrap().on = false;
+        let codex = picked.members.get_mut("codex").unwrap();
+        (codex.model, codex.effort) = (Some("gpt-6.3-astra".into()), Some("max".into()));
+        picked.members.remove("agy");
+        let older = json!({ "id": "a", "createdAt": 1, "team": { "own": starter(), "pass": "x" } });
+        let newer = json!({ "id": "b", "createdAt": 2, "team": { "own": picked, "pass": "y" } });
+        let worker = json!({ "id": "c", "createdAt": 3, "asked": { "by": "b", "name": "art", "brief": "Draw." } });
+        let elsewhere = json!({ "id": "d", "projectId": "q", "createdAt": 4, "team": { "own": starter(), "pass": "z" } });
+        data.threads = [older, newer, worker, elsewhere].into_iter().map(a_thread).collect();
+        let team = carried(&data, "p").unwrap();
+        assert!(!team.members["dsh"].on);
+        assert_eq!((team.members["codex"].model.as_deref(), team.members["codex"].effort.as_deref()), (Some("gpt-6.3-astra"), Some("max")));
+        // An agent that thread's team never named gets the starter's word on it.
+        assert_eq!(team.members["agy"], starter().members["agy"]);
+        // A newest thread that follows the usual team carries nothing.
+        data.threads.push(a_thread(json!({ "id": "e", "createdAt": 5, "team": { "own": null, "pass": "w" } })));
+        assert_eq!(carried(&data, "p"), None);
+        data.threads.pop();
+        // A usual team saved, for the project or for every one, is what a new thread starts from.
+        set_usual(&mut data, Some(starter()), None);
+        assert_eq!(carried(&data, "p"), None);
+        data.team = None;
+        let mut game = starter();
+        game.answers = false;
+        set_usual(&mut data, Some(game), Some("p"));
+        assert_eq!(carried(&data, "p"), None);
     }
 
     #[test]

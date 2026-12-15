@@ -29,6 +29,7 @@
     "allow-stop",
     "allow-thread-do",
     "allow-team-set",
+    "allow-team-carried",
     "allow-team-assemble",
     "allow-side-ask",
     "allow-side-chats",

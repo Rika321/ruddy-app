@@ -148,6 +148,8 @@ export default function App() {
   const [team, setTeam] = useState<Team | null>(null);
   /** The projects with a usual team of their own, by project id. */
   const [projectTeams, setProjectTeams] = useState<Record<string, Team>>({});
+  /** The team a new thread in a project starts from, where no usual team was saved, as the app last said. */
+  const [carried, setCarried] = useState<{ project: string; team: Team | null } | null>(null);
   const [teamWords, setTeamWords] = useState<TeamWords | null>(null);
   /** A model picked to start a separate thread, on another agent or as a lead from a worker thread. */
   const [elsewhere, setElsewhere] = useState<{ threadId: string; agent: string; ruddy: boolean } | null>(null);
@@ -1163,6 +1165,20 @@ export default function App() {
   /** A thread is open and the next message goes to it: not a fork being written, nor a message for another agent. */
   const inThread = Boolean(threadId) && !draft && !picked;
 
+  // A new thread starts from the team the project's newest thread kept, until a usual team is
+  // saved: asked again each time a new thread is being written, so a thread just started counts.
+  useEffect(() => {
+    if (!loaded || !projectId || inThread) return;
+    let current = true;
+    api
+      .teamCarried(projectId)
+      .then((team) => current && setCarried({ project: projectId, team }))
+      .catch(() => current && setCarried({ project: projectId, team: null }));
+    return () => {
+      current = false;
+    };
+  }, [loaded, projectId, inThread, team, projectTeams]);
+
   /** Opens the card that says what the agent and the thread are, or what has been used, and asks the agent for its part. */
   function openReport(kind: "status" | "usage" | "context") {
     if (!project) return;
@@ -1328,6 +1344,7 @@ export default function App() {
           usual: (projectId ? projectTeams[projectId] : undefined) ?? team,
           project: project ? { id: project.id, name: project.name } : null,
           own: inThread ? (openLoaded?.team?.own ?? null) : null,
+          carried: !inThread && carried?.project === projectId ? carried.team : null,
           words: teamWords,
           agents: askable(agents, agentsOff),
           offered,
