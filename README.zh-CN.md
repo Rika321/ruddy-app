@@ -13,12 +13,12 @@
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · DeepSeek Harness · Pi</b>，装进一个 Mac 应用，按项目整理。
+  <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b>，装进一个 Mac 应用，按项目整理。
 </p>
 
 ## 工作原理
 
-<img src="docs/images/zh-CN/how-it-works.png" alt="你向 Ruddy 提问；Ruddy 调用 Claude Code、Codex、DeepSeek Harness 或 Pi；它们在你的项目文件夹里干活" />
+<img src="docs/images/zh-CN/how-it-works.png" alt="你向 Ruddy 提问；Ruddy 调用 Claude Code、Codex、Antigravity、DeepSeek Harness 或 Pi；它们在你的项目文件夹里干活" />
 
 <img src="docs/images/zh-CN/film.gif" alt="提问、组队、批准、完成：Claude 主导，Codex 画分镜，Claude Code 渲染 dev-movie.mp4" />
 
@@ -30,14 +30,14 @@
 
 <img src="docs/images/zh-CN/team.png" alt="主导和帮手如何来回：Ruddy 给 Codex 派画分镜、给 Claude Code 派配音，两边汇报；再派渲染，Claude Code 请示运行命令，Ruddy 批准，短片交回给你" />
 
-<img src="docs/images/zh-CN/agents.png" alt="不用 MCP，不用 Skills，只要你的 CLI：claude、codex、dsh、pi" />
+<img src="docs/images/zh-CN/agents.png" alt="不用 MCP，不用 Skills，只要你的 CLI：claude、codex、agy、dsh、pi" />
 
 Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。不用配置 MCP 服务器、Skills、插件或 API 密钥。
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> 快速开始
 
 1. **[下载 DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)**（Apple 芯片），把 **ruddy** 拖进“应用程序”。之后它会自动更新。
-2. **登录一个 Agent：** `claude auth login`、`codex login`、DeepSeek Harness 应用，或在 `pi` 里选一个模型提供商。
+2. **登录一个 Agent：** `claude auth login`、`codex login`、`agy login`、DeepSeek Harness 应用，或在 `pi` 里选一个模型提供商。
 3. 点 **+** **添加项目**，输入任务，按 **↩**。
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> 截图
@@ -87,6 +87,6 @@ npm run tauri build   # 打包你自己的 .dmg
 [MIT](LICENSE)
 
 <p align="center">
-  <img src="docs/images/goodbye.png" width="260" alt="大鸭子和四只小鸭在荷叶上睡着了" /><br />
+  <img src="docs/images/goodbye.png" width="260" alt="大鸭子和五只小鸭在荷叶上睡着了" /><br />
   <sub>早期原型，仅支持 macOS。<a href="docs/guide.md#not-built-yet">尚未完成的功能</a>（英文）。截图使用示例数据。</sub>
 </p>

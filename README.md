@@ -13,12 +13,12 @@
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · DeepSeek Harness · Pi</b> in one Mac app, organized by project.
+  <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b> in one Mac app, organized by project.
 </p>
 
 ## How it works
 
-<img src="docs/images/how-it-works.png" alt="You ask Ruddy; Ruddy runs Claude Code, Codex, DeepSeek Harness or Pi; they work in your project folder" />
+<img src="docs/images/how-it-works.png" alt="You ask Ruddy; Ruddy runs Claude Code, Codex, Antigravity, DeepSeek Harness or Pi; they work in your project folder" />
 
 <img src="docs/images/film.gif" alt="Ask, team up, approve, done: Claude leads, Codex draws the storyboard, Claude Code renders dev-movie.mp4" />
 
@@ -30,14 +30,14 @@ Make a 60-second dev movie about how Ruddy works.
 
 <img src="docs/images/team.png" alt="How the manager and its workers talk: Ruddy spawns Codex for the frames and Claude Code for the voice, both report back, Ruddy spawns the render, Claude Code asks to run a command, Ruddy allows it, the movie comes back to you" />
 
-<img src="docs/images/agents.png" alt="No MCP. No skills. Just your CLIs: claude, codex, dsh, pi" />
+<img src="docs/images/agents.png" alt="No MCP. No skills. Just your CLIs: claude, codex, agy, dsh, pi" />
 
 Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP servers, skills, plugins or API keys to set up.
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> Get started
 
 1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications. It updates itself.
-2. **Sign in to an agent:** `claude auth login`, `codex login`, the DeepSeek Harness app, or a provider in `pi`.
+2. **Sign in to an agent:** `claude auth login`, `codex login`, `agy login`, the DeepSeek Harness app, or a provider in `pi`.
 3. **Add a project** with **+**, type a task, press **↩**.
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> Screenshots
@@ -87,6 +87,6 @@ Every feature in detail: [docs/guide.md](docs/guide.md). Releases: [docs/RELEASI
 [MIT](LICENSE)
 
 <p align="center">
-  <img src="docs/images/goodbye.png" width="260" alt="The duck and its four ducklings asleep on a lily pad" /><br />
+  <img src="docs/images/goodbye.png" width="260" alt="The duck and its five ducklings asleep on a lily pad" /><br />
   <sub>Early prototype, macOS only. See what's <a href="docs/guide.md#not-built-yet">not built yet</a>. Screenshots use sample data.</sub>
 </p>
