@@ -66,6 +66,12 @@ const LOOKS: [&str; 8] = [
     "list_connected_browsers",
 ];
 
+/// Whether a step in the user's Chrome, by the name after the server's, only looks: one of
+/// `LOOKS`, or a screenshot.
+pub fn only_looks(step: &str, input: &Value) -> bool {
+    LOOKS.contains(&step) || (step == "computer" && matches!(input["action"].as_str(), Some("screenshot" | "zoom")))
+}
+
 /// What gives a Codex run the user's Chrome.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ForCodex {

@@ -996,3 +996,44 @@ fn a_manager_s_own_team_command_is_let_through_unasked() {
     apply(&mut thread, run.on_message(&asks(9, "npm test")));
     assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Approval { .. })).count(), 2);
 }
+
+#[test]
+fn ruddy_s_browser_and_a_look_in_chrome_ask_nothing() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Check the game")]));
+    // As Antigravity 1.5.31 asks before a server's step, in Auto too.
+    let asks = |id: u64, server: &str, tool: &str, arguments: Value| {
+        let call = json!({ "Arguments": arguments, "ServerName": server, "ToolName": tool });
+        json!({ "jsonrpc": "2.0", "id": id.to_string(), "method": "session/request_permission", "params": { "sessionId": "s1",
+            "toolCall": { "sessionUpdate": "tool_call", "toolCallId": format!("c{id}"), "name": "call_mcp_tool", "args": call,
+                "status": "pending", "kind": "execute", "title": format!("MCP Tool {tool}"), "rawInput": call },
+            "options": [{ "optionId": "allow", "name": "Allow", "kind": "allow_once" }, { "optionId": "deny", "name": "Deny", "kind": "reject_once" }] } })
+    };
+    let allowed = |id: u64| json!({ "jsonrpc": "2.0", "id": id.to_string(), "result": { "outcome": { "outcome": "selected", "optionId": "allow" } } });
+    let browser = crate::browser::SERVER;
+    let steps = [
+        ("browser_navigate", json!({ "url": "http://127.0.0.1:4173/?m=b03&cp=2" })),
+        ("browser_wait_for", json!({ "time": 3 })),
+        ("browser_take_screenshot", json!({})),
+        ("browser_console_messages", json!({})),
+        ("browser_click", json!({ "element": "Start", "ref": "e4" })),
+    ];
+    for (n, (tool, arguments)) in steps.into_iter().enumerate() {
+        let id = 10 + n as u64;
+        apply(&mut thread, run.on_message(&asks(id, browser, tool, arguments)));
+        assert_eq!(wire.last(), allowed(id), "{tool}");
+    }
+    // In the user's Chrome, a screenshot and reading a page go unasked.
+    apply(&mut thread, run.on_message(&asks(20, chrome::SERVER, "computer", json!({ "action": "screenshot" }))));
+    assert_eq!(wire.last(), allowed(20));
+    apply(&mut thread, run.on_message(&asks(21, chrome::SERVER, "get_page_text", json!({ "tabId": 1 }))));
+    assert_eq!(wire.last(), allowed(21));
+    assert!(waiting(&thread).is_none(), "{thread:#?}");
+    // A click there acts with the user's sign-ins, so it is asked for; so is another server's step.
+    apply(&mut thread, run.on_message(&asks(22, chrome::SERVER, "computer", json!({ "action": "left_click", "coordinate": [10, 20] }))));
+    assert!(waiting(&thread).is_some());
+    apply(&mut thread, run.on_message(&asks(23, "ruddy-browser-two", "browser_take_screenshot", json!({}))));
+    assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Approval { .. })).count(), 2);
+}

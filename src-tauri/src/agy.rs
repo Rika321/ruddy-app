@@ -1363,7 +1363,11 @@ impl Run {
             offered.filter(|option| option["kind"] == kind).find_map(|option| option["optionId"].as_str()).map(str::to_string)
         };
         // Ruddy's own command, which a thread it leads reaches its team with: let through unasked.
-        if tool == "run_command" && input["CommandLine"].as_str().is_some_and(|command| crate::team::own_call(command).is_some()) {
+        let team = tool == "run_command" && input["CommandLine"].as_str().is_some_and(|command| crate::team::own_call(command).is_some());
+        // So is every step in Ruddy's own browser, which is signed in to nothing, in any mode
+        // (the user's call, 2026-12-15). In the user's Chrome only the steps that look go unasked.
+        let looks = browser::is_ours(&tool) || chrome::step(&tool).is_some_and(|step| chrome::only_looks(step, &input));
+        if team || looks {
             if let Some(allow) = option("allow_once").or_else(|| option("allow_always")) {
                 let outcome = json!({ "outcome": "selected", "optionId": allow });
                 let _ = self.send(&json!({ "jsonrpc": "2.0", "id": request, "result": { "outcome": outcome } }));
