@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 /// The agents whose own command carries on one of their sessions in a terminal.
 /// DeepSeek Harness has `dsh tui --resume`, but only with a `tui` profile, which it does not ship.
-const IN_TERMINAL: [&str; 3] = ["claude", "codex", pi::ID];
+const IN_TERMINAL: [&str; 4] = ["claude", "codex", crate::agy::ID, pi::ID];
 
 /// Whether the thread can be carried on in Terminal: the agent has a command for it, and the session is known.
 pub fn in_terminal(thread: &Thread) -> bool {
@@ -166,6 +166,7 @@ fn resume_command(agent: &str, session: &str) -> Result<(PathBuf, Vec<String>), 
         "claude" => (found(agents::find_bin("claude"), "Claude Code")?, vec!["--resume".into(), session.into()]),
         "codex" => (found(agents::find_bin("codex"), "Codex")?, vec!["resume".into(), session.into()]),
         pi::ID => (found(pi::find(), "Pi")?, vec!["--session".into(), session.into()]),
+        crate::agy::ID => (found(crate::agy::find(), crate::agy::NAME)?, vec!["--conversation".into(), session.into()]),
         _ => return Err("This agent cannot carry on a thread in Terminal.".into()),
     })
 }

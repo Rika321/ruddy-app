@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// The agents whose command can be chosen in Settings, by the name of their command.
-pub const AGENTS: [&str; 4] = ["claude", "codex", "dsh", "pi"];
+pub const AGENTS: [&str; 5] = ["claude", "codex", "agy", "dsh", "pi"];
 /// The longest the shell may take to say its PATH. It took 4.3 s on a Mac with nvm and conda.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 const SHELL_OUTPUT_LIMIT: usize = 64 * 1024;

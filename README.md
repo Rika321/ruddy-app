@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · DeepSeek Harness · Pi</b> in one Mac app, organized by project.
+  <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b> in one Mac app, organized by project.
 </p>
 
 ## How it works
@@ -37,7 +37,7 @@ Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP serve
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> Get started
 
 1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications. It updates itself.
-2. **Sign in to an agent:** `claude auth login`, `codex login`, the DeepSeek Harness app, or a provider in `pi`.
+2. **Sign in to an agent:** `claude auth login`, `codex login`, `agy login`, the DeepSeek Harness app, or a provider in `pi`.
 3. **Add a project** with **+**, type a task, press **↩**.
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> Screenshots

@@ -16,6 +16,7 @@
     "allow-agent-command-set",
     "allow-agent-command-test",
     "allow-agent-options",
+    "allow-agy-usage",
     "allow-browser-status",
     "allow-add-project",
     "allow-remove-project",

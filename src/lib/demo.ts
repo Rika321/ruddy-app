@@ -5,6 +5,7 @@ import type { Api, KeptDraft, Loaded } from "./api";
 import { fromFile, isPaste, lines, previewOf } from "./attachments";
 import { asksUser } from "./answers";
 import { demoPiAgent, demoPiApi, piOffered } from "./demoPi";
+import { agyOffered, demoAgyAgent, demoAgyApi } from "./demoAgy";
 import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
 import type { PageEvent } from "./pages";
@@ -732,6 +733,40 @@ const threads: Thread[] = [
       { kind: "tool", id: id(), at: now - 12 * MIN, name: "Edit", summary: "Edited src/lib/clock.test.ts", state: "ok" },
       { kind: "tool", id: id(), at: now - 10 * MIN, name: "Bash", summary: "Ran npm test", state: "ok" },
       { kind: "notice", id: id(), at: now - 9 * MIN, text: "Stopped." },
+    ],
+  }),
+  // A thread on Antigravity whose last step was denied: Antigravity ends its turn there, and the step stays in sight.
+  thread({
+    id: "t-agy-denied",
+    projectId: "p-ruddy",
+    title: "Clean the build folder",
+    agent: "agy",
+    model: "gemini-4-neon",
+    status: "idle",
+    lastActiveAt: now - 6 * MIN,
+    items: [
+      { kind: "user", id: id(), at: now - 8 * MIN, text: "The build folder is huge. Clean it up." },
+      { kind: "tool", id: id(), at: now - 8 * MIN + 2_000, name: "Glob", summary: "Listed src-tauri/target", state: "ok" },
+      {
+        kind: "text",
+        id: id(),
+        at: now - 7 * MIN,
+        text: "It is 19 GB of build output. Cargo makes it all again, so it can go.",
+      },
+      { kind: "tool", id: id(), at: now - 7 * MIN + 4_000, name: "Bash", summary: "Ran rm -rf src-tauri/target", state: "error" },
+      {
+        kind: "approval",
+        id: id(),
+        at: now - 7 * MIN + 5_000,
+        tool: "Bash",
+        title: "Antigravity wants to run a command",
+        detail: "rm -rf src-tauri/target",
+        canAlways: false,
+        plan: false,
+        note: "Antigravity has no Always: each step is asked for on its own.",
+        state: "denied",
+      },
+      { kind: "notice", id: id(), at: now - 6 * MIN, text: "Antigravity ended the turn there." },
     ],
   }),
   // A thread on DeepSeek Harness in Plan: its plan is put up for review before anything is carried out.
@@ -1567,7 +1602,7 @@ const dshOffered: AgentOptions = {
   count("t-flaky-tests", { input: 0, output: 0, context: 61_200, window: 1_000_000 });
 }
 
-const offeredBy: Record<string, AgentOptions> = { claude: offered, codex: codexOffered, dsh: dshOffered };
+const offeredBy: Record<string, AgentOptions> = { claude: offered, codex: codexOffered, agy: agyOffered, dsh: dshOffered };
 // Pi's models are those of the providers connected just now, so they are asked for each time.
 Object.defineProperty(offeredBy, "pi", { get: piOffered, enumerable: true });
 
@@ -1580,6 +1615,7 @@ const SIGNED_IN: Record<string, Partial<AgentStatus>> = {
   claude: { signedIn: true, email: "you@example.com", plan: "Claude Max", hint: null },
   codex: { signedIn: true, email: null, plan: "ChatGPT", hint: null },
   dsh: { signedIn: true, email: null, plan: "DeepSeek account", hint: null },
+  agy: { signedIn: true, email: "you@gmail.com", plan: "Google AI Ultra", hint: null },
 };
 const SIGNED_OUT: Partial<AgentStatus> = { signedIn: false, email: null, plan: null, hint: "sign in" };
 const demoAgents: AgentStatus[] = [
@@ -1596,6 +1632,7 @@ const demoAgents: AgentStatus[] = [
     hint: null,
     ...SIGNED_IN.codex,
   },
+  demoAgyAgent,
   {
     id: "dsh",
     name: "DeepSeek Harness",
@@ -1739,6 +1776,7 @@ const demoProjectTeams: Record<string, import("./types").Team> = {};
 
 export const demoApi: Api = {
   ...demoPiApi,
+  ...demoAgyApi,
   load: async () => ({ projects, threads: threads.map(summarize), team: demoTeam, projectTeams: { ...demoProjectTeams }, teamWords: demoTeamWords }),
   async setTeam(team, project) {
     if (!project) {

@@ -665,3 +665,30 @@
     flex: 1 1 180px;
   }
 }
+
+/* What is left of Antigravity's plan, in its row: a bar and the two limits per family of models. */
+.agy-usages {
+  display: grid;
+  grid-template-columns: auto 120px auto;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+}
+.agy-usage {
+  display: contents;
+}
+.agy-usage-name {
+  color: var(--text);
+}
+.agy-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-soft);
+  overflow: hidden;
+}
+.agy-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--good);
+}

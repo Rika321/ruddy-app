@@ -33,7 +33,7 @@ export function plain(text: string): string {
     .trim();
 }
 
-export const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", dsh: "DeepSeek Harness", pi: "Pi" };
+export const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", dsh: "DeepSeek Harness", pi: "Pi" };
 
 export function hash(text: string): number {
   let h = 0;

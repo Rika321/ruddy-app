@@ -15,6 +15,7 @@ import type { SideChat } from "./side";
 import type {
   AgentOptions,
   AgentStatus,
+  AgyQuota,
   Answer,
   AppData,
   Attachment,
@@ -80,6 +81,8 @@ export interface Api {
   /** Takes a provider's sign-in or key out of Pi. Pi's running threads on it stop first. */
   piSignOut(provider: string): Promise<void>;
   onPiSignIn(handler: (event: PiSignInEvent) => void): () => void;
+  /** What is left of Antigravity's plan, by family of models. Takes a few seconds. */
+  agyUsage(): Promise<AgyQuota[]>;
   /** The models, thinking levels and modes one agent offers. Claude Code's, when none is named. Takes a second or two. */
   agentOptions(agent?: string): Promise<AgentOptions>;
   /** The browser each run is given: ready or not, and what is missing. Null if the app cannot say. */
@@ -290,6 +293,7 @@ const tauriApi: Api = {
   piCancel: (provider) => invoke("pi_provider_cancel", { provider }),
   piSignOut: (provider) => invoke("pi_provider_sign_out", { provider }),
   onPiSignIn: (handler) => subscribe("ruddy:pi-sign-in", handler),
+  agyUsage: () => invoke("agy_usage"),
   agentOptions: (agent) => invoke("agent_options", { agent: agent ?? null }),
   browserStatus: () => invoke<BrowserStatus>("browser_status").catch(() => null),
   onBrowser: (handler) => subscribe("ruddy:browser", handler),

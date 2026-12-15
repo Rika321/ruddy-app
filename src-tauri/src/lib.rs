@@ -10,6 +10,7 @@ mod codex;
 mod context;
 mod dictation;
 mod drafts;
+mod agy;
 mod dsh;
 mod export;
 mod find;
@@ -230,6 +231,7 @@ fn dispatch_as<R: Runtime>(
         let picked_agent = match options.agent.as_deref() {
             None | Some("claude") => "claude",
             Some("codex") => "codex",
+            Some(agy::ID) => agy::ID,
             Some(dsh::ID) => dsh::ID,
             Some(pi::ID) => pi::ID,
             Some(other) => return Err(format!("Ruddy cannot run “{other}”.")),
@@ -264,6 +266,9 @@ fn dispatch_as<R: Runtime>(
         let agent = target.as_ref().map_or(picked_agent, |t| t.agent.as_str()).to_string();
         if agent == "codex" {
             codex::check(&attachments)?;
+        }
+        if agent == agy::ID {
+            agy::check(&attachments)?;
         }
         if agent == dsh::ID {
             dsh::check(&attachments)?;
@@ -577,6 +582,7 @@ fn agent_command_test(agent: String) -> Result<String, String> {
 fn agent_options(agent: Option<String>) -> Result<agents::Options, String> {
     match agent.as_deref() {
         Some("codex") => codex::options(),
+        Some(agy::ID) => agy::options(),
         Some(dsh::ID) => dsh::options(),
         Some(pi::ID) => pi::options(),
         _ => agents::options(),
@@ -1176,6 +1182,7 @@ pub fn run() {
             menu(app.handle())?;
             // Where the little Ruddy writes for DeepSeek Harness goes.
             dsh::settle(&data.join("dsh"));
+            agy::settle(&data.join("agy"));
             // And for Pi: the extension each run loads, and the script that reads its providers.
             pi::settle(&data.join("pi"));
             // Runs started before the browser is ready go without it.
@@ -1223,6 +1230,7 @@ pub fn run() {
             agent_command_set,
             agent_command_test,
             agent_options,
+            agy::agy_usage,
             browser_status,
             add_project,
             remove_project,

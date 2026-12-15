@@ -134,6 +134,7 @@ export default function App() {
   const [picks, setPicks] = useState<Record<string, RunOptions>>(() => ({
     claude: storedOptions("claude"),
     codex: storedOptions("codex"),
+    agy: storedOptions("agy"),
     dsh: storedOptions("dsh"),
     pi: storedOptions("pi"),
   }));

@@ -66,7 +66,7 @@ pub fn status(fresh: bool) -> Vec<AgentStatus> {
     if fresh {
         find::ask_shell_again();
     }
-    let mut all = vec![claude_status(), codex_status(), crate::dsh::status(), crate::pi::status()];
+    let mut all = vec![claude_status(), codex_status(), crate::agy::status(), crate::dsh::status(), crate::pi::status()];
     for agent in &mut all {
         where_from(agent);
     }

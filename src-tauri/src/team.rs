@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
 
 /// The agents Ruddy can ask, by id and name.
-pub const AGENTS: [(&str, &str); 4] = [("claude", "Claude Code"), ("codex", "Codex"), (crate::dsh::ID, "DeepSeek Harness"), (crate::pi::ID, "Pi")];
+pub const AGENTS: [(&str, &str); 5] = [("claude", "Claude Code"), ("codex", "Codex"), (crate::agy::ID, "Antigravity"), (crate::dsh::ID, "DeepSeek Harness"), (crate::pi::ID, "Pi")];
 
 /// What Ruddy is told about handing work off, unless the user wrote their own.
 pub const INSTRUCTIONS: &str = "Do the work yourself unless the team list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit, ask the user.";
@@ -1246,6 +1246,7 @@ fn full_access(agent: &str) -> Option<&'static str> {
     match agent {
         "claude" => crate::agents::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
         "codex" => crate::codex::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
+        crate::agy::ID => crate::agy::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
         crate::dsh::ID => crate::dsh::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
         crate::pi::ID => crate::pi::MODES.iter().find(|mode| mode.3).map(|mode| mode.0),
         _ => None,

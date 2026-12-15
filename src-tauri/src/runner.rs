@@ -43,7 +43,7 @@
 
 use crate::model::{now_ms, new_id, ApprovalState, Attachment, BackgroundState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState};
 use crate::store::expire_approvals;
-use crate::{agents, attach, browser, chrome, codex, context, dsh, pane, pi, pictures, sent_files, update_thread, AppState};
+use crate::{agents, agy, attach, browser, chrome, codex, context, dsh, pane, pi, pictures, sent_files, update_thread, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -252,6 +252,9 @@ fn cli_args(args: &StartArgs, fallback_model: Option<String>) -> Result<Vec<Stri
 pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), String> {
     if codex::runs(app, &args.thread_id) {
         return codex::start(app, args);
+    }
+    if agy::runs(app, &args.thread_id) {
+        return agy::start(app, args);
     }
     if dsh::runs(app, &args.thread_id) {
         return dsh::start(app, args);
@@ -527,6 +530,10 @@ fn option_changes(was: &RunOptions, now: &RunOptions) -> Option<Vec<Value>> {
 /// the message any more: it is ending, and the message waits to start the next turn.
 pub fn follow_up<R: Runtime>(app: &AppHandle<R>, thread_id: &str, message: &Message, writing: bool, now: bool) -> bool {
     if let Some(taken) = codex::follow_up(thread_id, message) {
+        return taken;
+    }
+    // Antigravity takes a message in the middle of a turn, and steers the turn by it.
+    if let Some(taken) = agy::follow_up(thread_id, message) {
         return taken;
     }
     // DeepSeek Harness takes nothing in the middle of an ordinary turn: the message waits in the
@@ -1817,6 +1824,9 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
     if codex::has_run(thread_id) || codex::plan_waits(thread_id) {
         return codex::answer(app, thread_id, approval_id, answer);
     }
+    if agy::has_run(thread_id) {
+        return agy::answer(app, thread_id, approval_id, answer);
+    }
     if dsh::has_run(thread_id) {
         return dsh::answer(app, thread_id, approval_id, answer);
     }
@@ -1872,6 +1882,7 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
 /// Ends the thread's run, if it has one. The reader thread records the outcome.
 pub fn stop<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
     codex::stop(app, thread_id);
+    agy::stop(thread_id);
     dsh::stop(thread_id);
     pi::stop(thread_id);
     let state = app.state::<AppState>();
@@ -1883,6 +1894,7 @@ pub fn stop<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
 
 pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
     codex::stop_all();
+    agy::stop_all();
     dsh::stop_all();
     pi::stop_all();
     let state = app.state::<AppState>();

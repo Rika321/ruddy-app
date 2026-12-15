@@ -14,6 +14,7 @@ fn main() {
             "agent_command_set",
             "agent_command_test",
             "agent_options",
+            "agy_usage",
             "browser_status",
             "add_project",
             "remove_project",

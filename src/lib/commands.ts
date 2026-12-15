@@ -187,6 +187,8 @@ const LEFT_OUT: Record<string, string[]> = {
   dsh: ["goal", "compact"],
   // Its compaction is the Compact row.
   pi: ["compact"],
+  // None of its own yet.
+  agy: [],
 };
 
 /** Agents that can be asked a question on the side, and the word each has for it. */
@@ -195,7 +197,7 @@ const SIDE_WORD: Record<string, string> = { claude: "/btw", codex: "/side" };
 const SIDE_WORDS = ["btw", "side", "aside"];
 
 /** Agents that say what a thread has used and how much of the plan is. */
-const SAYS_USAGE = new Set(["claude", "codex"]);
+const SAYS_USAGE = new Set(["claude", "codex", "agy"]);
 
 /** Commands an agent takes only between turns, though it takes messages in the middle of one. */
 const BETWEEN_TURNS: Record<string, string[]> = { codex: ["/compact", "/review", "/init"], dsh: ["/compact"], pi: ["/compact"] };

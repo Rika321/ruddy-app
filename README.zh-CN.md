@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · DeepSeek Harness · Pi</b>，装进一个 Mac 应用，按项目整理。
+  <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b>，装进一个 Mac 应用，按项目整理。
 </p>
 
 ## 工作原理
@@ -37,7 +37,7 @@ Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。�
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> 快速开始
 
 1. **[下载 DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)**（Apple 芯片），把 **ruddy** 拖进“应用程序”。之后它会自动更新。
-2. **登录一个 Agent：** `claude auth login`、`codex login`、DeepSeek Harness 应用，或在 `pi` 里选一个模型提供商。
+2. **登录一个 Agent：** `claude auth login`、`codex login`、`agy login`、DeepSeek Harness 应用，或在 `pi` 里选一个模型提供商。
 3. 点 **+** **添加项目**，输入任务，按 **↩**。
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> 截图

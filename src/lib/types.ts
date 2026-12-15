@@ -580,6 +580,17 @@ export interface AgentOptions {
   commands?: CommandOption[];
 }
 
+/** What is left of one family of Antigravity's models, as `agy usage` says, in percent. */
+export interface AgyQuota {
+  /** Gemini, or Claude and GPT. */
+  name: string;
+  week: number | null;
+  hours: number | null;
+  /** When each is full again, in milliseconds since 1970. A full one has none. */
+  weekResetsAt: number | null;
+  hoursResetsAt: number | null;
+}
+
 export interface AgentStatus {
   id: string;
   name: string;
