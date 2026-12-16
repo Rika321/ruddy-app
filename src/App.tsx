@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UIEvent } from "react";
 import { CardHead } from "./components/CardHead";
+import { PaneButton } from "./components/PaneButton";
 import type { OpenThread } from "./components/CardHead";
 import { Home } from "./components/Home";
 import { Icon } from "./components/Icon";
@@ -18,7 +19,7 @@ import { Settings } from "./components/Settings";
 import { EdgeStrip } from "./components/ResizeHandle";
 import type { Showing } from "./components/ResizeHandle";
 import { SavedLine } from "./components/SavedLine";
-import { SidePane } from "./components/SidePane";
+import { SidePane, sideTip } from "./components/SidePane";
 import { Sidebar } from "./components/Sidebar";
 import type { SideMark } from "./components/Sidebar";
 import { ThreadView } from "./components/ThreadView";
@@ -739,6 +740,21 @@ export default function App() {
     if (!sideHere) return;
     if (!showSideTab) return openSide(true);
     closeSide();
+  }
+
+  /**
+   * The right pane's button: puts the pane away, side chat and all, or brings it back on what it
+   * showed last. An answer not seen yet in the side chat brings that back instead.
+   */
+  function togglePane() {
+    // Closing the side chat sends the keys back where they were before it opened.
+    if (showSideTab) return closeSide();
+    const keys = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("pane-btn");
+    if (reviewShown) settleReview(false);
+    else if (sideHere && hereFresh) openSide(false);
+    else settleReview(true);
+    // The button moves between the card's head and the pane's: the keys go with it.
+    if (keys) window.requestAnimationFrame(() => document.querySelector<HTMLElement>(".pane-btn")?.focus());
   }
 
   /** `/btw` and the side chat's box: a question for the open thread's side chat. With none, it opens. */
@@ -1641,7 +1657,14 @@ export default function App() {
         Page
       </button>
       {sideHere && (
-        <button type="button" role="tab" className="pane-tab" aria-selected={showSideTab} onClick={() => openSide(false)}>
+        <button
+          type="button"
+          role="tab"
+          className="pane-tab"
+          aria-selected={showSideTab}
+          title={threadAgent ? sideTip(threadAgent, AGENT_NAMES[threadAgent] ?? threadAgent) : undefined}
+          onClick={() => openSide(false)}
+        >
           Side chat
           {hereFresh && !showSideTab && (
             <>
@@ -1652,6 +1675,9 @@ export default function App() {
         </button>
       )}
     </div>
+  );
+  const paneButton = (
+    <PaneButton open={reviewShown} changes={changed} fresh={Boolean(sideHere && hereFresh && !showSideTab)} onClick={togglePane} />
   );
 
   // Layout A: the projects (with the open project's threads) beside one card holding
@@ -1738,11 +1764,8 @@ export default function App() {
             project={project}
             thread={headThread}
             sidebarOpen={sidebarShown}
-            reviewOpen={reviewShown && !showSideTab}
-            changes={review ? review.files.length : null}
             settings={settingsOpen}
             onCloseSettings={() => setSettingsOpen(false)}
-            onToggleReview={toggleReview}
             onStop={stop}
             onRemoveProject={removeProject}
             onFork={() => void startFork(null)}
@@ -1752,17 +1775,7 @@ export default function App() {
               setSettingsAt("apps");
               setSettingsOpen(true);
             }}
-            side={
-              openThread?.agent && !draft
-                ? {
-                    count: hereSide?.length ?? 0,
-                    unseen: hereFresh,
-                    open: showSideTab,
-                    off: canAnswerAside(openThread.agent) ? null : `${AGENT_NAMES[openThread.agent] ?? openThread.agent} can’t answer on the side yet`,
-                  }
-                : null
-            }
-            onToggleSide={toggleSide}
+            paneButton={reviewShown ? null : paneButton}
           />
           {main}
           {/* With the right pane closed, the card's right edge drags it back out. */}
@@ -1777,6 +1790,7 @@ export default function App() {
               target={page}
               reloadKey={pageReload}
               lead={tabs}
+              tail={paneButton}
               wide={pageWide}
               onWide={setPageWide}
               showing={reviewShowing}
@@ -1788,6 +1802,7 @@ export default function App() {
           {project && showSideTab && threadId && threadAgent && (
             <SidePane
               lead={tabs}
+              tail={paneButton}
               thread={{ id: threadId, title: openThread?.title ?? "" }}
               agent={threadAgent}
               agentName={AGENT_NAMES[threadAgent] ?? threadAgent}
@@ -1807,6 +1822,7 @@ export default function App() {
             <ReviewPanel
               key={project.id}
               lead={tabs}
+              tail={paneButton}
               review={review}
               projectId={project.id}
               projectPath={project.path}

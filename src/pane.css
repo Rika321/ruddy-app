@@ -3,27 +3,25 @@
    step that wrote it, and a card for each artifact the agent published.
    Colours come from the tokens in styles.css. */
 
-/* Tabs: Review | Page, in place of the pane's title. */
+/* Tabs: Review | Page | Side chat, in place of the pane's title (top bar B): words only, the picked
+   one on a soft fill. The pane's button (PaneButton.tsx) ends the same row. */
 
 .pane-tabs {
   display: inline-flex;
   flex: none;
   gap: 2px;
-  padding: 3px;
-  background: var(--bub);
-  border-radius: 999px;
 }
 
 .pane-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 14px;
+  height: 30px;
+  padding: 0 11px;
   background: transparent;
-  border: 2px solid transparent;
+  border: 0;
   border-radius: 999px;
-  color: var(--text-1);
+  color: var(--text-2);
   font-family: var(--display);
   font-size: 15px;
   font-weight: 700;
@@ -35,8 +33,7 @@
 }
 
 .pane-tab[aria-selected="true"] {
-  background: var(--surface);
-  border-color: var(--line);
+  background: var(--active);
   color: var(--text);
 }
 
@@ -52,8 +49,47 @@
   text-align: center;
 }
 
+.pane-tab[aria-selected="true"] .pane-count {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
 .rv-head:has(.pane-tabs) {
   padding-left: 10px;
+}
+
+/* The pane's button keeps the top right, where it was in the card's head before the pane opened.
+   Review's view buttons sit before it while they fit, and under the tabs, at the right, when not. */
+.rv-head:has(> .pane-btn) {
+  align-content: flex-start;
+  padding-right: 12px;
+}
+
+.rv-head > .pane-btn {
+  order: 1;
+  margin-left: auto;
+}
+
+.rv-head:has(> .pane-btn) > .rv-tools {
+  order: 2;
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+
+.rv-head > .sp-tools + .pane-btn,
+.rv-head > .rv-gap-fill ~ .pane-btn {
+  margin-left: 0;
+}
+
+@container pane-head (min-width: 450px) {
+  .rv-head > .rv-tools {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  .rv-head > .rv-tools + .pane-btn {
+    margin-left: 0;
+  }
 }
 
 /* The widened page keeps a way back to the conversation in front of the tabs. */

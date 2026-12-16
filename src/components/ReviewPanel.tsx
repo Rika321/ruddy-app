@@ -24,6 +24,8 @@ interface Props {
   showing?: Showing;
   /** Shown in place of the panel's title: the tabs it shares the right pane with. */
   lead?: ReactNode;
+  /** Ends the head beside the pane: the right pane's button, in place of a close button. */
+  tail?: ReactNode;
   /** Narrow windows show the panel over the conversation, with a close button. */
   onClose(): void;
   /** Lists more of the project's own new files, past the ones left out. */
@@ -1465,7 +1467,7 @@ export function ReviewPanel(props: Props) {
             </button>
           </div>
         )}
-        {closeButton}
+        {props.tail ?? closeButton}
       </div>
       {hasChanges && (
         <div className="rv-sub">

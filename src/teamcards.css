@@ -841,6 +841,12 @@
   white-space: nowrap;
 }
 
+/* It leads the title's line, not the two lines' middle. */
+.card-head .head-crumb {
+  align-self: flex-start;
+  margin-top: -1px;
+}
+
 .head-crumb:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
@@ -859,22 +865,16 @@
 }
 
 /* An asked agent's name is short, and stays whole: the thread that asked gives way to it. */
-.head-crumb + .head-title {
+.head-crumb + .head-stack {
   flex: none;
-  max-width: 40%;
-}
-
-/* A thread Ruddy leads: the duck where an agent's mark would be. */
-.head-agent.ruddy {
-  gap: 7px;
-  padding-left: 7px;
+  max-width: 50%;
 }
 
 /* A narrower head (the right pane open): the agent goes by its mark alone, and while the thread
    is at work or waits on you the way back is the arrow and the duck. Screen readers keep the words. */
 @container (max-width: 640px) {
-  .head-crumb ~ .head-agent .name,
-  .head-crumb:has(~ .head-state) .name {
+  .head-crumb ~ .head-stack .head-agent .name,
+  .head-crumb:has(~ .head-stack .head-state) .name {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -882,9 +882,6 @@
     clip-path: inset(50%);
   }
 
-  .head-crumb ~ .head-agent {
-    padding-right: 8px;
-  }
 }
 
 @container (max-width: 440px) {

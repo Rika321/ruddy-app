@@ -402,6 +402,29 @@ p {
   border-radius: 7px;
 }
 
+/* Top bar B: the title, and under it a quiet line with the agent, its model, the thread's state and Stop. */
+.head-stack {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.head-stack .head-title {
+  font-size: 17px;
+  line-height: 1.15;
+}
+
+.head-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 20px;
+}
+
 .head-agent,
 .head-state,
 .head-stop {
@@ -409,26 +432,21 @@ p {
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 10px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
 .head-agent {
-  padding-left: 8px;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text-1);
-  font-weight: 500;
-}
-
-.head-agent .model {
   color: var(--text-2);
 }
 
+.head-agent .name {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
 .head-state {
-  padding: 0 2px;
   font-weight: 600;
 }
 
@@ -441,64 +459,84 @@ p {
 }
 
 .head-state .dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 .head-stop {
-  gap: 5px;
-  height: 30px;
-  background: transparent;
-  border: 2px solid var(--line-soft);
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px 0 6px;
+  background: var(--bub);
+  border: 0;
   color: var(--text);
   font-weight: 600;
 }
 
 .head-stop:hover {
-  border-color: var(--line);
+  background: var(--active);
 }
 
-.head-review {
-  display: inline-flex;
+/* The right pane's one button (PaneButton.tsx): at the window's top right, as the sidebar's is at
+   its top left, ending the card's head or, with the pane open, the pane's. */
+.pane-btn {
+  position: relative;
+  display: inline-grid;
   flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 12px 0 11px;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   background: transparent;
   border: 2px solid var(--line-soft);
   border-radius: 999px;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
+  color: var(--text-1);
+  transition: transform 0.12s ease-out;
 }
 
-.head-review:has(.count) {
-  padding-right: 6px;
-}
-
-.head-review:hover {
+.pane-btn:hover {
   border-color: var(--line);
+  color: var(--text);
 }
 
-.head-review[aria-pressed="true"] {
+.pane-btn:active {
+  transform: scale(0.92);
+}
+
+.pane-btn[aria-pressed="true"] {
   background: var(--active);
   border-color: var(--active);
+  color: var(--text);
 }
 
-.head-review .count {
+/* The count of changed files sits on the button's edge, a dot opposite it when a side answer waits. */
+.pane-btn .count {
+  position: absolute;
+  top: -6px;
+  right: -9px;
   display: grid;
   place-items: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 20px;
+  height: 20px;
   padding: 0 5px;
   background: var(--primary);
+  border: 2px solid var(--surface);
   border-radius: 999px;
   color: var(--on-primary);
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 1;
+}
+
+.pane-btn .new {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 10px;
+  height: 10px;
+  background: var(--bad-text);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
 }
 
 .head-menu {
@@ -554,22 +592,23 @@ p {
   background: var(--del-bg);
 }
 
-/* A narrower head keeps to one line and the title readable: the model goes
-   first, then the agent, then the words beside dots and icons (screen readers keep them). */
-@container (max-width: 640px) {
+/* A narrower head keeps the title readable: the model goes first, then the agent's name
+   (its mark stays), then the words of the state and Stop (screen readers keep them). */
+@container (max-width: 560px) {
   .head-agent .model {
     display: none;
   }
 }
 
-@container (max-width: 520px) {
-  .head-agent {
+@container (max-width: 440px) {
+  .head-agent .name {
     display: none;
   }
+}
 
+@container (max-width: 360px) {
   .head-state .txt,
-  .head-stop .txt,
-  .head-review .word {
+  .head-stop .txt {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -579,7 +618,7 @@ p {
   }
 
   .head-stop {
-    padding: 0 8px;
+    padding: 0 6px;
   }
 }
 

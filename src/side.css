@@ -1,30 +1,12 @@
 /* The side chat (components/SidePane.tsx): a tab of the right pane beside Review and Page,
-   the head's Side chat button, and the mark on a thread's row when an answer waits in it.
+   and the mark on a thread's row when an answer waits in it.
    Colours come from the tokens in styles.css. */
 
-/* Three tabs share the pane's narrowest width with its close button. */
-.pane-tabs:has(> :nth-child(3)) .pane-tab {
-  padding: 0 11px;
-}
-
-@container pane-head (max-width: 300px) {
+/* Three tabs share the pane's narrowest width with the pane's button. */
+@container pane-head (max-width: 330px) {
   .pane-tabs:has(> :nth-child(3)) .pane-tab {
-    padding: 0 5px;
-  }
-}
-
-/* At the usual pane width, keep three tabs and the diff controls on one line. */
-@container pane-head (min-width: 350px) and (max-width: 410px) {
-  .pane-tabs:has(> :nth-child(3)):has(+ .rv-tools) .pane-tab {
     padding: 0 6px;
-  }
-
-  .rv-tools {
-    gap: 4px;
-  }
-
-  .rv-tools .rv-seg button {
-    padding: 0 6px;
+    font-size: 14px;
   }
 }
 
@@ -39,28 +21,16 @@
   overflow: hidden;
 }
 
-/* Under the tabs: whose side chat it is, and what can be done with it. */
-.sp-bar {
-  display: flex;
+/* The side chat's own buttons, in the pane's head between its tabs and the pane's button. */
+.sp-tools {
+  display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  padding: 0 10px 0 18px;
-  border-bottom: 2px solid var(--line-soft);
+  gap: 2px;
+  margin-left: auto;
 }
 
-.sp-of {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-2);
-  font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sp-bar .mini:disabled {
+.sp-tools .mini:disabled {
   opacity: 0.4;
   pointer-events: none;
 }
@@ -233,51 +203,6 @@
   opacity: 0.45;
 }
 
-/* The head's Side chat button looks as Review's beside it, with a dot when an answer waits. */
-.head-side {
-  position: relative;
-}
-
-.head-side .count {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
-}
-
-.head-side[aria-disabled="true"] {
-  border-color: var(--line-soft);
-  color: var(--text-2);
-  cursor: default;
-}
-
-.head-side .new {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 10px;
-  height: 10px;
-  background: var(--bad-text);
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-}
-
-@container (max-width: 760px) {
-  .head-side {
-    justify-content: center;
-    width: 32px;
-    padding: 0;
-  }
-
-  .head-side .word,
-  .head-side .count {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 /* A thread's row: its side chat is answering, or has an answer you have not seen. */
 .row-side {
   position: relative;
@@ -302,16 +227,16 @@
   border-radius: 50%;
 }
 
-/* With one more button, a busy head (a crumb, the agent and its model, a state, Stop) could run
-   past the card into the pane. Only the model's name gives way, ending in an ellipsis. The pill is a
-   grid whose model column can go down to nothing, so it is never narrower than the agent's mark and
-   name: as a flex box with no minimum it was, and the state beside it was drawn over the name.
-   The room before the model is its own padding, not a gap, so a model squeezed out leaves none. */
+/* The agent under the title: its mark, its name and its model. Only the model's name gives way,
+   ending in an ellipsis: the grid's model column can go down to nothing, so the line is never
+   narrower than the mark and the name, and the state beside it is never drawn over them.
+   The room before the model is its own leading space, so a model squeezed out leaves none. */
 .card-head .head-agent {
   display: inline-grid;
   grid-auto-columns: auto auto minmax(0, auto);
   grid-auto-flow: column;
   flex: 0 1 auto;
+  align-items: center;
   column-gap: 0;
 }
 
@@ -321,27 +246,7 @@
 
 .card-head .head-agent .model {
   min-width: 0;
-  padding-left: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: pre;
-}
-
-.card-head .head-agent.ruddy {
-  column-gap: 0;
-}
-
-.card-head .head-agent.ruddy > :first-child {
-  margin-right: 7px;
-}
-
-.card-head .head-agent.ruddy .model {
-  padding-left: 7px;
-}
-
-/* The grid above must not bring back the pill that styles.css hides in a narrow head. */
-@container (max-width: 520px) {
-  .card-head .head-agent {
-    display: none;
-  }
 }

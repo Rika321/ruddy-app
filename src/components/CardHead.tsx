@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { appsOf, sameApp, useAlwaysApps } from "../lib/apps";
 import { useDismiss } from "../lib/dismiss";
@@ -38,13 +38,9 @@ interface Props {
   project: Project | null;
   thread: OpenThread | null;
   sidebarOpen: boolean;
-  reviewOpen: boolean;
-  /** Changed files in the open project, or null before the first check. */
-  changes: number | null;
   /** Settings is what the card shows: the head names it and offers the way back. */
   settings?: boolean;
   onCloseSettings?(): void;
-  onToggleReview(): void;
   onStop(threadId: string): void;
   onRemoveProject(): void;
   /** Starts a fork of the open thread. */
@@ -55,44 +51,8 @@ interface Props {
   onOpenThread?(threadId: string): void;
   /** Opens Settings at the apps every thread may use. */
   onAlwaysApps?(): void;
-  /**
-   * The open thread's side chat: how many questions it holds, whether an answer waits unseen,
-   * whether it shows, and why it cannot be had, for an agent that cannot answer on the side.
-   */
-  side?: { count: number; unseen: boolean; open: boolean; off: string | null } | null;
-  onToggleSide?(): void;
-}
-
-/** Side chat, beside Review: a count of its questions, and a dot when an answer waits unseen. */
-function SideButton({ side, onToggle }: { side: NonNullable<Props["side"]>; onToggle?(): void }) {
-  const { count, off } = side;
-  const fresh = side.unseen && !side.open;
-  const label = off
-    ? `Side chat, ${off}`
-    : `Side chat${count ? `, ${count} ${count === 1 ? "question" : "questions"}` : ""}${fresh ? ", a new answer" : ""}`;
-  return (
-    <button
-      type="button"
-      className="head-review head-side"
-      aria-pressed={off ? undefined : side.open}
-      aria-disabled={off ? true : undefined}
-      aria-label={label}
-      aria-keyshortcuts="Meta+;"
-      title={off ?? (side.open ? "Hide side chat  ⌘;" : "Side chat  ⌘;")}
-      onClick={() => {
-        if (!off) onToggle?.();
-      }}
-    >
-      <Icon name="side" small />
-      <span className="word">Side chat</span>
-      {count > 0 && !off && (
-        <span className="count" aria-hidden="true">
-          {count}
-        </span>
-      )}
-      {fresh && !off && <span className="new" aria-hidden="true" />}
-    </button>
-  );
+  /** The right pane's button (PaneButton.tsx), while the pane is closed: with it open, the pane's head holds it. */
+  paneButton?: ReactNode;
 }
 
 /** The open thread's state, when there is something to say: working, waiting on you, or stopped. */
@@ -305,14 +265,13 @@ function ThreadMenu({ thread, project, onFork, onNew }: { thread: OpenThread; pr
 }
 
 /**
- * The head of the card (layout A): the open thread's title, agent and state with
- * Stop while it runs, then the Review switch and the thread's menu. On a project's
- * home it holds the project's menu. Dragging it moves the window. With the projects hidden it
- * starts after the window buttons and the sidebar button, which App.tsx keeps
- * in the same place either way.
+ * The head of the card (top bar B): the open thread's title, and under it its agent and model,
+ * its state and Stop while it runs; then the thread's menu and the right pane's button. On a
+ * project's home it holds the project's menu. Dragging it moves the window. With the projects
+ * hidden it starts after the window buttons and the sidebar button, which App.tsx keeps in the
+ * same place either way.
  */
-export function CardHead({ project, thread, sidebarOpen, reviewOpen, changes, settings, ...props }: Props) {
-  const count = changes ?? 0;
+export function CardHead({ project, thread, sidebarOpen, settings, paneButton, ...props }: Props) {
   // A fork being written of a thread Ruddy asked for is no such thread itself.
   const asked = thread && !thread.draft ? (thread.asked ?? null) : null;
   const asker = asked?.by ?? null;
@@ -361,55 +320,42 @@ export function CardHead({ project, thread, sidebarOpen, reviewOpen, changes, se
               <span className="name">{asker.title}</span>
             </button>
           )}
-          <h1 className="head-title" title={asked ? `${asked.name} · ${thread.title}` : thread.title}>
-            {asked?.name ?? thread.title}
-          </h1>
-          {thread.ruddy ? (
-            <span className="head-agent ruddy">
-              <Logo cell={1} />
-              Ruddy
-              {thread.modelName && <span className="model"> · {thread.modelName}</span>}
-            </span>
-          ) : (
-            <span className="head-agent" title={asker ? (AGENT_NAMES[thread.agent] ?? thread.agent) : undefined}>
-              <AgentLogo agent={thread.agent} size={13} />
-              <span className="name">{AGENT_NAMES[thread.agent] ?? thread.agent}</span>
-              {thread.modelName && <span className="model"> · {thread.modelName}</span>}
-            </span>
-          )}
-          {!thread.draft && <State status={thread.status} withRuddy={thread.withRuddy} />}
-          {!thread.draft && isBusy(thread) && (
-            <button type="button" className="head-stop" onClick={() => props.onStop(thread.id)}>
-              <Icon name="stop" small />
-              <span className="txt">Stop</span>
-            </button>
-          )}
+          <div className="head-stack">
+            <h1 className="head-title" title={asked ? `${asked.name} · ${thread.title}` : thread.title}>
+              {asked?.name ?? thread.title}
+            </h1>
+            <div className="head-line">
+              {thread.ruddy ? (
+                <span className="head-agent ruddy">
+                  <Logo cell={1} />
+                  <span className="name">Ruddy</span>
+                  {thread.modelName && <span className="model"> · {thread.modelName}</span>}
+                </span>
+              ) : (
+                <span className="head-agent" title={asker ? (AGENT_NAMES[thread.agent] ?? thread.agent) : undefined}>
+                  <AgentLogo agent={thread.agent} size={13} />
+                  <span className="name">{AGENT_NAMES[thread.agent] ?? thread.agent}</span>
+                  {thread.modelName && <span className="model"> · {thread.modelName}</span>}
+                </span>
+              )}
+              {!thread.draft && <State status={thread.status} withRuddy={thread.withRuddy} />}
+              {!thread.draft && isBusy(thread) && (
+                <button type="button" className="head-stop" onClick={() => props.onStop(thread.id)}>
+                  <Icon name="stop" small />
+                  <span className="txt">Stop</span>
+                </button>
+              )}
+            </div>
+          </div>
         </>
       )}
       <span className="grow" />
       {thread && !thread.draft && <AppsButton thread={thread} onAlwaysApps={props.onAlwaysApps} />}
-      {thread && !thread.draft && props.side && <SideButton side={props.side} onToggle={props.onToggleSide} />}
-      {project && (
-        <button
-          type="button"
-          className="head-review"
-          aria-pressed={reviewOpen}
-          aria-label={`${reviewOpen ? "Hide" : "Show"} review${count ? `, ${count} changed ${count === 1 ? "file" : "files"}` : ""}`}
-          onClick={props.onToggleReview}
-        >
-          <Icon name="panel" small />
-          <span className="word">Review</span>
-          {count > 0 && (
-            <span className="count" aria-hidden="true">
-              {count}
-            </span>
-          )}
-        </button>
-      )}
       {project && !thread && <ProjectMenu project={project} onRemove={props.onRemoveProject} />}
       {project && thread && !thread.draft && props.onFork && props.onNew && (
         <ThreadMenu thread={thread} project={project} onFork={props.onFork} onNew={props.onNew} />
       )}
+      {project && paneButton}
     </header>
   );
 }

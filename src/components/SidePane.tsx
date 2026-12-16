@@ -13,6 +13,8 @@ import "../side.css";
 interface Props {
   /** The tabs the pane shares with Review and Page. */
   lead: ReactNode;
+  /** Ends the pane's head: the right pane's button, which puts the side chat away. */
+  tail?: ReactNode;
   thread: { id: string; title: string };
   agentName: string;
   agent: string;
@@ -24,6 +26,13 @@ interface Props {
   onClear(): void;
   onOpenAsThread(): void;
   onClose(): void;
+}
+
+/** What a side question is, as the Side chat tab's tooltip says it. */
+export function sideTip(agent: string, agentName: string): string {
+  return agent === "codex"
+    ? "Not added to the thread. Codex answers in a copy of it that only reads."
+    : `Not added to the thread. ${agentName} answers from what the thread knows, with no tools.`;
 }
 
 /** What is typed in each thread's side box and not asked yet, while Ruddy runs. */
@@ -77,10 +86,6 @@ export function SidePane(props: Props) {
     type("");
   }
 
-  const tip =
-    props.agent === "codex"
-      ? "Not added to the thread. Codex answers in a copy of it that only reads."
-      : `Not added to the thread. ${props.agentName} answers from what the thread knows, with no tools.`;
   // Esc puts the side chat away from anywhere in it, as in Claude and Claude Code's /btw, unless
   // something in it has a use for the key first (a drag of its edge, a word being composed).
   function onKey(event: KeyboardEvent<HTMLElement>) {
@@ -95,34 +100,33 @@ export function SidePane(props: Props) {
       <ResizeHandle panel={REVIEW} edge="left" label="Resize the side chat" showing={props.showing} />
       <div className="rv-head">
         {props.lead}
-        <button
-          type="button"
-          className="mini rv-close"
-          aria-label="Close side chat"
-          aria-keyshortcuts="Escape Meta+;"
-          title="Close  ⌘;"
-          onClick={props.onClose}
-        >
-          <Icon name="close" small />
-        </button>
-      </div>
-      <div className="sp-bar">
-        <span className="sp-of" title={tip}>
-          {thread.title}
+        <span className="sp-tools">
+          <button
+            type="button"
+            className="mini"
+            aria-label="Open as a thread"
+            title="Open as a thread"
+            disabled={!answered}
+            onClick={props.onOpenAsThread}
+          >
+            <Icon name="external" small />
+          </button>
+          <button type="button" className="mini" aria-label="Clear the side chat" title="Clear" disabled={!exchanges.length} onClick={props.onClear}>
+            <Icon name="remove" small />
+          </button>
         </span>
-        <button
-          type="button"
-          className="mini"
-          aria-label="Open as a thread"
-          title="Open as a thread"
-          disabled={!answered}
-          onClick={props.onOpenAsThread}
-        >
-          <Icon name="external" small />
-        </button>
-        <button type="button" className="mini" aria-label="Clear the side chat" title="Clear" disabled={!exchanges.length} onClick={props.onClear}>
-          <Icon name="remove" small />
-        </button>
+        {props.tail ?? (
+          <button
+            type="button"
+            className="mini rv-close"
+            aria-label="Close side chat"
+            aria-keyshortcuts="Escape Meta+;"
+            title="Close  ⌘;"
+            onClick={props.onClose}
+          >
+            <Icon name="close" small />
+          </button>
+        )}
       </div>
       <div className="sp-log" ref={log} role="log" aria-live="polite" aria-label="Side answers">
         {exchanges.length === 0 && (

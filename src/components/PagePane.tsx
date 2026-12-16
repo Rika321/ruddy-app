@@ -22,6 +22,8 @@ interface Props {
   reloadKey: number;
   /** The tabs this pane shares the right side with. */
   lead: ReactNode;
+  /** Ends the pane's head: the right pane's button, in place of a close button. */
+  tail?: ReactNode;
   /** The page covers the conversation too. */
   wide: boolean;
   onWide(wide: boolean): void;
@@ -322,9 +324,11 @@ export function PagePane(props: Props) {
         >
           <Icon name={wide ? "shrink" : "expand"} small />
         </button>
-        <button type="button" className="mini rv-close" aria-label="Close the page" title="Close" onClick={props.onClose}>
-          <Icon name="close" small />
-        </button>
+        {props.tail ?? (
+          <button type="button" className="mini rv-close" aria-label="Close the page" title="Close" onClick={props.onClose}>
+            <Icon name="close" small />
+          </button>
+        )}
       </div>
 
       <div className="pg-bar">
