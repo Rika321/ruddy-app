@@ -402,79 +402,133 @@ p {
   border-radius: 7px;
 }
 
-/* Top bar B: the title, and under it a quiet line with the agent, its model, the thread's state and Stop. */
-.head-stack {
+/* Top bar C: one row. The title opens the thread's menu (CardHead.tsx), led by the agent's mark
+   with the thread's state as a dot on it. The title gives way first, ending in an ellipsis. */
+.card-head .head-name {
+  position: relative;
   display: flex;
   flex: 0 1 auto;
-  flex-direction: column;
-  gap: 2px;
   min-width: 0;
-  padding-top: 2px;
 }
 
-.head-stack .head-title {
-  font-size: 17px;
-  line-height: 1.15;
-}
-
-.head-line {
+.card-head .head-name .head-title {
   display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
-  height: 20px;
+  overflow: visible;
 }
 
-.head-agent,
-.head-state,
-.head-stop {
+.title-btn {
   display: inline-flex;
-  flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
+  min-width: 0;
+  height: 34px;
+  margin-left: -10px;
+  padding: 0 10px 0 12px;
+  background: transparent;
+  border: 0;
   border-radius: 999px;
-  font-size: 12px;
+  color: inherit;
+  font: inherit;
+}
+
+button.title-btn:hover,
+button.title-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.title-btn .txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.head-agent {
-  color: var(--text-2);
+.title-btn .caret {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: -3px;
+  fill: none;
+  stroke: var(--text-2);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
 }
 
-.head-agent .name {
+.head-mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.head-mark .dot {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* The thread's menu hangs from the title, its left edge under the mark. Its top line says what
+   the thread runs on and what it is doing. */
+.proj-menu.title-menu {
+  right: auto;
+  left: -10px;
+  width: max-content;
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.title-menu .about {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+  padding: 6px 10px 10px;
+  border-bottom: 2px solid var(--line-soft);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.title-menu .who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 7px;
+}
+
+.title-menu .agent {
   color: var(--text-1);
   font-weight: 600;
 }
 
-.head-state {
+.title-menu .model {
+  margin-left: -7px;
+  white-space: pre;
+}
+
+.title-menu .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-weight: 600;
 }
 
-.head-state.good {
+.title-menu .state.good {
   color: var(--good-text);
 }
 
-.head-state.bad {
+.title-menu .state.bad {
   color: var(--bad-text);
 }
 
-.head-state .dot {
+.title-menu .state .dot {
   width: 7px;
   height: 7px;
-}
-
-.head-stop {
-  gap: 4px;
-  height: 20px;
-  padding: 0 8px 0 6px;
-  background: var(--bub);
-  border: 0;
-  color: var(--text);
-  font-weight: 600;
-}
-
-.head-stop:hover {
-  background: var(--active);
 }
 
 /* The right pane's one button (PaneButton.tsx): at the window's top right, as the sidebar's is at
@@ -590,36 +644,6 @@ p {
 
 .proj-menu .danger:hover {
   background: var(--del-bg);
-}
-
-/* A narrower head keeps the title readable: the model goes first, then the agent's name
-   (its mark stays), then the words of the state and Stop (screen readers keep them). */
-@container (max-width: 560px) {
-  .head-agent .model {
-    display: none;
-  }
-}
-
-@container (max-width: 440px) {
-  .head-agent .name {
-    display: none;
-  }
-}
-
-@container (max-width: 360px) {
-  .head-state .txt,
-  .head-stop .txt {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .head-stop {
-    padding: 0 6px;
-  }
 }
 
 .round {
@@ -2423,7 +2447,7 @@ p {
   }
 }
 
-/* The open thread's menu, hanging from the ⋯ in the head. */
+/* The open thread's menu, hanging from its title in the head (and the sidebar's row menu). */
 .thread-menu {
   width: 220px;
 }

@@ -818,44 +818,33 @@
   }
 }
 
-/* The card's head (CardHead.tsx). In an asked agent's thread: the way back to the thread that asked.
-   Where the head is short of room, that thread's title is cut short before anything else is. */
+/* The card's head (CardHead.tsx). In an asked agent's thread, a breadcrumb: the thread that asked,
+   then ›, then this one. Where the head is short of room, the asking thread's title is cut short
+   before anything else is, down to the duck. */
 .head-crumb {
   display: inline-flex;
-  flex: 0 20 auto;
+  flex: 0 2000 auto;
   align-items: center;
-  gap: 6px;
-  /* The arrow and the duck: never less. */
-  min-width: 59px;
-  max-width: 15rem;
-  height: 30px;
-  margin: 0 -2px 0 -8px;
-  padding: 0 10px 0 6px;
+  gap: 7px;
+  /* The duck: never less. */
+  min-width: 36px;
+  max-width: 16rem;
+  height: 28px;
+  margin: 0 -4px 0 -8px;
+  padding: 0 8px;
   overflow: hidden;
   background: transparent;
   border: 0;
   border-radius: 999px;
-  color: var(--text-1);
+  color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-/* It leads the title's line, not the two lines' middle. */
-.card-head .head-crumb {
-  align-self: flex-start;
-  margin-top: -1px;
-}
-
 .head-crumb:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
-}
-
-.head-crumb .i {
-  width: 15px;
-  height: 15px;
-  stroke-width: 2.4;
 }
 
 .head-crumb .name {
@@ -864,24 +853,13 @@
   text-overflow: ellipsis;
 }
 
-/* An asked agent's name is short, and stays whole: the thread that asked gives way to it. */
-.head-crumb + .head-stack {
+.head-sep {
   flex: none;
-  max-width: 50%;
-}
-
-/* A narrower head (the right pane open): the agent goes by its mark alone, and while the thread
-   is at work or waits on you the way back is the arrow and the duck. Screen readers keep the words. */
-@container (max-width: 640px) {
-  .head-crumb ~ .head-stack .head-agent .name,
-  .head-crumb:has(~ .head-stack .head-state) .name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
+  color: var(--text-3);
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 @container (max-width: 440px) {

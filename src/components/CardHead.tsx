@@ -41,7 +41,6 @@ interface Props {
   /** Settings is what the card shows: the head names it and offers the way back. */
   settings?: boolean;
   onCloseSettings?(): void;
-  onStop(threadId: string): void;
   onRemoveProject(): void;
   /** Starts a fork of the open thread. */
   onFork?(): void;
@@ -55,36 +54,13 @@ interface Props {
   paneButton?: ReactNode;
 }
 
-/** The open thread's state, when there is something to say: working, waiting on you, or stopped. */
-function State({ status, withRuddy }: { status: Status; withRuddy?: boolean }) {
+/** What the open thread is doing, when there is something to say: the dot on its mark, and words in its menu. */
+function stateOf(status: Status, withRuddy?: boolean): { tone: "good" | "bad"; live: boolean; words: string; tip?: string } | null {
   if (status === "waiting" && withRuddy)
-    return (
-      <span className="head-state good" title="Ruddy may allow or deny this. You can answer first.">
-        <span className="dot good live" aria-hidden="true" />
-        <span className="txt">with Ruddy</span>
-      </span>
-    );
-  if (status === "working")
-    return (
-      <span className="head-state good">
-        <span className="dot good live" aria-hidden="true" />
-        <span className="txt">working</span>
-      </span>
-    );
-  if (status === "waiting")
-    return (
-      <span className="head-state bad">
-        <span className="dot bad live" aria-hidden="true" />
-        <span className="txt">waiting on you</span>
-      </span>
-    );
-  if (status === "failed")
-    return (
-      <span className="head-state bad">
-        <span className="dot bad" aria-hidden="true" />
-        <span className="txt">stopped with an error</span>
-      </span>
-    );
+    return { tone: "good", live: true, words: "with Ruddy", tip: "Ruddy may allow or deny this. You can answer first." };
+  if (status === "working") return { tone: "good", live: true, words: "working" };
+  if (status === "waiting") return { tone: "bad", live: true, words: "waiting on you" };
+  if (status === "failed") return { tone: "bad", live: false, words: "stopped with an error" };
   return null;
 }
 
@@ -208,27 +184,91 @@ function AppsButton({ thread, onAlwaysApps }: { thread: OpenThread; onAlwaysApps
 }
 
 /** The open thread's menu (candidate A of the New thread and Fork mocks): Fork thread, and New thread, by name only; what each does is its tooltip. */
-function ThreadMenu({ thread, project, onFork, onNew }: { thread: OpenThread; project: Project; onFork(): void; onNew(): void }) {
+/** The agent's mark, with the thread's state as a dot on it. */
+function Mark({ thread, state }: { thread: OpenThread; state?: ReturnType<typeof stateOf> }) {
+  return (
+    <span className="head-mark">
+      {thread.ruddy ? <Logo cell={1} /> : <AgentLogo agent={thread.agent} size={13} />}
+      {state && <span className={`dot ${state.tone}${state.live ? " live" : ""}`} aria-hidden="true" />}
+    </span>
+  );
+}
+
+/**
+ * The open thread's title, led by its agent's mark (the thread's state is a dot on it). The title
+ * opens the thread's menu: the agent and model it runs on, its state, Fork thread and New thread.
+ * A fork still being written has neither state nor menu.
+ */
+function ThreadTitle({
+  thread,
+  title,
+  project,
+  onFork,
+  onNew,
+}: {
+  thread: OpenThread;
+  title: string;
+  project: Project | null;
+  onFork?(): void;
+  onNew?(): void;
+}) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(box, open, close);
   useEffect(close, [thread.id, close]);
 
+  const state = thread.draft ? null : stateOf(thread.status, thread.withRuddy);
+  const agent = thread.ruddy ? "Ruddy" : (AGENT_NAMES[thread.agent] ?? thread.agent);
+  const about = [agent, thread.modelName, state?.words].filter(Boolean).join(" · ");
+  const name = title === thread.title ? title : `${title} · ${thread.title}`;
+  const menu = project && !thread.draft && onFork && onNew ? { project, onFork, onNew } : null;
+
+  if (!menu)
+    return (
+      <div className="head-name">
+        <h1 className="head-title">
+          <span className="title-btn" title={`${name}\n${about}`}>
+            <Mark thread={thread} state={state} />
+            <span className="txt">{title}</span>
+          </span>
+        </h1>
+      </div>
+    );
   return (
-    <div className="head-menu" ref={box}>
-      <button
-        type="button"
-        className="rb"
-        aria-label="Thread menu"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((was) => !was)}
-      >
-        <Icon name="more" />
-      </button>
+    <div className="head-name" ref={box}>
+      <h1 className="head-title">
+        <button
+          type="button"
+          className="title-btn"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`${title}. ${about}`}
+          title={`${name}\n${about}`}
+          onClick={() => setOpen((was) => !was)}
+        >
+          <Mark thread={thread} state={state} />
+          <span className="txt">{title}</span>
+          <svg className="caret" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m7 10 5 5 5-5" />
+          </svg>
+        </button>
+      </h1>
       {open && (
-        <div className="proj-menu thread-menu" role="menu" aria-label={thread.title}>
+        <div className="proj-menu thread-menu title-menu" role="menu" aria-label={thread.title}>
+          <div className="about" aria-hidden="true">
+            <span className="who">
+              <Mark thread={thread} />
+              <span className="agent">{agent}</span>
+              {thread.modelName && <span className="model"> · {thread.modelName}</span>}
+            </span>
+            {state && (
+              <span className={`state ${state.tone}`} title={state.tip}>
+                <span className={`dot ${state.tone}${state.live ? " live" : ""}`} />
+                {state.words}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             role="menuitem"
@@ -239,7 +279,7 @@ function ThreadMenu({ thread, project, onFork, onNew }: { thread: OpenThread; pr
             }
             onClick={() => {
               setOpen(false);
-              onFork();
+              menu.onFork();
             }}
           >
             <Icon name="fork" small />
@@ -248,10 +288,10 @@ function ThreadMenu({ thread, project, onFork, onNew }: { thread: OpenThread; pr
           <button
             type="button"
             role="menuitem"
-            title={`In ${project.name}, without this conversation`}
+            title={`In ${menu.project.name}, without this conversation`}
             onClick={() => {
               setOpen(false);
-              onNew();
+              menu.onNew();
             }}
           >
             <Icon name="compose" small />
@@ -265,11 +305,11 @@ function ThreadMenu({ thread, project, onFork, onNew }: { thread: OpenThread; pr
 }
 
 /**
- * The head of the card (top bar B): the open thread's title, and under it its agent and model,
- * its state and Stop while it runs; then the thread's menu and the right pane's button. On a
- * project's home it holds the project's menu. Dragging it moves the window. With the projects
- * hidden it starts after the window buttons and the sidebar button, which App.tsx keeps in the
- * same place either way.
+ * The head of the card (top bar C): the open thread's title, which opens its menu, led by its
+ * agent's mark with the thread's state as a dot; then the right pane's button. On a project's home
+ * it holds the project's menu. Stop is in the box, beside Send. Dragging the head moves the window.
+ * With the projects hidden it starts after the window buttons and the sidebar button, which App.tsx
+ * keeps in the same place either way.
  */
 export function CardHead({ project, thread, sidebarOpen, settings, paneButton, ...props }: Props) {
   // A fork being written of a thread Ruddy asked for is no such thread itself.
@@ -304,57 +344,36 @@ export function CardHead({ project, thread, sidebarOpen, settings, paneButton, .
       )}
       {thread && (
         <>
-          {/* A thread Ruddy asked for leads back to the thread that asked, and goes by the name it has there. */}
+          {/* A thread Ruddy asked for leads back to the thread that asked, as a breadcrumb, and goes by the name it has there. */}
           {asker && (
-            <button
-              type="button"
-              className="head-crumb"
-              aria-label={`Back to ${asker.title}`}
-              title={asker.title}
-              onClick={() => props.onOpenThread?.(asker.id)}
-            >
-              <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m15 6-6 6 6 6" />
-              </svg>
-              <Logo cell={1} />
-              <span className="name">{asker.title}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="head-crumb"
+                aria-label={`Back to ${asker.title}`}
+                title={asker.title}
+                onClick={() => props.onOpenThread?.(asker.id)}
+              >
+                <Logo cell={1} />
+                <span className="name">{asker.title}</span>
+              </button>
+              <span className="head-sep" aria-hidden="true">
+                ›
+              </span>
+            </>
           )}
-          <div className="head-stack">
-            <h1 className="head-title" title={asked ? `${asked.name} · ${thread.title}` : thread.title}>
-              {asked?.name ?? thread.title}
-            </h1>
-            <div className="head-line">
-              {thread.ruddy ? (
-                <span className="head-agent ruddy">
-                  <Logo cell={1} />
-                  <span className="name">Ruddy</span>
-                  {thread.modelName && <span className="model"> · {thread.modelName}</span>}
-                </span>
-              ) : (
-                <span className="head-agent" title={asker ? (AGENT_NAMES[thread.agent] ?? thread.agent) : undefined}>
-                  <AgentLogo agent={thread.agent} size={13} />
-                  <span className="name">{AGENT_NAMES[thread.agent] ?? thread.agent}</span>
-                  {thread.modelName && <span className="model"> · {thread.modelName}</span>}
-                </span>
-              )}
-              {!thread.draft && <State status={thread.status} withRuddy={thread.withRuddy} />}
-              {!thread.draft && isBusy(thread) && (
-                <button type="button" className="head-stop" onClick={() => props.onStop(thread.id)}>
-                  <Icon name="stop" small />
-                  <span className="txt">Stop</span>
-                </button>
-              )}
-            </div>
-          </div>
+          <ThreadTitle
+            thread={thread}
+            title={asked?.name ?? thread.title}
+            project={project}
+            onFork={props.onFork}
+            onNew={props.onNew}
+          />
         </>
       )}
       <span className="grow" />
       {thread && !thread.draft && <AppsButton thread={thread} onAlwaysApps={props.onAlwaysApps} />}
       {project && !thread && <ProjectMenu project={project} onRemove={props.onRemoveProject} />}
-      {project && thread && !thread.draft && props.onFork && props.onNew && (
-        <ThreadMenu thread={thread} project={project} onFork={props.onFork} onNew={props.onNew} />
-      )}
       {project && paneButton}
     </header>
   );

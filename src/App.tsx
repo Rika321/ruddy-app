@@ -1766,7 +1766,6 @@ export default function App() {
             sidebarOpen={sidebarShown}
             settings={settingsOpen}
             onCloseSettings={() => setSettingsOpen(false)}
-            onStop={stop}
             onRemoveProject={removeProject}
             onFork={() => void startFork(null)}
             onNew={newThread}

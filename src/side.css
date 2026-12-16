@@ -227,26 +227,3 @@
   border-radius: 50%;
 }
 
-/* The agent under the title: its mark, its name and its model. Only the model's name gives way,
-   ending in an ellipsis: the grid's model column can go down to nothing, so the line is never
-   narrower than the mark and the name, and the state beside it is never drawn over them.
-   The room before the model is its own leading space, so a model squeezed out leaves none. */
-.card-head .head-agent {
-  display: inline-grid;
-  grid-auto-columns: auto auto minmax(0, auto);
-  grid-auto-flow: column;
-  flex: 0 1 auto;
-  align-items: center;
-  column-gap: 0;
-}
-
-.card-head .head-agent > .name {
-  margin-left: 6px;
-}
-
-.card-head .head-agent .model {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-}
