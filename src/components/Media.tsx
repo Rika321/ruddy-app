@@ -6,6 +6,7 @@ import type { Measured, MediaFile, MediaLinks, MediaScope } from "../lib/media";
 import { Icon } from "./Icon";
 import { CopyPicture, ViewerShell } from "./Pictures";
 import "../media.css";
+import { FILES } from "../lib/platform";
 
 /** How many files a reply shows before it counts the rest. */
 const SHOWN = 8;
@@ -26,7 +27,7 @@ function SentFileTile({ path }: { path: string }) {
     <button
       type="button"
       className="media-tile file"
-      aria-label={`Show ${name} in Finder`}
+      aria-label={`Show ${name} in ${FILES}`}
       title={path}
       onClick={() => void api.revealFile(path).catch(() => {})}
     >
@@ -201,8 +202,8 @@ function MediaViewer({ scope, files, at, onStep, onClose }: ViewerProps) {
             <button
               type="button"
               className="mini"
-              aria-label="Show in Finder"
-              title="Show in Finder"
+              aria-label={`Show in ${FILES}`}
+              title={`Show in ${FILES}`}
               onClick={() => void api.revealFile(`${scope.root.replace(/\/+$/, "")}/${file.path}`).catch(() => {})}
             >
               <Icon name="folder" small />

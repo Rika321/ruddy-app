@@ -11,6 +11,7 @@ import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import "../teamcards.css";
+import { keys } from "../lib/platform";
 
 /** The thread on screen, as much of it as the head shows. */
 export interface OpenThread {
@@ -296,7 +297,7 @@ function ThreadTitle({
           >
             <Icon name="compose" small />
             <span className="what">New thread</span>
-            <kbd>⌘N</kbd>
+            <kbd>{keys("⌘N")}</kbd>
           </button>
         </div>
       )}

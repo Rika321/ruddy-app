@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -75,7 +74,10 @@ fn look_up(id: &str) -> String {
     if !bundle {
         return id.to_string();
     }
-    let found = Command::new("/usr/bin/mdfind")
+    if !cfg!(target_os = "macos") {
+        return id.rsplit('.').next().unwrap_or(id).to_string();
+    }
+    let found = crate::sys::command("/usr/bin/mdfind")
         .arg(format!("kMDItemCFBundleIdentifier == '{id}'"))
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())

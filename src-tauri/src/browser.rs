@@ -15,12 +15,13 @@
 //! the run, a screenshot the agent gave a file name included.
 //! Checked against @playwright/mcp 0.0.86, Claude Code 2.1.326 and Codex 0.171.0.
 
+use crate::sys::RealPath;
 use crate::agents;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -267,13 +268,13 @@ impl Browser {
         let roots: Vec<PathBuf> = [run_folder(&out, thread_id), Some(PathBuf::from(project))]
             .into_iter()
             .flatten()
-            .filter_map(|folder| folder.canonicalize().ok())
+            .filter_map(|folder| folder.real_path().ok())
             .collect();
         let mut found: Vec<PathBuf> = Vec::new();
         for link in result.iter().flat_map(|text| saved(text)) {
             // A link given relative to the server's workspace is read from the project:
             // that is the workspace of a browser the user set up themself.
-            let Ok(file) = Path::new(project).join(link).canonicalize() else { continue };
+            let Ok(file) = Path::new(project).join(link).real_path() else { continue };
             if file.is_file() && roots.iter().any(|root| file.starts_with(root)) && !found.contains(&file) {
                 found.push(file);
             }
@@ -330,7 +331,7 @@ pub fn prepare(dir: &Path) -> Result<Launch, Status> {
         )
     };
     let node = agents::find_bin("node").ok_or_else(no_node)?;
-    let version = Command::new(&node).arg("--version").output().ok();
+    let version = crate::sys::command(&node).arg("--version").output().ok();
     let major = version.and_then(|out| node_major(&String::from_utf8_lossy(&out.stdout)));
     if major.is_none_or(|major| major < NODE_MAJOR) {
         return Err(no_node());
@@ -362,7 +363,7 @@ fn find_chromium() -> Option<Chromium> {
     if Path::new("/Applications").join(chrome).is_file() {
         return Some(Chromium::Found);
     }
-    let own = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications").join(chrome));
+    let own = crate::sys::home_var().map(|home| PathBuf::from(home).join("Applications").join(chrome));
     if let Some(path) = own.filter(|path| path.is_file()) {
         return Some(Chromium::At(path));
     }
@@ -373,8 +374,26 @@ fn find_chromium() -> Option<Chromium> {
     chromium.is_file().then(|| Chromium::At(chromium.to_path_buf()))
 }
 
+/// On Windows: Chrome where its installer puts it, for everyone or for this user; else Edge,
+/// which Windows comes with.
+#[cfg(windows)]
+fn find_chromium() -> Option<Chromium> {
+    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let chrome = r"Google\Chrome\Application\chrome.exe";
+    let everyone = ["ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(|name| var(name)).map(|dir| dir.join(chrome));
+    if everyone.into_iter().any(|path| path.is_file()) {
+        return Some(Chromium::Found);
+    }
+    if let Some(own) = var("LOCALAPPDATA").map(|dir| dir.join(chrome)).filter(|path| path.is_file()) {
+        return Some(Chromium::At(own));
+    }
+    let edge = r"Microsoft\Edge\Application\msedge.exe";
+    let has_edge = ["ProgramFiles(x86)", "ProgramFiles"].into_iter().filter_map(|name| var(name)).any(|dir| dir.join(edge).is_file());
+    has_edge.then_some(Chromium::Named("msedge"))
+}
+
 /// Elsewhere the server looks for Chrome by itself, and says so if there is none.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn find_chromium() -> Option<Chromium> {
     Some(Chromium::Found)
 }
@@ -389,7 +408,7 @@ fn fetch(npm: &Path, dir: &Path) -> Result<(), String> {
     let log_path = dir.join("fetch.log");
     let log = File::create(&log_path).map_err(|err| format!("Could not write {}: {err}", log_path.display()))?;
     let errors = log.try_clone().map_err(|err| err.to_string())?;
-    let mut child = Command::new(npm)
+    let mut child = crate::sys::command(npm)
         .arg("install")
         .arg("--prefix")
         .arg(&part)
@@ -948,6 +967,8 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_browser_that_is_not_ready_adds_nothing() {
         let browser = Browser::default();
@@ -1028,7 +1049,7 @@ mod tests {
         .join("\n");
         let project_path = project.to_string_lossy();
         let found = browser.saved_pictures("thread-1", &project_path, &[&result]);
-        assert_eq!(found, [out.join("shot.png").canonicalize().unwrap(), project.join("kept.png").canonicalize().unwrap()]);
+        assert_eq!(found, [out.join("shot.png").real_path().unwrap(), project.join("kept.png").real_path().unwrap()]);
         // Another run's folder is not this run's to read from.
         let other = browser.saved_pictures("thread-2", &elsewhere.join("nowhere").to_string_lossy(), &[&link(&out.join("shot.png"))]);
         assert!(other.is_empty(), "{other:?}");

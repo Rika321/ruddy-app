@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -135,7 +134,7 @@ fn ask(agent: &str, text: &str) -> Result<Value, String> {
             let shape_file = dir.join("shape.json");
             let last = dir.join("last.txt");
             fs::write(&shape_file, shape().to_string()).map_err(|err| err.to_string())?;
-            let mut command = Command::new(bin);
+            let mut command = crate::sys::command(bin);
             command
                 .current_dir(&dir)
                 .args(["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-c", "model_reasoning_effort=\"low\""])
@@ -156,13 +155,13 @@ fn ask(agent: &str, text: &str) -> Result<Value, String> {
         Some("pi") => {
             let bin = crate::pi::find().ok_or("Pi is not installed.")?;
             let rules = format!("{RULES}\n\nThe object has this JSON Schema:\n{}", shape());
-            let mut command = Command::new(bin);
+            let mut command = crate::sys::command(bin);
             command.current_dir(&dir).args(["-p", "--no-tools", "--no-session", "--thinking", "low", "--system-prompt"]).arg(rules).arg(text);
             run(command, "", "Pi").and_then(|said| json_in(&said).ok_or_else(|| "Pi’s answer could not be read.".to_string()))
         }
         Some(_) => {
             let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
-            let mut command = Command::new(bin);
+            let mut command = crate::sys::command(bin);
             command
                 .current_dir(&dir)
                 .args(["-p", "--output-format", "json", "--json-schema"])

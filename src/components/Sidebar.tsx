@@ -23,6 +23,7 @@ import "../sections.css";
 import "../drafts.css";
 import "../phone.css";
 import { UpdatePill } from "./Updates";
+import { keys, addsToPick } from "../lib/platform";
 
 interface Props {
   projects: Project[];
@@ -891,7 +892,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
 
   const calls: RowCalls = {
     click(thread, event) {
-      if (event.metaKey) {
+      if (addsToPick(event)) {
         // As in Finder and Mail: ⌘ adds a row to what is picked, or takes it out. The open thread counts as picked.
         event.preventDefault();
         setPicked((was) => {
@@ -1038,7 +1039,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
           >
             <Icon name="compose" small />
             <span className="word">New thread</span>
-            <kbd>⌘N</kbd>
+            <kbd>{keys("⌘N")}</kbd>
           </button>
         </div>
       )}
@@ -1139,7 +1140,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
           className="rb"
           aria-label="Settings"
           aria-current={settingsOpen ? "page" : undefined}
-          title="Settings  ⌘,"
+          title={`Settings  ${keys("⌘,")}`}
           onClick={props.onSettings}
         >
           <Icon name="sliders" />

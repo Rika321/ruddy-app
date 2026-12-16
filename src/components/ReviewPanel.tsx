@@ -10,6 +10,7 @@ import type { IconName } from "./Icon";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
 import "../review.css";
+import { FILES, keys } from "../lib/platform";
 
 interface Props {
   review: Review | null;
@@ -450,7 +451,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
                   type="button"
                   className="pill primary"
                   disabled={!writing.text.trim()}
-                  title="Add comment  ⌘↩"
+                  title={`Add comment  ${keys("⌘↩")}`}
                   onClick={actions.saveDraft}
                 >
                   Add comment
@@ -697,7 +698,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
             {file.status !== "deleted" && (
               <button type="button" role="menuitem" className="rv-item" onClick={() => actions.reveal(file)}>
                 <Icon name="folder" />
-                Show in Finder
+                Show in {FILES}
               </button>
             )}
             <button type="button" role="menuitem" className="rv-item" onClick={() => actions.copy(file.path)}>
@@ -1324,7 +1325,7 @@ export function ReviewPanel(props: Props) {
             <div className={menuUp ? "rv-pop rv-menu up" : "rv-pop rv-menu"} role="menu" aria-label={name}>
               <button type="button" role="menuitem" className="rv-item" onClick={() => revealFolder(folder.path)}>
                 <Icon name="folder" />
-                Show in Finder
+                Show in {FILES}
               </button>
               <button type="button" role="menuitem" className="rv-item" onClick={() => actions.copy(folder.path)}>
                 <Icon name={copied === folder.path ? "check" : "copy"} />

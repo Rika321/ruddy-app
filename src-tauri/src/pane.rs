@@ -10,6 +10,7 @@
 //!
 //! Checked against Tauri 2.12.7 and claude.ai on 2026-11-26.
 
+use crate::sys::RealPath;
 use crate::model::Page;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,8 @@ use tauri_plugin_opener::OpenerExt;
 /// A project's file is shown as `ruddypage://<folder name>/<file>`, where the
 /// name stands for the file's folder while Ruddy runs.
 pub const SCHEME: &str = "ruddypage";
+/// Tauri's schemes and Ruddy's own.
+const OWN_SCHEMES: [&str; 6] = ["tauri", "ipc", "asset", SCHEME, crate::pictures::SCHEME, crate::media::SCHEME];
 /// The claude.ai view's own store: 10B651CC-7CBE-4B00-9871-EACACCA22895.
 const ARTIFACT_STORE: [u8; 16] =
     [0x10, 0xB6, 0x51, 0xCC, 0x7C, 0xBE, 0x4B, 0x00, 0x98, 0x71, 0xEA, 0xCA, 0xCC, 0xA2, 0x28, 0x95];
@@ -157,7 +160,7 @@ fn navigation(view: &str, url: &Url, dev: Option<&Url>) -> Navigation {
             Navigation::Block
         };
     }
-    match url.scheme() {
+    match scheme_of(url) {
         "http" | "https" | "mailto" => Navigation::FollowLink,
         _ => Navigation::Block,
     }
@@ -193,9 +196,26 @@ enum Place {
     Elsewhere,
 }
 
+/// The scheme an address goes to. WebView2 reaches a custom scheme only as
+/// `http://<scheme>.<host>/` (wry's workaround), so on Windows that form
+/// counts as the scheme it stands for.
+fn scheme_of(url: &Url) -> &str {
+    scheme_in(url, cfg!(windows))
+}
+
+fn scheme_in(url: &Url, wrapped: bool) -> &str {
+    if wrapped && matches!(url.scheme(), "http" | "https") {
+        let first = url.host_str().and_then(|host| host.split_once('.')).map(|(first, _)| first);
+        if let Some(own) = OWN_SCHEMES.iter().find(|own| Some(**own) == first) {
+            return own;
+        }
+    }
+    url.scheme()
+}
+
 fn place(url: &Url) -> Place {
     let host = url.host_str().unwrap_or_default();
-    match url.scheme() {
+    match scheme_of(url) {
         SCHEME => Place::File,
         "http" | "https" if is_local_host(host) => Place::Local,
         "https" if matches!(host, "claude.ai" | "claude.com") => {
@@ -456,7 +476,7 @@ impl Pane {
 /// The address a project's file is shown at. The file has to be an HTML or SVG
 /// file inside a folder Ruddy knows as a project.
 fn file_url(state: &AppState, path: &str) -> Result<Url, String> {
-    let file = Path::new(path).canonicalize().map_err(|_| "That file is no longer there.".to_string())?;
+    let file = Path::new(path).real_path().map_err(|_| "That file is no longer there.".to_string())?;
     if !file.is_file() || !is_page_file(&file.to_string_lossy()) {
         return Err("Only HTML and SVG files open in the Page tab.".into());
     }
@@ -466,7 +486,7 @@ fn file_url(state: &AppState, path: &str) -> Result<Url, String> {
             .data
             .projects
             .iter()
-            .filter_map(|project| Path::new(&project.path).canonicalize().ok())
+            .filter_map(|project| Path::new(&project.path).real_path().ok())
             .any(|root| file.starts_with(root))
     };
     if !in_a_project {
@@ -475,9 +495,20 @@ fn file_url(state: &AppState, path: &str) -> Result<Url, String> {
     let (Some(folder), Some(name)) = (file.parent(), file.file_name().and_then(|name| name.to_str())) else {
         return Err("That file cannot be shown.".into());
     };
-    let mut url = Url::parse(&format!("{SCHEME}://{}/", state.pane.name_for(folder))).map_err(|err| err.to_string())?;
+    let mut url = Url::parse(&folder_url(&state.pane.name_for(folder))).map_err(|err| err.to_string())?;
     url.path_segments_mut().map_err(|_| "That file cannot be shown.".to_string())?.pop_if_empty().push(name);
     Ok(url)
+}
+
+/// Where a folder's files are served. Only the first address of a view is
+/// turned into WebView2's `http://<scheme>.<name>/` form, so on Windows Ruddy
+/// writes that form itself. Requests still arrive as `ruddypage://<name>/`.
+fn folder_url(name: &str) -> String {
+    if cfg!(windows) {
+        format!("http://{SCHEME}.{name}/")
+    } else {
+        format!("{SCHEME}://{name}/")
+    }
 }
 
 /// Answers a `ruddypage` request with a file from the folder its name stands for.
@@ -507,7 +538,7 @@ fn read_under(root: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     if relative.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
         return None;
     }
-    let file = root.join(&relative).canonicalize().ok()?;
+    let file = root.join(&relative).real_path().ok()?;
     if !file.starts_with(root) || !file.is_file() {
         return None;
     }
@@ -588,7 +619,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, kind: Kind, url: Url, rect: Rect) -> Re
         })
         // This hook sees frames as well as the page itself, so it only bars the
         // schemes no page may reach. Where the page itself goes is checked on load.
-        .on_navigation(|url| !matches!(url.scheme(), "tauri" | "ipc" | "asset" | "file" | crate::pictures::SCHEME))
+        .on_navigation(|url| !matches!(scheme_of(url), "tauri" | "ipc" | "asset" | "file" | crate::pictures::SCHEME))
         .on_new_window({
             let app = app.clone();
             move |url, features| new_window(&app, kind, url, features)
@@ -604,7 +635,12 @@ fn build<R: Runtime>(app: &AppHandle<R>, kind: Kind, url: Url, rect: Rect) -> Re
         // Without an answer here, a page would be given the camera and microphone.
         .on_permission_request(|_view, _kind| PermissionResponse::Deny);
     let bounds = bounds(rect);
-    window.add_child(builder, bounds.position, bounds.size).map(|_| ()).map_err(|err| err.to_string())
+    let view = window.add_child(builder, bounds.position, bounds.size).map_err(|err| err.to_string())?;
+    #[cfg(windows)]
+    crate::sys::pass_menu_keys(&view);
+    #[cfg(not(windows))]
+    let _ = view;
+    Ok(())
 }
 
 /// Called as the page itself starts and finishes loading an address.
@@ -870,6 +906,18 @@ mod tests {
     }
 
     #[test]
+    fn windows_addresses_of_custom_schemes_count_as_those_schemes() {
+        let of = |link: &str, wrapped| scheme_in(&Url::parse(link).unwrap(), wrapped).to_string();
+        assert_eq!(of("http://ruddypage.abc123/page.html", true), SCHEME);
+        assert_eq!(of("http://ruddypic.localhost/t~a.png", true), crate::pictures::SCHEME);
+        assert_eq!(of("https://tauri.localhost/", true), "tauri");
+        assert_eq!(of("http://ruddypage.abc123/page.html", false), "http");
+        assert_eq!(of("http://localhost:5173/", true), "http");
+        assert_eq!(of("http://ruddypages.example/", true), "http");
+        assert_eq!(of("ruddypage://abc123/page.html", true), SCHEME);
+    }
+
+    #[test]
     fn dev_server_reload_and_page_sign_in_still_work() {
         let dev = Url::parse("http://localhost:1420").unwrap();
         let check = |view, link| navigation(view, &Url::parse(link).unwrap(), Some(&dev));
@@ -1003,7 +1051,7 @@ mod tests {
         fs::write(root.join("sub/my page.css"), "h1{}").unwrap();
         fs::write(root.join(".env"), "KEY=1").unwrap();
         fs::write(base.join("outside.txt"), "no").unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = root.real_path().unwrap();
 
         assert_eq!(read_under(&root, "/index.html").unwrap().1, "text/html; charset=utf-8");
         assert_eq!(read_under(&root, "/").unwrap().0, b"<h1>hi</h1>");

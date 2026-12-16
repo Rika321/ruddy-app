@@ -1031,7 +1031,7 @@ fn a_manager_s_own_team_command_is_let_through_unasked() {
                 "rawInput": { "CommandLine": command, "WaitMsBeforeAsync": 500 } },
             "options": [{ "optionId": "allow", "kind": "allow_once", "name": "Allow" }, { "optionId": "deny", "kind": "reject_once", "name": "Deny" }] } })
     };
-    let team = crate::team::call(&crate::team::Lead::new());
+    let team = crate::team::call(&crate::team::Lead::new(), crate::agy::ID);
     apply(&mut thread, run.on_message(&asks(7, &format!("{team} spawn --agent codex --name art 'Draw six sprites.'"))));
     assert!(waiting(&thread).is_none(), "Ruddy's own command asks nothing");
     assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": 7, "result": { "outcome": { "outcome": "selected", "optionId": "allow" } } }));

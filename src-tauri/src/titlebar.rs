@@ -6,7 +6,6 @@
 //! it (`data-tauri-drag-region`), and Tauri's script for those always zooms. The
 //! window sends the double-click here instead (`src/lib/chrome.ts`).
 
-use std::process::Command;
 use tauri::{Runtime, Window};
 
 /// What a double-click on the title bar does.
@@ -32,7 +31,10 @@ fn action(setting: Option<&str>) -> Action {
 
 /// A key of the global domain as `defaults` prints it, or None when it is not set.
 fn global_default(key: &str) -> Option<String> {
-    let out = Command::new("/usr/bin/defaults").args(["read", "-g", key]).output().ok()?;
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = crate::sys::command("/usr/bin/defaults").args(["read", "-g", key]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
@@ -73,5 +75,20 @@ mod tests {
         // and a key that cannot exist reads as unset.
         let _ = global_default("AppleActionOnDoubleClick");
         assert_eq!(global_default("RuddyNoSuchKeyForATest"), None);
+    }
+
+    /// Windows has Ruddy's own title strip (TitleBar.tsx): tauri.windows.conf.json turns the
+    /// system's off, and its window replaces tauri.conf.json's whole. So the two must agree on
+    /// all but the title bar.
+    #[test]
+    fn the_windows_window_is_the_same_window_without_its_title_bar() {
+        let main: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows: serde_json::Value = serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+        let mut expected = main["app"]["windows"][0].as_object().unwrap().clone();
+        for mac_only in ["titleBarStyle", "hiddenTitle", "trafficLightPosition"] {
+            expected.remove(mac_only);
+        }
+        expected.insert("decorations".into(), false.into());
+        assert_eq!(windows["app"]["windows"], serde_json::json!([expected]));
     }
 }

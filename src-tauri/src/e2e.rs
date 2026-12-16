@@ -3,6 +3,7 @@
 //!
 //!     RUDDY_MODEL=haiku cargo test -- --ignored
 
+use crate::sys::RealPath;
 use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, BackgroundState, FollowUp, Item, Project, RunOptions, Status,
     Thread,
@@ -56,7 +57,7 @@ fn runs_resumes_and_asks_for_approval() {
     let root = std::env::temp_dir().join(format!("ruddy-e2e-{}", new_id()));
     let folder = root.join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let folder = folder.canonicalize().unwrap();
+    let folder = folder.real_path().unwrap();
 
     let app = tauri::test::mock_app();
     let mut store = Store::load(root.join("state.json"));
@@ -298,7 +299,7 @@ fn attachments_reach_the_agent() {
     let root = std::env::temp_dir().join(format!("ruddy-e2e-{}", new_id()));
     let folder = root.join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let folder = folder.canonicalize().unwrap();
+    let folder = folder.real_path().unwrap();
 
     let app = tauri::test::mock_app();
     let mut store = Store::load(root.join("state.json"));
@@ -363,7 +364,7 @@ pub(crate) fn app_with_a_project() -> (AppHandle<tauri::test::MockRuntime>, std:
     let root = std::env::temp_dir().join(format!("ruddy-e2e-{}", new_id()));
     let folder = root.join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let folder = folder.canonicalize().unwrap();
+    let folder = folder.real_path().unwrap();
 
     let app = tauri::test::mock_app();
     let mut store = Store::load(root.join("state.json"));
@@ -922,7 +923,7 @@ fn compact_now_runs_while_the_command_the_agent_was_on_runs_on() {
 
 /// Whether a process whose command line has `words` in it runs.
 fn running(words: &str) -> bool {
-    let listed = std::process::Command::new("/bin/ps").args(["-axww", "-o", "command="]).output();
+    let listed = crate::sys::command("/bin/ps").args(["-axww", "-o", "command="]).output();
     listed.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().any(|line| line.contains(words) && !line.contains("ps -axww")))
 }
 
@@ -1121,7 +1122,7 @@ fn a_follow_up_that_missed_the_run_starts_the_next_turn() {
 
 /// Claude Code's own record of a session, read from where it keeps them.
 fn record_of(session: &str) -> Option<String> {
-    let projects = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".claude/projects");
+    let projects = std::path::PathBuf::from(crate::sys::home_var()?).join(".claude/projects");
     std::fs::read_dir(projects).ok()?.flatten().find_map(|folder| std::fs::read_to_string(folder.path().join(format!("{session}.jsonl"))).ok())
 }
 

@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 const MAX_LINES: usize = 1500;
 /// New files of the project's own listed at once. Review's "Show 500 more" asks for more.
@@ -149,7 +148,7 @@ impl FileDiff {
 }
 
 fn git_command(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
-    let output = Command::new("git")
+    let output = crate::sys::command("git")
         .args(["-c", "core.quotepath=off"])
         .args(args)
         .current_dir(dir)

@@ -9,7 +9,7 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{mpsc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -98,7 +98,7 @@ pub fn test_command(id: &str) -> Result<String, String> {
 
 /// What `bin --version` says, for Test.
 fn tested(bin: &Path, timeout: Duration) -> Result<String, String> {
-    let mut command = Command::new(bin);
+    let mut command = crate::sys::command(bin);
     command.arg("--version").env("PATH", child_path());
     let (ended, said) = find::run(&mut command, timeout, 16 * 1024).map_err(|why| format!("Ruddy could not run it: {why}."))?;
     let said = String::from_utf8_lossy(&said);
@@ -121,7 +121,7 @@ pub(crate) fn version(bin: &Path) -> Option<String> {
             return version.clone();
         }
     }
-    let version = Command::new(bin)
+    let version = crate::sys::command(bin)
         .arg("--version")
         .env("PATH", child_path())
         .stdin(Stdio::null())
@@ -146,9 +146,9 @@ fn version_in(said: &str) -> Option<String> {
 
 /// A path as the window shows it: the home folder written as `~`.
 pub(crate) fn short_path(path: &Path) -> String {
-    let home = env::var_os("HOME").map(PathBuf::from);
+    let home = crate::sys::home_var().map(PathBuf::from);
     match home.as_ref().and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) => format!("~/{}", rest.display()),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
         None => path.display().to_string(),
     }
 }
@@ -223,7 +223,7 @@ fn claude_status() -> AgentStatus {
     status.installed = true;
     status.version = version(&bin);
     status.path = Some(short_path(&bin));
-    let account = Command::new(bin)
+    let account = crate::sys::command(bin)
         .args(["auth", "status", "--json"])
         .env("PATH", child_path())
         .stdin(Stdio::null())
@@ -259,7 +259,7 @@ fn codex_status() -> AgentStatus {
     status.installed = true;
     status.version = version(&bin);
     status.path = Some(short_path(&bin));
-    let answer = Command::new(bin)
+    let answer = crate::sys::command(bin)
         .args(["login", "status"])
         .env("PATH", child_path())
         .stdin(Stdio::null())
@@ -423,7 +423,7 @@ pub fn auto_mode(model: Option<&str>) -> bool {
 /// of the user's allowance. Takes a second or two.
 pub fn options() -> Result<Options, String> {
     let bin = find_bin("claude").ok_or("Claude Code is not installed.")?;
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .current_dir(env::temp_dir())
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
         .env("PATH", child_path())
@@ -656,9 +656,11 @@ mod tests {
         assert_eq!(codex_plan("Logged in"), None);
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn paths_and_plan_names_read_well() {
-        let home = env::var_os("HOME").map(PathBuf::from).expect("tests run with a home folder");
+        let home = crate::sys::home_var().map(PathBuf::from).expect("tests run with a home folder");
         assert_eq!(short_path(&home.join(".local/bin/claude")), "~/.local/bin/claude");
         assert_eq!(short_path(Path::new("/opt/homebrew/bin/codex")), "/opt/homebrew/bin/codex");
         assert_eq!(title_case("team_premium"), "Team Premium");

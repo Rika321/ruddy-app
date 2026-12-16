@@ -9,13 +9,14 @@
 //! Agents often write a path from a folder inside the project (`build/x.mp4` for
 //! `jamming-anime/build/x.mp4`): one not found from the project's folder is looked for by its ending.
 
+use crate::sys::RealPath;
 use crate::AppState;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Runtime};
@@ -144,6 +145,10 @@ fn forms(href: &str) -> Vec<String> {
             text = &text[9..];
         }
     }
+    // `file:///C:/Users/…` on Windows: the slash before the drive is the URL's, not the path's.
+    if url && cfg!(windows) && text.len() > 3 && text.starts_with('/') && text.as_bytes()[1].is_ascii_alphabetic() && text.as_bytes()[2] == b':' {
+        text = &text[1..];
+    }
     let mut written: Vec<String> = Vec::new();
     for form in [decoded(text), (!url).then(|| text.to_string())].into_iter().flatten() {
         // Decoded, an unseen space may show (`%E2%80%8B/Users/…`).
@@ -167,7 +172,7 @@ fn candidates(href: &str, root: Option<&Path>, home: &str) -> Vec<PathBuf> {
     forms(href)
         .iter()
         .filter_map(|form| {
-            if let Some(rest) = form.strip_prefix("~/") {
+            if let Some(rest) = form.strip_prefix("~/").or_else(|| form.strip_prefix("~\\").filter(|_| cfg!(windows))) {
                 (!home.is_empty()).then(|| Path::new(home).join(rest))
             } else if Path::new(form).is_absolute() {
                 Some(PathBuf::from(form))
@@ -263,10 +268,10 @@ fn by_ending(root: &Path, form: &str, listing: &Listing) -> Option<PathBuf> {
 /// else the first place, as gone.
 fn resolve(href: &str, root: Option<&Path>, home: &str) -> Option<LinkFile> {
     let places = candidates(href, root, home);
-    let root = root.and_then(|root| root.canonicalize().ok());
+    let root = root.and_then(|root| root.real_path().ok());
     let there = |place: &Path| {
         let meta = fs::metadata(place).ok()?;
-        Some((place.canonicalize().ok()?, meta.is_dir()))
+        Some((place.real_path().ok()?, meta.is_dir()))
     };
     let found = places.iter().find_map(|place| there(place)).or_else(|| {
         // Not there from the project's folder: perhaps written from a folder inside it.
@@ -315,7 +320,7 @@ fn executable(meta: &fs::Metadata) -> bool {
 fn decide(path: &Path, meta: &fs::Metadata, app: Option<String>, alias: bool) -> LinkApp {
     let ending = ending(path);
     if meta.is_dir() && ending.is_none() {
-        return LinkApp { app: Some("Finder".into()), opens: true };
+        return LinkApp { app: Some(crate::sys::FILES.into()), opens: true };
     }
     let runs = alias
         || ending.as_deref().is_some_and(|ending| RUNS.contains(&ending))
@@ -338,7 +343,7 @@ fn ask_macos(path: &Path) -> (Option<String>, bool) {
         const alias = Ref(); url.getResourceValueForKeyError(alias, $.NSURLIsAliasFileKey, null); \
         const app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(url); \
         return (alias[0] && ObjC.unwrap(alias[0]) ? 'alias' : 'plain') + '\\n' + (app.isNil() ? '' : ObjC.unwrap(app.path)); }";
-    let Ok(mut child) = Command::new("/usr/bin/osascript")
+    let Ok(mut child) = crate::sys::command("/usr/bin/osascript")
         .args(["-l", "JavaScript", "-e", ASK])
         .arg(path)
         .stdin(Stdio::null())
@@ -414,7 +419,7 @@ fn root_of(state: &AppState, project_id: Option<&str>) -> Option<PathBuf> {
 #[tauri::command(async)]
 pub fn links_about(state: tauri::State<AppState>, project_id: Option<String>, hrefs: Vec<String>) -> Vec<LinkFile> {
     let root = root_of(&state, project_id.as_deref());
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::sys::home_text().unwrap_or_default();
     hrefs
         .iter()
         .take(MAX_LINKS)
@@ -445,7 +450,7 @@ pub fn link_open<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Opened, 
         app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|err| format!("Could not open {}: {err}", name_of(&path)))?;
         return Ok(Opened { how: "app", app: with.app });
     }
-    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in Finder: {err}", name_of(&path)))?;
+    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in {}: {err}", name_of(&path), crate::sys::FILES))?;
     Ok(Opened { how: "finder", app: None })
 }
 
@@ -457,7 +462,7 @@ pub fn link_reveal<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), St
     if !is_known(&path) {
         return Err("Ruddy shows only the files that replies link to.".into());
     }
-    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in Finder: {err}", name_of(&path)))
+    app.opener().reveal_item_in_dir(&path).map_err(|err| format!("Could not show {} in {}: {err}", name_of(&path), crate::sys::FILES))
 }
 
 #[cfg(test)]
@@ -471,13 +476,15 @@ mod tests {
         fs::write(dir.join("out/clips/wreck and drop.mp4"), b"x").unwrap();
         fs::write(dir.join("main.rs"), b"fn main() {}").unwrap();
         fs::write(dir.join("中文.mp4"), b"x").unwrap();
-        dir.canonicalize().unwrap()
+        dir.real_path().unwrap()
     }
 
     fn at(root: &Path, href: &str) -> LinkFile {
         resolve(href, Some(root), "/Users/nobody").unwrap()
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_link_stands_for_a_whole_path_a_path_in_the_project_or_a_file_url() {
         let root = scratch("forms");
@@ -515,13 +522,18 @@ mod tests {
             let file = at(&root, href);
             assert_eq!((file.kind, file.shown.as_str()), ("file", "main.rs"), "{href}");
         }
-        fs::write(root.join("odd:12"), b"x").unwrap();
-        assert_eq!(at(&root, "odd:12").shown, "odd:12");
+        // Windows has no ':' in file names: there it names a stream of the file "odd".
+        if cfg!(unix) {
+            fs::write(root.join("odd:12"), b"x").unwrap();
+            assert_eq!(at(&root, "odd:12").shown, "odd:12");
+        }
         assert_eq!(without_line("a.rs"), None);
         assert_eq!(without_line(":12"), None);
         fs::remove_dir_all(root).unwrap();
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_missing_file_is_gone_and_a_file_outside_the_project_is_not_in_it() {
         let root = scratch("gone");
@@ -540,6 +552,8 @@ mod tests {
         fs::remove_dir_all(other).unwrap();
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_path_written_from_a_folder_inside_the_project_is_found_by_its_ending() {
         let root = scratch("ending");
@@ -560,6 +574,8 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn of_files_with_the_same_ending_the_newest_is_taken_and_packages_are_left_out() {
         let root = scratch("newest");
@@ -573,6 +589,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_through_a_symbolic_link_stands_for_what_it_points_at() {
         let root = scratch("symlink");
@@ -581,6 +598,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn files_that_would_run_install_or_import_are_only_shown() {
         let root = scratch("runs");

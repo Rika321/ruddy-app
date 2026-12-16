@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
+import { isMac } from "../lib/platform";
 import { codexWords, countdown, usePhone } from "../lib/phone";
 import type { Pairing, PhoneView } from "../lib/types";
 import "../phone.css";
@@ -8,8 +9,9 @@ import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
 
 /** Why Ruddy let another Codex keep the phone link, and how to have it here. */
-const TAKEN =
-  "One Codex on a Mac holds the phone link. Turn off “Control this Mac from your phone” in the ChatGPT app, or quit it, then Try again.";
+const TAKEN = isMac
+  ? "One Codex on a Mac holds the phone link. Turn off “Control this Mac from your phone” in the ChatGPT app, or quit it, then Try again."
+  : "One Codex on a PC holds the phone link. Turn off phone control in the ChatGPT app, or quit it, then Try again.";
 
 function message(error: unknown): string {
   if (typeof error === "string") return error;

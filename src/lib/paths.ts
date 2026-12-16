@@ -2,6 +2,8 @@
 // them) or as plain text (/Users/…/brief.md). Each that names a file or folder acts as a
 // link to it (FileLink); one that names nothing stays as it was written.
 
+import { isMac } from "./platform";
+
 /** A node of the HTML tree react-markdown draws, as far as this needs it. */
 interface Node {
   type: string;
@@ -20,10 +22,12 @@ export type PathLook = "code" | "bare";
  * (`python scripts/x.py` is a command; `out/closing take.mp4` a path).
  */
 export function isPathLike(text: string): boolean {
-  const path = text.trim();
+  // On Windows a backslash parts the names too, and a path may start with its drive (`C:\`).
+  const path = isMac ? text.trim() : text.trim().replace(/\\/g, "/");
   if (path.length < 3 || path.length > 400 || path.includes("\n")) return false;
   if (!path.includes("/") || path.startsWith("//")) return false;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^file:/i.test(path)) return false;
+  const drive = !isMac && /^[a-z]:\//i.test(path);
+  if (!drive && /^[a-z][a-z0-9+.-]*:/i.test(path) && !/^file:/i.test(path)) return false;
   if (/[*?{}[\]<>|;&$`"'\\]/.test(path)) return false;
   if (/\s/.test(path.slice(0, path.indexOf("/")))) return false;
   return /[^/.~]/.test(path);
@@ -31,7 +35,10 @@ export function isPathLike(text: string): boolean {
 
 // A whole path in plain text: from a folder at the top of this computer, or `~/`, to the
 // first space or closing mark; marks of the sentence on its end are not part of it.
-const BARE = /(^|[\s(（[「『"'“‘:：，,、])((?:~|\/(?:Users|Volumes|private|tmp|opt|Applications|Library|System|usr|var|etc|home))\/[^\s<>"'`）)\]」』，。；、！？]*[^\s<>"'`）)\]」』，。；、！？.,;:!?*])/g;
+const BARE_MAC = /(^|[\s(（[「『"'“‘:：，,、])((?:~|\/(?:Users|Volumes|private|tmp|opt|Applications|Library|System|usr|var|etc|home))\/[^\s<>"'`）)\]」』，。；、！？]*[^\s<>"'`）)\]」』，。；、！？.,;:!?*])/g;
+// On Windows: from a drive (`C:\`) or `~\`, with either slash.
+const BARE_WINDOWS = /(^|[\s(（[「『"'“‘：，,、])((?:~|[A-Za-z]:)[\\/][^\s<>"'`）)\]」』，。；、！？]*[^\s<>"'`）)\]」』，。；、！？.,;:!?*])/g;
+const BARE = isMac ? BARE_MAC : BARE_WINDOWS;
 
 /** Plain text, with each whole path in it made a link marked as written so. */
 function splitBare(value: string): Node[] {

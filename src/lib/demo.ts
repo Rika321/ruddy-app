@@ -2522,6 +2522,7 @@ export const demoApi: Api = {
   screenshot: async () => sampleScreenshot(),
   chooseProjectFiles: async (projectPath) => [`${projectPath}/src/styles.css`],
   startDictation: async () => talk(),
+  voiceTyping: async () => {},
   async stopDictation() {
     const said = speech;
     hush();

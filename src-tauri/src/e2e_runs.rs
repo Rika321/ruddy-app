@@ -3,12 +3,12 @@
 //! be taken at once; a second run starts on a thread whose process is still there; it goes before
 //! it reads a long prompt. Each case runs in a test process of its own, since PATH is the process's.
 
+use crate::sys::RealPath;
 use crate::e2e::{app_with_a_project, current, last_reply, settled};
 use crate::model::{new_id, BackgroundState, FollowUp, Item, RunOptions, Status, Thread, ToolState};
 use crate::runner::{self, Message, StartArgs};
 use crate::{dispatch, dispatch_as, Choice, How};
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Runtime};
 
@@ -337,7 +337,7 @@ fn with_stand_in(case: &str, script: &str) {
     std::fs::write(&claude, script).unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
-    let out = Command::new(std::env::current_exe().unwrap())
+    let out = crate::sys::command(std::env::current_exe().unwrap())
         .args(["e2e_runs::case", "--exact", "--ignored", "--nocapture"])
         .env(CASE, case)
         .env("PATH", path)
@@ -415,7 +415,7 @@ fn said(words: &str) -> impl Fn(&Thread) -> bool + '_ {
 }
 
 fn gone(pid: u32) -> bool {
-    let out = Command::new("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+    let out = crate::sys::command("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().is_empty()
 }
 
@@ -447,7 +447,7 @@ fn taken_over<R: Runtime>(app: &AppHandle<R>, root: &std::path::Path) {
     let old = runner::run_pid(app, &first.thread_id).expect("the first run");
 
     // Another run of the thread starts while the first process is still at work.
-    let cwd = root.join("project").canonicalize().unwrap().to_string_lossy().into_owned();
+    let cwd = root.join("project").real_path().unwrap().to_string_lossy().into_owned();
     runner::start(
         app,
         StartArgs {
@@ -513,7 +513,7 @@ fn told_in(folder: &std::path::Path) -> Vec<String> {
 /// are, and not with the next. A fork in normal mode is given the user's words alone.
 fn a_fork_is_told_it_is_one<R: Runtime>(app: &AppHandle<R>, root: &std::path::Path) {
     use tauri::Manager;
-    let folder = root.join("project").canonicalize().unwrap();
+    let folder = root.join("project").real_path().unwrap();
     let thread = |id: &str, led: bool| -> Thread {
         serde_json::from_value(serde_json::json!({
             "id": id, "projectId": "p", "title": id, "agent": "claude", "sessionId": format!("s-{id}"), "parentId": null,
@@ -588,7 +588,7 @@ fn over_but_left_running(thread: &Thread) -> bool {
 }
 
 fn running(pattern: &str) -> bool {
-    Command::new("/usr/bin/pgrep").args(["-f", pattern]).output().is_ok_and(|out| !out.stdout.is_empty())
+    crate::sys::command("/usr/bin/pgrep").args(["-f", pattern]).output().is_ok_and(|out| !out.stdout.is_empty())
 }
 
 fn waits_on_a_command<R: Runtime>(app: &AppHandle<R>) {

@@ -23,6 +23,7 @@ import { ModeIcon } from "./ModeIcon";
 import { Logo } from "./Logo";
 import { TeamControl } from "./TeamPanel";
 import "../manager.css";
+import { keys } from "../lib/platform";
 
 /** Shown until Ruddy knows which agents are on this Mac. */
 const FALLBACK_AGENTS: AgentStatus[] = [
@@ -808,7 +809,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                           )}
                           {/* Past the ninth row there is no shortcut; the empty label keeps the stars in line. */}
                           <kbd className="mp-kbd" aria-hidden="true">
-                            {jump ? `⌘${jump}` : ""}
+                            {jump ? keys(`⌘${jump}`) : ""}
                           </kbd>
                         </div>
                       );

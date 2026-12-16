@@ -3177,8 +3177,11 @@ dependencies = [
 name = "ruddy"
 version = "0.1.4"
 dependencies = [
+ "dirs",
+ "dunce",
  "libc",
  "plist",
+ "png",
  "serde",
  "serde_json",
  "tauri",
@@ -3186,7 +3189,11 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "uds_windows",
  "uuid",
+ "webview2-com",
+ "windows-registry",
+ "windows-sys 0.61.2",
  "zstd",
 ]
 

@@ -49,6 +49,7 @@
 //! loosely: a message Ruddy does not know is passed over. Checked against
 //! DeepSeek Harness 0.2.2-rc.5.
 
+use crate::sys::RealPath;
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState,
@@ -71,9 +72,12 @@ use tauri::{AppHandle, Manager, Runtime};
 pub const ID: &str = "dsh";
 pub const NAME: &str = "DeepSeek Harness";
 /// The app the command comes in, and where the command is inside it.
+#[cfg_attr(windows, allow(dead_code))]
 const APP: &str = "DeepSeek Harness.app";
+#[cfg_attr(windows, allow(dead_code))]
 const INSIDE: &str = "Contents/Resources/runtime/cli/bin/dsh";
 /// What macOS knows the app by.
+#[cfg_attr(windows, allow(dead_code))]
 const BUNDLE: &str = "com.deepseek.dsh";
 
 /// What the harness may do without asking: value, name, description, risky.
@@ -146,6 +150,7 @@ pub fn find() -> Option<PathBuf> {
 }
 
 /// The folder of the command inside the harness's app, in `applications`.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn cli_dir(applications: &Path) -> PathBuf {
     let inside = Path::new(INSIDE);
     applications.join(APP).join(inside.parent().unwrap_or(inside))
@@ -156,7 +161,7 @@ fn harness_home() -> Option<PathBuf> {
     std::env::var_os("DSH_HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".dsh")))
+        .or_else(|| crate::sys::home_var().map(|home| PathBuf::from(home).join(".dsh")))
 }
 
 /// The harness home that runs in `cwd` use: the user's, unless a test set one up for the folder.
@@ -550,7 +555,7 @@ impl Launch {
 
     /// The harness on one of its profiles, in `cwd`, with pipes to talk through.
     fn command(&self, profile: &str, cwd: &Path, patches: &[PathBuf]) -> Command {
-        let mut command = Command::new(&self.bin);
+        let mut command = crate::sys::command(&self.bin);
         command.arg("--profile").arg(profile);
         for patch in self.patches.iter().chain(patches) {
             command.arg("--patch").arg(patch);
@@ -666,7 +671,7 @@ fn list(launch: &Launch) -> Result<Listing, String> {
     let folder = work_dir().join("models");
     std::fs::create_dir_all(&folder).map_err(|err| format!("Could not make {}: {err}", folder.display()))?;
     // The harness knows a folder by where it really is.
-    let folder = folder.canonicalize().unwrap_or(folder);
+    let folder = folder.real_path().unwrap_or(folder);
     let mut talk = Talk::start(launch.command("acp", &folder, &[]))?;
     let listing = (|| -> Result<Listing, String> {
         talk.ask("initialize", hello())?;
@@ -786,12 +791,43 @@ pub fn status() -> AgentStatus {
 }
 
 /// Opens the harness's own app, where signing in and out happens. Returns once macOS has taken the request.
+#[cfg(not(windows))]
 pub fn open_app() -> Result<(), String> {
-    let opened = Command::new("/usr/bin/open").args(["-b", BUNDLE]).stdin(Stdio::null()).output();
+    let opened = crate::sys::command("/usr/bin/open").args(["-b", BUNDLE]).stdin(Stdio::null()).output();
     match opened {
         Ok(out) if out.status.success() => Ok(()),
         _ => Err("The DeepSeek Harness app is not on this Mac. Sign in with DeepSeek Harness itself, then check again.".into()),
     }
+}
+
+/// On Windows: the app's program, in the folder it was installed to.
+#[cfg(windows)]
+pub fn open_app() -> Result<(), String> {
+    let program = windows_install().map(|dir| dir.join(WINDOWS_EXE)).filter(|exe| exe.is_file());
+    match program {
+        // Not `sys::command` and not in the agents' job: the app stays open after Ruddy.
+        Some(exe) => std::process::Command::new(exe).spawn().map(|_| ()).map_err(|err| format!("Could not open DeepSeek Harness: {err}")),
+        None => Err("The DeepSeek Harness app is not on this PC. Sign in with DeepSeek Harness itself, then check again.".into()),
+    }
+}
+
+/// The app's program on Windows.
+#[cfg(windows)]
+const WINDOWS_EXE: &str = "DeepSeek Harness.exe";
+
+/// Where DeepSeek Harness is installed on Windows: the folder its command setup wrote down, or
+/// else the installer's own.
+#[cfg(windows)]
+pub fn windows_install() -> Option<PathBuf> {
+    let noted = windows_registry::CURRENT_USER
+        .open(r"Software\DeepSeekHarness\Command")
+        .and_then(|key| key.get_string("Directory"))
+        .ok()
+        .map(PathBuf::from)
+        // The command's folder is `<install>\resources\runtime\cli\bin`.
+        .and_then(|bin| bin.ancestors().nth(4).map(Path::to_path_buf));
+    let usual = std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("Programs").join("DeepSeek Harness"));
+    [noted, usual].into_iter().flatten().find(|dir| dir.join(WINDOWS_EXE).is_file())
 }
 
 /// The models, thinking levels and modes to offer, as the harness lists them.
@@ -2352,17 +2388,18 @@ fn held_by(holders: Vec<Holder>) -> String {
 /// Whether a command line is the harness's own app. Its window's host runs `lib/index.js`;
 /// the command-line harness, Ruddy's runs among them, runs `lib/cli.js` from the same place.
 fn is_the_app(command: &str) -> bool {
-    command.contains("/dsh-desktop-host/lib/index.js")
+    command.replace('\\', "/").contains("/dsh-desktop-host/lib/index.js")
 }
 
 /// The processes that have a file open. Asked of the system only when a session is refused.
+#[cfg(unix)]
 fn holders(file: &Path) -> Vec<Holder> {
     let quiet = |command: &mut Command| command.stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
-    let Some(listed) = quiet(Command::new("/usr/sbin/lsof").arg("-t").arg("--").arg(file)) else {
+    let Some(listed) = quiet(crate::sys::command("/usr/sbin/lsof").arg("-t").arg("--").arg(file)) else {
         return Vec::new();
     };
     let said = |pid: u32, column: &str| {
-        quiet(Command::new("/bin/ps").args(["-o", column, "-p", &pid.to_string()]))
+        quiet(crate::sys::command("/bin/ps").args(["-o", column, "-p", &pid.to_string()]))
             .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
             .unwrap_or_default()
     };
@@ -2373,6 +2410,69 @@ fn holders(file: &Path) -> Vec<Holder> {
             let path = said(pid, "comm=");
             let program = Path::new(&path).file_name().map_or(path.clone(), |name| name.to_string_lossy().into_owned());
             Holder { pid, program, command: said(pid, "command=") }
+        })
+        .collect()
+}
+
+/// The processes that have a file open, as the Restart Manager lists them, with
+/// their names and command lines from WMI. Asked only when a session is refused.
+#[cfg(windows)]
+fn holders(file: &Path) -> Vec<Holder> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_MORE_DATA;
+    use windows_sys::Win32::System::RestartManager::{RmEndSession, RmGetList, RmRegisterResources, RmStartSession, CCH_RM_SESSION_KEY, RM_PROCESS_INFO};
+    let wide: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+    let mut session = 0u32;
+    let mut pids: Vec<u32> = Vec::new();
+    // SAFETY: every buffer outlives the calls that are given it, and the list is sized as asked.
+    unsafe {
+        if RmStartSession(&mut session, 0, key.as_mut_ptr()) != 0 {
+            return Vec::new();
+        }
+        let names = [wide.as_ptr()];
+        if RmRegisterResources(session, 1, names.as_ptr(), 0, std::ptr::null(), 0, std::ptr::null()) == 0 {
+            let mut infos: Vec<RM_PROCESS_INFO> = Vec::new();
+            // The list can grow between asking its size and reading it.
+            for _ in 0..3 {
+                let (mut needed, mut count, mut reasons) = (0u32, infos.len() as u32, 0u32);
+                let said = RmGetList(session, &mut needed, &mut count, infos.as_mut_ptr(), &mut reasons);
+                if said == 0 {
+                    pids = infos[..count as usize].iter().map(|info| info.Process.dwProcessId).collect();
+                    break;
+                }
+                if said != ERROR_MORE_DATA {
+                    break;
+                }
+                infos = vec![std::mem::zeroed(); needed as usize + 2];
+            }
+        }
+        RmEndSession(session);
+    }
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let filter = pids.iter().map(|pid| format!("ProcessId={pid}")).collect::<Vec<_>>().join(" OR ");
+    let script = format!("Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }}");
+    let listed = crate::sys::command(crate::sys::system32("WindowsPowerShell\\v1.0\\powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let mut said: HashMap<u32, (String, String)> = listed
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.trim_end_matches('\r').splitn(3, '\t');
+            let pid = parts.next()?.trim().parse().ok()?;
+            Some((pid, (parts.next().unwrap_or_default().to_string(), parts.next().unwrap_or_default().to_string())))
+        })
+        .collect();
+    pids.into_iter()
+        .map(|pid| {
+            let (program, command) = said.remove(&pid).unwrap_or_default();
+            Holder { pid, program, command }
         })
         .collect()
 }

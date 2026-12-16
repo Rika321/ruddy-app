@@ -10,6 +10,7 @@
 //! to open, a code to type on the provider's page, and how it ended. A key the user types
 //! passes through here on its way to Pi, and is neither kept nor written down.
 
+use crate::sys::RealPath;
 use super::{forget_listing, own_file, pi_home, running_on, work_dir, Launch};
 use crate::agents;
 use serde::Serialize;
@@ -30,7 +31,7 @@ const PATIENCE: Duration = Duration::from_secs(25);
 
 /// Pi's own code, found from its command: the package the command belongs to.
 fn package(bin: &Path) -> Option<PathBuf> {
-    let real = bin.canonicalize().ok()?;
+    let real = bin.real_path().ok()?;
     // Installed with npm, the command is a file inside the package.
     if let Some(folder) = real.ancestors().find(|folder| folder.ends_with("@earendil-works/pi-coding-agent")) {
         return Some(folder.to_path_buf());
@@ -46,7 +47,7 @@ fn package(bin: &Path) -> Option<PathBuf> {
 
 /// The Node that runs the script: the one Pi's installer brought, which is not on the PATH, or the user's.
 fn node() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::sys::home_var().map(PathBuf::from);
     let data = std::env::var_os("XDG_DATA_HOME").filter(|data| !data.is_empty()).map(PathBuf::from).or_else(|| home.map(|home| home.join(".local").join("share")));
     let own = data.map(|data| data.join("pi-node").join("current").join("bin").join("node")).filter(|node| node.is_file());
     own.or_else(|| agents::find_bin("node"))
@@ -60,7 +61,7 @@ fn bridge(launch: &Launch, verb: &[&str]) -> Result<Command, String> {
     let script = own_file("bridge.mjs", BRIDGE)?;
     let folder = work_dir();
     std::fs::create_dir_all(&folder).map_err(|err| format!("Could not make {}: {err}", folder.display()))?;
-    let mut command = Command::new(node);
+    let mut command = crate::sys::command(node);
     command.arg(script).arg(package).args(verb).current_dir(folder).env("PATH", agents::child_path());
     for (name, value) in launch.env() {
         command.env(name, value);
@@ -179,7 +180,7 @@ type Sink = Arc<dyn Fn(Value) + Send + Sync>;
 /// Opens a sign-in page in the user's browser. Only a web address is opened.
 fn open_page(url: &str) {
     if url.starts_with("https://") || url.starts_with("http://") {
-        let _ = Command::new("/usr/bin/open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = crate::sys::open_url(url);
     }
 }
 

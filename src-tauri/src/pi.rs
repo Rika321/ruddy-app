@@ -118,7 +118,7 @@ fn pi_home(env: &[(String, String)]) -> Option<PathBuf> {
     let named = env.iter().find(|(name, _)| name == "PI_CODING_AGENT_DIR").map(|(_, home)| PathBuf::from(home));
     named
         .or_else(|| std::env::var_os("PI_CODING_AGENT_DIR").filter(|home| !home.is_empty()).map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".pi").join("agent")))
+        .or_else(|| crate::sys::home_var().map(|home| PathBuf::from(home).join(".pi").join("agent")))
 }
 
 /// Pi's own folder for the user's runs.
@@ -301,7 +301,7 @@ impl Launch {
 
     /// Pi in its RPC mode, in `cwd`, with pipes to talk through.
     fn command(&self, cwd: &Path) -> Command {
-        let mut command = Command::new(&self.bin);
+        let mut command = crate::sys::command(&self.bin);
         command.arg("--mode").arg("rpc").current_dir(cwd).env("PATH", agents::child_path());
         for (name, value) in &self.env {
             command.env(name, value);

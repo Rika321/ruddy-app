@@ -32,8 +32,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -389,9 +393,46 @@ fn exe() -> &'static str {
     EXE.get_or_init(|| crate::cli_path().to_string_lossy().into_owned())
 }
 
-/// The start of every call a thread's agent makes: the executable, `team`, and what lets it in.
-pub fn call(lead: &Lead) -> String {
-    format!("'{}' team {}{}", exe().replace('\'', "'\\''"), mark(), lead.pass)
+/// The start of every call a thread's agent makes: the executable, `team`, and what lets it in,
+/// written for the shell the agent runs its commands in.
+pub fn call(lead: &Lead, agent: &str) -> String {
+    match shell_of(agent) {
+        Shell::Posix => format!("'{}' team {}{}", exe().replace('\'', "'\\''"), mark(), lead.pass),
+        Shell::PowerShell => format!("& '{}' team {}{}", exe().replace('\'', "''"), mark(), lead.pass),
+    }
+}
+
+/// How an agent's shell reads a command: POSIX quoting (bash, zsh), or PowerShell's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    Posix,
+    PowerShell,
+}
+
+/// The shell `agent` runs commands in. On Windows, Codex and DeepSeek Harness use PowerShell;
+/// Pi uses Git Bash; Claude Code uses Git Bash when it is installed, PowerShell when not.
+pub fn shell_of(agent: &str) -> Shell {
+    if !cfg!(windows) {
+        return Shell::Posix;
+    }
+    match agent {
+        crate::pi::ID => Shell::Posix,
+        "claude" if git_bash().is_some() => Shell::Posix,
+        _ => Shell::PowerShell,
+    }
+}
+
+/// Git for Windows' bash, where Claude Code looks for it: CLAUDE_CODE_GIT_BASH_PATH, Git's usual
+/// folders, then beside the `git` on PATH.
+fn git_bash() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let chosen = var("CLAUDE_CODE_GIT_BASH_PATH");
+    let usual = ["ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(|name| var(name)).map(|dir| dir.join("Git").join("bin").join("bash.exe"));
+    let beside_git = std::env::split_paths(&crate::agents::child_path())
+        .map(|dir| dir.join("git.exe"))
+        .find(|git| git.is_file())
+        .and_then(|git| git.parent()?.parent().map(|root| root.join("bin").join("bash.exe")));
+    chosen.into_iter().chain(usual).chain(beside_git).find(|bash| bash.is_file())
 }
 
 /// Whether a message is a command for the agent: a slash and a name where its words begin, as
@@ -483,13 +524,21 @@ pub fn brief_for(team: &Team, agent: &str, brief: &str, title: &str) -> String {
 pub fn own_call(command: &str) -> Option<Vec<String>> {
     let mut words: Vec<String> = Vec::new();
     let mut word: Option<String> = None;
-    let mut chars = command.trim().chars().peekable();
+    let command = command.trim();
+    // PowerShell runs a quoted path with its call operator in front.
+    let command = if cfg!(windows) { command.strip_prefix("& ").map(str::trim_start).unwrap_or(command) } else { command };
+    let mut chars = command.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '\'' => {
                 let text = word.get_or_insert_with(String::new);
                 loop {
                     match chars.next()? {
+                        // PowerShell writes a quote inside single quotes as two.
+                        '\'' if cfg!(windows) && chars.peek() == Some(&'\'') => {
+                            chars.next();
+                            text.push('\'');
+                        }
                         '\'' => break,
                         inside => text.push(inside),
                     }
@@ -529,7 +578,7 @@ pub fn own_call(command: &str) -> Option<Vec<String>> {
 /// the pass say nothing to a reader. The runners word a command's step with this.
 pub fn short(command: &str) -> String {
     let exe = exe();
-    for start in [format!("'{}' team ", exe.replace('\'', "'\\''")), format!("{exe} team ")] {
+    for start in [format!("& '{}' team ", exe.replace('\'', "''")), format!("'{}' team ", exe.replace('\'', "'\\''")), format!("{exe} team ")] {
         if let Some(at) = command.find(&start) {
             let rest = &command[at + start.len()..];
             let after_pass = rest.find(char::is_whitespace).map_or("", |end| &rest[end..]);
@@ -1005,11 +1054,32 @@ fn mark_of(data: &Path) -> String {
 }
 
 fn socket_of(mark: &str) -> PathBuf {
-    PathBuf::from(format!("/tmp/ruddy-ctl-{mark}.sock"))
+    ctl_dir().join(format!("ruddy-ctl-{mark}.sock"))
 }
 
 fn spool_of(mark: &str) -> PathBuf {
-    PathBuf::from(format!("/tmp/ruddy-ctl-{mark}.q"))
+    ctl_dir().join(format!("ruddy-ctl-{mark}.q"))
+}
+
+/// Where the way in is: `/tmp` on macOS; on Windows the user's own local app data, found the
+/// same way by the app and by the command whatever an agent's shell did to TEMP.
+fn ctl_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("ruddy");
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+    #[cfg(not(windows))]
+    PathBuf::from("/tmp")
+}
+
+/// Only this user may reach the way in. On Windows the folder it is in is the user's alone.
+fn private(path: &Path, mode: u32) {
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    #[cfg(not(unix))]
+    let _ = (path, mode);
 }
 
 /// Opens the way in for the command, and keeps reports moving while Ruddy runs.
@@ -1022,7 +1092,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
     let _ = std::fs::remove_file(&socket);
     match UnixListener::bind(&socket) {
         Ok(listener) => {
-            let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
+            private(&socket, 0o600);
             let app = app.clone();
             std::thread::spawn(move || {
                 for stream in listener.incoming().flatten() {
@@ -1036,7 +1106,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
     // Requests left as files, by a command whose sandbox let it open no socket.
     let spool = spool_of(&mark);
     let _ = std::fs::create_dir_all(&spool);
-    let _ = std::fs::set_permissions(&spool, std::fs::Permissions::from_mode(0o700));
+    private(&spool, 0o700);
     {
         let app = app.clone();
         std::thread::spawn(move || loop {
@@ -1691,6 +1761,25 @@ mod tests {
         assert!(own_call(&format!("'{exe}' team abc send art 'never closed")).is_none());
     }
 
+    /// On Windows, Codex and DeepSeek Harness get the PowerShell form, and it is still Ruddy's own.
+    #[test]
+    fn each_shell_gets_a_call_it_runs_and_ruddy_knows_it() {
+        let lead = Lead::new();
+        let posix = call(&lead, crate::pi::ID);
+        assert!(posix.starts_with('\'') && own_call(&format!("{posix} list")).is_some(), "{posix}");
+        assert_eq!(short(&format!("{posix} list")), "ruddy list");
+        let codex = call(&lead, "codex");
+        if cfg!(windows) {
+            assert!(codex.starts_with("& '"), "{codex}");
+            let words = own_call(&format!("{codex} send art 'it''s done'")).unwrap();
+            assert_eq!(words.last().unwrap(), "it's done");
+            assert_eq!(short(&format!("{codex} list")), "ruddy list");
+        } else {
+            assert_eq!(codex, posix);
+            assert!(own_call(&format!("& {posix} list")).is_none());
+        }
+    }
+
     #[test]
     fn the_message_names_the_team_and_the_command() {
         let mut team = starter();
@@ -1699,7 +1788,7 @@ mod tests {
         team.members.get_mut("dsh").unwrap().reads = Some("tests only".into());
         team.members.get_mut("claude").unwrap().on = false;
         let lead = Lead::new();
-        let command = call(&lead);
+        let command = call(&lead, "claude");
         assert_eq!(Path::new(&own_call(&format!("{command} agents")).unwrap()[0]).file_stem().unwrap(), "ruddy-cli");
         let said = preamble(&team, &command);
         assert!(said.contains("- codex: Codex (gpt-6-luna, low): writes code · makes pictures"), "{said}");
@@ -1952,6 +2041,7 @@ mod tests {
     use tauri::test::MockRuntime;
 
     /// The starter team, where the user said Ruddy is not to answer for it.
+    #[cfg_attr(windows, allow(dead_code))]
     fn quiet() -> Team {
         Team { answers: false, ..starter() }
     }
@@ -2010,6 +2100,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_leading_thread_can_run_more_than_twelve_codex_workers_at_once() {
         let (app, root, pass) = an_app_with_a_lead();
@@ -2030,6 +2122,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_thread_ruddy_leads_asks_an_agent_and_is_told_how_it_went() {
         let (app, root, pass) = an_app_with_a_lead();
@@ -2147,6 +2241,8 @@ mod tests {
     }
 
     /// A `wait` that is running when the user stops the thread ends at once and takes nothing.
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn stop_ends_a_wait_the_leading_thread_left_running() {
         let (app, root, pass) = an_app_with_a_lead();
@@ -2261,6 +2357,8 @@ mod tests {
 
     /// `send` reaches an agent in the middle of its turn. The stand-in ends a turn it waits
     /// in only when it is handed a message in that turn, and only then says 42.
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_message_reaches_an_agent_that_is_at_work() {
         let (app, root, pass) = an_app_with_a_lead();
@@ -2283,6 +2381,8 @@ mod tests {
     /// A leading thread at work is not kept waiting for its next `wait` or its turn's end: a
     /// request is handed to it as a message, read after the step it is on, and told once. A `wait`
     /// of its own that is running gets the request instead. Reports still wait for either.
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_leading_thread_at_work_hears_of_a_request_at_once() {
         let (app, root) = crate::codex::tests::app_with_a_stand_in();
@@ -2361,6 +2461,8 @@ mod tests {
 
     /// What an asked agent wants allowed is the user's to answer, unless the user said Ruddy
     /// may: then the leading thread is told, once, and its `allow` or `deny` is the answer.
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn ruddy_answers_what_an_agent_it_asked_wants_allowed() {
         let (app, root, pass) = an_app_with_a_lead();
@@ -2813,7 +2915,7 @@ mod tests {
     #[ignore = "runs the real Claude Code and Codex CLIs"]
     fn real_claude_code_leading_answers_what_codex_asks() {
         // Outside the project, and outside the folders Codex may write in Auto.
-        let outside = PathBuf::from(std::env::var("HOME").unwrap()).join("Library/Caches").join(format!("ruddy-proof-{}", &new_id()[..8]));
+        let outside = PathBuf::from(crate::sys::home_text().unwrap()).join("Library/Caches").join(format!("ruddy-proof-{}", &new_id()[..8]));
         assert!(!outside.exists());
         let (app, root, lead) = a_real_lead_with(
             "codex",
@@ -2941,7 +3043,7 @@ mod tests {
     #[test]
     fn a_leading_threads_steps_read_short() {
         let lead = Lead { pass: "abc".into(), ..Default::default() };
-        let long = call(&lead);
+        let long = call(&lead, "claude");
         let mut thread = a_thread(json!({ "team": { "pass": "abc" }, "items": [
             { "kind": "tool", "id": "a", "at": 0, "name": "Bash", "summary": format!("Ran {long} spawn --agent codex --name art 'Draw'"), "state": "ok" },
         ]}));

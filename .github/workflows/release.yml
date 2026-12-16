@@ -2,8 +2,10 @@ name: Release
 
 # A pushed v* tag builds Ruddy for Apple Silicon, signs it with the Developer ID,
 # notarizes the app and the DMG, checks them, and puts everything on a DRAFT
-# release: the DMG, the signed updater archive and latest.json. Installed copies
-# see the update only once the draft is published (docs/RELEASING.md).
+# release: the DMG, the signed updater archive and latest.json. Then it builds the
+# Windows installer (not code-signed: SmartScreen warns), signs it for the updater,
+# adds it to the draft and adds Windows to latest.json. Installed copies see the
+# update only once the draft is published (docs/RELEASING.md).
 # Run by hand, it is a dry run: the same build, signing and checks, with the
 # files kept on the workflow run instead of a release.
 on:
@@ -110,3 +112,65 @@ jobs:
               --notes "Apple Silicon DMG (Developer ID signed and notarized), with the signed updater archive and latest.json that let installed copies update themselves. Install it from this draft before publishing: publishing is what offers it to everyone."
           fi
           gh release upload "$TAG" "$out"/* --repo "$GITHUB_REPOSITORY"
+
+  windows:
+    name: Windows x64
+    # After macOS: the installer joins the draft that job makes, and its latest.json.
+    needs: macos
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      RUDDY_RELEASE: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the installer and sign it for the updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/release.mjs build-windows
+
+      - name: Keep the dry run's files on the workflow run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ruddy-release-windows
+          path: src-tauri/target/release/bundle/release/
+          if-no-files-found: error
+
+      - name: Add the installer to the draft release
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          out=src-tauri/target/release/bundle/release
+          is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [ "$is_draft" != "true" ]; then
+            echo "$TAG is already published; make a new version instead." >&2
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$RUNNER_TEMP" --clobber
+          node scripts/release.mjs add-windows "$RUNNER_TEMP/latest.json" "$out/windows-x86_64.json"
+          gh release upload "$TAG" "$out"/*.exe "$RUNNER_TEMP/latest.json" --repo "$GITHUB_REPOSITORY" --clobber

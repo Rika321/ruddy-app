@@ -1,0 +1,95 @@
+name: Windows
+
+# Builds Ruddy's Rust side on Windows and runs its tests. Runs on a push to
+# the windows branch and by hand.
+on:
+  push:
+    branches:
+      - windows
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          cache-on-failure: true
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the window
+        run: npm run build
+
+      - name: Check
+        working-directory: src-tauri
+        run: cargo check --all-targets --message-format short 2>&1 | Tee-Object -FilePath check.txt; exit $LASTEXITCODE
+
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --no-fail-fast
+
+      - name: Keep the check's output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-output
+          path: src-tauri/check.txt
+          if-no-files-found: ignore
+
+  installer:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: installer
+          cache-on-failure: true
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Not signed for the updater: an installer to try by hand.
+      - name: Build the installer
+        run: node scripts/release.mjs build-windows
+
+      - name: Keep the installer on the workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruddy-windows-installer
+          path: src-tauri/target/release/bundle/release/ruddy_x64-setup.exe
+          if-no-files-found: error

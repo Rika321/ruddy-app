@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Condvar, LazyLock, Mutex};
 use std::thread;
@@ -260,7 +260,7 @@ fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join(".codex")))
+        .or_else(|| crate::sys::home_var().filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join(".codex")))
 }
 
 /// The socket Codex's server listens on.
@@ -272,7 +272,10 @@ pub fn socket() -> Option<PathBuf> {
 pub mod ws {
     use std::io::{self, Read, Write};
     use std::net::Shutdown;
+    #[cfg(unix)]
     use std::os::unix::net::UnixStream;
+    #[cfg(windows)]
+    use uds_windows::UnixStream;
     use std::path::Path;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -666,7 +669,7 @@ fn watch<R: Runtime>(app: &AppHandle<R>) -> (String, Option<String>) {
 /// `codex app-server daemon start`: starts Codex's server if none runs.
 fn start_server() {
     let Some(bin) = crate::agents::find_bin("codex") else { return };
-    let child = Command::new(bin)
+    let child = crate::sys::command(bin)
         .args(["app-server", "daemon", "start"])
         .env("PATH", crate::agents::child_path())
         .stdin(Stdio::null())
@@ -851,11 +854,13 @@ fn link_taken() -> Option<String> {
         .1;
     let query = "select 1 from logs where ts > strftime('%s','now') - 30 and target like '%remote_control%' \
                  and feedback_log_body like '%409 Conflict%' limit 1;";
-    let out = Command::new("/usr/bin/sqlite3").arg("-readonly").arg(&newest).arg(query).stderr(Stdio::null()).output().ok()?;
+    let sqlite = if cfg!(windows) { "sqlite3" } else { "/usr/bin/sqlite3" };
+    let out = crate::sys::command(sqlite).arg("-readonly").arg(&newest).arg(query).stderr(Stdio::null()).output().ok()?;
     if String::from_utf8_lossy(&out.stdout).trim() != "1" {
         return None;
     }
-    let chatgpt = Command::new("/bin/ps")
+    let chatgpt = cfg!(target_os = "macos")
+        && crate::sys::command("/bin/ps")
         .args(["-Ao", "command"])
         .output()
         .map(|out| {
@@ -864,7 +869,8 @@ fn link_taken() -> Option<String> {
                 .any(|line| line.contains("/ChatGPT.app/") && line.contains("/codex ") && line.contains(" app-server"))
         })
         .unwrap_or(false);
-    Some(if chatgpt { "The ChatGPT app has the phone link".into() } else { "Another Codex on this Mac has the phone link".into() })
+    let here = if cfg!(windows) { "this PC" } else { "this Mac" };
+    Some(if chatgpt { "The ChatGPT app has the phone link".into() } else { format!("Another Codex on {here} has the phone link") })
 }
 
 /// The version in a user agent such as `codex-tui/0.163.0-alpha.10.2 (Mac OS 27.2.1; arm64) …`.
@@ -876,7 +882,7 @@ fn version_in(agent: &str) -> Option<String> {
 /// What Codex says of its own version and its server's (`codex app-server daemon version`).
 fn versions() {
     let Some(bin) = crate::agents::find_bin("codex") else { return };
-    let Ok(out) = Command::new(bin).args(["app-server", "daemon", "version"]).env("PATH", crate::agents::child_path()).output() else {
+    let Ok(out) = crate::sys::command(bin).args(["app-server", "daemon", "version"]).env("PATH", crate::agents::child_path()).output() else {
         return;
     };
     let said: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
@@ -1017,7 +1023,7 @@ pub fn update_server<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let bin = crate::agents::find_bin("codex").ok_or("Codex is not installed.")?;
     LIVE.lock().unwrap().updating = true;
     tell(app);
-    let out = Command::new(bin)
+    let out = crate::sys::command(bin)
         .args(["app-server", "daemon", "update", "--from-cli", "--yes"])
         .env("PATH", crate::agents::child_path())
         .stdin(Stdio::null())

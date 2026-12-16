@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::Mutex;
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -40,6 +40,32 @@ pub fn helper() -> Option<PathBuf> {
     [beside, built].into_iter().flatten().find(|path| path.is_file())
 }
 
+/// Windows' own voice typing (Win+H), which types into the box that has the focus.
+/// The helper above is the Mac's; Windows has its own.
+#[cfg(windows)]
+pub fn voice_typing() -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_H, VK_LWIN,
+    };
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 } },
+    };
+    let keys = [key(VK_LWIN, false), key(VK_H, false), key(VK_H, true), key(VK_LWIN, true)];
+    // SAFETY: the keys are a whole array of INPUT, and its size is given.
+    let sent = unsafe { SendInput(keys.len() as u32, keys.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize == keys.len() {
+        Ok(())
+    } else {
+        Err("Windows did not open voice typing. Press Win+H.".into())
+    }
+}
+
+#[cfg(not(windows))]
+pub fn voice_typing() -> Result<(), String> {
+    Err("Voice typing is Windows’ own.".into())
+}
+
 /// Starts listening and returns the session id. A session still running is cancelled first.
 pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<u64, String> {
     let bin = helper().ok_or("Dictation is not part of this build of Ruddy.")?;
@@ -59,7 +85,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<u64, String> {
         });
     }
 
-    let mut child = Command::new(bin)
+    let mut child = crate::sys::command(bin)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -149,10 +175,10 @@ pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::helper;
-    use std::process::Command;
+    
 
     /// Speech made with `say`, turned back into text by the helper. Needs macOS 26 and its speech model.
     #[test]
@@ -165,12 +191,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ruddy-dictate-{}", crate::model::new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let speech = dir.join("speech.aiff");
-        let made = Command::new("say").arg("-o").arg(&speech).arg("Ruddy listens to the microphone.").status();
+        let made = crate::sys::command("say").arg("-o").arg(&speech).arg("Ruddy listens to the microphone.").status();
         if !made.is_ok_and(|s| s.success()) {
             eprintln!("skipped: `say` is not available");
             return;
         }
-        let out = Command::new(bin).arg("--file").arg(&speech).output().unwrap();
+        let out = crate::sys::command(bin).arg("--file").arg(&speech).output().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let lines = String::from_utf8_lossy(&out.stdout);
         if lines.contains("\"code\":\"macos\"") || lines.contains("\"code\":\"locale\"") {

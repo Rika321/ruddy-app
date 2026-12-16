@@ -5,6 +5,7 @@ import { EFFORT_NAMES, fit, modesFor, pickedModel } from "./options";
 import { canAnswerAside } from "./side";
 import type { Theme } from "./theme";
 import type { AgentOptions, CommandOption, Repeat, RunOptions } from "./types";
+import { isMac, keys } from "./platform";
 
 export type CommandKind = "thread" | "run" | "agent" | "app";
 
@@ -286,7 +287,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
 
   // This thread
   if (ctx.busy) {
-    all.push({ id: "stop", kind: "thread", name: "Stop", desc: "Stop the agent", typed: "/stop", aliases: [], hint: "⌘.", icon: "stop", run: ctx.onStop });
+    all.push({ id: "stop", kind: "thread", name: "Stop", desc: "Stop the agent", typed: "/stop", aliases: [], hint: keys("⌘."), icon: "stop", run: ctx.onStop });
   }
   if (has("/goal")) {
     const planning = NO_GOAL_IN_PLAN.has(ctx.agent) && (picked.mode ?? offered?.defaultMode) === "plan";
@@ -449,7 +450,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     desc: "Start a new thread in this project",
     typed: "/new",
     aliases: ["clear", "reset"],
-    hint: "⌘N",
+    hint: keys("⌘N"),
     icon: "plus",
     run: ctx.onNewThread,
   });
@@ -579,7 +580,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     desc: "Agents, sign-ins and the look",
     typed: "/settings",
     aliases: ["config", "login", "logout", "account"],
-    hint: "⌘,",
+    hint: keys("⌘,"),
     icon: "settings",
     run: ctx.onSettings,
   });
@@ -590,12 +591,12 @@ export function buildCommands(ctx: CommandContext): Command[] {
     desc: ctx.sidebarOpen ? "Give the thread the whole window" : "Bring the projects back",
     typed: "/sidebar",
     aliases: [],
-    hint: "⌘B",
+    hint: keys("⌘B"),
     icon: "sidebar",
     run: ctx.onSidebar,
   });
   const themes: [Theme | null, string, string][] = [
-    [null, "Match the Mac", "light or dark as the Mac is"],
+    [null, isMac ? "Match the Mac" : "Match Windows", isMac ? "light or dark as the Mac is" : "light or dark as Windows is"],
     ["light", "Light", ""],
     ["dark", "Dark", ""],
   ];
@@ -603,7 +604,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     id: "theme",
     kind: "app",
     name: "Theme",
-    desc: themes.find(([value]) => value === ctx.theme)?.[1] ?? "Match the Mac",
+    desc: themes.find(([value]) => value === ctx.theme)?.[1] ?? themes[0][1],
     typed: "/theme",
     aliases: ["appearance"],
     icon: "theme",

@@ -8,10 +8,8 @@ use crate::model::{Item, Status, Thread};
 use crate::{agents, attach, loops, pi, pictures, runner, update_thread, AppState};
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use tauri::menu::{MenuItemBuilder, Submenu, SubmenuBuilder};
+use tauri::menu::{Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
 /// The agents whose own command carries on one of their sessions in a terminal.
@@ -148,16 +146,7 @@ const NO_SESSION: &str = "The agent has not started this thread yet.";
 pub fn copy_session_id<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Result<(), String> {
     let (_, session, _) = place(&app, &thread_id)?;
     let session = session.ok_or(NO_SESSION)?;
-    let mut child = Command::new("/usr/bin/pbcopy")
-        .env("LANG", "en_US.UTF-8")
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|err| format!("Could not copy: {err}"))?;
-    if let Some(mut input) = child.stdin.take() {
-        input.write_all(session.as_bytes()).map_err(|err| format!("Could not copy: {err}"))?;
-    }
-    child.wait().map_err(|err| format!("Could not copy: {err}"))?;
-    Ok(())
+    crate::sys::copy(&session).map_err(|err| format!("Could not copy: {err}"))
 }
 
 /// The agent's own command that carries the session on, in the agent's interactive mode.
@@ -168,16 +157,18 @@ fn resume_command(agent: &str, session: &str) -> Result<(PathBuf, Vec<String>), 
         "codex" => (found(agents::find_bin("codex"), "Codex")?, vec!["resume".into(), session.into()]),
         pi::ID => (found(pi::find(), "Pi")?, vec!["--session".into(), session.into()]),
         crate::agy::ID => (found(crate::agy::find(), crate::agy::NAME)?, vec!["--conversation".into(), session.into()]),
-        _ => return Err("This agent cannot carry on a thread in Terminal.".into()),
+        _ => return Err("This agent cannot carry on a thread in a terminal.".into()),
     })
 }
 
 /// A word the shell takes as it is.
+#[cfg_attr(windows, allow(dead_code))]
 fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 /// The script Terminal runs: the agent's command in the project's folder, on the PATH Ruddy gives its agents.
+#[cfg_attr(windows, allow(dead_code))]
 fn script(cwd: &str, bin: &Path, args: &[String]) -> String {
     let path = agents::child_path();
     let command: Vec<String> = std::iter::once(quoted(&bin.to_string_lossy())).chain(args.iter().map(|a| quoted(a))).collect();
@@ -201,15 +192,20 @@ pub fn open_in_terminal<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Res
     std::fs::create_dir_all(&dir).map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     // Thread ids are Ruddy's own UUIDs; anything else is left out of the file's name all the same.
     let name: String = thread_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-    let file = dir.join(format!("{name}.command"));
-    std::fs::write(&file, script(&cwd, &bin, &args)).map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
+    open_terminal(&dir.join(&name), &cwd, &bin, &args)
+}
+
+#[cfg(not(windows))]
+fn open_terminal(base: &Path, cwd: &str, bin: &Path, args: &[String]) -> Result<(), String> {
+    let file = base.with_extension("command");
+    std::fs::write(&file, script(cwd, bin, args)).map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700))
             .map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     }
-    let status = Command::new("/usr/bin/open")
+    let status = std::process::Command::new("/usr/bin/open")
         .args(["-a", "Terminal"])
         .arg(&file)
         .status()
@@ -220,34 +216,71 @@ pub fn open_in_terminal<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Res
     Ok(())
 }
 
+/// On Windows: a batch file with the agent's command, run by `cmd` in Windows Terminal when
+/// it is there, else in a console window of its own.
+#[cfg(windows)]
+fn open_terminal(base: &Path, cwd: &str, bin: &Path, args: &[String]) -> Result<(), String> {
+    let file = base.with_extension("cmd");
+    std::fs::write(&file, batch(cwd, bin, args)).map_err(|err| format!("Could not write the script for the terminal: {err}"))?;
+    let terminal = std::env::var_os("LOCALAPPDATA").map(|local| Path::new(&local).join("Microsoft").join("WindowsApps").join("wt.exe"));
+    let cmd = crate::sys::system32("cmd.exe");
+    // Not `sys::command`: these are meant to be seen.
+    let started = match terminal.filter(|wt| wt.exists()) {
+        Some(wt) => std::process::Command::new(wt).arg("-d").arg(cwd).arg(&cmd).arg("/k").arg(&file).spawn(),
+        None => std::process::Command::new(&cmd).arg("/c").arg("start").arg("Ruddy").arg(&cmd).arg("/k").arg(&file).spawn(),
+    };
+    started.map(|_| ()).map_err(|err| format!("Could not open a terminal: {err}"))
+}
+
+/// The batch file the terminal runs: the agent's command in the project's folder, on the PATH
+/// Ruddy gives its agents. `%` is doubled, as a batch file reads it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn batch(cwd: &str, bin: &Path, args: &[String]) -> String {
+    let plain = |text: &str| text.replace('%', "%%");
+    let word = |text: &str| if text.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/\\".contains(c)) { plain(text) } else { format!("\"{}\"", plain(text)) };
+    let path = agents::child_path();
+    let command: Vec<String> = std::iter::once(format!("\"{}\"", plain(&bin.to_string_lossy()))).chain(args.iter().map(|arg| word(arg))).collect();
+    format!(
+        "@echo off\r\nset \"PATH={}\"\r\ncd /d \"{}\" || exit /b 1\r\ncls\r\n{}\r\n",
+        plain(&path.to_string_lossy()),
+        plain(cwd),
+        command.join(" ")
+    )
+}
+
 /// Thread › …: New Thread and Fork Thread, what the thread's menu in the column does, and
 /// Stop. The items for the open thread start greyed; the window sends what is open.
 pub fn submenu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
-    let item = |id: &str, text: &str, keys: Option<&str>| {
-        let mut builder = MenuItemBuilder::with_id(id, text).enabled(id == "new-thread");
-        if let Some(keys) = keys {
-            builder = builder.accelerator(keys);
-        }
-        builder.build(app)
-    };
+    let item = |id: &str, text: &str| crate::sys::menu_item(id, text, keys_of(id)).enabled(id == "new-thread").build(app);
     SubmenuBuilder::new(app, "Thread")
-        .item(&item("new-thread", "New Thread", Some("Cmd+N"))?)
-        .item(&item("fork-thread", "Fork Thread", None)?)
+        .item(&item("new-thread", "New Thread")?)
+        .item(&item("fork-thread", "Fork Thread")?)
         .separator()
-        .item(&item("rename-thread", "Rename Thread", None)?)
-        .item(&item("pin-thread", "Pin Thread", None)?)
-        // Mail's keys: ⇧⌘U marks unread, ⌃⌘A archives.
-        .item(&item("unread-thread", "Mark as Unread", Some("Cmd+Shift+U"))?)
+        .item(&item("rename-thread", "Rename Thread")?)
+        .item(&item("pin-thread", "Pin Thread")?)
+        .item(&item("unread-thread", "Mark as Unread")?)
         .separator()
-        .item(&item("terminal-thread", "Open in Terminal", None)?)
-        .item(&item("copy-session", "Copy Session ID", None)?)
-        .item(&item("export-thread", "Export…", None)?)
+        .item(&item("terminal-thread", "Open in Terminal")?)
+        .item(&item("copy-session", "Copy Session ID")?)
+        .item(&item("export-thread", "Export…")?)
         .separator()
-        .item(&item("stop", "Stop the Agent", Some("Cmd+."))?)
+        .item(&item("stop", "Stop the Agent")?)
         .separator()
-        .item(&item("archive-thread", "Archive Thread", Some("Ctrl+Cmd+A"))?)
-        .item(&item("delete-thread", "Delete Thread…", None)?)
+        .item(&item("archive-thread", "Archive Thread")?)
+        .item(&item("delete-thread", "Delete Thread…")?)
         .build()
+}
+
+/// The keys of the Thread menu's items. Mail's: ⇧⌘U marks unread, ⌃⌘A archives (Ctrl+Alt+A
+/// on Windows, which has no second key for it).
+fn keys_of(id: &str) -> Option<&'static str> {
+    match id {
+        "new-thread" => Some("CmdOrCtrl+N"),
+        "unread-thread" => Some("CmdOrCtrl+Shift+U"),
+        "stop" => Some("CmdOrCtrl+."),
+        "archive-thread" => Some(if cfg!(windows) { "Ctrl+Alt+A" } else { "Ctrl+Cmd+A" }),
+        _ => None,
+    }
 }
 
 /// What the window says of the open thread, for the Thread menu.
@@ -300,7 +333,7 @@ pub fn thread_menu<R: Runtime>(app: AppHandle<R>, open: Option<Open>) -> Result<
         let Some(entry) = found.as_menuitem() else { continue };
         entry.set_enabled(enabled).map_err(|e| e.to_string())?;
         if let Some(text) = text {
-            entry.set_text(text).map_err(|e| e.to_string())?;
+            entry.set_text(crate::sys::menu_text(text, keys_of(id))).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -320,6 +353,8 @@ mod tests {
         assert!(made.ends_with("\nexec '/opt/bin/claude' '--resume' 'abc-1'\n"));
     }
 
+    // Its stand-in is a shell script, or its paths are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn the_script_runs_in_zsh_with_its_words_intact() {
         // A folder and a session with a quote and a space, and echo standing in for the agent.
@@ -329,7 +364,7 @@ mod tests {
         let made = script(&folder.to_string_lossy(), Path::new("/bin/echo"), &["--resume".into(), "a'b c".into()]);
         let file = root.join("t.command");
         std::fs::write(&file, made).unwrap();
-        let out = Command::new("/bin/zsh").arg(&file).env("TERM", "dumb").output().unwrap();
+        let out = crate::sys::command("/bin/zsh").arg(&file).env("TERM", "dumb").output().unwrap();
         let said = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert!(said.trim_end().ends_with("--resume a'b c"), "{said:?}");

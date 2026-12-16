@@ -11,6 +11,10 @@
 //! It spends nothing and touches nothing of the user's: the harness gets a home of its own
 //! and a model that is no model, a few lines of this file that answer on this machine.
 
+// Some tests need a Unix shell: on Windows a few helpers go unused.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
+use crate::sys::RealPath;
 use super::record::tests::{dir_of, lines_of, session, write_session, Home};
 use super::*;
 use crate::e2e::{current, last_reply, settled};
@@ -222,6 +226,8 @@ fn the_approval(thread: &Thread) -> (String, String, String, String) {
         .unwrap_or_else(|| panic!("no approval waits in {thread:#?}"))
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_recorded_session_becomes_a_thread_ruddy_can_carry_on() {
     let wire = Wire::default();
@@ -398,9 +404,20 @@ struct HeldOpen(std::process::Child);
 
 impl HeldOpen {
     fn new(file: &Path) -> Self {
-        let child = Command::new("/bin/sh").arg("-c").arg("exec 3>>\"$0\"; exec sleep 30").arg(file).spawn().unwrap();
+        #[cfg(unix)]
+        let child = crate::sys::command("/bin/sh").arg("-c").arg("exec 3>>\"$0\"; exec sleep 30").arg(file).spawn().unwrap();
+        #[cfg(windows)]
+        let child = {
+            let path = file.to_string_lossy().replace('\'', "''");
+            crate::sys::command(crate::sys::system32("WindowsPowerShell\\v1.0\\powershell.exe"))
+                .args(["-NoProfile", "-NonInteractive", "-Command"])
+                .arg(format!("$f = [IO.File]::Open('{path}', 'Append', 'Write', 'ReadWrite'); Start-Sleep 30"))
+                .spawn()
+                .unwrap()
+        };
         let held = Self(child);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // A PowerShell can take seconds to start on a busy machine.
+        let deadline = Instant::now() + Duration::from_secs(20);
         while !holders(file).iter().any(|holder| holder.pid == held.0.id()) {
             assert!(Instant::now() < deadline, "the file was never held");
             thread::sleep(Duration::from_millis(20));
@@ -416,6 +433,8 @@ impl Drop for HeldOpen {
     }
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_conversation_another_process_has_open_says_who_has_it() {
     let home = Home::new();
@@ -464,6 +483,30 @@ fn a_conversation_another_process_has_open_says_who_has_it() {
     assert_eq!(error_text(&json!({ "code": -32603, "message": "Internal error" })), "Internal error");
     // Any other refusal is said as the harness said it.
     assert_eq!(held("session cwd does not match: /elsewhere", &cwd, "held-1", None), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_process_that_has_a_file_open_is_named_on_windows() {
+    let dir = std::env::temp_dir().join(format!("ruddy-held-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("session.lock");
+    std::fs::write(&file, "").unwrap();
+    let shell = HeldOpen::new(&file);
+    let found = holders(&file);
+    let holder = found.iter().find(|holder| holder.pid == shell.0.id()).expect("the shell is listed");
+    assert_eq!(holder.program.to_lowercase(), "powershell.exe");
+    assert!(holder.command.contains("Start-Sleep"), "{}", holder.command);
+    drop(shell);
+    assert!(holders(&file).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_harness_app_is_told_by_its_path_on_windows_too() {
+    let app = r"C:\Users\me\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe --expose-internals C:\Users\me\AppData\Local\Programs\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\index.js";
+    let cli = r"C:\Users\me\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe C:\Users\me\AppData\Local\Programs\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js --profile acp";
+    assert!(is_the_app(app) && !is_the_app(cli));
 }
 
 /// A run with a session and a turn under way.
@@ -718,6 +761,8 @@ fn pictures_and_text_go_with_the_message_and_a_pdf_is_refused() {
     assert!(blocks(&[Message { id: "m".into(), text: "Read it.".into(), attachments: vec![pdf] }], true).is_err());
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn steps_are_worded_as_claude_codes_are() {
     let said = |tool: &str, input: Value| {
@@ -752,6 +797,8 @@ fn steps_are_worded_as_claude_codes_are() {
     assert_eq!(step("write", &json!({ "file_path": "src/main.rs" }), "/work/project", None).page, None);
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn an_approval_says_what_is_wanted_where_and_why() {
     let asked = |tool: &str, input: Value, mode: &str| {
@@ -1152,6 +1199,8 @@ fn a_run_that_plans(wire: &Wire, thread: &mut Thread) -> (Run, String) {
     (run, session)
 }
 
+// Its stand-in is a shell script, or its paths are Unix paths.
+#[cfg(unix)]
 #[test]
 fn a_plan_is_put_to_the_user_and_carried_out_once_it_is_approved() {
     let wire = Wire::default();
@@ -1859,10 +1908,10 @@ fn app_with_the_harness() -> (AppHandle<MockRuntime>, PathBuf, PathBuf, Tidy) {
 /// As `app_with_the_harness`, with more said of the stand-in model: lines of YAML under its id.
 fn app_with_the_harness_on(model: &str) -> (AppHandle<MockRuntime>, PathBuf, PathBuf, Tidy) {
     let bin = find().expect("DeepSeek Harness is on this machine");
-    let home = PathBuf::from(std::env::var_os("HOME").expect("tests run with a home folder"));
+    let home = PathBuf::from(crate::sys::home_var().expect("tests run with a home folder"));
     let root = home.join(format!(".ruddy-dsh-test-{}", new_id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = root.real_path().unwrap();
     let tidy = Tidy(root.clone());
     for folder in ["project", "outside", "dsh-home"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
