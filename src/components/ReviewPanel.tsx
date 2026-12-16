@@ -11,6 +11,7 @@ import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
 import "../review.css";
 import { FILES, keys } from "../lib/platform";
+import { forgetLink, linkAppOf, linkFile } from "../lib/links";
 
 interface Props {
   review: Review | null;
@@ -336,7 +337,10 @@ function Pictures({ file, projectId }: { file: ChangedFile; projectId: string })
 
 interface FileActions {
   toggle(path: string): void;
-  openGap(file: ChangedFile, gap: GapRow): void;
+  openGap(file: ChangedFile, gap: GapRow): void | Promise<void>;
+  setWhole(file: ChangedFile, whole: boolean): void;
+  open(file: ChangedFile): void;
+  appFor(file: ChangedFile): Promise<string | null>;
   showAll(path: string): void;
   setMode(path: string, mode: "picture" | "source"): void;
   menu(path: string | null): void;
@@ -365,6 +369,8 @@ interface FileProps {
   comments: Comment[] | undefined;
   draft: Draft | null;
   actions: FileActions;
+  /** Every unmodified line shown, not only the changes around them. */
+  whole: boolean;
 }
 
 const EMPTY: ReadonlyMap<number, string> = new Map();
@@ -377,11 +383,35 @@ const FileCard = memo(function FileCard(props: FileProps) {
   const svg = /\.svg$/i.test(file.path) && !file.binary;
   const picture = (file.binary && isPicture(file.path)) || (svg && props.mode === "picture");
   const hasLines = !file.binary && file.lines.length > 0;
+  const gone = file.status === "deleted";
+  // A new file is whole already once its tail is shown; a deleted one has nothing to open.
+  const canWhole = hasLines && !picture && (file.status === "modified" || file.status === "renamed");
+  // Who opens the file, asked only when you point at the button or open the menu.
+  const [app, setApp] = useState<string | null>(null);
+  const askApp = () => {
+    if (!gone) void actions.appFor(file).then(setApp);
+  };
 
   const rows = useMemo(() => {
     if (!open || !hasLines || picture) return [] as Row[];
     return foldNewFile(buildRows(file, props.revealed ?? EMPTY), file, props.showAll);
   }, [open, hasLines, picture, file, props.revealed, props.showAll]);
+
+  // Whole file: every known stretch of unmodified lines opened, a long one in steps as it shrinks.
+  const opening = useRef(false);
+  useEffect(() => {
+    if (!props.whole || !open || opening.current) return;
+    const gaps = rows.filter((row): row is GapRow => row.type === "gap" && row.known);
+    if (gaps.length === 0) return;
+    opening.current = true;
+    void (async () => {
+      try {
+        for (const gap of gaps) await actions.openGap(file, gap);
+      } finally {
+        opening.current = false;
+      }
+    })();
+  }, [props.whole, open, rows, file, actions]);
 
   // Comments sit under their line, keyed by its number now (or before, for a removed line).
   const byLine = useMemo(() => {
@@ -681,6 +711,19 @@ const FileCard = memo(function FileCard(props: FileProps) {
           </span>
         )}
         <Counts added={file.added} removed={file.removed} />
+        {!gone && (
+          <button
+            type="button"
+            className="mini rv-open"
+            aria-label={app ? `Open in ${app}` : `Open ${name}`}
+            title={app ? `Open in ${app}` : "Open"}
+            onPointerEnter={askApp}
+            onFocus={askApp}
+            onClick={() => actions.open(file)}
+          >
+            <Icon name="external" small />
+          </button>
+        )}
         <button
           type="button"
           className="mini"
@@ -689,12 +732,28 @@ const FileCard = memo(function FileCard(props: FileProps) {
           aria-label={`More for ${name}`}
           title="More"
           data-menu-toggle
-          onClick={() => actions.menu(props.menuOpen ? null : file.path)}
+          onClick={() => {
+            if (!props.menuOpen) askApp();
+            actions.menu(props.menuOpen ? null : file.path);
+          }}
         >
           <Icon name="more" small />
         </button>
         {props.menuOpen && (
           <div className="rv-pop rv-menu" role="menu" aria-label={name}>
+            {!gone && (
+              <button type="button" role="menuitem" className="rv-item" onClick={() => actions.open(file)}>
+                <Icon name="external" />
+                {app ? `Open in ${app}` : "Open"}
+              </button>
+            )}
+            {canWhole && (
+              <button type="button" role="menuitem" className="rv-item" onClick={() => actions.setWhole(file, !props.whole)}>
+                <Icon name={props.whole ? "fold" : "unfold"} />
+                {props.whole ? "Changes only" : "Whole file"}
+              </button>
+            )}
+            {!gone && <div className="rv-sep" role="separator" />}
             {file.status !== "deleted" && (
               <button type="button" role="menuitem" className="rv-item" onClick={() => actions.reveal(file)}>
                 <Icon name="folder" />
@@ -705,6 +764,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
               <Icon name={props.copied ? "check" : "copy"} />
               {props.copied ? "Copied" : "Copy path"}
             </button>
+            {!gone && <div className="rv-sep" role="separator" />}
             {file.status !== "deleted" && (
               <button type="button" role="menuitem" className="rv-item" onClick={() => actions.ask(file.path)}>
                 <Icon name="mention" />
@@ -736,6 +796,7 @@ export function ReviewPanel(props: Props) {
   /** Files folded or unfolded by hand; the rest follow their size. */
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
+  const [whole, setWhole] = useState<Record<string, boolean>>({});
   /** Unchanged lines fetched to fill gaps, by file version and line number. */
   const [revealed, setRevealed] = useState<Record<string, Map<number, string>>>({});
   const [loadingGap, setLoadingGap] = useState<{ version: string; from: number } | null>(null);
@@ -814,6 +875,35 @@ export function ReviewPanel(props: Props) {
         }
       },
       showAll: (path) => setShowAll((was) => ({ ...was, [path]: true })),
+      setWhole(file, on) {
+        setMenuFor(null);
+        setWhole((was) => ({ ...was, [file.path]: on }));
+        if (!on) {
+          // Back to the changes: the lines opened since are folded away again.
+          const version = signature(file);
+          setRevealed(({ [version]: _gone, ...rest }) => rest);
+        }
+      },
+      async appFor(file) {
+        const found = await linkFile(latest.current.props.projectId ?? null, signature(file), file.path);
+        if (!found || found.kind !== "file") return null;
+        const app = await linkAppOf(found.path);
+        return app?.opens ? app.app : null;
+      },
+      async open(file) {
+        setMenuFor(null);
+        const projectId = latest.current.props.projectId ?? null;
+        const version = signature(file);
+        try {
+          const found = await linkFile(projectId, version, file.path);
+          if (!found || found.kind !== "file") throw new Error(`${nameOf(file.path)} is no longer there.`);
+          const how = await api.linkOpen(found.path);
+          setToast(how.how === "app" && how.app ? `Opened in ${how.app}` : `Shown in ${FILES}`);
+        } catch (err) {
+          forgetLink(projectId, version, file.path);
+          setToast(message(err));
+        }
+      },
       setMode: (path, mode) => setModes((was) => ({ ...was, [path]: mode })),
       menu: (path) => {
         setMenuFor(path);
@@ -1198,6 +1288,7 @@ export function ReviewPanel(props: Props) {
         comments={commentsByPath[file.path]}
         draft={draft && draft.path === file.path ? draft : null}
         actions={actions}
+        whole={whole[file.path] ?? false}
       />
     );
   }
