@@ -474,35 +474,46 @@ function ProjectState({ threads }: { threads: ThreadSummary[] }) {
 }
 
 /**
- * The agents Ruddy works through, in one line: the ones that are ready by name,
- * or the first one and what it needs. The rest (every agent, the tools, the
- * version) is in Settings, which this opens.
+ * The agents Ruddy works through, in one line: the ready ones by their marks
+ * (each named in its tooltip), or the first one and what it needs. The rest
+ * (every agent, the tools, the version) is in Settings, which this opens.
  */
 function Status({ agents, off, onOpen }: { agents: AgentStatus[] | null; off: string[]; onOpen?(): void }) {
   const browser = useBrowserStatus();
   // Only an agent Ruddy can run, and that is switched on, has a place on this line.
-  const lines = (agents ?? []).filter((agent) => agent.supported && !off.includes(agent.id)).map(footLine);
+  const lines = (agents ?? [])
+    .filter((agent) => agent.supported && !off.includes(agent.id))
+    .map((agent) => ({ id: agent.id, ...footLine(agent) }));
   const ready = lines.filter((line) => line.ready);
   const first = ready[0] ?? lines[0];
-  const all = ready.map((line) => line.name).join(", ");
-  // Two names fit on the line. More are counted: Settings, which this opens, names them all.
-  const names = ready.length > 2 ? `${ready[0].name}, ${ready[1].name} +${ready.length - 2}` : ready.length > 1 ? all : first?.name;
-  const name = agents === null ? "Checking…" : (names ?? "No agent is on");
+  const shown = ready.length ? ready : first ? [first] : [];
+  const names = shown.map((line) => line.name).join(", ");
+  const words = agents === null ? "Checking…" : shown.length ? null : "No agent is on";
   const needsSignIn = first?.note === "sign in";
 
   return (
     <button
       type="button"
       className="side-agents"
-      aria-label={`${[ready.length > 2 ? all : name, first?.note].filter(Boolean).join(", ")}. Open Settings`}
+      aria-label={`${[words ?? names, first?.note].filter(Boolean).join(", ")}. Open Settings`}
       onClick={onOpen}
     >
       <span className={first?.ready ? "dot good" : needsSignIn ? "dot bad" : "dot off"} aria-hidden="true" />
-      <span className="name">{name}</span>
+      {words ? (
+        <span className="name">{words}</span>
+      ) : (
+        <span className="marks">
+          {shown.map((line) => (
+            <span key={line.id} className="mark" title={line.name}>
+              <AgentLogo agent={line.id} size={15} />
+            </span>
+          ))}
+        </span>
+      )}
       {first?.note ? (
         <span className={needsSignIn ? "note bad" : "note"}>· {first.note}</span>
       ) : (
-        // Two agents by name leave no room for it. The browser's state is in Settings.
+        // With one agent the line has room for it. The browser's state is in Settings.
         first && ready.length < 2 && browser?.ready && <span className="also">· Browser</span>
       )}
     </button>

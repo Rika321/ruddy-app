@@ -1013,6 +1013,22 @@ p {
   white-space: nowrap;
 }
 
+/* The ready agents' marks, each named in its tooltip. One that doesn't fit wraps out of sight whole. */
+.side-agents .marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 7px;
+  min-width: 0;
+  height: 15px;
+  overflow: hidden;
+}
+
+.side-agents .mark {
+  display: flex;
+  flex: none;
+}
+
 .side-agents .also {
   flex: none;
   color: var(--text-2);
