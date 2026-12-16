@@ -8,6 +8,7 @@ import { MediaScopeContext } from "../lib/media";
 import { phoneAsks, usePhone } from "../lib/phone";
 import type { MediaScope } from "../lib/media";
 import { PictureAccessContext, threadShots } from "../lib/pictures";
+import { StepOutputContext } from "../lib/outputs";
 import type { PictureAccess } from "../lib/pictures";
 import { useStickToEnd } from "../lib/stickToEnd";
 import { isUnread, isWaiting, toTurns } from "../lib/turns";
@@ -190,6 +191,7 @@ export function ThreadView(props: Props) {
     () => ({ url: (picture) => api.pictureUrl(thread.id, picture), open: (shot) => setViewing(shot.key) }),
     [thread.id],
   );
+  const readOutput = useMemo(() => (stepId: string) => api.stepOutput(thread.id, stepId), [thread.id]);
 
   // The files a reply names are looked for again with each turn and when one ends: the agent may have made them since.
   const media = useMemo<MediaScope>(
@@ -240,6 +242,7 @@ export function ThreadView(props: Props) {
 
   return (
     <PictureAccessContext.Provider value={pictures}>
+     <StepOutputContext.Provider value={readOutput}>
      <MediaScopeContext.Provider value={media}>
       <CommandWords.Provider value={props.commandWords ?? NO_WORDS}>
       <TeamContext.Provider value={team}>
@@ -353,6 +356,7 @@ export function ThreadView(props: Props) {
       </TeamContext.Provider>
       </CommandWords.Provider>
      </MediaScopeContext.Provider>
+     </StepOutputContext.Provider>
       {at >= 0 && (
         <PictureViewer
           shots={shots}

@@ -71,6 +71,7 @@ fn app_with_a_project_at_home() -> (AppHandle<MockRuntime>, PathBuf, PathBuf, Ti
         dictation: Default::default(),
         attachments: root.join("attachments"),
         pictures: root.join("pictures"),
+        outputs: root.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });

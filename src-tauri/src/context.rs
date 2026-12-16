@@ -934,6 +934,7 @@ mod tests {
             dictation: Default::default(),
             attachments: root.join("attachments"),
             pictures: root.join("pictures"),
+            outputs: root.join("outputs"),
             pane: Default::default(),
             browser: Default::default(),
         });

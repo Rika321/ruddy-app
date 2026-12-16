@@ -481,6 +481,12 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
     if (state !== "in") setAsking(false);
   }, [state]);
 
+  // A sign-in that failed is put away once the agent is signed in after all. A signed-in
+  // row has no place for the failure or its Dismiss, so it would hold the row open for good.
+  useEffect(() => {
+    if (state === "in" && failed) dismissSignIn(agent.id);
+  }, [state, failed, agent.id]);
+
   /** Opens the app the agent is signed in from. Nothing is followed: Ruddy asks again when its window is next in front. */
   async function openApp() {
     setTrouble(null);

@@ -183,7 +183,7 @@ pub fn respond(dir: &Path, path: &str) -> Response<Vec<u8>> {
 }
 
 /// A name that is safe as one part of a path: a thread's id, or a kept file.
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 120
         && !name.starts_with('.')

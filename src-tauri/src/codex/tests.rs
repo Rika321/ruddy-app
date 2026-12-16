@@ -116,6 +116,22 @@ thread_local! {
     static SHOWN: std::cell::RefCell<Vec<(String, Shown)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// What the commands on this thread printed so far, by step.
+    static PRINTED: std::cell::RefCell<Vec<(String, crate::outputs::Printed)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn printed() -> Vec<(String, crate::outputs::Printed)> {
+    PRINTED.with(|all| all.take())
+}
+
+/// Puts on the step how its command ended, as the app does once what it printed is kept.
+fn ran(thread: &mut Thread, step: String, printed: crate::outputs::Printed) {
+    let kept = (printed.output.trim().len() as u64, false);
+    crate::outputs::ended(&mut thread.items, &step, &printed, kept);
+    PRINTED.with(|all| all.borrow_mut().push((step, printed)));
+}
+
 /// The pictures of the steps played since this was last asked.
 fn shown() -> Vec<(String, Shown)> {
     SHOWN.with(|all| all.take())
@@ -129,6 +145,7 @@ fn play(run: &mut Run, thread: &mut Thread, message: &Value) -> Option<Outcome> 
         match effect {
             Effect::Change { apply, .. } => apply(thread),
             Effect::Picture { step, shown } => SHOWN.with(|all| all.borrow_mut().push((step, shown))),
+            Effect::Output { step, printed } => ran(thread, step, printed),
             Effect::TurnEnded(outcome) => ended = Some(outcome),
             // The next turn of a goal starts by itself; these tests play it when it comes.
             Effect::GoalTurn(_) => {}
@@ -292,6 +309,9 @@ fn a_recorded_command_waits_for_an_answer_and_runs_once_allowed() {
     let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
     assert_eq!(outcome, Outcome::Completed);
     assert!(left.is_empty());
+    // It printed nothing: its card says so, and how it ended.
+    let [(_, ran)] = &printed()[..] else { panic!("one command") };
+    assert_eq!((ran.output.as_str(), ran.code, ran.ms), ("", Some(0), Some(0)));
     assert_eq!(
         told(&thread)[2..],
         [
@@ -2003,6 +2023,13 @@ fn a_thread_left_planning_is_told_it_no_longer_plans_and_the_recorded_plan_is_ca
     let said = told(&thread);
     assert_eq!(said.len(), 3, "{said:#?}");
     assert!(said[0].starts_with("Bash Ok: Ran pwd && rg --files") && said[1].starts_with("Bash Ok: Ran python3 -c"), "{said:#?}");
+    // What each command printed is kept, with its code and how long it took, and the step keeps
+    // the whole command, without the shell Codex wrapped it in.
+    let printed: Vec<_> = printed().into_iter().map(|(_, ran)| (ran.output, ran.code, ran.ms)).collect();
+    assert_eq!(printed, [("/work/project\n".to_string(), Some(0), Some(24)), ("hi".to_string(), Some(0), Some(0))]);
+    let commands: Vec<_> = thread.items.iter().filter_map(|item| match item { Item::Tool { run: Some(run), .. } => Some((run.command.as_str(), run.code, run.bytes)), _ => None }).collect();
+    assert_eq!(commands[0], ("pwd && rg --files -g 'hello.txt' -g 'AGENTS.md' -g '!node_modules' | head -40", Some(0), 13));
+    assert_eq!(commands[1], ("python3 -c 'from pathlib import Path; Path(\"hello.txt\").write_text(\"hi\")' && cat hello.txt", Some(0), 2));
     assert_eq!(said[2], "says Created [hello.txt](/work/project/hello.txt) with the single word `hi`.");
     assert!(run.planned().is_none(), "a run that does not plan has no plan to present");
 

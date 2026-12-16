@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-step-output"
+description = "Enables the step_output command without any pre-configured scope."
+commands.allow = ["step_output"]
+
+[[permission]]
+identifier = "deny-step-output"
+description = "Denies the step_output command without any pre-configured scope."
+commands.deny = ["step_output"]

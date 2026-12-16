@@ -22,6 +22,7 @@ import type {
   FileStatus,
   Item,
   Project,
+  Ran,
   Review,
   SignInEvent,
   Thread,
@@ -103,6 +104,69 @@ Nothing leaves the Mac unless the user saves the file.
 kept.set("m-paste", [
   { kind: "text", name: "Pasted text", mediaType: "text/plain", data: SPEC_PASTE, detail: lines(SPEC_PASTE), thumb: null },
 ]);
+
+// What the tour's commands printed, by step: the preview keeps no files.
+const printed = new Map<string, string>();
+const FAILED_TEST = `   Compiling router v0.4.2 (/Users/you/code/ruddy-app/router)
+    Finished \`test\` profile [unoptimized + debuginfo] target(s) in 3.91s
+     Running unittests src/lib.rs (target/debug/deps/router-5c1f0e2a9b8d7e61)
+
+running 14 tests
+test rules::tests::a_rule_without_a_window_falls_back ... ok
+test rules::tests::an_empty_config_routes_nothing ... ok
+test rules::tests::the_first_match_wins ... ok
+test rules::tests::windows_are_read_in_minutes ... FAILED
+test config::tests::defaults_are_filled_in ... ok
+test config::tests::unknown_keys_are_listed ... ok
+
+failures:
+
+---- rules::tests::windows_are_read_in_minutes stdout ----
+thread 'rules::tests::windows_are_read_in_minutes' panicked at router/src/rules.rs:212:9:
+assertion \`left == right\` failed
+  left: 300
+ right: 5
+
+failures:
+    rules::tests::windows_are_read_in_minutes
+
+test result: FAILED. 13 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass \`-p router --lib\``;
+const PASSED_TEST = `    Finished \`test\` profile [unoptimized + debuginfo] target(s) in 0.42s
+     Running unittests src/lib.rs (target/debug/deps/router-5c1f0e2a9b8d7e61)
+
+running 14 tests
+test config::tests::defaults_are_filled_in ... ok
+test config::tests::unknown_keys_are_listed ... ok
+test rules::tests::a_rule_without_a_window_falls_back ... ok
+test rules::tests::an_empty_config_routes_nothing ... ok
+test rules::tests::the_first_match_wins ... ok
+test rules::tests::windows_are_read_in_minutes ... ok
+test rules::tests::windows_are_read_in_seconds_when_marked ... ok
+test window::tests::a_window_of_zero_is_refused ... ok
+test window::tests::minutes_and_seconds_are_told_apart ... ok
+test window::tests::the_window_moves_with_the_clock ... ok
+test window::tests::two_windows_overlap_by_their_ends ... ok
+test window::tests::windows_are_kept_in_order ... ok
+test window::tests::windows_of_a_day_wrap_at_midnight ... ok
+test window::tests::windows_say_when_they_close ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests router
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s`;
+
+/** A command step of the tour, with what it printed kept for its card. */
+function ran(at: number, command: string, output: string, run: Omit<Ran, "command" | "bytes">): Extract<Item, { kind: "tool" }> {
+  const step = id();
+  if (output) printed.set(step, output);
+  const state = run.code === 0 ? "ok" : "error";
+  return { kind: "tool", id: step, at, name: "Bash", summary: `Ran ${command}`, state, run: { command, bytes: output.length, ...run } };
+}
 
 const projects: Project[] = [
   { id: "p-ruddy", name: "ruddy-app", path: "/Users/you/code/ruddy-app", addedAt: now },
@@ -327,9 +391,10 @@ const threads: Thread[] = [
       { kind: "tool", id: id(), at: now - 8 * MIN + 6_000, name: "Read", summary: "Read router/rules.rs", state: "ok" },
       { kind: "tool", id: id(), at: now - 8 * MIN + 8_000, name: "Read", summary: "Read router/config.rs", state: "ok" },
       { kind: "tool", id: id(), at: now - 8 * MIN + 11_000, name: "Grep", summary: "Searched for WINDOW_MIN", state: "ok" },
-      { kind: "tool", id: id(), at: now - 8 * MIN + 20_000, name: "Bash", summary: "Ran cargo test -p router", state: "error" },
+      ran(now - 8 * MIN + 20_000, "cargo test -p router", FAILED_TEST, { code: 101, ms: 6_840 }),
+      ran(now - 8 * MIN + 27_000, "git status --short", "", { code: 0, ms: 38 }),
       { kind: "text", id: id(), at: now - 8 * MIN + 31_000, text: "The first run failed on a stale build. Running it again with `--nocapture`." },
-      { kind: "tool", id: id(), at: now - 8 * MIN + 33_000, name: "Bash", summary: "Ran cargo test -p router -- --nocapture", state: "ok" },
+      ran(now - 8 * MIN + 33_000, "cargo test -p router -- --nocapture && cargo clippy -p router --all-targets -- -D warnings && git diff --stat HEAD~1 -- router/src/rules.rs router/src/window.rs", PASSED_TEST, { code: 0, ms: 2_410 }),
       { kind: "text", id: id(), at: now - 8 * MIN + 72_000, text: TOUR_REPLY },
       { kind: "user", id: id(), at: now - 5 * MIN, text: LONG_ASK },
       {
@@ -2260,6 +2325,7 @@ export const demoApi: Api = {
   },
   revealFile: async () => {},
   pictureUrl: (_threadId, picture) => sampleUrl(picture),
+  stepOutput: async (_threadId, stepId) => printed.get(stepId) ?? null,
   // The preview has no files: a name counts as a picture of the project if there is a drawing for it.
   async mediaFind(_projectId, names) {
     return names

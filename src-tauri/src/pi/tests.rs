@@ -112,6 +112,22 @@ thread_local! {
     static SHOWN: std::cell::RefCell<Vec<(String, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// What the commands on this thread printed so far, by step.
+    static PRINTED: std::cell::RefCell<Vec<(String, crate::outputs::Printed)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn printed() -> Vec<(String, crate::outputs::Printed)> {
+    PRINTED.with(|all| all.take())
+}
+
+/// Puts on the step how its command ended, as the app does once what it printed is kept.
+fn ran(thread: &mut Thread, step: String, printed: crate::outputs::Printed) {
+    let kept = (printed.output.trim().len() as u64, false);
+    crate::outputs::ended(&mut thread.items, &step, &printed, kept);
+    PRINTED.with(|all| all.borrow_mut().push((step, printed)));
+}
+
 fn shown() -> Vec<(String, usize)> {
     SHOWN.with(|all| all.take())
 }
@@ -120,6 +136,7 @@ fn apply(thread: &mut Thread, effect: Effect, ended: &mut Option<Outcome>) {
     match effect {
         Effect::Change { apply, .. } => apply(thread),
         Effect::Picture { step, images, .. } => SHOWN.with(|all| all.borrow_mut().push((step, images.len()))),
+        Effect::Output { step, printed } => ran(thread, step, printed),
         Effect::TurnEnded(outcome) => *ended = Some(outcome),
     }
 }
@@ -250,6 +267,14 @@ fn a_turn_becomes_a_reply_and_ends_once_pi_says_where_its_record_stands() {
     assert!(apply_all(&mut thread, run.prompt(&[message("m2", "run echo hi && false")])).is_none());
     assert!(play_all(&mut run, &wire, &mut thread, &recorded("bash-fails")).is_none());
     assert_eq!(steps(&thread), ["Bash: Ran echo hi && false [Error]"]);
+    // What it printed comes from the tool's own fields, with its code and how long it took.
+    let [(_, ran)] = &printed()[..] else { panic!("one command") };
+    assert_eq!((ran.output.as_str(), ran.code, ran.ms), ("hi\n", Some(1), Some(4)));
+    let Some(Item::Tool { run: Some(command), .. }) = thread.items.iter().find(|item| matches!(item, Item::Tool { .. })) else { panic!("a command step") };
+    assert_eq!((command.command.as_str(), command.code, command.bytes), ("echo hi && false", Some(1), 2));
+    // Without those fields, the words say it.
+    let words = super::printed(&json!({ "durationMs": 4 }), &["hi\n\n\nCommand exited with code 1"], ToolState::Error);
+    assert_eq!((words.output.as_str(), words.code), ("hi", Some(1)));
     assert_eq!(texts(&thread).last().copied(), Some("done: hi\n\n\nCommand exited with code 1"));
     assert_eq!(wire.sent("get_entries")[1]["since"], "leaf-1");
     assert_eq!(the_record_ends_at(&mut run, &wire, &mut thread, "leaf-2"), Some(Outcome::Completed));
@@ -1089,6 +1114,7 @@ fn app_with_pi_on(more: Value) -> (AppHandle<MockRuntime>, PathBuf, Tidy) {
         dictation: Default::default(),
         attachments: root.join("attachments"),
         pictures: root.join("pictures"),
+        outputs: root.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });
@@ -1593,6 +1619,7 @@ fn pi_account_runs_a_turn_and_asks_before_its_command() {
         dictation: Default::default(),
         attachments: root.join("attachments"),
         pictures: root.join("pictures"),
+        outputs: root.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });

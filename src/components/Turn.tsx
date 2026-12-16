@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../lib/pages";
 import { shotsOf } from "../lib/pictures";
@@ -6,6 +6,8 @@ import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, stepL
 import type { ApprovalItem, AskedItem, BackgroundItem, NoticeItem, TextItem, ToolItem, Turn, UserItem } from "../lib/turns";
 import type { Answer, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
+import "../runcard.css";
+import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
 import { copiedMessage, keptOf } from "../lib/kept";
 import { CommandIcon, Sent } from "./CommandMenu";
 import { CopyButton } from "./CopyButton";
@@ -361,13 +363,17 @@ function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean
   const [open, setOpen] = useState(false);
   const words = useRef<HTMLSpanElement>(null);
   const cut = useCutShort(words, tool.summary);
+  // A command that is over opens a card under it, with what it printed. Its row stays one line.
+  const read = useContext(StepOutputContext);
+  const card = hasCard(tool) && read !== null;
+  const [carded, setCarded] = useState(false);
   // Opened once, as soon as the step is known to be cut short, before anything is painted.
   const toOpen = useRef(startOpen);
   useLayoutEffect(() => {
-    if (!toOpen.current || !cut) return;
+    if (!toOpen.current || !cut || card) return;
     toOpen.current = false;
     setOpen(true);
-  }, [cut]);
+  }, [cut, card]);
   // Where Ruddy answered an agent's request, the step says the answer, not the command.
   const answer = answerStep(tool);
   if (answer) {
@@ -385,14 +391,142 @@ function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean
   const shots = shotsOf([tool]);
   // A command, path or address one line cuts short is shown whole at a click on it.
   const look = ["step", open && "whole", failed && "bad", shots.length > 0 && "seen"].filter(Boolean).join(" ");
-  const at: Opening = { open, opens: open || cut, onToggle: () => setOpen(!open), wordsRef: words };
+  const at: Opening = card
+    ? { open: carded, opens: true, onToggle: () => setCarded(!carded), wordsRef: words }
+    : { open, opens: open || cut, onToggle: () => setOpen(!open), wordsRef: words };
   return (
-    <div className={look}>
-      <StepIcon tool={tool} />
-      <StepWords tool={tool} shine={tool.state === "running"} at={at} />
-      {failed && <span className="minus">did not finish</span>}
-      <Tiles shots={shots} />
-      <OpenPage tool={tool} />
+    <>
+      <div className={look}>
+        <StepIcon tool={tool} />
+        <StepWords tool={tool} shine={tool.state === "running"} at={at} />
+        {failed && <span className="minus">{tool.run?.code ? `exit ${tool.run.code}` : "did not finish"}</span>}
+        <Tiles shots={shots} />
+        <OpenPage tool={tool} />
+      </div>
+      {card && carded && <RunCard tool={tool} />}
+    </>
+  );
+}
+
+/** Whether an element shows fewer lines than its text has. Not asked while it is shown whole. */
+function useClamped(ref: RefObject<HTMLElement | null>, text: string): boolean {
+  const [clamped, setClamped] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      if (!el.classList.contains("whole")) setClamped(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    let live = true;
+    document.fonts?.ready.then(() => live && measure());
+    return () => {
+      live = false;
+      watch.disconnect();
+    };
+  }, [ref, text]);
+  return clamped;
+}
+
+/**
+ * Under a command's step: the command in two lines (a click shows it whole), what it printed,
+ * opened at its end as a terminal would have left it, and how it ended.
+ */
+function RunCard({ tool }: { tool: ToolItem }) {
+  const run = tool.run!;
+  const read = useContext(StepOutputContext);
+  const kept = (run.bytes ?? 0) > 0;
+  const [output, setOutput] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(!kept);
+  useEffect(() => {
+    if (!kept || !read) return;
+    let live = true;
+    read(tool.id).then(
+      (text) => {
+        if (!live) return;
+        setOutput(text);
+        setLoaded(true);
+      },
+      () => live && setLoaded(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [kept, read, tool.id]);
+
+  const line = useRef<HTMLSpanElement>(null);
+  const [whole, setWhole] = useState(false);
+  const clamped = useClamped(line, run.command);
+  const opens = clamped || whole;
+  const press = (event: { detail: number }) => {
+    // A click that ends a selection, or the second of a double-click, is someone picking out the text.
+    if (event.detail > 1 || !window.getSelection()?.isCollapsed) return;
+    setWhole(!whole);
+  };
+
+  // Opened at its end. Faded at the top while there is more above.
+  const box = useRef<HTMLDivElement>(null);
+  const [above, setAbove] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    setAbove(el.scrollTop > 0);
+  }, [output]);
+
+  const end = ending(tool);
+  const printed = output && output.length > 0 ? (run.cut ? `…\n${output}` : output) : null;
+  return (
+    <div className="run-card">
+      <div className="run-command">
+        <span
+          ref={line}
+          className={whole ? "run-line whole" : "run-line"}
+          title={opens && !whole ? run.command : undefined}
+          {...(opens && {
+            role: "button",
+            tabIndex: 0,
+            "aria-expanded": whole,
+            onClick: press,
+            onKeyDown: (event: ReactKeyboardEvent) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              setWhole(!whole);
+            },
+          })}
+        >
+          <span className="run-prompt" aria-hidden="true">
+            $
+          </span>
+          {run.command}
+        </span>
+        <CopyButton text={run.command} label="Copy command" />
+      </div>
+      <div className="run-printed">
+        <div
+          ref={box}
+          className={above ? "run-out above" : "run-out"}
+          tabIndex={printed ? 0 : undefined}
+          aria-label={printed ? "Output" : undefined}
+          onScroll={(event) => setAbove(event.currentTarget.scrollTop > 0)}
+        >
+          {printed ? <pre>{printed}</pre> : <p className="run-none">{loaded ? "No output" : "\u00a0"}</p>}
+        </div>
+        {printed && <CopyButton text={output!} label="Copy output" />}
+      </div>
+      {(run.ms !== undefined || end) && (
+        <div className="run-foot">
+          {run.ms !== undefined && <span>{took(run.ms)}</span>}
+          {end && (
+            <span className={`run-end ${end.tone}`}>
+              {end.tone === "good" && <Icon name="check" small />}
+              {end.word}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -19,6 +19,7 @@ mod loops;
 mod links;
 mod media;
 mod model;
+mod outputs;
 mod pane;
 mod phone;
 mod pictures;
@@ -63,6 +64,8 @@ pub struct AppState {
     pub attachments: PathBuf,
     /// Where the pictures that steps returned are kept, one folder per thread.
     pub pictures: PathBuf,
+    /// Where what commands printed is kept, one folder per thread.
+    pub outputs: PathBuf,
     /// The pages shown in the Page tab.
     pub pane: pane::Pane,
     /// The browser each run is given, once it is ready.
@@ -324,6 +327,7 @@ fn dispatch_as<R: Runtime>(
                 let id = thread.id.clone();
                 if let Some(parent) = &parent {
                     pictures::carry(&state.pictures, &parent.id, &id, &thread.items);
+                    outputs::carry(&state.outputs, &parent.id, &id, &thread.items);
                 }
                 store.data.threads.push(thread);
                 let session = parent.and_then(|p| p.session_id);
@@ -635,6 +639,7 @@ fn remove_project<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, 
     for id in running {
         runner::stop(&app, &id);
         pictures::forget(&state.pictures, &id);
+        outputs::forget(&state.outputs, &id);
         drafts::forget(&drafts::dir(&state), &format!("thread:{id}"));
     }
     drafts::forget(&drafts::dir(&state), &format!("new:{project_id}"));
@@ -862,6 +867,12 @@ fn stop<R: Runtime>(app: AppHandle<R>, thread_id: String) {
     team::stop_asked(&app, &thread_id);
     // Stop means stop: a loop would send its message again when its time came.
     update_thread(&app, &thread_id, true, |thread| loops::hold(thread, loops::STOPPED));
+}
+
+/// What a step's command printed, as kept (`outputs.rs`). None when nothing was.
+#[tauri::command(async)]
+fn step_output(state: tauri::State<AppState>, thread_id: String, step_id: String) -> Option<String> {
+    outputs::read(&state.outputs, &thread_id, &step_id)
 }
 
 /// What the strip over the composer does to the thread's loop or goal.
@@ -1150,6 +1161,7 @@ pub fn run() {
                 dictation: Default::default(),
                 attachments: data.join("attachments"),
                 pictures: data.join("pictures"),
+                outputs: data.join("outputs"),
                 pane: Default::default(),
                 browser: Default::default(),
             });
@@ -1234,6 +1246,7 @@ pub fn run() {
             answer_approval,
             stop,
             thread_do,
+            step_output,
             team::team_set,
             assemble::team_assemble,
             side::side_ask,

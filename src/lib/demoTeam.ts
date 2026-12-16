@@ -78,7 +78,7 @@ export function duckThreads(now: number, id: () => string): Sketch[] {
       title: titled(LOOP_BRIEF),
       model: "claude-sonnet-5-5",
       status: "working",
-      asked: { by: "t-duck", name: "loop", brief: LOOP_BRIEF },
+      asked: { by: "t-duck", name: "loop", brief: LOOP_BRIEF, options: { agent: "claude", model: "sonnet", effort: "high", mode: null, speed: null } },
       createdAt: asked,
       lastActiveAt: now - 20_000,
       items: [
@@ -95,7 +95,7 @@ export function duckThreads(now: number, id: () => string): Sketch[] {
       title: titled(ART_BRIEF),
       agent: "codex",
       model: "gpt-6.2-sol",
-      asked: { by: "t-duck", name: "art", brief: ART_BRIEF },
+      asked: { by: "t-duck", name: "art", brief: ART_BRIEF, options: { agent: "codex", model: "gpt-6.2-sol", effort: "max", mode: null, speed: null } },
       createdAt: asked + 2_000,
       lastActiveAt: artDone + 2_000,
       items: [
@@ -349,7 +349,7 @@ export function teamFields(t: Thread, all: Thread[] = []): Partial<ThreadSummary
   const where = wants && pending ? standing(t, pending, all) : undefined;
   return {
     ruddy: Boolean(t.team),
-    asked: t.asked ? { by: t.asked.by, name: t.asked.name, brief: t.asked.brief, last: t.asked.last ?? null } : null,
+    asked: t.asked ? { by: t.asked.by, name: t.asked.name, brief: t.asked.brief, last: t.asked.last ?? null, options: t.asked.options ?? null } : null,
     model: t.model,
     now: t.status === "working" ? (steps[steps.length - 1]?.summary ?? null) : null,
     wants: wants && where ? { ...wants, with: where } : wants,

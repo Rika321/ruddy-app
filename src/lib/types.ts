@@ -46,6 +46,21 @@ export type AttachmentRef = Pick<Attachment, "kind" | "name" | "detail" | "thumb
  */
 export type FollowUp = "queued" | "held" | "notSent";
 
+/** A command a step ran (outputs.rs). What it printed is kept apart: `api.stepOutput`. */
+export interface Ran {
+  /** The whole command, as the agent ran it. */
+  command: string;
+  /** The code it left with, where its agent said. */
+  code?: number;
+  /** How long it ran, in milliseconds. */
+  ms?: number;
+  stopped?: boolean;
+  /** How much of what it printed is kept, in bytes. None: nothing. */
+  bytes?: number;
+  /** Only the end of what it printed was kept. */
+  cut?: boolean;
+}
+
 /** A picture a step returned. The app keeps it as a file; the step carries only this much of it. */
 export interface Picture {
   /** Its file name in the thread's pictures folder. */
@@ -111,6 +126,8 @@ export type Item =
       page?: Page;
       /** The app on the computer the step was taken in, by name. */
       app?: string;
+      /** A command: what it was, and how it ended. What it printed is read when its card opens. */
+      run?: Ran;
     }
   | {
       kind: "approval";
@@ -209,6 +226,8 @@ export interface Asked {
   brief: string;
   /** How its last request was answered. */
   last?: Answered | null;
+  /** The model, level and mode it was started with: its own box starts from them. */
+  options?: RunOptions | null;
   /** In the thread itself: the requests Ruddy answered, by id. */
   ruddy?: string[];
   /** In the thread itself: the request Ruddy was last told of, and the one it left alone. */

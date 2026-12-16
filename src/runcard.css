@@ -1,0 +1,142 @@
+/* Under a command's step: the command, what it printed (opened at its end), and how it ended. */
+.run-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 2px 0 6px 22px;
+  overflow: hidden;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+/* A run of steps scrolls past its height; with a card open it grows instead. */
+.steps-list:has(.run-card) {
+  max-height: none;
+}
+
+.run-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 4px 2px 12px;
+}
+
+/* Two lines of the command; a click on it shows it whole. */
+.run-line {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-1);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.run-line.whole {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+.run-line[role="button"] {
+  cursor: pointer;
+}
+
+.run-line[role="button"]:hover {
+  color: var(--text);
+}
+
+.run-prompt {
+  margin-right: 1ch;
+  color: var(--text-2);
+  user-select: none;
+}
+
+/* The copy buttons are out of the way until pointed at or tabbed to. */
+.run-command > .mini,
+.run-printed > .mini {
+  opacity: 0;
+}
+
+.run-command:hover > .mini,
+.run-printed:hover > .mini,
+.run-card .mini:focus-visible {
+  opacity: 1;
+}
+
+.run-printed {
+  position: relative;
+}
+
+.run-printed > .mini {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  background: var(--inset);
+}
+
+.run-printed > .mini:hover {
+  background: color-mix(in srgb, var(--text) 9%, var(--inset));
+}
+
+.run-out {
+  max-height: 176px;
+  overflow: auto;
+}
+
+.run-out.above {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+}
+
+.run-out pre {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px 12px 6px;
+  color: var(--text-1);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre;
+}
+
+.run-none {
+  margin: 0;
+  padding: 2px 12px 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.run-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 2px 12px 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.run-end.good .i {
+  color: var(--good-text);
+}
+
+.run-end.bad {
+  color: var(--bad-text);
+}

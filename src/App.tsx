@@ -30,7 +30,7 @@ import { discardDraft, flushDrafts, loadDrafts, restoreDraft } from "./lib/draft
 import { api, inApp, openLink } from "./lib/api";
 import { showSidebarInMenu } from "./lib/chrome";
 import { AGENT_NAMES, isBusy } from "./lib/format";
-import { keepLevel, levelFor, storeThreadPicks, storedThreadPicks, threadOptions } from "./lib/keep";
+import { askedPicksMended, keepLevel, levelFor, markAskedPicksMended, storeThreadPicks, storedThreadPicks, threadOptions } from "./lib/keep";
 import type { Kept } from "./lib/keep";
 import { NOTHING_PICKED, fit, modelName, storeAgent, storeOptions, storeRuddy, storedAgent, storedOptions, storedRuddy } from "./lib/options";
 import { newestPublished, onShowPage, setShowing, showPage } from "./lib/pages";
@@ -1097,7 +1097,14 @@ export default function App() {
    */
   const ownPicks =
     threadId && threadAgent && !picked
-      ? threadOptions(threadPick, threadAgent, openSummary?.model ?? openLoaded?.model, picks[threadAgent] ?? NOTHING_PICKED, offered[threadAgent])
+      ? threadOptions(
+          threadPick,
+          threadAgent,
+          openSummary?.model ?? openLoaded?.model,
+          picks[threadAgent] ?? NOTHING_PICKED,
+          offered[threadAgent],
+          threadAsked?.options,
+        )
       : null;
   const shownPicks: Record<string, RunOptions> = ownPicks && threadAgent ? { ...picks, [threadAgent]: ownPicks } : picks;
   /** What goes with a message: the agent in use, and what is picked for it. */
@@ -1114,18 +1121,22 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keepShown]);
 
-  // The picks of threads that are gone are let go, once the threads have loaded.
+  // The picks of threads that are gone are let go, once the threads have loaded. So, once, are those
+  // that threads Ruddy asked for kept from the agent's last pick: they start again from what Ruddy
+  // started them with (askedPicksMended).
   const pruned = useRef(false);
   useEffect(() => {
     if (pruned.current || !Object.keys(summaries).length) return;
     pruned.current = true;
+    const mend = !askedPicksMended();
     setThreadPicks((all) => {
-      const gone = Object.keys(all).filter((id) => !summaries[id]);
+      const gone = Object.keys(all).filter((id) => !summaries[id] || (mend && Boolean(summaries[id].asked?.options)));
       if (!gone.length) return all;
       const left = { ...all };
       for (const id of gone) delete left[id];
       return left;
     });
+    if (mend) markAskedPicksMended();
   }, [summaries]);
 
   // Changing the phone setting, reconnecting or updating the server can change the Codex catalog.

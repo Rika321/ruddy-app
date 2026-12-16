@@ -2220,7 +2220,7 @@ mod tests {
         assert_eq!(current(&app, &second).asked.unwrap().left, None);
 
         // Allowed, the step runs. The step that allowed it says what was allowed.
-        let step = |summary: &str| Item::Tool { id: new_id(), at: now_ms(), name: "Bash".into(), summary: summary.into(), state: ToolState::Running, pictures: Vec::new(), sent_files: None, page: None, app: None };
+        let step = |summary: &str| Item::Tool { id: new_id(), at: now_ms(), name: "Bash".into(), summary: summary.into(), state: ToolState::Running, pictures: Vec::new(), sent_files: None, page: None, app: None, run: None };
         update_thread(&app, "lead", true, |lead| lead.items.extend([step("Ran ruddy allow seconds"), step("Ran ruddy allow second")]));
         assert_eq!(run(&["allow", "second"]).unwrap(), "Allowed: Codex wants to run a command. second goes on.");
         let steps: Vec<String> = current(&app, "lead").items.iter().filter_map(|item| match item { Item::Tool { summary, .. } => Some(summary.clone()), _ => None }).collect();
@@ -2737,6 +2737,21 @@ mod tests {
 #[cfg(test)]
 mod shapes {
     use serde_json::json;
+
+    /// A worker's own box starts from what Ruddy started it with, not from the agent's last pick.
+    #[test]
+    fn the_window_is_told_what_a_worker_was_started_with() {
+        let thread: crate::model::Thread = serde_json::from_value(json!({
+            "id": "w", "projectId": "p", "title": "w", "agent": "codex", "sessionId": null, "parentId": null, "model": "gpt-6.3-astra",
+            "createdAt": 0, "lastActiveAt": 0, "status": "working",
+            "asked": { "by": "lead", "name": "art3d", "brief": "Make a kit.", "since": 5,
+                "options": { "model": "gpt-6.3-astra", "effort": "max", "mode": null, "speed": null, "agent": "codex", "ruddy": false } },
+            "items": [],
+        }))
+        .unwrap();
+        let summary = serde_json::to_value(crate::model::summarize(&thread, &[])).unwrap();
+        assert_eq!(summary["asked"]["options"], json!({ "model": "gpt-6.3-astra", "effort": "max", "mode": null, "speed": null, "agent": "codex", "ruddy": false }));
+    }
 
     /// The names the window reads, as they leave the app.
     #[test]

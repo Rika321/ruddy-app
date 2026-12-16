@@ -30,10 +30,10 @@
 //! Checked against Pi 1.5.2; compaction against Pi 1.7.0.
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
-use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Item, Page, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState};
 use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, context, pane, pictures, update_thread, AppState};
+use crate::{attach, browser, chrome, context, outputs, pane, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -664,6 +664,8 @@ enum Effect {
     /// A step returned pictures, as base64: keep copies and show them on the step. `said` is
     /// what a browser's screenshot said in words when it came back without its picture.
     Picture { step: String, images: Vec<String>, said: Vec<String> },
+    /// A command is over: keep what it printed, and say on its step how it ended.
+    Output { step: String, printed: outputs::Printed },
     /// The turn is over.
     TurnEnded(Outcome),
 }
@@ -1241,6 +1243,7 @@ impl Run {
             self.opening_pages.insert(id.to_string(), before);
         }
         let step = step(&tool, &input, &self.cwd, self.browser_at.as_deref());
+        let run = input["command"].as_str().filter(|_| tool == "bash").map(Ran::new);
         self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input });
         // What the agent said before the step stands above it.
         let mut effects = self.show(true);
@@ -1255,6 +1258,7 @@ impl Run {
                 sent_files: None,
                 page: step.page,
                 app: None,
+                run,
             });
             thread.last_active_at = now_ms();
         }));
@@ -1267,6 +1271,7 @@ impl Run {
         let state = if event["isError"] == true { ToolState::Error } else { ToolState::Ok };
         let (item, tool, input) = (call.item.clone(), call.tool.clone(), call.input.clone());
         let (images, texts) = pictures::returned(&event["result"]["content"]);
+        let ran = (tool == "bash").then(|| Effect::Output { step: item.clone(), printed: printed(event, &texts, state) });
         // A page that never opened leaves the browser where it was.
         if let Some(before) = self.opening_pages.remove(id) {
             let to = browser::action(&tool).and_then(|action| browser::opens(action, &input));
@@ -1284,6 +1289,7 @@ impl Run {
                 }
             }
         })];
+        effects.extend(ran);
         // A screenshot the agent gave a file name comes back as a link to the saved file,
         // without the picture. It shows on the step all the same.
         let named = images.is_empty() && state == ToolState::Ok && browser::action(&tool) == Some("take_screenshot");
@@ -1482,6 +1488,23 @@ struct Step {
 
 /// A tool of Pi's as a step in the thread, worded as Claude Code's steps are.
 /// `at` is the address the run's browser is on.
+/// How a command Pi ran ended. Its bash tool says it twice: in words for the model, which end
+/// with "Command exited with code 1" where it failed, and in fields of its own.
+fn printed(event: &Value, texts: &[&str], state: ToolState) -> outputs::Printed {
+    let fields = &event["result"]["structuredContent"];
+    let ms = event["durationMs"].as_u64();
+    if let Some(output) = fields["output"].as_str() {
+        let code = fields["exit_code"].as_i64().and_then(|code| i32::try_from(code).ok());
+        return outputs::Printed { output: output.to_string(), code: code.or((state == ToolState::Ok).then_some(0)), ms, stopped: false };
+    }
+    let text = texts.join("\n");
+    let said = text.rsplit_once("Command exited with code ").and_then(|(before, code)| Some((before.trim_end(), code.trim().parse::<i32>().ok()?)));
+    match said {
+        Some((before, code)) => outputs::Printed { output: before.to_string(), code: Some(code), ms, stopped: false },
+        None => outputs::Printed { output: text, code: (state == ToolState::Ok).then_some(0), ms, stopped: false },
+    }
+}
+
 fn step(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Step {
     let text = |key: &str| input[key].as_str().unwrap_or_default();
     let file = || relative(text("path"), cwd).to_string();
@@ -1907,6 +1930,10 @@ fn tidy(thread: &mut Thread) {
 fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str, effect: Effect) {
     match effect {
         Effect::Change { save, apply } => update_thread(app, thread_id, save, apply),
+        Effect::Output { step, printed } => {
+            let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
+            update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
+        }
         Effect::Picture { step, images, said } => {
             let state = app.state::<AppState>();
             let folder = state.pictures.clone();

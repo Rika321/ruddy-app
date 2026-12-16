@@ -321,6 +321,11 @@
   border-radius: 10px 10px 0 0;
 }
 
+/* Held at the top of the list (ReviewPanel's markStuck): square, so no line shows in its corners. */
+.rv-file.open > .rv-fhead[data-stuck] {
+  border-radius: 0;
+}
+
 .rv-fhead.menu-open {
   z-index: 6;
 }
@@ -461,6 +466,7 @@
 }
 
 .rv-mark {
+  position: relative;
   color: var(--text-2);
   text-align: center;
   user-select: none;
@@ -512,10 +518,11 @@
   background: var(--del-mark);
 }
 
-/* Side by side: before on the left, after on the right. */
+/* Side by side: before on the left, after on the right. The first number is wider by the
+   comment button, which sits left of it. */
 .rv-pair {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr);
+  grid-template-columns: 66px minmax(0, 1fr) 44px minmax(0, 1fr);
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 20px;
@@ -729,10 +736,11 @@ button.rv-fold:hover:not(:disabled) {
 
 /* Comments on lines */
 
+/* One column: over the +/− mark, its own width. Side by side, in the room left of the number. */
 .rv-add {
   position: absolute;
   top: 1px;
-  left: 4px;
+  left: 0;
   display: grid;
   place-items: center;
   width: 18px;
@@ -746,6 +754,10 @@ button.rv-fold:hover:not(:disabled) {
   font-weight: 700;
   line-height: 1;
   opacity: 0;
+}
+
+.rv-pair .rv-add {
+  left: 4px;
 }
 
 .rv-line:hover .rv-add,

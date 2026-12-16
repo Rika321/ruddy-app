@@ -15,6 +15,8 @@ export interface Kept extends RunOptions {
 
 const THREADS = "ruddy:thread-picks";
 const LEVELS = "ruddy:model-levels";
+/** Set once the picks that agents' threads Ruddy asked for took from the agent's last pick are let go. */
+const MENDED = "ruddy:asked-picks-mended";
 
 function read(key: string): Record<string, unknown> {
   try {
@@ -90,8 +92,9 @@ export function modelFromRun(ran: string | null | undefined, offered: AgentOptio
 
 /**
  * What a thread's next message goes with: its own picks, fitted to what the agent offers now. A thread
- * from before picks were kept starts from the model it last ran on, at the level last used with that
- * model, and otherwise from the agent's last pick.
+ * Ruddy asked for starts from what Ruddy started it with, as Ruddy's own messages to it go with that.
+ * A thread from before picks were kept starts from the model it last ran on, at the level last used
+ * with that model, and otherwise from the agent's last pick.
  */
 export function threadOptions(
   kept: Kept | undefined,
@@ -99,9 +102,14 @@ export function threadOptions(
   ran: string | null | undefined,
   last: RunOptions,
   offered: AgentOptions | null | undefined,
+  started?: RunOptions | null,
 ): RunOptions {
   if (kept && kept.agent === agent) {
     const { agent: _agent, ruddy: _ruddy, ...options } = kept;
+    return offered ? fit(options, offered) : options;
+  }
+  if (started && (!started.agent || started.agent === agent)) {
+    const options: RunOptions = { model: started.model ?? null, effort: started.effort ?? null, mode: started.mode ?? null, speed: started.speed ?? null };
     return offered ? fit(options, offered) : options;
   }
   const model = modelFromRun(ran, offered, last.model);
@@ -109,4 +117,25 @@ export function threadOptions(
   const level = levelFor(agent, model);
   const guess: RunOptions = { ...last, model, effort: level !== undefined ? level : last.effort };
   return offered ? fit(guess, offered) : guess;
+}
+
+/**
+ * Until 2026-12-15 a thread Ruddy asked for kept, when first opened, the agent's last pick and the level
+ * last used with its model (Claude's Extra high, Codex's persistent) in place of what Ruddy started it
+ * with. Whether those picks are still to be let go, once.
+ */
+export function askedPicksMended(): boolean {
+  try {
+    return localStorage.getItem(MENDED) === "yes";
+  } catch {
+    return true;
+  }
+}
+
+export function markAskedPicksMended() {
+  try {
+    localStorage.setItem(MENDED, "yes");
+  } catch {
+    // As above: a nicety.
+  }
 }

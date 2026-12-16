@@ -139,6 +139,40 @@ pub struct AttachmentRef {
     pub preview: Option<String>,
 }
 
+/// A command a step ran. What it printed is kept as a file in the app data folder
+/// (`outputs.rs`); the step carries only what the card under it says besides.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ran {
+    /// The whole command, as the agent ran it, up to `outputs::COMMAND_MAX` bytes.
+    pub command: String,
+    /// The code it left with. None while it runs, and where the agent did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+    /// How long it ran, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms: Option<u64>,
+    /// It was stopped before it was over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
+    /// How much of what it printed is kept, in bytes. 0: nothing, or nothing yet.
+    #[serde(default, skip_serializing_if = "nothing_kept")]
+    pub bytes: u64,
+    /// What it printed was longer, and only its end is kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+fn nothing_kept(bytes: &u64) -> bool {
+    *bytes == 0
+}
+
+impl Ran {
+    pub fn new(command: &str) -> Self {
+        Self { command: crate::outputs::command(command), ..Self::default() }
+    }
+}
+
 /// A picture a step returned, kept as a file in the app data folder
 /// (`pictures.rs`). The step carries only this much of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +270,9 @@ pub enum Item {
         /// The app on the computer the step was taken in, by name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app: Option<String>,
+        /// A command: what it was, and how it ended. What it printed is kept in a file (`outputs.rs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<Ran>,
     },
     Approval {
         id: String,
@@ -748,6 +785,9 @@ pub struct AskedSummary {
     /// How its last request was answered.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<crate::team::Answered>,
+    /// The model, level and mode it was started with: its own box starts from them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<RunOptions>,
 }
 
 /// An approval a thread waits on, enough of it to answer from the thread that asked.
@@ -842,7 +882,13 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
         session: thread.session_id.is_some(),
         terminal: crate::threads::in_terminal(thread),
         ruddy: thread.team.is_some(),
-        asked: thread.asked.as_ref().map(|asked| AskedSummary { by: asked.by.clone(), name: asked.name.clone(), brief: asked.brief.clone(), last: asked.last.clone() }),
+        asked: thread.asked.as_ref().map(|asked| AskedSummary {
+            by: asked.by.clone(),
+            name: asked.name.clone(),
+            brief: asked.brief.clone(),
+            last: asked.last.clone(),
+            options: Some(asked.options.clone()).filter(|options| *options != RunOptions::default()),
+        }),
         model: thread.model.clone(),
         now,
         wants,
@@ -1020,6 +1066,7 @@ mod tests {
             sent_files: None,
             page: None,
             app: None,
+            run: None,
         });
         t.status = Status::Working;
         let whole = t.cut(None, true).unwrap();
@@ -1115,6 +1162,7 @@ mod tests {
             sent_files: None,
             page: Some(Page::Artifact { url: "https://claude.ai/artifact/x".into(), title: Some("Notes".into()), version: Some(3) }),
             app: None,
+            run: None,
         };
         let text = serde_json::to_string(&step).unwrap();
         assert!(text.contains(r#""page":{"kind":"artifact","url":"https://claude.ai/artifact/x","title":"Notes","version":3}"#), "{text}");

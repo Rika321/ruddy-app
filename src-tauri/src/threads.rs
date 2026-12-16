@@ -106,6 +106,7 @@ pub fn delete_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>) {
     };
     for thread in &gone {
         pictures::forget(&state.pictures, &thread.id);
+        crate::outputs::forget(&state.outputs, &thread.id);
         crate::drafts::forget(&crate::drafts::dir(&state), &format!("thread:{}", thread.id));
         for id in message_ids(std::slice::from_ref(thread)).difference(&kept_messages) {
             attach::forget(&state.attachments, id);

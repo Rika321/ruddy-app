@@ -27,11 +27,11 @@
 //! a message Ruddy does not know is passed over. Checked against Codex 0.171.0.
 
 use crate::model::{
-    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState,
+    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState,
 };
 use crate::runner::{first_line, is_model_name, relative, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{agents, apps, attach, browser, chrome, pane, phone, pictures, update_thread, AppState};
+use crate::{agents, apps, attach, browser, chrome, outputs, pane, phone, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -474,6 +474,8 @@ enum Effect {
     Change { save: bool, apply: Box<dyn FnOnce(&mut Thread) + Send> },
     /// A step has pictures: keep copies and show them on the step.
     Picture { step: String, shown: Shown },
+    /// A command is over: keep what it printed, and say on its step how it ended.
+    Output { step: String, printed: outputs::Printed },
     /// The turn is over.
     TurnEnded(Outcome),
     /// A turn of a goal is over and Codex starts the next by itself. If it has started none
@@ -1414,7 +1416,8 @@ impl Run {
                         }
                     }
                     _ => {
-                        if let Some(step) = self.step(item) {
+                        if let Some(mut step) = self.step(item) {
+                            step.command = None;
                             let state = match item["status"].as_str() {
                                 Some("inProgress") => ToolState::Running,
                                 _ if ended_well(item) => ToolState::Ok,
@@ -1500,6 +1503,7 @@ impl Run {
                 let Some(step) = self.step(item) else { return Vec::new() };
                 let state = if ended_well(item) { ToolState::Ok } else { ToolState::Error };
                 let id = step.id.clone();
+                let ran = step.command.is_some().then(|| Effect::Output { step: id.clone(), printed: printed(item) });
                 let chrome_timed_out = chrome::step(&step.name).is_some() && chrome::approval_timed_out(item);
                 let mut effects = vec![change(false, move |thread| {
                     // A step Codex reports only once it is over still gets its row.
@@ -1518,6 +1522,7 @@ impl Run {
                         }
                     }
                 })];
+                effects.extend(ran);
                 match item["type"].as_str() {
                     Some("imageView") => {
                         if let Some(file) = item["path"].as_str() {
@@ -1549,6 +1554,7 @@ impl Run {
     fn step(&mut self, item: &Value) -> Option<Step> {
         let id = item["id"].as_str().filter(|id| !id.is_empty())?.to_string();
         let text = |key: &str| item[key].as_str().unwrap_or_default();
+        let command = (item["type"] == "commandExecution").then(|| bare_command(item));
         let (name, summary, page) = match item["type"].as_str()? {
             "commandExecution" => {
                 let (name, summary) = command_step(item, &self.cwd);
@@ -1592,7 +1598,7 @@ impl Run {
             "imageGeneration" => ("ImageGeneration".to_string(), "Made a picture".to_string(), None),
             _ => return None,
         };
-        Some(Step { id, name, summary, page })
+        Some(Step { id, name, summary, page, command })
     }
 
     /// Codex asks Ruddy for something: nearly always the user's approval.
@@ -1666,6 +1672,7 @@ impl Run {
                         sent_files: None,
                         page: None,
                         app: Some(wanted.name.clone()),
+                        run: None,
                     };
                     return vec![change(false, move |thread| thread.items.push(done))];
                 }
@@ -1691,6 +1698,7 @@ impl Run {
                     sent_files: None,
                     page: None,
                     app: None,
+                    run: None,
                 };
                 return vec![change(false, move |thread| thread.items.push(done))];
             }
@@ -1848,6 +1856,8 @@ struct Step {
     name: String,
     summary: String,
     page: Option<Page>,
+    /// What a command step runs.
+    command: Option<String>,
 }
 
 impl Step {
@@ -1862,6 +1872,7 @@ impl Step {
             sent_files: None,
             page: self.page.clone(),
             app: None,
+            run: self.command.as_deref().map(Ran::new),
         }
     }
 }
@@ -2087,6 +2098,16 @@ fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned
             thread.status = Status::Failed;
             thread.notice(err);
         });
+    }
+}
+
+/// How a command Codex ran ended: all it printed, its code, how long it took.
+fn printed(item: &Value) -> outputs::Printed {
+    outputs::Printed {
+        output: item["aggregatedOutput"].as_str().unwrap_or_default().to_string(),
+        code: item["exitCode"].as_i64().and_then(|code| i32::try_from(code).ok()),
+        ms: item["durationMs"].as_u64(),
+        stopped: false,
     }
 }
 
@@ -2997,6 +3018,10 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
                     }
                 });
             }
+        }
+        Effect::Output { step, printed } => {
+            let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
+            update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
         }
         Effect::TurnEnded(outcome) => turn_ended(app, thread_id, serial, outcome),
         Effect::GoalTurn(seen) => {

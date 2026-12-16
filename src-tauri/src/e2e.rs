@@ -72,6 +72,7 @@ fn runs_resumes_and_asks_for_approval() {
         dictation: Default::default(),
         attachments: root.join("attachments"),
         pictures: root.join("pictures"),
+        outputs: root.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });
@@ -313,6 +314,7 @@ fn attachments_reach_the_agent() {
         dictation: Default::default(),
         attachments: root.join("attachments"),
         pictures: root.join("pictures"),
+        outputs: root.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });
@@ -377,6 +379,7 @@ pub(crate) fn app_with_a_project() -> (AppHandle<tauri::test::MockRuntime>, std:
         dictation: Default::default(),
         attachments: root.join("attachments"),
         pictures: root.join("pictures"),
+        outputs: root.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });

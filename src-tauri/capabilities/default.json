@@ -27,6 +27,7 @@
     "allow-answer-approval",
     "allow-stop",
     "allow-thread-do",
+    "allow-step-output",
     "allow-team-set",
     "allow-team-assemble",
     "allow-side-ask",

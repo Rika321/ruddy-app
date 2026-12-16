@@ -197,6 +197,8 @@ export interface Api {
   revealFile(path: string): Promise<void>;
   /** Where the window loads a picture from, one that a step in this thread returned. */
   pictureUrl(threadId: string, picture: Picture): string;
+  /** What a step's command printed, as kept. Null when nothing was. */
+  stepOutput(threadId: string, stepId: string): Promise<string | null>;
   /** Which of the names a reply uses are picture, video or sound files of the project. */
   mediaFind(projectId: string, names: string[]): Promise<MediaFile[]>;
   /** Where the window loads such a file from, as it is on disk. */
@@ -409,6 +411,7 @@ const tauriApi: Api = {
   revealFile: (path) => revealItemInDir(path),
   // The backend serves kept pictures under a scheme of its own (pictures.rs): `<thread>~<file>`.
   pictureUrl: (threadId, picture) => convertFileSrc(`${threadId}~${picture.file}`, "ruddypic"),
+  stepOutput: (threadId, stepId) => invoke<string | null>("step_output", { threadId, stepId }),
   // An app that was not restarted since this was added has no such command: nothing is found then.
   mediaFind: (projectId, names) => invoke<MediaFile[]>("media_find", { projectId, names }).catch(() => []),
   // The backend serves a project's media under a scheme of its own (media.rs): `<project>/<path>`.

@@ -41,9 +41,9 @@
 //! Harness (`dsh.rs`) or on Pi (`pi.rs`). What starts, answers and stops a run
 //! here hands such a thread over, so callers need not tell them apart.
 
-use crate::model::{now_ms, new_id, ApprovalState, Attachment, BackgroundState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Attachment, BackgroundState, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState};
 use crate::store::expire_approvals;
-use crate::{agents, attach, browser, chrome, codex, context, dsh, pane, pi, pictures, sent_files, update_thread, AppState};
+use crate::{agents, attach, browser, chrome, codex, context, dsh, outputs, pane, pi, pictures, sent_files, update_thread, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -809,6 +809,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                                 sent_files: None,
                                 page: page_written(name, &block["input"], cwd),
                                 app: None,
+                                run: block["input"]["command"].as_str().filter(|_| name == "Bash").map(Ran::new),
                             });
                             // What the artifacts connector is sent may name the artifact (`publish_version`'s title).
                             if pane::is_connector(name) {
@@ -845,7 +846,32 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                         (result, kept)
                     })
                     .collect();
+                // What the commands printed is kept apart, also before the store is held.
+                let commands = running_commands(app, thread_id);
+                // A command left in the background has not ended: its own card follows it, not this one.
+                let left_running = event["tool_use_result"]["backgroundTaskId"].is_string();
+                let ran: Vec<_> = results
+                    .iter()
+                    .filter(|(result, _)| commands.contains(result.step) && !left_running)
+                    .map(|(result, _)| {
+                        let printed = printed(event, result);
+                        let kept = outputs::keep(&app_state.outputs, thread_id, result.step, &printed.output);
+                        (result.step.to_string(), printed, kept)
+                    })
+                    .collect();
                 update_thread(app, thread_id, false, |thread| {
+                    for (step, printed, kept) in &ran {
+                        outputs::ended(&mut thread.items, step, printed, *kept);
+                    }
+                    if left_running {
+                        for item in &mut thread.items {
+                            if let Item::Tool { id, run, .. } = item
+                                && results.iter().any(|(result, _)| result.step == id)
+                            {
+                                *run = None;
+                            }
+                        }
+                    }
                     for item in &mut thread.items {
                         if let Item::Tool { id, name, summary, state, pictures, sent_files, page, .. } = item {
                             if let Some((result, kept)) = results.iter().find(|(result, _)| result.step == id) {
@@ -1957,6 +1983,47 @@ pub(crate) fn first_line(text: &str, max: usize) -> String {
 /// A browser step is worded with the address the browser is on, which the run
 /// remembers from the last step that opened one. The run also notes its
 /// screenshot steps, whose pictures may come back as files.
+/// The steps of a thread whose commands are still running.
+fn running_commands<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> HashSet<String> {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().unwrap();
+    let Some(thread) = store.data.threads.iter().find(|thread| thread.id == thread_id) else { return HashSet::new() };
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Tool { id, state: ToolState::Running, run: Some(_), .. } => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How a command Claude Code ran ended. What it printed is what the agent was shown: the
+/// result's text, which a failure begins with its code ("Exit code 1"). Where that text is only
+/// a note that the output was long and saved elsewhere, the result's own fields have it whole.
+fn printed(event: &Value, result: &pictures::StepResult) -> outputs::Printed {
+    let text = result.texts.join("\n");
+    let said_code = text
+        .strip_prefix("Exit code ")
+        .filter(|_| result.failed)
+        .and_then(|rest| {
+            let (number, after) = rest.split_once('\n').unwrap_or((rest, ""));
+            Some((number.trim().parse::<i32>().ok()?, after.to_string()))
+        });
+    let (code, mut output) = match said_code {
+        Some((code, after)) => (Some(code), after),
+        None => ((!result.failed).then_some(0), text),
+    };
+    let fields = &event["tool_use_result"];
+    if output.starts_with("<persisted-output>") {
+        if let Some(stdout) = fields["stdout"].as_str() {
+            let stderr = fields["stderr"].as_str().unwrap_or_default().trim_matches('\n');
+            output = if stderr.is_empty() { stdout.to_string() } else { format!("{}\n{stderr}", stdout.trim_end_matches('\n')) };
+        }
+    }
+    outputs::Printed { output, code, ms: None, stopped: fields["interrupted"] == true }
+}
+
 fn summaries<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, blocks: &[Value]) -> Vec<String> {
     let state = app.state::<AppState>();
     let mut runs = state.runs.lock().unwrap();
@@ -2113,6 +2180,70 @@ mod tests {
         let thread = crate::e2e::current(&app, "t");
         assert!(matches!(&thread.items[..], [Item::Tool { summary, state: ToolState::Ok, sent_files: Some(files), .. }]
             if summary == "Sent 1 file" && files == &[path]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// As Claude Code 2.1.326 reports a command: what the agent was shown, which a failure begins
+    /// with its code, and fields of its own beside it, whole where the shown text was cut.
+    #[test]
+    fn what_claude_s_commands_printed_is_kept_with_how_they_ended() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        let thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "Tests", "agent": "claude",
+            "createdAt": 0, "lastActiveAt": 0, "status": "working", "items": [],
+        })).unwrap();
+        app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+        let bash = |id: &str, command: &str| json!({ "type": "tool_use", "name": "Bash", "id": id, "input": { "command": command, "description": "…" } });
+        handle_event(&app, "t", "", &json!({
+            "type": "assistant", "message": { "content": [
+                bash("ok", "cargo test -p router"), bash("fail", "cargo test -p router\n# again"), bash("long", "yes | head -n 200000"),
+                bash("cut", "sleep 600"), { "type": "tool_use", "name": "Read", "id": "read", "input": { "file_path": "/p/a.rs" } },
+            ] },
+        }));
+        let result = |id: &str, content: &str, failed: bool, fields: Value| json!({
+            "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": content, "is_error": failed }] },
+            "tool_use_result": fields,
+        });
+        handle_event(&app, "t", "", &result("ok", "test result: ok. 14 passed", false, json!({ "stdout": "test result: ok. 14 passed", "stderr": "", "interrupted": false })));
+        handle_event(&app, "t", "", &result("fail", "Exit code 101\nerror: test failed, to rerun pass `-p router --lib`", true, json!("Error: Exit code 101")));
+        let whole = "y\n".repeat(200_000);
+        let note = "<persisted-output>\nOutput too large (391KB). Full output saved to: /tmp/x.txt\n</persisted-output>";
+        handle_event(&app, "t", "", &result("long", note, false, json!({ "stdout": whole, "stderr": "head: done\n", "interrupted": false })));
+        handle_event(&app, "t", "", &result("cut", "", false, json!({ "stdout": "", "stderr": "", "interrupted": true })));
+        handle_event(&app, "t", "", &result("read", "fn main() {}", false, json!({ "type": "text" })));
+        handle_event(&app, "t", "", &json!({
+            "type": "assistant", "message": { "content": [bash("away", "npm run build")] },
+        }));
+        let moved = "Command did not complete within its 120s timeout and was moved to the background (ID: bwa22awz8).";
+        handle_event(&app, "t", "", &result("away", moved, false, json!({ "stdout": "", "stderr": "", "interrupted": false, "backgroundTaskId": "bwa22awz8", "timedOutAfterMs": 120000 })));
+
+        let thread = crate::e2e::current(&app, "t");
+        let ran: Vec<_> = thread
+            .items
+            .iter()
+            .map(|item| match item {
+                Item::Tool { id, run, .. } => (id.as_str(), run.as_ref().map(|run| (run.command.as_str(), run.code, run.stopped, run.bytes > 0))),
+                _ => panic!("only steps"),
+            })
+            .collect();
+        assert_eq!(
+            ran,
+            [
+                ("ok", Some(("cargo test -p router", Some(0), false, true))),
+                ("fail", Some(("cargo test -p router\n# again", Some(101), false, true))),
+                ("long", Some(("yes | head -n 200000", Some(0), false, true))),
+                ("cut", Some(("sleep 600", Some(0), true, false))),
+                ("read", None),
+                // Moved to the background, it has not ended: no card says how.
+                ("away", None),
+            ]
+        );
+        let outputs = app.state::<AppState>().outputs.clone();
+        let read = |step: &str| outputs::read(&outputs, "t", step);
+        assert_eq!(read("ok").as_deref(), Some("test result: ok. 14 passed"));
+        assert_eq!(read("fail").as_deref(), Some("error: test failed, to rerun pass `-p router --lib`"));
+        assert_eq!(read("long"), Some(format!("{}\nhead: done", whole.trim_end())));
+        assert_eq!((read("cut"), read("read"), read("away")), (None, None, None));
         std::fs::remove_dir_all(root).unwrap();
     }
 

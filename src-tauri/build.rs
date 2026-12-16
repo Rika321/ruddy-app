@@ -25,6 +25,7 @@ fn main() {
             "answer_approval",
             "stop",
             "thread_do",
+            "step_output",
             "team_set",
             "team_assemble",
             "side_ask",

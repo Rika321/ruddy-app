@@ -112,6 +112,22 @@ thread_local! {
     static SHOWN: std::cell::RefCell<Vec<(String, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// What the commands on this thread printed so far, by step.
+    static PRINTED: std::cell::RefCell<Vec<(String, crate::outputs::Printed)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn printed() -> Vec<(String, crate::outputs::Printed)> {
+    PRINTED.with(|all| all.take())
+}
+
+/// Puts on the step how its command ended, as the app does once what it printed is kept.
+fn ran(thread: &mut Thread, step: String, printed: crate::outputs::Printed) {
+    let kept = (printed.output.trim().len() as u64, false);
+    crate::outputs::ended(&mut thread.items, &step, &printed, kept);
+    PRINTED.with(|all| all.borrow_mut().push((step, printed)));
+}
+
 fn shown() -> Vec<(String, usize)> {
     SHOWN.with(|all| all.take())
 }
@@ -130,6 +146,7 @@ fn apply(thread: &mut Thread, effect: Effect, ended: &mut Option<Outcome>) {
     match effect {
         Effect::Change { apply, .. } => apply(thread),
         Effect::Picture { step, images, .. } => SHOWN.with(|all| all.borrow_mut().push((step, images.len()))),
+        Effect::Output { step, printed } => ran(thread, step, printed),
         Effect::TurnEnded(outcome) => *ended = Some(outcome),
     }
 }
@@ -543,6 +560,13 @@ fn what_the_agent_says_is_shown_once_however_it_arrives() {
         play(&mut run, &mut thread, message);
     }
     assert_eq!(steps(&thread), ["Bash: Ran make [Error]", "Bash: Ran make [Ok]", "Bash: Ran make [Ok]"]);
+    // What each printed is kept; the line with its code goes to the card's foot.
+    let said: Vec<_> = printed().into_iter().map(|(_, ran)| (ran.output, ran.code)).collect();
+    assert_eq!(said, [("[stderr]\nmake: *** No targets.".to_string(), Some(2)), ("built\n".to_string(), Some(0)), (String::new(), Some(0))]);
+    let codes: Vec<_> = thread.items.iter().filter_map(|item| match item { Item::Tool { run: Some(run), .. } => Some((run.command.as_str(), run.code)), _ => None }).collect();
+    assert_eq!(codes, [("make", Some(2)), ("make", Some(0)), ("make", Some(0))]);
+    assert_eq!(super::printed(&["oops", "[exit code: 1]"], ToolState::Error).code, Some(1), "the code may come in a piece of its own");
+    assert_eq!(super::printed(&["timed out"], ToolState::Error).code, None, "a failure without a code has none");
     thread.items.retain(|item| !matches!(item, Item::Tool { .. }));
 
     // A step told about only once it is over still gets its row, and an id used again is a new step.
@@ -550,6 +574,7 @@ fn what_the_agent_says_is_shown_once_however_it_arrives() {
     play(&mut run, &mut thread, &update(done("completed")));
     play(&mut run, &mut thread, &update(done("failed")));
     assert_eq!(steps(&thread), ["Grep: Searched for TODO [Ok]", "Grep: Searched for TODO [Error]"]);
+    assert!(printed().is_empty() && thread.items.iter().all(|item| !matches!(item, Item::Tool { run: Some(_), .. })), "a search is not a command");
 }
 
 #[test]
@@ -1422,6 +1447,7 @@ fn app_without_a_harness(home: &Home) -> (AppHandle<MockRuntime>, String) {
         dictation: Default::default(),
         attachments: home.0.join("attachments"),
         pictures: home.0.join("pictures"),
+        outputs: home.0.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });
@@ -1871,6 +1897,7 @@ fn app_with_the_harness_on(model: &str) -> (AppHandle<MockRuntime>, PathBuf, Pat
         dictation: Default::default(),
         attachments: root.join("attachments"),
         pictures: root.join("pictures"),
+        outputs: root.join("outputs"),
         pane: Default::default(),
         browser: Default::default(),
     });

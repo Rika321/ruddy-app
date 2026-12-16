@@ -51,11 +51,11 @@
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{
-    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, RunOptions, Status, Thread, Tokens, ToolState,
+    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState,
 };
 use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, context, pane, pictures, update_thread, AppState};
+use crate::{attach, browser, chrome, context, outputs, pane, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -1033,6 +1033,8 @@ enum Effect {
     /// A step returned pictures, as base64: keep copies and show them on the step. `said` is
     /// what a browser's screenshot said in words when it came back without its picture.
     Picture { step: String, images: Vec<String>, said: Vec<String> },
+    /// A command is over: keep what it printed, and say on its step how it ended.
+    Output { step: String, printed: outputs::Printed },
     /// The turn is over.
     TurnEnded(Outcome),
 }
@@ -2036,6 +2038,7 @@ impl Run {
             self.opening_pages.insert(id.to_string(), before);
         }
         let step = step(&tool, &input, &self.cwd, self.browser_at.as_deref());
+        let run = input["command"].as_str().filter(|_| tool == "bash").map(Ran::new);
         self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input, over: false });
         let mut effects = vec![change(false, move |thread| {
             thread.items.push(Item::Tool {
@@ -2048,6 +2051,7 @@ impl Run {
                 sent_files: None,
                 page: step.page,
                 app: None,
+                run,
             });
             thread.last_active_at = now_ms();
         })];
@@ -2076,6 +2080,7 @@ impl Run {
         if tool == "bash" && command_failed(&texts) {
             state = ToolState::Error;
         }
+        let ran = (tool == "bash").then(|| Effect::Output { step: item.clone(), printed: printed(&texts, state) });
         // A page that never opened leaves the browser where it was.
         if let Some(before) = self.opening_pages.remove(id) {
             let to = browser::action(&tool).and_then(|action| browser::opens(action, &input));
@@ -2093,6 +2098,7 @@ impl Run {
                 }
             }
         })];
+        effects.extend(ran);
         // The agent's goal tools return the goal as it stands. On the usual interface nothing
         // else says that the agent set itself one.
         if self.sdk().is_none() && state == ToolState::Ok && matches!(tool.as_str(), "create_goal" | "update_goal" | "get_goal") {
@@ -2377,6 +2383,19 @@ fn command_failed(printed: &[&str]) -> bool {
     let last = printed.last().and_then(|text| text.trim_end().lines().last());
     let code = last.and_then(|line| line.strip_prefix("[exit code: ")?.strip_suffix(']')?.parse::<i64>().ok());
     code.is_some_and(|code| code != 0)
+}
+
+/// How a command the harness ran ended. What it printed ends with its code where it failed,
+/// `[exit code: 1]`; that line goes to the card's foot.
+fn printed(texts: &[&str], state: ToolState) -> outputs::Printed {
+    let text = texts.join("\n");
+    let body = text.trim_end();
+    let said = body.rsplit_once('\n').map_or(("", body), |(before, last)| (before, last));
+    let code = said.1.strip_prefix("[exit code: ").and_then(|rest| rest.strip_suffix(']')?.parse::<i32>().ok());
+    match code {
+        Some(code) => outputs::Printed { output: said.0.to_string(), code: Some(code), ms: None, stopped: false },
+        None => outputs::Printed { output: text, code: (state == ToolState::Ok).then_some(0), ms: None, stopped: false },
+    }
 }
 
 /// Whether a path is one of the files the harness keeps of what the user sent it.
@@ -3017,6 +3036,10 @@ fn tidy(thread: &mut Thread) {
 fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str, effect: Effect) {
     match effect {
         Effect::Change { save, apply } => update_thread(app, thread_id, save, apply),
+        Effect::Output { step, printed } => {
+            let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
+            update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
+        }
         Effect::Picture { step, images, said } => {
             let state = app.state::<AppState>();
             let folder = state.pictures.clone();
