@@ -1476,21 +1476,6 @@ export function ReviewPanel(props: Props) {
       <ResizeHandle panel={REVIEW} edge="left" label="Resize review" showing={props.showing} />
       <div className="rv-head">
         {props.lead ?? <h2>Review</h2>}
-        {hasChanges && (
-          <div className="rv-tools">
-            {wrapButton}
-            {layoutSwitch}
-            <button
-              type="button"
-              className="mini"
-              aria-label="Open the wide review"
-              title="Wide review: the files beside the changes"
-              onClick={() => props.onWide?.(true)}
-            >
-              <Icon name="expand" small />
-            </button>
-          </div>
-        )}
         {props.tail ?? closeButton}
       </div>
       {hasChanges && (
@@ -1501,6 +1486,8 @@ export function ReviewPanel(props: Props) {
               className="rv-chip"
               aria-haspopup="dialog"
               aria-expanded={jumpOpen}
+              aria-label={plural(files.length, "file")}
+              title={plural(files.length, "file")}
               data-jump-toggle
               onClick={() => {
                 if (jumpOpen) setQuery("");
@@ -1508,18 +1495,47 @@ export function ReviewPanel(props: Props) {
               }}
             >
               <Icon name="file" small />
-              {plural(files.length, "file")}
+              {files.length.toLocaleString()}
+              <span className="rv-chip-word">{files.length === 1 ? " file" : " files"}</span>
               <Icon name="down" small />
             </button>
           )}
           {hasFiles && <Counts added={added} removed={removed} />}
           {packagesLink}
           <span className="rv-gap-fill" />
-          {hasFiles && (
-            <button type="button" className="rv-text-btn" onClick={foldAll}>
-              {anyOpen ? "Fold all" : "Unfold all"}
+          <span className="rv-tools" role="group" aria-label="Diff tools">
+            {wrapButton}
+            <button
+              type="button"
+              className="mini"
+              aria-pressed={split}
+              aria-label="Side by side"
+              title={roomy ? "Side by side" : "Side by side opens the wide review"}
+              onClick={() => pickLayout(split ? "unified" : "split")}
+            >
+              <Icon name="columns" small />
             </button>
-          )}
+            {hasFiles && (
+              <button
+                type="button"
+                className="mini"
+                aria-label={anyOpen ? "Fold all" : "Unfold all"}
+                title={anyOpen ? "Fold all" : "Unfold all"}
+                onClick={foldAll}
+              >
+                <Icon name={anyOpen ? "fold" : "unfold"} small />
+              </button>
+            )}
+            <button
+              type="button"
+              className="mini"
+              aria-label="Open the wide review"
+              title="Wide review: the files beside the changes"
+              onClick={() => props.onWide?.(true)}
+            >
+              <Icon name="expand" small />
+            </button>
+          </span>
         </div>
       )}
       <div className="rv-files">

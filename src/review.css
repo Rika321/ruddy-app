@@ -64,11 +64,31 @@
   right: 10px;
 }
 
+/* Review's view buttons, grouped in one soft pill at the end of the files row (as Claude Code's
+   diff toolbar groups its own). */
 .rv-tools {
-  display: flex;
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
-  margin-left: auto;
+  gap: 1px;
+  padding: 2px;
+  background: var(--active);
+  border-radius: 999px;
+}
+
+.rv-tools .mini {
+  width: 30px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+.rv-tools .mini:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.rv-tools .mini[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* Widened over the whole card with the projects hidden, this head is the one beside the
@@ -92,20 +112,48 @@
   font-weight: 700;
 }
 
+/* The tabs' row holds only the tabs; the files row under a rule is Review's one toolbar. */
+.review:not(.wide) > .rv-head:has(.pane-tabs) {
+  flex-wrap: nowrap;
+  padding-bottom: 5px;
+}
+
 .rv-sub {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 10px 0 12px;
+  gap: 8px;
+  min-height: 46px;
+  margin: 0 10px;
+  padding: 0 4px 0 2px;
+  border-top: 2px solid var(--line-soft);
   container-type: inline-size;
+}
+
+.rv-chip-word {
+  margin-left: -6px;
+  white-space: pre;
 }
 
 /* Too narrow for the packages link to say anything: the group is at the end of the list anyway. */
 @container (max-width: 380px) {
   .rv-sub .rv-link {
     display: none;
+  }
+}
+
+/* Narrower still: the files chip keeps its number (the word is in its tooltip). */
+@container (max-width: 360px) {
+  .rv-sub .rv-chip-word {
+    display: none;
+  }
+
+  .rv-sub .rv-chip {
+    padding-left: 8px;
+  }
+
+  .rv-tools .mini {
+    width: 27px;
   }
 }
 

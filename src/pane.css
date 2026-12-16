@@ -59,37 +59,19 @@
 }
 
 /* The pane's button keeps the top right, where it was in the card's head before the pane opened.
-   Review's view buttons sit before it while they fit, and under the tabs, at the right, when not. */
+   Review's view buttons are on the row under the tabs, so the tabs' row never wraps. */
 .rv-head:has(> .pane-btn) {
   align-content: flex-start;
   padding-right: 12px;
 }
 
 .rv-head > .pane-btn {
-  order: 1;
   margin-left: auto;
-}
-
-.rv-head:has(> .pane-btn) > .rv-tools {
-  order: 2;
-  flex-basis: 100%;
-  justify-content: flex-end;
 }
 
 .rv-head > .sp-tools + .pane-btn,
 .rv-head > .rv-gap-fill ~ .pane-btn {
   margin-left: 0;
-}
-
-@container pane-head (min-width: 450px) {
-  .rv-head > .rv-tools {
-    order: 0;
-    flex-basis: auto;
-  }
-
-  .rv-head > .rv-tools + .pane-btn {
-    margin-left: 0;
-  }
 }
 
 /* The widened page keeps a way back to the conversation in front of the tabs. */
