@@ -95,6 +95,14 @@
   gap: 10px;
   min-height: 44px;
   padding: 0 10px 0 12px;
+  container-type: inline-size;
+}
+
+/* Too narrow for the packages link to say anything: the group is at the end of the list anyway. */
+@container (max-width: 380px) {
+  .rv-sub .rv-link {
+    display: none;
+  }
 }
 
 .rv-sub .rv-chip {
@@ -391,8 +399,10 @@
   background: var(--tile-c);
 }
 
+/* Shortens with an ellipsis before the head runs past the card (a narrow pane, big counts). */
 .rv-name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 48%;
   overflow: hidden;
   font-size: 14.5px;
