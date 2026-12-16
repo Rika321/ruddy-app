@@ -558,6 +558,12 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
     if (state !== "in") setAsking(false);
   }, [state]);
 
+  // A sign-in that failed is put away once the agent is signed in after all. A signed-in
+  // row has no place for the failure or its Dismiss, so it would hold the row open for good.
+  useEffect(() => {
+    if (state === "in" && failed) dismissSignIn(agent.id);
+  }, [state, failed, agent.id]);
+
   /** Opens the app the agent is signed in from. Nothing is followed: Ruddy asks again when its window is next in front. */
   async function openApp() {
     setTrouble(null);
@@ -719,6 +725,11 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
         {asking ? (
           <Detail
             title={`Sign out of ${agent.name}?`}
+            tip={
+              agent.id === "agy"
+                ? "This signs out the Antigravity app and agy in your terminal too: they share one sign-in."
+                : "This signs it out in your terminal too, because Ruddy shares its sign-in."
+            }
             action={
               <>
                 <button type="button" className="set-btn danger" disabled={leaving} onClick={() => void signOut()}>
@@ -730,10 +741,7 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
               </>
             }
           >
-            {agent.id === "agy"
-              ? "This signs out the Antigravity app and agy in your terminal too: they share one sign-in."
-              : "This signs it out in your terminal too, because Ruddy shares its sign-in."}
-            {running > 0 && ` ${running} running ${running === 1 ? "thread" : "threads"} will stop.`}
+            {running > 0 && `${running} running ${running === 1 ? "thread" : "threads"} will stop`}
           </Detail>
         ) : (
           <Detail
