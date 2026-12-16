@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toTurns } from "../src/lib/turns.ts";
+import { liveChecklist, toTurns } from "../src/lib/turns.ts";
 
 const prompt = { kind: "user", id: "prompt", at: 1, text: "Keep checking" };
 const step = { kind: "tool", id: "check", at: 2, name: "Bash", summary: "Ran the check", state: "ok" };
@@ -46,4 +46,28 @@ test("a Claude follow-up after a step keeps that step visible", () => {
   assert.equal(earlier.live, true);
   assert.deepEqual(earlier.work, [step]);
   assert.equal(latest.since, earlier.startedAt);
+});
+
+test("an Antigravity follow-up mid-turn keeps the checklist of the turn over the box", () => {
+  const checklist = { kind: "checklist", id: "steps", at: 2, steps: [{ text: "Squash the sprite", status: "in_progress" }] };
+  const turns = running([prompt, checklist, { ...followUp, at: 3, steered: true }], { agent: "agy" });
+  const [earlier, latest] = turns;
+  assert.equal(earlier.live, true);
+  assert.equal(latest.live, true);
+  assert.deepEqual(earlier.work, [checklist]);
+  assert.equal(latest.since, earlier.startedAt);
+  assert.equal(liveChecklist(turns), checklist);
+});
+
+test("a message after a checklist alone counts as read mid-turn", () => {
+  const checklist = { kind: "checklist", id: "steps", at: 2, steps: [] };
+  const [earlier, latest] = running([prompt, checklist, { ...followUp, at: 3 }], { agent: "agy" });
+  assert.equal(earlier.live, true);
+  assert.equal(latest.since, earlier.startedAt);
+});
+
+test("a finished turn's checklist is not over the box", () => {
+  const checklist = { kind: "checklist", id: "steps", at: 2, steps: [] };
+  const turns = toTurns({ id: "chat", agent: "agy", createdAt: 1, lastActiveAt: 4, status: "idle", items: [prompt, checklist, update] });
+  assert.equal(liveChecklist(turns), undefined);
 });

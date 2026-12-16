@@ -11,10 +11,10 @@ import { PictureAccessContext, threadShots } from "../lib/pictures";
 import { StepOutputContext } from "../lib/outputs";
 import type { PictureAccess } from "../lib/pictures";
 import { useStickToEnd } from "../lib/stickToEnd";
-import { isUnread, isWaiting, toTurns } from "../lib/turns";
+import { isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
 import type { UserItem } from "../lib/turns";
 import { readBox, type Command } from "../lib/commands";
-import type { Answer, Attachment, How, Item, Project, Thread, ThreadSummary } from "../lib/types";
+import type { Answer, Attachment, How, Project, Thread, ThreadSummary } from "../lib/types";
 import { CommandWords } from "./CommandMenu";
 import { ChecklistOverBox, PlanOverBox, planWaiting } from "./Checklist";
 import { Composer } from "./Composer";
@@ -102,11 +102,7 @@ export function ThreadView(props: Props) {
   // checklist of the turn under way stays in sight there.
   const overBox = thread.agent === "agy";
   const plan = !draft && overBox && thread.status === "waiting" ? planWaiting(thread.items) : null;
-  const newest = turns[turns.length - 1];
-  const checklist =
-    busy && !plan && newest?.live
-      ? [...newest.work].reverse().find((item): item is Extract<Item, { kind: "checklist" }> => item.kind === "checklist")
-      : undefined;
+  const checklist = busy && !plan ? liveChecklist(turns) : undefined;
   /** DeepSeek Harness reads nothing while an ordinary turn runs: there a message can only be left to wait. */
   const takesNow = thread.agent !== "dsh";
   /** A waiting command the agent takes only between turns, while it works: it can only be queued. */
@@ -284,7 +280,7 @@ export function ThreadView(props: Props) {
                     onStopBackground={draft ? undefined : (task) => api.threadDo(thread.id, `background-stop:${task}`)}
                     alsoOnPhone={alsoOnPhone}
                     planOverBox={overBox}
-                    checklistOverBox={Boolean(checklist) && index === turns.length - 1}
+                    checklistOverBox={Boolean(checklist) && turn.live}
                     answers={
                       asking && index === turns.length - 1 ? (
                         <ReplyAnswers threadId={thread.id} itemId={asking.id} onSend={(text) => props.onReply(text, [], false)} />

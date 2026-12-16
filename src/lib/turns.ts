@@ -13,6 +13,7 @@ export type NoticeItem = Extract<Item, { kind: "notice" }>;
 export type AskedItem = Extract<Item, { kind: "asked" }>;
 /** What the agent left running when its turn ended. */
 export type BackgroundItem = Extract<Item, { kind: "background" }>;
+export type ChecklistItem = Extract<Item, { kind: "checklist" }>;
 /** What a finished turn closes on. */
 export type ClosingItem = TextItem | AskedItem | BackgroundItem;
 
@@ -70,9 +71,24 @@ function readMidTurn(before: Item | undefined, sameTurn: boolean): boolean {
   if (!before) return false;
   if (sameTurn) return true;
   // A turn the agent began itself is on before it has said anything.
-  if (before.kind === "tool" || before.kind === "user" || before.kind === "woke") return true;
+  if (before.kind === "tool" || before.kind === "checklist" || before.kind === "user" || before.kind === "woke") return true;
   if (before.kind === "notice") return before.text === CUT_SHORT_NOTICE || before.text === LEFT_RUNNING_NOTICE;
   return before.kind === "approval" && !before.plan;
+}
+
+/**
+ * The newest checklist of the turn under way. A message the agent read along the way starts a
+ * part of its own, and the checklist, updated in place, stays in the part it began in.
+ */
+export function liveChecklist(turns: Turn[]): ChecklistItem | undefined {
+  for (let index = turns.length - 1; index >= 0 && turns[index].live; index--) {
+    const { work } = turns[index];
+    for (let at = work.length - 1; at >= 0; at--) {
+      const item = work[at];
+      if (item.kind === "checklist") return item;
+    }
+  }
+  return undefined;
 }
 
 export function toTurns(thread: Thread): Turn[] {
