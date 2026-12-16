@@ -240,6 +240,26 @@ const SHAPES = {
       <path d="M12 4v16" />
     </>
   ),
+  image: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+      <circle cx="9" cy="10" r="1.8" />
+      <path d="m4.5 18 5-5 3.5 3.5 2.5-2.5 4 4" />
+    </>
+  ),
+  code: <path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5" />,
+  swipe: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="3" />
+      <path d="M12 2.5v19" />
+    </>
+  ),
+  fade: (
+    <>
+      <circle cx="9.5" cy="12" r="6" />
+      <circle cx="14.5" cy="12" r="6" />
+    </>
+  ),
   expand: (
     <>
       <path d="M15 3h6v6" />

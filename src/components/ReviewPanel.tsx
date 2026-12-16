@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { api } from "../lib/api";
 import { NEW_FILES_AT_ONCE, buildRows, foldNewFile, isPicture, lineKey, normalize, signature, toSplit } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow, Row, Token } from "../lib/diff";
@@ -7,12 +7,16 @@ import { clockOf, playableKind } from "../lib/media";
 import { NARROW, REVIEW } from "../lib/panels";
 import type { FileStatus, InstalledPackage, PackageFolder, Review } from "../lib/types";
 import { Icon } from "./Icon";
-import type { IconName } from "./Icon";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
 import "../review.css";
 import { FILES, keys } from "../lib/platform";
 import { forgetLink, linkAppOf, linkFile } from "../lib/links";
+import { commentsMessage, shelfOf, sideFor, splitMedia } from "../lib/gallery";
+import type { Spot } from "../lib/gallery";
+import { Gallery } from "./Gallery";
+import type { GalleryActions } from "./Gallery";
+import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
 
 interface Props {
   review: Review | null;
@@ -49,20 +53,16 @@ interface Comment {
   /** The line itself, so the agent can find it even if the numbers move. */
   quote: string;
   text: string;
+  /** A spot on a picture or a moment in a sound or video, in place of a line. */
+  spot?: Spot;
 }
 
 type Draft = Omit<Comment, "id">;
 
-/** A file's change as a round mark in its header, the words in its tooltip. */
-const BADGES: Record<FileStatus, IconName> = { added: "sprout", modified: "pencil", deleted: "remove", renamed: "forward" };
-const STATUS_WORDS: Record<FileStatus, string> = {
-  added: "New file",
-  modified: "Edited file",
-  deleted: "Deleted file",
-  renamed: "Renamed file",
-};
 const WRAP = "ruddy:review-wrap";
 const LAYOUT = "ruddy:review-layout";
+/** Media or code, as last picked in each project while Ruddy is open. */
+const sidePicked = new Map<string, "media" | "code">();
 /** Below this width the panel shows one column; side by side opens the wide review instead. */
 const ROOM_FOR_SPLIT = 680;
 /** Files with more changed lines than this start folded. */
@@ -129,25 +129,6 @@ function store(key: string, value: string) {
   }
 }
 
-function message(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error instanceof Error) return error.message;
-  return "Something went wrong.";
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
-function nameOf(path: string): string {
-  return path.split("/").pop() ?? path;
-}
-
-function folderOf(path: string): string {
-  const at = path.lastIndexOf("/");
-  return at > 0 ? path.slice(0, at) : "";
-}
-
 /** Folders in order, the project's own files last; files by name within. */
 function byFolder(a: ChangedFile, b: ChangedFile): number {
   const fa = folderOf(a.path);
@@ -158,26 +139,6 @@ function byFolder(a: ChangedFile, b: ChangedFile): number {
     return fa.localeCompare(fb);
   }
   return nameOf(a.path).localeCompare(nameOf(b.path));
-}
-
-/** The message the comments become: where each one is, the line it is on, and what to do. */
-function commentsMessage(comments: Comment[]): string {
-  const parts = comments.map((c) => {
-    const where = c.removed ? `${c.path}, line ${c.line} before the change` : `${c.path}, line ${c.line}`;
-    const quote = c.quote.trim() ? `> ${c.quote.trim()}\n` : "";
-    return `${where}\n${quote}${c.text.trim()}`;
-  });
-  return `Comments on the changes in Review:\n\n${parts.join("\n\n")}`;
-}
-
-function Counts({ added, removed }: { added: number; removed: number }) {
-  return (
-    <span className="rv-counts">
-      {added > 0 && <span className="plus">+{added}</span>}
-      {added > 0 && removed > 0 && " "}
-      {removed > 0 && <span className="minus">−{removed}</span>}
-    </span>
-  );
 }
 
 /** Words such as notes and READMEs, set in the reading font rather than as code. */
@@ -206,28 +167,6 @@ function Code({ tokens, className }: { tokens: Token[]; className: string }) {
       ))}
     </span>
   );
-}
-
-/** True once the element has come near the screen. Pictures load only then. */
-function useSeen(ref: RefObject<HTMLElement | null>): boolean {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (seen || !el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setSeen(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
-      },
-      { rootMargin: "300px" },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref, seen]);
-  return seen;
 }
 
 /** Gives the file header held at the top of the list `data-stuck`, so it squares its top corners:
@@ -262,9 +201,6 @@ function markStuck(box: HTMLElement) {
   if (stuck && !stuck.hasAttribute("data-stuck")) stuck.setAttribute("data-stuck", "");
 }
 
-/** Pictures already asked for, so redraws while an agent works do not fetch them again. */
-const pictureCache = new Map<string, Promise<string>>();
-
 function Picture(props: {
   projectId: string;
   path: string;
@@ -281,13 +217,7 @@ function Picture(props: {
   useEffect(() => {
     if (!seen) return;
     let live = true;
-    const key = `${projectId}|${path}|${before}|${version}`;
-    let pending = pictureCache.get(key);
-    if (!pending) {
-      pending = api.reviewImage(projectId, path, before);
-      pictureCache.set(key, pending);
-      pending.catch(() => pictureCache.delete(key));
-    }
+    const pending = loadPicture(projectId, path, before, version);
     pending.then(
       (url) => live && setShown({ url }),
       (err) => live && setShown({ error: message(err) }),
@@ -334,14 +264,6 @@ function Pictures({ file, projectId }: { file: ChangedFile; projectId: string })
       <Picture projectId={projectId} path={file.path} before={false} version={version} label="After" />
     </div>
   );
-}
-
-/** The sound or video playing in the review. Another one started stops it. */
-let playingNow: HTMLMediaElement | null = null;
-
-function playAlone(media: HTMLMediaElement) {
-  if (playingNow && playingNow !== media) playingNow.pause();
-  playingNow = media;
 }
 
 /** A play button, a bar to seek on, and the time. The file is asked for once its card comes near the screen. */
@@ -934,6 +856,19 @@ export function ReviewPanel(props: Props) {
   const projectId = props.projectId ?? "";
   const wide = props.wide ?? false;
   const files = useMemo(() => (review?.files ?? []).map(normalize).sort(byFolder), [review]);
+  const { media, code } = useMemo(() => splitMedia(files), [files]);
+  const [, setPickedAgain] = useState(0);
+  /** Media and code each have a side when a turn changed both; the switch picks one. */
+  const both = media.length > 0 && code.length > 0;
+  // Writing goes with the media, but only pictures, sound and video decide where Review opens.
+  const shown = useMemo(() => media.filter((f) => shelfOf(f) !== "writing").length, [media]);
+  let side: "media" | "code" = media.length === 0 ? "code" : "media";
+  if (both) side = sidePicked.get(projectId) ?? sideFor(shown, code.length);
+  /** The files the code side shows: all of them, or what is not media. */
+  const deck = side === "code" ? code : media;
+  /** The picture, sound, video or writing open on its own in the gallery. */
+  const [viewing, setViewing] = useState<string | null>(null);
+  const viewed = side === "media" && viewing && media.some((f) => f.path === viewing) ? viewing : null;
 
   const [wrap, setWrap] = useState(() => stored(WRAP, "on") === "on");
   const [layout, setLayout] = useState<"unified" | "split">(() =>
@@ -986,6 +921,13 @@ export function ReviewPanel(props: Props) {
   // The latest values, for handlers that stay the same between renders.
   const latest = useRef({ props, files, draft, jumpOpen, packages, pkgs });
   latest.current = { props, files, draft, jumpOpen, packages, pkgs };
+
+  function pickSide(next: "media" | "code") {
+    sidePicked.set(projectId, next);
+    setPickedAgain((n) => n + 1);
+    setJumpOpen(false);
+    setQuery("");
+  }
 
   const actions = useMemo<FileActions>(
     () => ({
@@ -1095,6 +1037,33 @@ export function ReviewPanel(props: Props) {
       removeComment: (id) => setComments((was) => was.filter((c) => c.id !== id)),
     }),
     [],
+  );
+
+  const galleryActions = useMemo<GalleryActions>(
+    () => ({
+      open: actions.open,
+      appFor: actions.appFor,
+      reveal: actions.reveal,
+      copy: actions.copy,
+      ask: actions.ask,
+      openGap: actions.openGap,
+      startComment: actions.startComment,
+      startSpot(file, spot) {
+        const key = spot.kind === "point" ? `p${spot.x},${spot.y}` : `t${spot.at.toFixed(2)}`;
+        // A comment half written on this file stays; otherwise the new spot starts one.
+        setDraft((was) =>
+          was && was.path === file.path && was.text.trim()
+            ? was
+            : { path: file.path, key, line: 0, removed: false, quote: "", text: "", spot },
+        );
+        setToast(null);
+      },
+      editDraft: actions.editDraft,
+      saveDraft: actions.saveDraft,
+      cancelDraft: actions.cancelDraft,
+      removeComment: actions.removeComment,
+    }),
+    [actions],
   );
 
   // Menus close on a click anywhere else, or on Escape; Escape also leaves the wide review.
@@ -1247,9 +1216,9 @@ export function ReviewPanel(props: Props) {
     });
   }
 
-  const anyOpen = files.some(isOpen);
+  const anyOpen = deck.some(isOpen);
   function foldAll() {
-    setToggled(Object.fromEntries(files.map((f) => [f.path, !anyOpen])));
+    setToggled(Object.fromEntries(deck.map((f) => [f.path, !anyOpen])));
   }
 
   async function send() {
@@ -1267,8 +1236,8 @@ export function ReviewPanel(props: Props) {
     }
   }
 
-  const added = files.reduce((sum, f) => sum + f.added, 0);
-  const removed = files.reduce((sum, f) => sum + f.removed, 0);
+  const added = deck.reduce((sum, f) => sum + f.added, 0);
+  const removed = deck.reduce((sum, f) => sum + f.removed, 0);
   const commentsByPath = useMemo(() => {
     const map: Record<string, Comment[]> = {};
     for (const c of comments) (map[c.path] ??= []).push(c);
@@ -1276,7 +1245,7 @@ export function ReviewPanel(props: Props) {
   }, [comments]);
 
   const needle = query.trim().toLowerCase();
-  const listed = needle ? files.filter((f) => f.path.toLowerCase().includes(needle)) : files;
+  const listed = needle ? deck.filter((f) => f.path.toLowerCase().includes(needle)) : deck;
   const folders: { name: string; files: ChangedFile[] }[] = [];
   for (const file of listed) {
     const name = folderOf(file.path) || "Project folder";
@@ -1358,7 +1327,7 @@ export function ReviewPanel(props: Props) {
       <input
         type="text"
         value={query}
-        placeholder={`Find in ${plural(files.length, "changed file")}`}
+        placeholder={`Find in ${plural(deck.length, "changed file")}`}
         aria-label="Find a changed file"
         autoFocus={!wide}
         onChange={(event) => setQuery(event.target.value)}
@@ -1595,13 +1564,64 @@ export function ReviewPanel(props: Props) {
     </button>
   );
 
-  const cards = (
-    <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scroller}>
-      {notice && <p className="rv-note">{notice}</p>}
-      {files.map((file) => cardFor(file, isOpen(file)))}
-      {moreLine}
-      {groups}
-    </div>
+  const cards =
+    side === "media" ? (
+      <Gallery
+        files={media}
+        projectId={projectId}
+        viewing={viewed}
+        onView={setViewing}
+        comments={comments}
+        draft={draft}
+        copied={copied}
+        revealed={revealed}
+        actions={galleryActions}
+      />
+    ) : (
+      <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scroller}>
+        {notice && <p className="rv-note">{notice}</p>}
+        {deck.map((file) => cardFor(file, isOpen(file)))}
+        {moreLine}
+        {groups}
+      </div>
+    );
+
+  /** Media | Code, when a turn changed both: each with its count. */
+  const sideSwitch = both && (
+    <span className="gl-switch" role="group" aria-label="Show">
+      <button
+        type="button"
+        aria-pressed={side === "media"}
+        title={`Media: ${plural(media.length, "file")}`}
+        onClick={() => pickSide("media")}
+      >
+        <Icon name="image" small />
+        <span className="gl-word">Media</span>
+        <span className="gl-n">{media.length}</span>
+      </button>
+      <button
+        type="button"
+        aria-pressed={side === "code"}
+        title={`Code: ${plural(code.length, "file")}`}
+        onClick={() => pickSide("code")}
+      >
+        <Icon name="code" small />
+        <span className="gl-word">Code</span>
+        <span className="gl-n">{code.length}</span>
+      </button>
+    </span>
+  );
+
+  const wideButton = (
+    <button
+      type="button"
+      className="mini"
+      aria-label="Open the wide review"
+      title={side === "media" ? "Wide review" : "Wide review: the files beside the changes"}
+      onClick={() => props.onWide?.(true)}
+    >
+      <Icon name="expand" small />
+    </button>
   );
 
   const toastNote = toast && (
@@ -1616,7 +1636,7 @@ export function ReviewPanel(props: Props) {
       <Icon name="comment" />
       <span>
         <strong>{plural(comments.length, "comment")}</strong> will go to {props.target ?? "the thread Ruddy picks"} as
-        one message, with the file and line for each.
+        one message, with where each one is.
       </span>
       <button type="button" className="pill" onClick={() => setComments([])} disabled={sending}>
         Discard
@@ -1666,16 +1686,23 @@ export function ReviewPanel(props: Props) {
             Conversation
           </button>
           <h2>Review</h2>
-          {hasFiles && (
+          {sideSwitch}
+          {hasFiles && (side === "code" || !both) && (
             <span className="rv-totals">
-              {plural(files.length, "file")} · <Counts added={added} removed={removed} />
+              {plural(deck.length, "file")}
+              {side === "code" && (
+                <>
+                  {" · "}
+                  <Counts added={added} removed={removed} />
+                </>
+              )}
             </span>
           )}
-          {packagesLink}
+          {side === "code" && packagesLink}
           <span className="rv-gap-fill" />
-          {wrapButton}
-          {layoutSwitch}
-          {hasFiles && (
+          {side === "code" && wrapButton}
+          {side === "code" && layoutSwitch}
+          {side === "code" && hasFiles && (
             <button type="button" className="rv-text-btn" onClick={foldAll}>
               {anyOpen ? "Fold all" : "Unfold all"}
             </button>
@@ -1692,7 +1719,7 @@ export function ReviewPanel(props: Props) {
           {closeButton}
         </div>
         <div className="rv-main">
-          {hasChanges && (
+          {hasChanges && side === "code" && (
             <nav className="rv-tree" aria-label="Changed files">
               {find}
               {list}
@@ -1715,16 +1742,29 @@ export function ReviewPanel(props: Props) {
         {props.lead ?? <h2>Review</h2>}
         {props.tail ?? closeButton}
       </div>
-      {hasChanges && (
+      {hasChanges && !viewed && side === "media" && (
         <div className="rv-sub">
+          {sideSwitch || (
+            <span className="gl-total" title={plural(media.length, "file")}>
+              <Icon name="image" small />
+              {plural(media.length, "file")}
+            </span>
+          )}
+          <span className="rv-gap-fill" />
+          <span className="rv-tools">{wideButton}</span>
+        </div>
+      )}
+      {hasChanges && side === "code" && (
+        <div className="rv-sub code">
+          {sideSwitch}
           {hasFiles && (
             <button
               type="button"
               className="rv-chip"
               aria-haspopup="dialog"
               aria-expanded={jumpOpen}
-              aria-label={plural(files.length, "file")}
-              title={plural(files.length, "file")}
+              aria-label={both ? "Go to a file" : plural(deck.length, "file")}
+              title={both ? "Go to a file" : plural(deck.length, "file")}
               data-jump-toggle
               onClick={() => {
                 if (jumpOpen) setQuery("");
@@ -1732,8 +1772,8 @@ export function ReviewPanel(props: Props) {
               }}
             >
               <Icon name="file" small />
-              {files.length.toLocaleString()}
-              <span className="rv-chip-word">{files.length === 1 ? " file" : " files"}</span>
+              {!both && deck.length.toLocaleString()}
+              {!both && <span className="rv-chip-word">{deck.length === 1 ? " file" : " files"}</span>}
               <Icon name="down" small />
             </button>
           )}
@@ -1763,15 +1803,7 @@ export function ReviewPanel(props: Props) {
                 <Icon name={anyOpen ? "fold" : "unfold"} small />
               </button>
             )}
-            <button
-              type="button"
-              className="mini"
-              aria-label="Open the wide review"
-              title="Wide review: the files beside the changes"
-              onClick={() => props.onWide?.(true)}
-            >
-              <Icon name="expand" small />
-            </button>
+            {wideButton}
           </span>
         </div>
       )}

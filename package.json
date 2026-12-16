@@ -10,7 +10,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:pane": "node --test scripts/pane.test.mjs",
+    "test:pane": "node --test scripts/pane.test.mjs scripts/gallery.test.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
