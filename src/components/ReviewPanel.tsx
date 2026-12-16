@@ -6,6 +6,7 @@ import type { ChangedFile, GapRow, LineRow, Row, Token } from "../lib/diff";
 import { NARROW, REVIEW } from "../lib/panels";
 import type { FileStatus, InstalledPackage, PackageFolder, Review } from "../lib/types";
 import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
 import "../review.css";
@@ -49,7 +50,8 @@ interface Comment {
 
 type Draft = Omit<Comment, "id">;
 
-const TAGS: Record<FileStatus, string> = { added: "New", modified: "Edited", deleted: "Deleted", renamed: "Renamed" };
+/** A file's change as a round mark in its header, the words in its tooltip. */
+const BADGES: Record<FileStatus, IconName> = { added: "sprout", modified: "pencil", deleted: "remove", renamed: "forward" };
 const STATUS_WORDS: Record<FileStatus, string> = {
   added: "New file",
   modified: "Edited file",
@@ -174,6 +176,9 @@ function Counts({ added, removed }: { added: number; removed: number }) {
     </span>
   );
 }
+
+/** Words such as notes and READMEs, set in the reading font rather than as code. */
+const WORDS_FILE = /\.(md|mdx|markdown|txt)$/i;
 
 /** A small status mark for lists: a square with a plus, a dot, a minus or an arrow. */
 function StatusMark({ status }: { status: FileStatus }) {
@@ -491,17 +496,21 @@ const FileCard = memo(function FileCard(props: FileProps) {
         onClick={() => actions.openGap(file, gap)}
         title={gap.known ? "Show these lines" : undefined}
       >
-        <Icon name="unfold" small />
-        {label}
+        <span className="rv-fold-label">
+          <Icon name="unfold" small />
+          {label}
+        </span>
       </button>
     );
   }
 
   function moreButton(count: number, key: string) {
     return (
-      <button key={key} type="button" className="rv-fold" onClick={() => actions.showAll(file.path)}>
-        <Icon name="unfold" small />
-        Show {plural(count, "more line")}
+      <button key={key} type="button" className="rv-fold rv-fold-more" onClick={() => actions.showAll(file.path)}>
+        <span className="rv-fold-label">
+          <Icon name="unfold" small />
+          Show {plural(count, "more line")}
+        </span>
       </button>
     );
   }
@@ -593,9 +602,14 @@ const FileCard = memo(function FileCard(props: FileProps) {
           {rows.map((row, index) => {
             if (row.type === "gap") return gapButton(row, `g${index}`);
             if (row.type === "more") return moreButton(row.count, `m${index}`);
+            // A run of added or removed lines is drawn as one rounded block.
+            const before = rows[index - 1];
+            const after = rows[index + 1];
+            const first = before?.type !== "line" || before.kind !== row.kind ? " first" : "";
+            const last = after?.type !== "line" || after.kind !== row.kind ? " last" : "";
             return (
               <div key={`l${index}`}>
-                <div className={`rv-line ${row.kind}`}>
+                <div className={`rv-line ${row.kind}${first}${last}`}>
                   <span className="rv-num">{row.kind === "del" ? row.old : row.new}</span>
                   {/* The comment button covers the mark, not the number. */}
                   <span className="rv-mark">
@@ -632,7 +646,12 @@ const FileCard = memo(function FileCard(props: FileProps) {
   const where = file.status === "renamed" && file.oldPath ? `from ${file.oldPath}` : folder ? `${folder}/` : "";
 
   return (
-    <section className={open ? "rv-file open" : "rv-file"} data-path={file.path} aria-label={file.path}>
+    <section
+      className={`rv-file${open ? " open" : ""}${WORDS_FILE.test(file.path) ? " rv-words" : ""}`}
+      data-path={file.path}
+      data-status={file.status}
+      aria-label={file.path}
+    >
       <div className={props.menuOpen ? "rv-fhead menu-open" : "rv-fhead"}>
         <button
           type="button"
@@ -644,7 +663,9 @@ const FileCard = memo(function FileCard(props: FileProps) {
         >
           <Icon name="right" small />
         </button>
-        <span className={`rv-tag ${file.status}`}>{TAGS[file.status]}</span>
+        <span className={`rv-badge ${file.status}`} role="img" aria-label={STATUS_WORDS[file.status]} title={STATUS_WORDS[file.status]}>
+          <Icon name={BADGES[file.status]} small />
+        </span>
         <span className="rv-name" title={file.path}>
           {name}
         </span>
@@ -1274,7 +1295,9 @@ export function ReviewPanel(props: Props) {
               <Icon name="right" small />
             </button>
           )}
-          <span className="rv-tag packages">Packages</span>
+          <span className="rv-badge packages" role="img" aria-label="Packages" title="Packages">
+            <Icon name="box" small />
+          </span>
           <span className="rv-name" title={folder.path}>
             {folder.path}
           </span>

@@ -100,6 +100,14 @@ const SHAPES = {
   ),
   /** A pen alone: words typed in a box and not sent. */
   draft: <path d="M17.6 3.6a2 2 0 0 1 2.8 2.8L8 18.8 4 20l1.2-4z" />,
+  /** A seedling: something new, as on a new file in Review. */
+  sprout: (
+    <>
+      <path d="M12 20v-8" />
+      <path d="M12 12c0-4 2.6-6.5 7-6.5 0 4.2-2.6 6.5-7 6.5Z" />
+      <path d="M12 13.5c0-3.2-2.2-5.2-6-5.2 0 3.3 2.2 5.2 6 5.2Z" />
+    </>
+  ),
   pencil: (
     <>
       <path d="M12 20h9" />

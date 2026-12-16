@@ -5,18 +5,24 @@
 :root {
   --add-mark: #b9d6bc;
   --del-mark: #f0beb0;
+  --add-run: #e4f0dc;
+  --del-run: #fbe4dc;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --add-mark: #566a40;
     --del-mark: #7a4b3b;
+    --add-run: #36402c;
+    --del-run: #4a332a;
   }
 }
 
 :root[data-theme="dark"] {
   --add-mark: #566a40;
   --del-mark: #7a4b3b;
+  --add-run: #36402c;
+  --del-run: #4a332a;
 }
 
 /* The wide review takes the whole card. The conversation stays mounted, so a draft survives. */
@@ -89,7 +95,16 @@
   gap: 10px;
   min-height: 44px;
   padding: 0 10px 0 12px;
-  border-bottom: 2px solid var(--line-soft);
+}
+
+.rv-sub .rv-chip {
+  background: var(--active);
+  border-color: transparent;
+}
+
+.rv-sub .rv-chip:hover,
+.rv-sub .rv-chip[aria-expanded="true"] {
+  border-color: var(--line);
 }
 
 .review.wide .rv-head {
@@ -276,18 +291,22 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   min-height: 0;
-  padding: 0 12px 18px;
+  padding: 0 14px 22px;
   overflow-y: auto;
 }
 
 .rv-scroll > :first-child {
-  margin-top: 12px;
+  margin-top: 6px;
 }
 
 .review.wide .rv-scroll {
   padding: 0 16px 24px;
+}
+
+.review.wide .rv-scroll > :first-child {
+  margin-top: 14px;
 }
 
 .rv-note {
@@ -300,7 +319,7 @@
   flex: none;
   background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 12px;
+  border-radius: 18px;
 }
 
 .rv-fhead {
@@ -309,21 +328,22 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 4px;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 8px 0 6px;
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: 16px;
 }
 
 .rv-file.open > .rv-fhead {
-  border-bottom: 2px solid var(--line-soft);
-  border-radius: 10px 10px 0 0;
+  border-radius: 16px 16px 0 0;
 }
 
-/* Held at the top of the list (ReviewPanel's markStuck): square, so no line shows in its corners. */
+/* Held at the top of the list (ReviewPanel's markStuck): square, so no line shows in its
+   corners, and ruled under, so the lines passing beneath it end somewhere. */
 .rv-file.open > .rv-fhead[data-stuck] {
   border-radius: 0;
+  box-shadow: 0 2px 0 var(--line-soft);
 }
 
 .rv-fhead.menu-open {
@@ -338,45 +358,44 @@
   transform: rotate(90deg);
 }
 
-.rv-tag {
+/* What happened to the file, as a round mark; the words are in its tooltip. */
+.rv-badge {
+  display: inline-grid;
   flex: none;
-  padding: 0 7px;
-  border-radius: 6px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
   color: var(--ink);
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 20px;
 }
 
-.rv-tag.added {
+.rv-badge .i {
+  width: 16px;
+  height: 16px;
+}
+
+.rv-badge.added {
   background: var(--tile-d);
 }
 
-.rv-tag.modified {
+.rv-badge.modified {
   background: var(--tile-b);
 }
 
-.rv-tag.deleted {
+.rv-badge.deleted {
   background: var(--del-bg);
 }
 
-.rv-tag.renamed {
+.rv-badge.renamed,
+.rv-badge.packages {
   background: var(--tile-c);
-}
-
-.rv-tag.plain {
-  background: transparent;
-  border: 2px solid var(--line-soft);
-  color: var(--text-2);
-  line-height: 16px;
 }
 
 .rv-name {
   flex: none;
   max-width: 48%;
   overflow: hidden;
-  font-family: var(--mono);
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -388,8 +407,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-2);
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.5px;
   direction: rtl;
   text-align: left;
   text-overflow: ellipsis;
@@ -401,6 +419,30 @@
   font-family: var(--mono);
   font-size: 12.5px;
   white-space: nowrap;
+}
+
+/* In a file's head and over the list, the counts are small pills. */
+:is(.rv-fhead, .rv-sub, .rv-totals) .rv-counts {
+  display: inline-flex;
+  gap: 4px;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+:is(.rv-fhead, .rv-sub, .rv-totals) .rv-counts > span {
+  padding: 0 8px;
+  border-radius: 999px;
+  line-height: 22px;
+}
+
+:is(.rv-fhead, .rv-sub, .rv-totals) .rv-counts > .plus {
+  background: var(--add-bg);
+}
+
+:is(.rv-fhead, .rv-sub, .rv-totals) .rv-counts > .minus {
+  background: var(--del-bg);
 }
 
 .rv-status {
@@ -431,12 +473,14 @@
 }
 
 .rv-fbody {
-  padding: 4px 0;
+  padding: 0 0 12px;
   overflow-x: auto;
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 16px 16px;
 }
 
+/* Positioned for the fade over a long new file's last lines (.rv-fold-more). */
 .rv-rows {
+  position: relative;
   width: max-content;
   min-width: 100%;
 }
@@ -448,10 +492,10 @@
 /* One line of a diff: number, mark, code. */
 .rv-line {
   display: grid;
-  grid-template-columns: 44px 18px minmax(0, 1fr);
+  grid-template-columns: 46px 18px minmax(0, 1fr);
   min-height: 20px;
-  padding-right: 12px;
-  border-left: 3px solid transparent;
+  margin: 0 10px;
+  padding-right: 10px;
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 20px;
@@ -460,7 +504,8 @@
 .rv-num {
   position: relative;
   padding-right: 8px;
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--text-2) 75%, transparent);
+  font-size: 11.5px;
   text-align: right;
   user-select: none;
 }
@@ -483,20 +528,25 @@
 
 .rv-line.add,
 .rv-cell.add {
-  background: var(--add-bg);
+  background: var(--add-run);
 }
 
 .rv-line.del,
 .rv-cell.del {
-  background: var(--del-bg);
+  background: var(--del-run);
 }
 
-.rv-line.add {
-  border-left-color: var(--good);
+/* A run of added or removed lines is one rounded block, a little apart from its neighbours. */
+.rv-line.first:not(.ctx) {
+  margin-top: 3px;
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
 }
 
-.rv-line.del {
-  border-left-color: var(--bad);
+.rv-line.last:not(.ctx) {
+  margin-bottom: 3px;
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
 }
 
 .rv-line.add .rv-mark {
@@ -516,6 +566,63 @@
 .rv-line.del .mark,
 .rv-cell.del .mark {
   background: var(--del-mark);
+}
+
+/* A new or deleted file is all one change: a rail at its side says so and the lines stay
+   plain, rather than a wall of colour with a mark on every line. */
+.rv-file:is([data-status="added"], [data-status="deleted"]) .rv-line {
+  margin: 0;
+  background: transparent;
+  border-radius: 0;
+}
+
+.rv-file:is([data-status="added"], [data-status="deleted"]) .rv-rows:has(> div > .rv-line) {
+  min-width: calc(100% - 14px);
+  margin: 8px 0 0 14px;
+  border-left: 3px solid var(--add-mark);
+  border-radius: 2px;
+}
+
+.rv-file[data-status="deleted"] .rv-rows:has(> div > .rv-line) {
+  border-left-color: var(--del-mark);
+}
+
+.rv-file:is([data-status="added"], [data-status="deleted"]) .rv-line .rv-mark {
+  color: transparent;
+}
+
+.rv-file[data-status="deleted"] .rv-line .rv-code {
+  color: var(--text-2);
+}
+
+/* Words (Markdown, plain text) in the reading font; code inside them stays monospaced. */
+.rv-words :is(.rv-line, .rv-pair) {
+  line-height: 22px;
+}
+
+.rv-words .rv-line {
+  min-height: 22px;
+}
+
+.rv-words .rv-code {
+  font-family: var(--sans);
+  font-size: 13.5px;
+}
+
+.rv-words .rv-code .hljs-section {
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.rv-words .rv-code .hljs-bullet {
+  color: var(--syn-number);
+}
+
+.rv-words .rv-code .hljs-code {
+  font-family: var(--mono);
+  font-size: 12.5px;
 }
 
 /* Side by side: before on the left, after on the right. The first number is wider by the
@@ -546,30 +653,75 @@
   background: var(--band3);
 }
 
-/* Unchanged lines left out; a click fetches them. */
+/* Unchanged lines left out, as a small pill on a line across the file; a click fetches them. */
 .rv-fold {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
   width: 100%;
-  min-height: 28px;
-  margin: 2px 0;
-  padding: 0 12px 0 16px;
-  background: var(--band3);
+  min-height: 32px;
+  margin: 4px 0;
+  padding: 0 14px;
+  background: linear-gradient(var(--line-soft), var(--line-soft)) center / calc(100% - 32px) 2px no-repeat;
   border: 0;
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: 600;
-  text-align: left;
+}
+
+.rv-fold-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
 }
 
 button.rv-fold:hover:not(:disabled) {
-  background: var(--active);
   color: var(--text);
+}
+
+button.rv-fold:hover:not(:disabled) .rv-fold-label {
+  background: var(--active);
+  border-color: var(--line);
 }
 
 .rv-fold:disabled {
   cursor: default;
+}
+
+/* The rest of a long new file: a yellow pill, the last lines shown fading into it. */
+.rv-fold-more {
+  background: none;
+  color: var(--on-primary);
+}
+
+.rv-fold-more .rv-fold-label {
+  background: var(--primary);
+  border-color: transparent;
+}
+
+button.rv-fold-more:hover:not(:disabled) {
+  color: var(--on-primary);
+}
+
+button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
+  background: var(--primary);
+  border-color: var(--line);
+}
+
+.rv-fold-more::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 40px;
+  left: 0;
+  height: 64px;
+  background: linear-gradient(color-mix(in srgb, var(--surface) 0%, transparent), var(--surface));
+  pointer-events: none;
 }
 
 .rv-more {
@@ -748,7 +900,7 @@ button.rv-fold:hover:not(:disabled) {
   padding: 0;
   background: var(--primary);
   border: 0;
-  border-radius: 5px;
+  border-radius: 999px;
   color: var(--on-primary);
   font-size: 14px;
   font-weight: 700;
@@ -947,10 +1099,6 @@ button.rv-fold:hover:not(:disabled) {
 .rv-group-pad {
   flex: none;
   width: 2px;
-}
-
-.rv-tag.packages {
-  background: var(--tile-c);
 }
 
 .rv-group .rv-name {

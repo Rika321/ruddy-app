@@ -1080,6 +1080,27 @@ const ROUTING_MD = [
   "See [the rules](../router/rules.rs) for the code.",
 ];
 
+const README_NOW = [
+  "# ruddy",
+  "",
+  "A small desktop app for coding agents, organised by project.",
+  "",
+  "## Getting started",
+  "",
+  "1. Install the agent CLIs you use and sign in to them.",
+  "2. Open Ruddy and add a project folder.",
+  "3. Start a thread and say what you want done.",
+  "",
+  "## Review",
+  "",
+  "Every change an agent makes shows up in **Review**, file by file.",
+  "Comment on a line and send the comments back as your next message.",
+  "",
+  "## Licence",
+  "",
+  "MIT",
+];
+
 const CHIP_SVG = [
   '<svg xmlns="http://www.w3.org/2000/svg" width="260" height="64" viewBox="0 0 260 64">',
   '  <rect x="2" y="2" width="256" height="60" rx="30" fill="#fff8e8" stroke="#9a825f" stroke-width="2"/>',
@@ -1105,6 +1126,7 @@ const DEMO_NOW: Record<string, string[]> = {
   "router/config.rs": CONFIG_NOW,
   "src/lib/route.ts": ROUTE_NOW,
   "docs/routing.md": ROUTING_MD,
+  "README.md": README_NOW,
   "assets/route-chip.svg": CHIP_SVG,
 };
 
@@ -1209,6 +1231,32 @@ const review: Review = {
     },
   ],
   files: [
+    reviewFile(
+      "README.md",
+      "modified",
+      hunks([
+        { old: 1, new: 1, lines: [" # ruddy", " ", "-A desktop app for coding agents.", "+A small desktop app for coding agents, organised by project.", " ", " ## Getting started"] },
+        {
+          old: 8,
+          new: 8,
+          lines: [
+            " 2. Open Ruddy and add a project folder.",
+            "-3. Start a thread.",
+            "+3. Start a thread and say what you want done.",
+            " ",
+            "-## Status",
+            "-",
+            "-Early days; expect rough edges.",
+            "+## Review",
+            "+",
+            "+Every change an agent makes shows up in **Review**, file by file.",
+            "+Comment on a line and send the comments back as your next message.",
+            " ",
+            " ## Licence",
+          ],
+        },
+      ]),
+    ),
     reviewFile(
       "router/rules.rs",
       "modified",
