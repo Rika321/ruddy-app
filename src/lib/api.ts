@@ -200,6 +200,8 @@ export interface Api {
   reviewLines(projectId: string, path: string, start: number, end: number): Promise<string[]>;
   /** A changed picture as a data URL: as it is now, or as it was at the last commit. */
   reviewImage(projectId: string, path: string, before: boolean): Promise<string>;
+  /** Where a changed sound or video plays from: as it is now, or as it was at the last commit. `version` changes with the file. */
+  reviewMediaUrl(projectId: string, path: string, before: boolean, version: string): string;
   /** Shows a file in Finder. */
   revealFile(path: string): Promise<void>;
   /** Where the window loads a picture from, one that a step in this thread returned. */
@@ -418,6 +420,9 @@ const tauriApi: Api = {
   reviewPackage: (projectId, folder, name) => invoke("review_package", { projectId, folder, name }),
   reviewLines: (projectId, path, start, end) => invoke("review_lines", { projectId, path, start, end }),
   reviewImage: (projectId, path, before) => invoke("review_image", { projectId, path, before }),
+  // The same scheme as a reply's media (media.rs); `before` asks for the last commit's copy.
+  reviewMediaUrl: (projectId, path, before, version) =>
+    `${convertFileSrc(`${projectId}/${path}`, "ruddymedia")}?v=${encodeURIComponent(version)}${before ? "&before" : ""}`,
   revealFile: (path) => revealItemInDir(path),
   // The backend serves kept pictures under a scheme of its own (pictures.rs): `<thread>~<file>`.
   pictureUrl: (threadId, picture) => convertFileSrc(`${threadId}~${picture.file}`, "ruddypic"),

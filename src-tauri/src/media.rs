@@ -17,7 +17,7 @@ use crate::AppState;
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::http::{header, Request, Response, StatusCode};
@@ -28,6 +28,8 @@ pub const SCHEME: &str = "ruddymedia";
 const MAX_PART: u64 = 1024 * 1024;
 /// A file asked for whole is read into memory, so not beyond this.
 const MAX_WHOLE: u64 = 256 * 1024 * 1024;
+/// A file as it was at the last commit is read into memory whole, so not beyond this.
+const MAX_COMMITTED: u64 = 64 * 1024 * 1024;
 /// How many names one question may carry.
 const MAX_NAMES: usize = 40;
 /// How far a search for a file named without its folder goes.
@@ -155,6 +157,57 @@ fn answer(file: &Path, media_type: &str, range: Option<&str>) -> Response<Vec<u8
         },
     };
     response.unwrap_or_default()
+}
+
+/// Answers a request for bytes already read: all of them, or the part a `Range` header asks for.
+fn answer_read(bytes: &[u8], media_type: &str, range: Option<&str>) -> Response<Vec<u8>> {
+    let len = bytes.len() as u64;
+    let builder = Response::builder().header(header::CONTENT_TYPE, media_type).header(header::ACCEPT_RANGES, "bytes");
+    let response = match range.map(|range| part(range, len)) {
+        None => builder.status(StatusCode::OK).body(bytes.to_vec()),
+        Some(None) => builder
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(header::CONTENT_RANGE, format!("bytes */{len}"))
+            .body(Vec::new()),
+        Some(Some((start, end))) => builder
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"))
+            .body(bytes[start as usize..=end as usize].to_vec()),
+    };
+    response.unwrap_or_default()
+}
+
+/// A media file of the project at `root` as it was at the last commit: the
+/// Before side of a changed file in the Review panel. A player asks for it
+/// piece after piece, so the last one read is kept, by the id git gives it.
+fn committed(root: &Path, relative: &str) -> Option<(Arc<Vec<u8>>, &'static str)> {
+    static KEPT: Mutex<Option<(String, Arc<Vec<u8>>)>> = Mutex::new(None);
+    let (_, media_type) = kind_of(Path::new(relative))?;
+    // A path down into the project: nothing above it, nothing standing on its own.
+    if !Path::new(relative).components().all(|step| matches!(step, Component::Normal(_))) {
+        return None;
+    }
+    let dir = root.to_str()?;
+    // "./" reads the path from the project folder, like the review's paths.
+    let spec = format!("HEAD:./{relative}");
+    let id = crate::git::git(dir, &["rev-parse", "--verify", "-q", &spec])?.trim().to_string();
+    if let Some((of, bytes)) = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+        if *of == id {
+            return Some((bytes.clone(), media_type));
+        }
+    }
+    let size: u64 = crate::git::git(dir, &["cat-file", "-s", &id])?.trim().parse().ok()?;
+    if size > MAX_COMMITTED {
+        return None;
+    }
+    let bytes = Arc::new(crate::git::git_command(dir, &["cat-file", "blob", &id])?);
+    *KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((id, bytes.clone()));
+    Some((bytes, media_type))
+}
+
+/// True when the address asks for the file as it was at the last commit: `?before`.
+fn asks_before(request: &Request<Vec<u8>>) -> bool {
+    request.uri().query().is_some_and(|query| query.split('&').any(|pair| pair == "before" || pair.starts_with("before=")))
 }
 
 /// The `Range` header of a request, if it has one.
@@ -312,21 +365,29 @@ pub fn media_find(state: tauri::State<AppState>, project_id: String, names: Vec<
 }
 
 /// Answers a `ruddymedia` request: `/<project id>/<path in the project>`,
-/// where `root_of` gives the folder of a project Ruddy knows.
+/// where `root_of` gives the folder of a project Ruddy knows. With `?before`,
+/// the file as it was at the last commit.
 fn serve(root_of: impl Fn(&str) -> Option<PathBuf>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let located = crate::pane::percent_decode(request.uri().path().trim_start_matches('/')).and_then(|path| {
+    let asked = crate::pane::percent_decode(request.uri().path().trim_start_matches('/')).and_then(|path| {
         let (project, relative) = path.split_once('/')?;
         let root = root_of(project)?.real_path().ok()?;
         // A path in the project, never one that stands on its own.
-        if Path::new(relative).is_absolute() {
-            return None;
-        }
-        inside(&root, relative)
+        (!Path::new(relative).is_absolute()).then(|| (root, relative.to_string()))
     });
-    let Some((file, _, media_type)) = located else {
+    let Some((root, relative)) = asked else {
         return plain(StatusCode::NOT_FOUND);
     };
-    let mut response = answer(&file, media_type, range_of(request));
+    let mut response = if asks_before(request) {
+        let Some((bytes, media_type)) = committed(&root, &relative) else {
+            return plain(StatusCode::NOT_FOUND);
+        };
+        answer_read(&bytes, media_type, range_of(request))
+    } else {
+        let Some((file, _, media_type)) = inside(&root, &relative) else {
+            return plain(StatusCode::NOT_FOUND);
+        };
+        answer(&file, media_type, range_of(request))
+    };
     let headers = response.headers_mut();
     // The agent may make the file again; its address changes with it, but nothing is kept.
     headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
@@ -495,6 +556,60 @@ mod tests {
             "p1/".to_string(),
         ] {
             assert_eq!(ask(&refused, None).status(), StatusCode::NOT_FOUND, "{refused}");
+        }
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn before_is_the_file_as_it_was_at_the_last_commit() {
+        let (base, root) = project();
+        let dir = root.to_str().unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.email", "test@example.com"],
+            &["config", "user.name", "Test"],
+            &["add", "."],
+            &["commit", "-q", "-m", "first"],
+        ] {
+            assert!(crate::git::git(dir, args).is_some(), "git {args:?} failed");
+        }
+        fs::write(root.join("out/voice.wav"), b"RIFF-now").unwrap();
+        fs::remove_file(root.join("poster.png")).unwrap();
+        fs::write(root.join("out/new.mp3"), b"ID3-new").unwrap();
+        let known = |id: &str| (id == "p1").then(|| root.clone());
+        let ask = |path: &str, range: Option<&str>| {
+            let mut request = Request::builder().uri(format!("{SCHEME}://localhost/{path}"));
+            if let Some(range) = range {
+                request = request.header(header::RANGE, range);
+            }
+            serve(known, &request.body(Vec::new()).unwrap())
+        };
+
+        let then = ask("p1%2Fout%2Fvoice.wav?v=3&before", None);
+        assert_eq!((then.status(), then.body().as_slice()), (StatusCode::OK, &b"RIFF"[..]));
+        assert_eq!(then.headers()[header::CONTENT_TYPE], "audio/wav");
+        let now = ask("p1%2Fout%2Fvoice.wav?v=3", None);
+        assert_eq!(now.body().as_slice(), b"RIFF-now");
+        // Asked again in parts, as a player does: the kept copy answers.
+        let piece = ask("p1/out/voice.wav?before", Some("bytes=1-2"));
+        assert_eq!((piece.status(), piece.body().as_slice()), (StatusCode::PARTIAL_CONTENT, &b"IF"[..]));
+        assert_eq!(piece.headers()[header::CONTENT_RANGE], "bytes 1-2/4");
+        assert_eq!(ask("p1/out/voice.wav?before", Some("bytes=9-")).status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        // A deleted file still has its Before.
+        let gone = ask("p1/poster.png?before", None);
+        assert_eq!((gone.status(), gone.body().as_slice()), (StatusCode::OK, &b"\x89PNG...."[..]));
+
+        for refused in [
+            // Not in the last commit.
+            "p1/out/new.mp3?before",
+            // Not media.
+            "p1/out/notes.md?before",
+            // Above the project, or standing on its own.
+            "p1/out/..%2F..%2Fsecret.png?before",
+            "p1/.%2Fpos%2F..%2Fposter.png?before",
+            "p2/poster.png?before",
+        ] {
+            assert_eq!(ask(refused, None).status(), StatusCode::NOT_FOUND, "{refused}");
         }
         let _ = fs::remove_dir_all(base);
     }

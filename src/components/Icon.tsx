@@ -258,6 +258,7 @@ const SHAPES = {
   ),
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
   play: <path d="M8 5.5v13l10.5-6.5Z" />,
+  pause: <path d="M9 6.5v11M15 6.5v11" />,
   sound: (
     <>
       <path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4Z" />

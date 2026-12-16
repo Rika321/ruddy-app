@@ -147,7 +147,7 @@ impl FileDiff {
     }
 }
 
-fn git_command(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
+pub(crate) fn git_command(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
     let output = crate::sys::command("git")
         .args(["-c", "core.quotepath=off"])
         .args(args)
@@ -158,7 +158,7 @@ fn git_command(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
     output.status.success().then_some(output.stdout)
 }
 
-fn git(dir: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
     git_command(dir, args).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 

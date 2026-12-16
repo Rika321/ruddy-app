@@ -836,8 +836,115 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   max-height: 340px;
 }
 
-.rv-pic.gone img {
+.rv-pic.gone img,
+.rv-pic.gone video,
+.rv-pic.gone .rv-sound {
   opacity: 0.5;
+}
+
+.rv-frame video {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: 6px;
+}
+
+.review.wide .rv-frame video {
+  max-height: 340px;
+}
+
+/* A sound: play, seek, time, in one soft pill. Before and after stack. */
+.rv-sounds {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 6px;
+}
+
+.rv-sound {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 14px 5px 5px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+
+.rv-sound.playing {
+  border-color: var(--primary);
+}
+
+.rv-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: var(--primary);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--on-primary);
+  cursor: pointer;
+}
+
+.rv-play .i {
+  fill: currentColor;
+}
+
+/* A triangle sits a little left of where its box does. */
+.rv-sound:not(.playing) .rv-play .i {
+  margin-left: 2px;
+}
+
+.rv-play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rv-seek {
+  flex: 1;
+  min-width: 40px;
+  height: 6px;
+  margin: 0;
+  background: linear-gradient(to right, var(--primary) var(--done, 0%), var(--line-soft) var(--done, 0%));
+  border-radius: 999px;
+  cursor: pointer;
+  appearance: none;
+}
+
+.rv-seek::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  appearance: none;
+}
+
+.rv-seek::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+}
+
+.rv-seek:disabled {
+  cursor: default;
+}
+
+.rv-seek:disabled::-webkit-slider-thumb {
+  visibility: hidden;
+}
+
+.rv-time {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .rv-picbar {

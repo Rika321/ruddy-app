@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { api } from "../lib/api";
 import { NEW_FILES_AT_ONCE, buildRows, foldNewFile, isPicture, lineKey, normalize, signature, toSplit } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow, Row, Token } from "../lib/diff";
+import { clockOf, playableKind } from "../lib/media";
 import { NARROW, REVIEW } from "../lib/panels";
 import type { FileStatus, InstalledPackage, PackageFolder, Review } from "../lib/types";
 import { Icon } from "./Icon";
@@ -334,6 +335,148 @@ function Pictures({ file, projectId }: { file: ChangedFile; projectId: string })
   );
 }
 
+/** The sound or video playing in the review. Another one started stops it. */
+let playingNow: HTMLMediaElement | null = null;
+
+function playAlone(media: HTMLMediaElement) {
+  if (playingNow && playingNow !== media) playingNow.pause();
+  playingNow = media;
+}
+
+/** A play button, a bar to seek on, and the time. The file is asked for once its card comes near the screen. */
+function SoundPlayer({ url, label }: { url: string; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const seen = useSeen(box);
+  const [playing, setPlaying] = useState(false);
+  const [at, setAt] = useState(0);
+  const [length, setLength] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setAt(0);
+    setLength(0);
+    setFailed(false);
+  }, [url]);
+
+  function toggle() {
+    const media = audio.current;
+    if (!media) return;
+    if (media.paused) void media.play().catch(() => {});
+    else media.pause();
+  }
+
+  const done = length > 0 ? Math.min(100, (at / length) * 100) : 0;
+  return (
+    <div className={playing ? "rv-sound playing" : "rv-sound"} ref={box} title={failed ? "This file could not be played." : undefined}>
+      <button
+        type="button"
+        className="rv-play"
+        aria-label={playing ? `Pause ${label}` : `Play ${label}`}
+        disabled={failed || !seen}
+        onClick={toggle}
+      >
+        <Icon name={playing ? "pause" : "play"} small />
+      </button>
+      <input
+        type="range"
+        className="rv-seek"
+        aria-label={`Where in ${label}`}
+        min={0}
+        max={length || 1}
+        step="any"
+        value={at}
+        disabled={failed || length === 0}
+        style={{ "--done": `${done}%` } as CSSProperties}
+        onChange={(event) => {
+          const media = audio.current;
+          const to = Number(event.currentTarget.value);
+          if (media) media.currentTime = to;
+          setAt(to);
+        }}
+      />
+      <span className="rv-time">{failed ? "Can't play" : `${clockOf(at) || "0:00"} / ${length > 0 ? clockOf(length) : "–:––"}`}</span>
+      {seen && (
+        <audio
+          ref={audio}
+          src={url}
+          preload="metadata"
+          onLoadedMetadata={(event) => setLength(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
+          onDurationChange={(event) => Number.isFinite(event.currentTarget.duration) && setLength(event.currentTarget.duration)}
+          onTimeUpdate={(event) => setAt(event.currentTarget.currentTime)}
+          onPlay={(event) => {
+            playAlone(event.currentTarget);
+            setPlaying(true);
+          }}
+          onPause={() => setPlaying(false)}
+          onEnded={(event) => {
+            event.currentTarget.currentTime = 0;
+            setAt(0);
+          }}
+          onError={() => {
+            setFailed(true);
+            setPlaying(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A video in its card, with the window's own controls. */
+function VideoPlayer({ url, label }: { url: string; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="rv-frame" ref={box}>
+      {failed ? (
+        <span>Can't play</span>
+      ) : (
+        seen && (
+          <video
+            src={url}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={label}
+            onPlay={(event) => playAlone(event.currentTarget)}
+            onError={() => setFailed(true)}
+          />
+        )
+      )}
+    </div>
+  );
+}
+
+/** Before and after of a changed sound or video, or the one side a new or deleted one has. */
+function Players({ file, projectId, kind }: { file: ChangedFile; projectId: string; kind: "audio" | "video" }) {
+  const version = signature(file);
+  const sides =
+    file.status === "added"
+      ? [{ path: file.path, before: false, label: null }]
+      : file.status === "deleted"
+        ? [{ path: file.path, before: true, label: "Before" }]
+        : [
+            { path: file.oldPath ?? file.path, before: true, label: "Before" },
+            { path: file.path, before: false, label: "After" },
+          ];
+  return (
+    <div className={kind === "audio" ? "rv-sounds" : "rv-pics"}>
+      {sides.map((side) => {
+        const url = api.reviewMediaUrl(projectId, side.path, side.before, version);
+        const name = side.label ? `${nameOf(side.path)}, ${side.label.toLowerCase()}` : nameOf(side.path);
+        return (
+          <div key={side.label ?? "now"} className={file.status === "deleted" ? "rv-pic gone" : "rv-pic"}>
+            {side.label && <span className="rv-pic-label">{side.label}</span>}
+            {kind === "audio" ? <SoundPlayer url={url} label={name} /> : <VideoPlayer url={url} label={name} />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 interface FileActions {
   toggle(path: string): void;
   openGap(file: ChangedFile, gap: GapRow): void;
@@ -376,6 +519,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
   const folder = folderOf(file.path);
   const svg = /\.svg$/i.test(file.path) && !file.binary;
   const picture = (file.binary && isPicture(file.path)) || (svg && props.mode === "picture");
+  const playable = file.binary ? playableKind(file.path) : null;
   const hasLines = !file.binary && file.lines.length > 0;
 
   const rows = useMemo(() => {
@@ -543,6 +687,8 @@ const FileCard = memo(function FileCard(props: FileProps) {
     }
     if (picture) {
       parts.push(<Pictures key="pics" file={file} projectId={props.projectId} />);
+    } else if (playable) {
+      parts.push(<Players key="play" file={file} projectId={props.projectId} kind={playable} />);
     } else if (file.binary) {
       parts.push(
         <p key="binary" className="rv-caption">

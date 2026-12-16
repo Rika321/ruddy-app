@@ -46,12 +46,21 @@ export const MediaLinksContext = createContext<MediaLinks | null>(null);
 // The endings media.rs answers for.
 const ENDINGS = "a?png|jpe?g|gif|webp|avif|hei[cf]|bmp|tiff?|ico|svg|mp4|m4v|mov|webm|mp3|wav|m4a|aac|flac|og[ga]|opus|aiff?|caf";
 const IS_MEDIA = new RegExp(`\\.(?:${ENDINGS})$`, "i");
+const SOUND = /\.(?:mp3|wav|m4a|aac|flac|og[ga]|opus|aiff?|caf)$/i;
+const VIDEO = /\.(?:mp4|m4v|mov|webm)$/i;
 // A path written out in running text. Names with spaces only count between backticks or in a link.
 const BARE = new RegExp(`(?:~/|\\.{0,2}/)?[\\w@%+.-]+(?:/[\\w@%+.-]+)*\\.(?:${ENDINGS})(?![\\w-])`, "gi");
 const FENCED = /(^|\n)[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(?:\n[ \t]*\2[^\n]*|$)/g;
 const ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s)>\]]+/gi;
 /** A reply that lists more than this many is listing, not showing. */
 const MAX_NAMES = 24;
+
+/** Whether a file is a sound or a video the window plays, by its ending. */
+export function playableKind(path: string): "audio" | "video" | null {
+  if (SOUND.test(path)) return "audio";
+  if (VIDEO.test(path)) return "video";
+  return null;
+}
 
 /** The file a link in a reply points at, if it may be one of the project's: not an address on the web. */
 export function linkName(href: string): string | null {

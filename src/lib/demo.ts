@@ -1206,6 +1206,46 @@ const DEMO_PICTURES: Record<string, { before?: string; after?: string }> = {
   "assets/old-logo.png": { before: tile("#d6cdde", "#33271b", "old logo") },
 };
 
+/** The sample's sound files, as the notes of a short tune: before and after. */
+const DEMO_SOUNDS: Record<string, { before?: number[]; after?: number[] }> = {
+  "assets/sounds/hello.mp3": { after: [523.25, 659.25, 783.99, 1046.5] },
+  "assets/sounds/ding.wav": { before: [880, 660], after: [660, 880, 1318.5] },
+};
+const tunes = new Map<string, string>();
+
+/** A tune as a WAV, one soft note after another, made once and kept. */
+function tune(notes: number[]): string {
+  const key = notes.join(",");
+  const made = tunes.get(key);
+  if (made) return made;
+  const rate = 16000;
+  const each = Math.round(rate * 0.32);
+  const count = each * notes.length;
+  const view = new DataView(new ArrayBuffer(44 + count * 2));
+  const text = (at: number, word: string) => [...word].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + count * 2, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, count * 2, true);
+  notes.forEach((hz, n) => {
+    for (let i = 0; i < each; i++) {
+      const fade = Math.min(1, i / 200) * Math.exp((-5 * i) / each);
+      view.setInt16(44 + (n * each + i) * 2, Math.round(Math.sin((2 * Math.PI * hz * i) / rate) * fade * 9000), true);
+    }
+  });
+  const url = URL.createObjectURL(new Blob([view.buffer], { type: "audio/wav" }));
+  tunes.set(key, url);
+  return url;
+}
+
 /** A demo diff from hunks of " ", "-" and "+" lines, numbered on both sides the way git.rs does it. */
 function hunks(parts: { old: number; new: number; lines: string[] }[]): DiffLine[] {
   const out: DiffLine[] = [];
@@ -1356,6 +1396,8 @@ const review: Review = {
     reviewFile("assets/review-panel.png", "added", [], { binary: true }),
     reviewFile("assets/app-icon.png", "modified", [], { binary: true }),
     reviewFile("assets/old-logo.png", "deleted", [], { binary: true }),
+    reviewFile("assets/sounds/hello.mp3", "added", [], { binary: true }),
+    reviewFile("assets/sounds/ding.wav", "modified", [], { binary: true }),
     reviewFile(
       "src/lib/route.ts",
       "renamed",
@@ -2419,6 +2461,10 @@ export const demoApi: Api = {
     const picture = DEMO_PICTURES[path]?.[before ? "before" : "after"];
     if (!picture) throw new Error("This picture is not in the sample.");
     return picture;
+  },
+  reviewMediaUrl(_projectId, path, before) {
+    const notes = DEMO_SOUNDS[path]?.[before ? "before" : "after"];
+    return notes ? tune(notes) : "";
   },
   revealFile: async () => {},
   pictureUrl: (_threadId, picture) => sampleUrl(picture),
