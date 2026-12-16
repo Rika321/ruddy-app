@@ -50,14 +50,24 @@ pub const ID: &str = "agy";
 pub const NAME: &str = "Antigravity";
 
 /// What Antigravity may do without asking: value, name, description, risky. The values are
-/// Antigravity's own. Its Default is named for what it does. None is risky: Auto still asks
-/// before what cannot be undone.
-pub const MODES: [(&str, &str, &str, bool); 4] = [
+/// Antigravity's own but for Full access, which its sessions have no mode for (see `FULL_ACCESS`).
+/// Its Default is named for what it does. Auto still asks before what cannot be undone; only Full
+/// access is risky.
+pub const MODES: [(&str, &str, &str, bool); 5] = [
     ("default", "Ask first", "asks before edits and commands", false),
     ("accept-edits", "Accept edits", "edits files without asking, asks before commands", false),
     ("auto", "Auto", "edits and runs safe commands, asks before what can’t be undone", false),
     ("plan", "Plan", "plans first, asks before edits and commands", false),
+    (FULL_ACCESS, "Full access", "edits files and runs commands without asking, as Antigravity’s Turbo", true),
 ];
+
+/// Ruddy's name for Antigravity working without asking, its Turbo. A session has no such mode
+/// over ACP: the process is started with `SKIPS_ASKING`, which lets every step through but the
+/// commands on Antigravity's own denylist, and the session is put in `FULL_ACCESS_IN`.
+pub const FULL_ACCESS: &str = "full-access";
+const SKIPS_ASKING: &str = "--dangerously-skip-permissions";
+/// The session's own mode under Full access: its freest, should a step still be asked for.
+const FULL_ACCESS_IN: &str = "auto";
 
 /// The mode a run gets when none was picked: Antigravity's own.
 pub const USUAL_MODE: &str = "default";
@@ -123,7 +133,10 @@ fn plain(text: &str) -> bool {
 struct Settings {
     model: Option<String>,
     effort: Option<String>,
+    /// The session's mode, as Antigravity names it.
     mode: &'static str,
+    /// Full access: the process lets every step through without asking.
+    skips_asking: bool,
 }
 
 impl Settings {
@@ -140,7 +153,18 @@ impl Settings {
             None | Some("standard") => {}
             Some(other) => return Err(format!("Antigravity has no “{other}” speed.")),
         }
-        Ok(Self { model: options.model.clone(), effort: options.effort.clone(), mode })
+        let skips_asking = *mode == FULL_ACCESS;
+        let mode = if skips_asking { FULL_ACCESS_IN } else { *mode };
+        Ok(Self { model: options.model.clone(), effort: options.effort.clone(), mode, skips_asking })
+    }
+
+    /// What `agy` is started with for the run.
+    fn args(&self) -> Vec<&'static str> {
+        let mut args = vec!["acp"];
+        if self.skips_asking {
+            args.push(SKIPS_ASKING);
+        }
+        args
     }
 }
 
@@ -1885,6 +1909,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         options.model = store.data.threads.iter().find(|thread| thread.id == args.thread_id).and_then(|thread| thread.model.clone());
     }
     let settings = Settings::from(&options)?;
+    let agy_args = settings.args();
     for message in &args.messages {
         check(&message.attachments)?;
     }
@@ -1921,7 +1946,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         let mine = |run: &&mut Run| run.serial == serial;
         let begun = (|| {
             let mut command = Command::new(&bin);
-            command.arg("acp").current_dir(&cwd).env("PATH", agents::child_path()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            command.args(&agy_args).current_dir(&cwd).env("PATH", agents::child_path()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
             let mut child = command.spawn().map_err(|err| format!("Could not start Antigravity: {err}"))?;
             crate::strays::started(&child, command.get_program());
             match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {

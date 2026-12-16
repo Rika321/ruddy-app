@@ -251,8 +251,9 @@ fn models_come_in_groups_with_their_levels() {
     assert_eq!(offered.models[0].group.as_deref(), Some("Gemini"));
     assert_eq!(offered.default_mode.as_deref(), Some("default"));
     let modes: Vec<&str> = offered.modes.iter().map(|mode| mode.name.as_str()).collect();
-    assert_eq!(modes, ["Ask first", "Accept edits", "Auto", "Plan"]);
-    assert!(offered.modes.iter().all(|mode| !mode.risky), "Auto still asks before what cannot be undone");
+    assert_eq!(modes, ["Ask first", "Accept edits", "Auto", "Plan", "Full access"]);
+    // Auto still asks before what cannot be undone: only Full access is risky.
+    assert!(offered.modes.iter().all(|mode| mode.risky == (mode.value == FULL_ACCESS)));
 }
 
 #[test]
@@ -303,7 +304,8 @@ fn a_run_takes_only_what_antigravity_has() {
     assert!(Settings::from(&on("gemini-4-neon", "turbo", "default")).is_err());
     assert!(Settings::from(&on("gemini-4-neon", "low", "bypassPermissions")).is_err());
     let none = Settings::from(&RunOptions::default()).unwrap();
-    assert_eq!((none.model, none.effort, none.mode), (None, None, USUAL_MODE));
+    assert_eq!(none.args(), ["acp"]);
+    assert_eq!((none.model, none.effort, none.mode, none.skips_asking), (None, None, USUAL_MODE, false));
     let pdf = Attachment {
         kind: AttachmentKind::Pdf,
         name: "a.pdf".into(),
@@ -313,6 +315,27 @@ fn a_run_takes_only_what_antigravity_has() {
         thumb: None,
     };
     assert!(check(&[pdf]).unwrap_err().contains("a.pdf"));
+}
+
+/// Antigravity's sessions have no Full access: its process is started to let every step through,
+/// and the session is put in its Auto. Every other mode starts it as it was.
+#[test]
+fn full_access_starts_antigravity_to_ask_nothing() {
+    let full = Settings::from(&on("gemini-4-carbon", "low", FULL_ACCESS)).unwrap();
+    assert_eq!(full.args(), ["acp", "--dangerously-skip-permissions"]);
+    assert_eq!((full.mode, full.skips_asking), ("auto", true));
+    for (mode, ..) in MODES.iter().filter(|(mode, ..)| *mode != FULL_ACCESS) {
+        let settings = Settings::from(&on("gemini-4-carbon", "low", mode)).unwrap();
+        assert_eq!((settings.args(), settings.mode), (vec!["acp"], *mode), "{mode}");
+    }
+
+    // The session is set to Auto before the first prompt.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume("s1".into()), on("gemini-4-carbon", "low", FULL_ACCESS));
+    run.session = Some("s1".into());
+    let now = State { model: Some("gemini-4-carbon".into()), level: Some("low".into()), levels: vec!["low".into()], mode: Some("default".into()) };
+    run.ready(&now);
+    assert_eq!(wire.last()["params"], json!({ "sessionId": "s1", "configId": "mode", "value": "auto" }));
 }
 
 #[test]
@@ -959,6 +982,52 @@ fn real_antigravity_runs_threads_end_to_end() {
     assert!(last_reply(&thread).contains("ruddy-agy-e2e"), "{thread:#?}");
     assert!(thread.tokens.as_ref().is_some_and(|count| count.context > 0));
     gone(&first.thread_id);
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Runs the real Antigravity in Full access: a command runs without a card, and in the same
+/// thread's next turn, in Ask first, it is asked for again. Only when asked:
+///
+///     cargo test -- --ignored real_antigravity_works_without_asking
+#[test]
+#[ignore]
+fn real_antigravity_works_without_asking_in_full_access() {
+    notes_here();
+    let (app, root) = app_with_a_project();
+    let ask = |what: &str| format!("Run exactly this shell command in the project folder: {what}  Then reply: done");
+
+    // 1. Full access: the command runs, and nothing is asked.
+    let first = dispatch(&app, "p", &ask("rm -f gone.txt && echo full | tee full.txt"), Choice::New, on("gemini-4-carbon", "low", FULL_ACCESS), Vec::new()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(240);
+    let thread = loop {
+        let thread = current(&app, &first.thread_id);
+        assert!(waiting(&thread).is_none(), "Full access asked: {thread:#?}");
+        if thread.status != Status::Working {
+            break thread;
+        }
+        assert!(Instant::now() < deadline, "the turn never ended: {thread:#?}");
+        thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert_eq!(std::fs::read_to_string(root.join("project/full.txt")).unwrap().trim(), "full");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while has_run(&first.thread_id) {
+        assert!(Instant::now() < deadline, "the run never ended");
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    // 2. The same thread in Ask first: Antigravity is started as before, and asks.
+    let resume = Choice::Resume { thread_id: first.thread_id.clone() };
+    dispatch(&app, "p", &ask("echo asked | tee asked.txt"), resume, on("gemini-4-carbon", "low", "default"), Vec::new()).unwrap();
+    let thread = settled(&app, &first.thread_id);
+    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
+    let (approval, title, ..) = waiting(&thread).expect("the command is asked for");
+    assert_eq!(title, "Antigravity wants to run a command");
+    crate::runner::answer(&app, &first.thread_id, &approval, Answer::Deny).unwrap();
+    let thread = settled(&app, &first.thread_id);
+    assert_ne!(thread.status, Status::Working, "{thread:#?}");
+    assert!(!root.join("project/asked.txt").exists());
 
     let _ = std::fs::remove_dir_all(root);
 }
