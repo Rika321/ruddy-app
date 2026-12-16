@@ -1000,68 +1000,11 @@
   white-space: nowrap;
 }
 
-.who-reads {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin-top: 4px;
-}
-
-.who-reads h3 {
-  margin: 0;
-  padding-left: 2px;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-/* What Ruddy is told of the team: one line for each agent it may ask. */
-.who-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 12px 16px;
-  background: var(--band3);
-  border: 2px solid var(--line-soft);
-  border-radius: 14px;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  line-height: 1.6;
-  user-select: text;
-}
-
-.who-list > div {
-  display: grid;
-  grid-template-columns: 58px 136px minmax(0, 1fr);
-  column-gap: 14px;
-}
-
-.who-list span:first-child {
-  color: var(--text-2);
-}
-
-.who-list span:last-child {
-  color: var(--text-1);
-  overflow-wrap: anywhere;
-}
-
-.who-list span.none {
-  color: var(--text-2);
-}
-
 /* In a narrow card a row's tags take the whole width under it. */
 @container (max-width: 560px) {
   .who-tags,
   .who-list-open {
     grid-column: 1 / -1;
-  }
-
-  .who-list > div {
-    grid-template-columns: 48px minmax(0, 1fr);
-  }
-
-  .who-list span:last-child {
-    grid-column: 2;
   }
 }
 

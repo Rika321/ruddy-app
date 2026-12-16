@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { ANSWERS_LABEL, ANSWERS_TITLE, COMMON, answersOf, askable, memberOf, readsOf, tagOf, withMember } from "../lib/team";
+import { ANSWERS_LABEL, ANSWERS_TITLE, COMMON, answersOf, askable, memberOf, tagOf, withMember } from "../lib/team";
 import type { Offered } from "../lib/team";
 import type { AgentStatus, Team, TeamMember } from "../lib/types";
 import "../team.css";
@@ -37,8 +37,7 @@ const FOLDER = "M3.5 6.5h6l2 2h9v10h-17z";
  * agent with the model and reasoning it is given and what Ruddy asks it for, as tags: taken off,
  * added from the common ones, or picked from every capability, which its "+" opens under the row
  * (candidate A of the Settings list mocks) with a search that also takes your own words. The usual
- * team is every project's, or the open project's own. Under the rows, the lines Ruddy reads. An
- * agent with no tag is not asked.
+ * team is every project's, or the open project's own. An agent with no tag is not asked.
  */
 export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered, project, projectTeam, onProjectTeam }: Props) {
   /** The agent whose every capability is open under its row, and the words in its search. */
@@ -66,7 +65,6 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
   const team = onProject ? (projectTeam ?? every) : every;
   const onTeam = onProject ? (next: Team) => onProjectTeam(next) : onEvery;
   const ready = askable(agents, off) ?? [];
-  const asked = ready.filter((a) => memberOf(team, a.id).on);
 
   /** Adds a tag. It switches on an agent that was not asked, with what was kept of it. */
   function add(id: string, words: string) {
@@ -281,20 +279,6 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
         />
         {ANSWERS_LABEL}
       </label>
-
-      <div className="who-reads">
-        <h3 id="set-reads">Ruddy reads</h3>
-        <div className="who-list" role="group" aria-labelledby="set-reads">
-          {asked.map((a) => (
-            <div key={a.id}>
-              <span>{a.id}</span>
-              <span>{a.name}</span>
-              <span>{readsOf(memberOf(team, a.id)) || "—"}</span>
-            </div>
-          ))}
-          {asked.length === 0 && <span className="none">Nobody yet</span>}
-        </div>
-      </div>
     </section>
   );
 }
