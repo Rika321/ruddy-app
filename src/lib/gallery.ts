@@ -127,3 +127,67 @@ export function commentsMessage(comments: MessageComment[]): string {
   });
   return `Comments on the changes in Review:\n\n${parts.join("\n\n")}`;
 }
+
+/** Ways to order a shelf: by folder as Review lists files, by name, or new files first. */
+export type MediaSort = "folder" | "name" | "new";
+
+export const MEDIA_SORTS: { by: MediaSort; name: string }[] = [
+  { by: "folder", name: "Folder" },
+  { by: "name", name: "Name" },
+  { by: "new", name: "New first" },
+];
+
+const NEW_FIRST: Record<string, number> = { added: 0, renamed: 1, modified: 1, deleted: 2 };
+const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** Files in the order picked; numbers in names count up (shot-2 before shot-10). Ties keep Review's order. */
+export function sortMedia<T extends { path: string; status?: string }>(files: T[], by: MediaSort): T[] {
+  if (by === "folder") return files;
+  const rank = (file: T) => NEW_FIRST[file.status ?? ""] ?? 1;
+  return files
+    .map((file, index) => ({ file, index }))
+    .sort((a, b) => {
+      const order =
+        by === "name"
+          ? nameIn(a.file.path).localeCompare(nameIn(b.file.path), undefined, { numeric: true, sensitivity: "base" })
+          : rank(a.file) - rank(b.file);
+      return order || a.index - b.index;
+    })
+    .map((each) => each.file);
+}
+
+/** A search's words, in lower case. */
+export const wordsOf = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
+
+/** Whether a path has every word of a search in it, anywhere. */
+export function hasWords(path: string, words: string[]): boolean {
+  const lower = path.toLowerCase();
+  return words.every((word) => lower.includes(word));
+}
+
+/** A name cut into the parts a search found and the rest, so the found parts can be marked. */
+export function markParts(text: string, words: string[]): { text: string; hit: boolean }[] {
+  const lower = text.toLowerCase();
+  if (words.length === 0 || lower.length !== text.length) return [{ text, hit: false }];
+  const hit = Array.from({ length: text.length }, () => false);
+  for (const word of words) {
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
+      for (let i = at; i < at + word.length; i++) hit[i] = true;
+    }
+  }
+  const parts: { text: string; hit: boolean }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const last = parts[parts.length - 1];
+    if (last && last.hit === hit[i]) last.text += text[i];
+    else parts.push({ text: text[i], hit: hit[i] });
+  }
+  return parts.length > 0 ? parts : [{ text, hit: false }];
+}
+
+/** The gallery's shelves for a search and an order: the files each one shows, and how many it has in all. */
+export function shelvesOf<T extends { path: string; binary: boolean; status?: string }>(files: T[], words: string[], by: MediaSort) {
+  return SHELVES.map((shelf) => {
+    const all = files.filter((file) => shelfOf(file) === shelf.kind);
+    return { ...shelf, total: all.length, files: sortMedia(all.filter((file) => hasWords(file.path, words)), by) };
+  }).filter((shelf) => shelf.files.length > 0);
+}

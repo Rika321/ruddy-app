@@ -1,13 +1,17 @@
 // Review for creators: a turn's pictures, sound, video and writing as a gallery, and one file at a time.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../lib/api";
 import { buildRows, lineKey, signature } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow } from "../lib/diff";
-import { SHELVES, momentOf, peaks, resample, shelfOf } from "../lib/gallery";
-import type { Spot } from "../lib/gallery";
-import { FILES, keys } from "../lib/platform";
+import { markParts, momentOf, peaks, resample, shelfOf, shelvesOf, wordsOf } from "../lib/gallery";
+import type { MediaSort, ShelfKind, Spot } from "../lib/gallery";
+import { FILES, isMac, keys } from "../lib/platform";
+import { clampCentre, inView, keepUnder, offsetFor, zoomTo } from "../lib/zoom";
+import type { InView, ZoomLevel } from "../lib/zoom";
 import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
+import { ZoomMap, ZoomPill, useZoomGestures, zoomKey } from "./ZoomPicture";
 import { Markdown } from "./Markdown";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
 import "../gallery.css";
@@ -53,6 +57,9 @@ interface Props {
   /** Unchanged lines fetched for writing, by file version. */
   revealed: Record<string, ReadonlyMap<number, string>>;
   actions: GalleryActions;
+  /** What the gallery is searched for, and how its shelves are sorted. */
+  query?: string;
+  sortBy?: MediaSort;
 }
 
 /** One version of a file to show: as it is now, or as it was at the last commit. */
@@ -245,6 +252,25 @@ function Badge({ file, className }: { file: ChangedFile; className?: string }) {
   );
 }
 
+/** A file's name, with the words searched for marked. */
+function Name({ path, words }: { path: string; words: string[] }) {
+  const name = nameOf(path);
+  if (words.length === 0) return <span className="gl-name">{name}</span>;
+  return (
+    <span className="gl-name">
+      {markParts(name, words).map((part, i) => (part.hit ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>))}
+    </span>
+  );
+}
+
+interface TileProps {
+  file: ChangedFile;
+  count: number;
+  /** The words searched for, to mark in the name. */
+  words: string[];
+  onOpen(): void;
+}
+
 function CommentCount({ count }: { count: number }) {
   if (count === 0) return null;
   return (
@@ -255,7 +281,7 @@ function CommentCount({ count }: { count: number }) {
   );
 }
 
-function PictureTile({ file, projectId, count, onOpen }: { file: ChangedFile; projectId: string; count: number; onOpen(): void }) {
+function PictureTile({ file, projectId, count, words, onOpen }: TileProps & { projectId: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const seen = useSeen(box);
   const version = signature(file);
@@ -294,14 +320,14 @@ function PictureTile({ file, projectId, count, onOpen }: { file: ChangedFile; pr
         <CommentCount count={count} />
       </span>
       <span className="gl-cap">
-        <span className="gl-name">{nameOf(file.path)}</span>
+        <Name path={file.path} words={words} />
         <span className="gl-info">{changedSize ? `${sizeWords(oldSize)} → ${sizeWords(size)}` : sizeWords(size)}</span>
       </span>
     </button>
   );
 }
 
-function SoundRow({ file, projectId, count, onOpen }: { file: ChangedFile; projectId: string; count: number; onOpen(): void }) {
+function SoundRow({ file, projectId, count, words, onOpen }: TileProps & { projectId: string }) {
   const box = useRef<HTMLDivElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const seen = useSeen(box);
@@ -343,7 +369,7 @@ function SoundRow({ file, projectId, count, onOpen }: { file: ChangedFile; proje
         <Icon name={playing ? "pause" : "play"} small />
       </button>
       <button type="button" className="gl-sname" title={file.path} onClick={onOpen}>
-        <span className="gl-name">{nameOf(file.path)}</span>
+        <Name path={file.path} words={words} />
         <span className="gl-info">{failed ? "Can't play" : info}</span>
       </button>
       <Bars
@@ -383,7 +409,7 @@ function SoundRow({ file, projectId, count, onOpen }: { file: ChangedFile; proje
   );
 }
 
-function VideoTile({ file, projectId, count, onOpen }: { file: ChangedFile; projectId: string; count: number; onOpen(): void }) {
+function VideoTile({ file, projectId, count, words, onOpen }: TileProps & { projectId: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const seen = useSeen(box);
   const sides = sidesOf(file);
@@ -413,7 +439,7 @@ function VideoTile({ file, projectId, count, onOpen }: { file: ChangedFile; proj
         <CommentCount count={count} />
       </span>
       <span className="gl-cap">
-        <span className="gl-name">{nameOf(file.path)}</span>
+        <Name path={file.path} words={words} />
         <span className="gl-info">{length ? momentOf(length, length) : ""}</span>
       </span>
     </button>
@@ -428,7 +454,7 @@ function plainOf(text: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
 }
 
-function WritingTile({ file, count, onOpen }: { file: ChangedFile; count: number; onOpen(): void }) {
+function WritingTile({ file, count, words, onOpen }: TileProps) {
   const first = file.lines.findIndex((l) => l.kind === "add" || l.kind === "del");
   const shown = file.lines.slice(first < 0 ? 0 : first).filter((l) => l.kind !== "gap" && l.text.trim()).slice(0, 4);
   const whole = file.status === "added" || file.status === "deleted";
@@ -447,7 +473,7 @@ function WritingTile({ file, count, onOpen }: { file: ChangedFile; count: number
       </span>
       <Badge file={file} className="gl-tag" />
       <span className="gl-cap row">
-        <span className="gl-name">{nameOf(file.path)}</span>
+        <Name path={file.path} words={words} />
         <CommentCount count={count} />
         <Counts added={file.added} removed={file.removed} />
       </span>
@@ -551,7 +577,6 @@ function Notes(props: {
 type Mode = "split" | "swipe" | "fade";
 /** The last way of comparing picked, kept for the next picture. */
 let lastMode: Mode | null = null;
-const ZOOMS = ["fit", 1, 2] as const;
 
 function Pins({ list, draft, before, size }: { list: GalleryComment[]; draft: GalleryDraft | null; before: boolean; size: Size }) {
   const at = (spot: Spot | undefined) => (spot?.kind === "point" && spot.before === before ? spot : null);
@@ -591,11 +616,23 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   // sizes are known, the picked way (swipe at first) is assumed to work.
   const differ = Boolean(pair && sizes[0] && sizes[1] && !same);
   const mode: Mode | "one" = !pair ? "one" : differ ? "split" : (picked ?? "swipe");
-  const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>("fit");
+  const [zoom, setZoom] = useState<ZoomLevel>("fit");
+  /** Side by side and zoomed, both pictures show the same part: this point is in the middle of each. */
+  const [centre, setCentre] = useState({ fx: 0.5, fy: 0.5 });
+  /** The part of the picture in view while it is bigger than the stage, for the little map. */
+  const [shown, setShown] = useState<InView | null>(null);
+  const [moving, setMoving] = useState(false);
   const [swipeAt, setSwipeAt] = useState(0.5);
   const [fadeAt, setFadeAt] = useState(0.5);
   const stage = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<Size>({ w: 0, h: 0 });
+  /** A point of a picture to keep under the pointer once a zoom is drawn. */
+  const anchor = useRef<{ u: number; v: number; x: number; y: number; index: number } | null>(null);
+  /** The middle of the view to scroll to once the stage is drawn, after a change of way. */
+  const goTo = useRef<{ fx: number; fy: number } | null>(null);
+  /** Set by a drag, so the click that ends it does not start a comment. */
+  const dragged = useRef(false);
+  const pinchFrom = useRef(1);
 
   useEffect(() => {
     const el = stage.current;
@@ -608,27 +645,204 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   const main = sizes[pair ? 1 : 0] ?? sizes[0];
   const widest = Math.max(sizes[0]?.w ?? 0, sizes[1]?.w ?? 0);
   const tallest = Math.max(sizes[0]?.h ?? 0, sizes[1]?.h ?? 0);
-  let scale = 1;
-  if (zoom !== "fit") scale = zoom;
-  else if (widest && tallest && room.w && room.h) {
+  let fit = 1;
+  if (widest && tallest && room.w && room.h) {
     const pad = 32;
     const across = mode === "split" ? (room.w - pad - 16) / 2 : room.w - pad;
     const down = room.h - pad - (mode === "split" ? 28 : 0);
-    scale = Math.min(across / widest, down / tallest);
+    fit = Math.max(0.01, Math.min(across / widest, down / tallest));
     // Made bigger, a picture grows by whole steps, so every pixel stays a square of the same size.
-    if (scale > 1) scale = Math.floor(scale);
+    if (fit > 1) fit = Math.floor(fit);
   }
+  const scale = zoom === "fit" ? fit : zoom;
   const crisp = scale > 1;
   const box = (s: Size | null | undefined): CSSProperties => (s ? { width: s.w * scale, height: s.h * scale } : {});
+  /** Side by side and zoomed, each picture shows in a view of its own, and the two move together. */
+  const ported = mode === "split" && zoom !== "fit";
+  const portW = Math.max(60, Math.floor((room.w - 32 - 16) / 2));
+  const portH = Math.max(60, room.h - 32 - 28);
+  const whole = (s: Size | null | undefined) => ({ w: (s?.w ?? 1) * scale, h: (s?.h ?? 1) * scale });
+  /** A picture's view side by side: the room it has, or less when it is smaller than that. */
+  const portOf = (s: Size | null | undefined) => {
+    const size = whole(s);
+    return { w: Math.min(portW, Math.ceil(size.w)), h: Math.min(portH, Math.ceil(size.h)) };
+  };
+  const mainPort = portOf(main);
+  const latest = useRef({ scale, fit, ported, main, mainPort });
+  latest.current = { scale, fit, ported, main, mainPort };
+
+  /** Measures the part of the picture in view, for the little map. */
+  function measure() {
+    const el = stage.current;
+    const pic = el?.querySelector<HTMLElement>(".gl-center > .gl-pic");
+    if (!el || !pic || latest.current.ported) return setShown(null);
+    const p = pic.getBoundingClientRect();
+    const s = el.getBoundingClientRect();
+    const left = s.left + el.clientLeft;
+    const top = s.top + el.clientTop;
+    if (p.width <= el.clientWidth + 1 && p.height <= el.clientHeight + 1) return setShown(null);
+    const part = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000;
+    const x = part((left - p.left) / p.width);
+    const y = part((top - p.top) / p.height);
+    const next = { x, y, w: part((left + el.clientWidth - p.left) / p.width) - x, h: part((top + el.clientHeight - p.top) / p.height) - y };
+    setShown((was) => (was && was.x === next.x && was.y === next.y && was.w === next.w && was.h === next.h ? was : next));
+  }
+
+  // After a zoom, the point that was under the pointer is put back under it.
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const a = anchor.current;
+    const g = goTo.current;
+    anchor.current = null;
+    goTo.current = null;
+    if (ported) {
+      const port = el.querySelectorAll<HTMLElement>(".gl-port")[a?.index ?? 0];
+      const size = sizes[a?.index ?? 0];
+      if (a && port && size) {
+        const p = port.getBoundingClientRect();
+        const w = size.w * scale;
+        const h = size.h * scale;
+        const view = portOf(size);
+        setCentre({ fx: keepUnder(a.u, a.x - p.left - port.clientLeft, view.w, w), fy: keepUnder(a.v, a.y - p.top - port.clientTop, view.h, h) });
+      }
+    } else {
+      const pic = el.querySelector<HTMLElement>(".gl-center > .gl-pic");
+      if (pic && g) {
+        el.scrollLeft = pic.offsetLeft + g.fx * pic.offsetWidth - el.clientWidth / 2;
+        el.scrollTop = pic.offsetTop + g.fy * pic.offsetHeight - el.clientHeight / 2;
+      } else if (pic && a) {
+        const s = el.getBoundingClientRect();
+        el.scrollLeft = pic.offsetLeft + a.u * pic.offsetWidth - (a.x - s.left - el.clientLeft);
+        el.scrollTop = pic.offsetTop + a.v * pic.offsetHeight - (a.y - s.top - el.clientTop);
+      }
+    }
+    measure();
+  });
+
+  /** Zooms to `level`, keeping the point under (x, y) where it is; without one, the middle of the view stays. */
+  function zoomAt(level: ZoomLevel, x?: number, y?: number) {
+    const el = stage.current;
+    if (!el) return;
+    if (level === "fit") {
+      setCentre({ fx: 0.5, fy: 0.5 });
+      return setZoom("fit");
+    }
+    if (x == null || y == null) {
+      // Side by side, the shared middle stays as it is.
+      if (mode === "split") return setZoom(level);
+      const s = el.getBoundingClientRect();
+      x = s.left + el.clientLeft + el.clientWidth / 2;
+      y = s.top + el.clientTop + el.clientHeight / 2;
+    }
+    const shots = [...el.querySelectorAll<HTMLElement>(".gl-pic")];
+    let index = 0;
+    let best = Infinity;
+    shots.forEach((shot, i) => {
+      const r = shot.getBoundingClientRect();
+      const off = Math.max(r.left - (x as number), 0, (x as number) - r.right);
+      if (off < best) {
+        best = off;
+        index = i;
+      }
+    });
+    const r = shots[index]?.getBoundingClientRect();
+    if (r && r.width && r.height) anchor.current = { u: (x - r.left) / r.width, v: (y - r.top) / r.height, x, y, index: mode === "split" ? index : 0 };
+    setZoom(level);
+  }
+
+  useZoomGestures(stage, {
+    onPinch(factor, x, y, start) {
+      const now = latest.current;
+      if (start) pinchFrom.current = now.scale;
+      zoomAt(zoomTo((start ? now.scale : pinchFrom.current) * factor, now.fit), x, y);
+    },
+    onScroll(dx, dy) {
+      // The stage scrolls by itself; side by side, the views move together.
+      const now = latest.current;
+      if (!now.ported || !now.main) return false;
+      const w = now.main.w * now.scale;
+      const h = now.main.h * now.scale;
+      setCentre((was) => ({ fx: clampCentre(was.fx + dx / w, now.mainPort.w, w), fy: clampCentre(was.fy + dy / h, now.mainPort.h, h) }));
+      return true;
+    },
+  });
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const now = latest.current;
+      const level = zoomKey(event, now.scale, now.fit);
+      if (level == null) return;
+      event.preventDefault();
+      zoomAt(level);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  /** A drag moves around a picture bigger than its view. */
+  function startMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const el = stage.current;
+    if (event.button !== 0 || !el || (event.target as Element).closest(".gl-handle, .gl-draft, .gl-note, .zoom-map")) return;
+    if (!ported && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight) return;
+    const from = { x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop, ...centre };
+    const size = whole(main);
+    dragged.current = false;
+    const move = (e: PointerEvent) => {
+      const dx = e.clientX - from.x;
+      const dy = e.clientY - from.y;
+      if (!dragged.current && Math.hypot(dx, dy) < 4) return;
+      if (!dragged.current) {
+        dragged.current = true;
+        setMoving(true);
+      }
+      if (ported) setCentre({ fx: clampCentre(from.fx - dx / size.w, mainPort.w, size.w), fy: clampCentre(from.fy - dy / size.h, mainPort.h, size.h) });
+      else {
+        el.scrollLeft = from.left - dx;
+        el.scrollTop = from.top - dy;
+      }
+    };
+    const up = () => {
+      setMoving(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      // The click that ends a drag comes before this.
+      setTimeout(() => {
+        dragged.current = false;
+      }, 0);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  /** The little map: a press there puts that part in the middle. */
+  function go(fx: number, fy: number) {
+    const el = stage.current;
+    if (ported) {
+      const size = whole(main);
+      return setCentre({ fx: clampCentre(fx, mainPort.w, size.w), fy: clampCentre(fy, mainPort.h, size.h) });
+    }
+    const pic = el?.querySelector<HTMLElement>(".gl-center > .gl-pic");
+    if (!el || !pic) return;
+    el.scrollLeft = pic.offsetLeft + fx * pic.offsetWidth - el.clientWidth / 2;
+    el.scrollTop = pic.offsetTop + fy * pic.offsetHeight - el.clientHeight / 2;
+  }
 
   function pick(next: Mode) {
     lastMode = next;
+    // Zoomed, the same part stays in view from one way of comparing to the next.
+    if (zoom !== "fit") {
+      if (next === "split" && shown) setCentre({ fx: shown.x + shown.w / 2, fy: shown.y + shown.h / 2 });
+      else if (next !== "split" && ported) goTo.current = centre;
+    }
     setPicked(next);
   }
 
   /** A press on the picture starts a comment there, on the version under the pointer. */
   function place(event: React.MouseEvent<HTMLDivElement>, index: number, sized: Size | null | undefined) {
-    if (!sized || (event.target as Element).closest(".gl-handle")) return;
+    if (dragged.current || !sized || (event.target as Element).closest(".gl-handle")) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const fx = (event.clientX - rect.left) / rect.width;
     const fy = (event.clientY - rect.top) / rect.height;
@@ -681,7 +895,31 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   }
 
   let body;
-  if (mode === "split") {
+  if (ported) {
+    body = (
+      <div className="gl-split ported">
+        {sides.map((side, index) => {
+          const size = whole(sizes[index]);
+          const view = portOf(sizes[index]);
+          return (
+            <figure key={side.label}>
+              <div className="gl-port" style={{ width: view.w + 4, height: view.h + 4 }}>
+                <div
+                  className={crisp ? "gl-pic crisp" : "gl-pic"}
+                  style={{ ...box(sizes[index]), left: offsetFor(centre.fx, view.w, size.w), top: offsetFor(centre.fy, view.h, size.h) }}
+                  onClick={(e) => place(e, index, sizes[index])}
+                >
+                  {img(index)}
+                  {sizes[index] && <Pins list={list} draft={draft} before={side.before} size={sizes[index] as Size} />}
+                </div>
+              </div>
+              <figcaption>{side.label}</figcaption>
+            </figure>
+          );
+        })}
+      </div>
+    );
+  } else if (mode === "split") {
     body = (
       <div className="gl-split">
         {sides.map((side, index) => (
@@ -723,10 +961,15 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
     );
   }
 
+  const mapView = ported && main ? inView(centre.fx, centre.fy, mainPort, whole(main)) : shown;
+  const mapUrl = pics[pair ? 1 : 0]?.url ?? pics[0].url;
   return (
     <>
-      <div className={zoom === "fit" ? "gl-stage check" : "gl-stage check zoomed"} ref={stage}>
-        <div className="gl-center">{body}</div>
+      <div className={`gl-stagewrap${mapView ? " movable" : ""}${moving ? " moving" : ""}${ported ? " ported" : ""}`}>
+        <div className={zoom === "fit" ? "gl-stage check" : "gl-stage check zoomed"} ref={stage} onPointerDown={startMove} onScroll={measure}>
+          <div className="gl-center">{body}</div>
+        </div>
+        {mapView && mapUrl && main && <ZoomMap url={mapUrl} view={mapView} aspect={main.w / main.h} crisp={crisp || isSmall(main)} onGo={go} />}
       </div>
       <div className="gl-ctrl">
         {pair && (
@@ -779,14 +1022,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
         )}
         <span className="gl-info">{differ ? `${sizeWords(sizes[0])} → ${sizeWords(sizes[1])}` : sizeWords(main)}</span>
         <span className="rv-gap-fill" />
-        <button
-          type="button"
-          className="gl-zoom"
-          title="Zoom"
-          onClick={() => setZoom(ZOOMS[(ZOOMS.indexOf(zoom) + 1) % ZOOMS.length])}
-        >
-          {zoom === "fit" ? "Fit" : `${zoom}×`}
-        </button>
+        <ZoomPill scale={scale} fit={fit} fitted={zoom === "fit"} onZoom={(level) => zoomAt(level)} />
       </div>
       <Notes list={list.filter((c) => c.spot)} draft={draft} pair={pair} actions={actions} />
     </>
@@ -1304,60 +1540,129 @@ function Viewer(props: {
   );
 }
 
+/* ---------- Shelves that fold ---------- */
+
+function Caret() {
+  return (
+    <svg className="caret" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M4 2.2 8.6 6 4 9.8z" />
+    </svg>
+  );
+}
+
+const SHELF_ICONS: Record<ShelfKind, IconName> = { picture: "image", sound: "sound", video: "play", writing: "file" };
+
+function PeekPicture({ file, projectId }: { file: ChangedFile; projectId: string }) {
+  const sides = sidesOf(file);
+  const now = useSidePicture(projectId, sides[sides.length - 1], signature(file), true);
+  return <span className="gl-stack-one">{now.url && <img src={now.url} alt="" draggable={false} />}</span>;
+}
+
+/** A folded shelf's first few, fanned like a little stack: pictures as themselves, the rest as their icon. */
+function Peek({ files, kind, projectId }: { files: ChangedFile[]; kind: ShelfKind; projectId: string }) {
+  return (
+    <span className="gl-stack" aria-hidden="true">
+      {kind === "picture"
+        ? files.slice(0, 4).map((file) => <PeekPicture key={file.path} file={file} projectId={projectId} />)
+        : files.slice(0, 3).map((file) => (
+            <span key={file.path} className="gl-stack-one">
+              <Icon name={SHELF_ICONS[kind]} small />
+            </span>
+          ))}
+    </span>
+  );
+}
+
+/** Shelves folded, by project, while Ruddy runs. */
+const foldedIn = new Map<string, ReadonlySet<ShelfKind>>();
+const NONE: ReadonlySet<ShelfKind> = new Set();
+const ALT_CLICK = isMac ? "⌥-click" : "Alt-click";
+
 /** The turn's media: shelves of tiles, or one file opened from them. */
 export function Gallery(props: Props) {
   const { files, projectId, viewing, onView, comments, draft } = props;
-  const index = viewing ? files.findIndex((f) => f.path === viewing) : -1;
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const c of comments) map[c.path] = (map[c.path] ?? 0) + 1;
     return map;
   }, [comments]);
-  const shelves = useMemo(
-    () => SHELVES.map((shelf) => ({ ...shelf, files: files.filter((f) => shelfOf(f) === shelf.kind) })).filter((s) => s.files.length > 0),
-    [files],
-  );
-  const open = index >= 0 ? files[index] : null;
-  const tile = (file: ChangedFile) => ({ file, count: counts[file.path] ?? 0, onOpen: () => onView(file.path) });
+  const words = useMemo(() => wordsOf(props.query ?? ""), [props.query]);
+  const sortBy = props.sortBy ?? "folder";
+  const shelves = useMemo(() => shelvesOf(files, words, sortBy), [files, words, sortBy]);
+  const [folds, setFolds] = useState<{ projectId: string; shut: ReadonlySet<ShelfKind> } | null>(null);
+  const folded = folds?.projectId === projectId ? folds.shut : (foldedIn.get(projectId) ?? NONE);
+
+  /** Folds a shelf or opens it; with ⌥, every shelf follows it. */
+  function fold(kind: ShelfKind, all: boolean) {
+    const next = new Set(folded);
+    const shut = !folded.has(kind);
+    for (const shelf of all ? shelves : shelves.filter((s) => s.kind === kind)) {
+      if (shut) next.add(shelf.kind);
+      else next.delete(shelf.kind);
+    }
+    foldedIn.set(projectId, next);
+    setFolds({ projectId, shut: next });
+  }
+
+  // The viewer steps through what the gallery shows, in its order; a file opened from elsewhere, through all.
+  const order = shelves.filter((s) => !folded.has(s.kind)).flatMap((s) => s.files);
+  const steps = viewing && order.some((f) => f.path === viewing) ? order : files;
+  const index = viewing ? steps.findIndex((f) => f.path === viewing) : -1;
+  const open = index >= 0 ? steps[index] : null;
+  const tile = (file: ChangedFile) => ({ file, count: counts[file.path] ?? 0, words, onOpen: () => onView(file.path) });
   return (
     <>
       {/* Kept while a file is open, so the scroll and what has loaded are there on the way back. */}
       <div className="gl-scroll" hidden={Boolean(open)}>
-        {shelves.map((shelf) => (
-          <section key={shelf.kind} className="gl-shelf" aria-label={shelf.name}>
-            <h3>
-              {shelf.name}
-              <span className="gl-n">{shelf.files.length}</span>
-            </h3>
-            {shelf.kind === "sound" ? (
-              <div className="gl-slist">
-                {shelf.files.map((file) => (
-                  <SoundRow key={file.path} projectId={projectId} {...tile(file)} />
-                ))}
-              </div>
-            ) : (
-              <div className={`gl-grid ${shelf.kind}`}>
-                {shelf.files.map((file) =>
-                  shelf.kind === "picture" ? (
-                    <PictureTile key={file.path} projectId={projectId} {...tile(file)} />
-                  ) : shelf.kind === "video" ? (
-                    <VideoTile key={file.path} projectId={projectId} {...tile(file)} />
-                  ) : (
-                    <WritingTile key={file.path} {...tile(file)} />
-                  ),
-                )}
-              </div>
-            )}
-          </section>
-        ))}
+        {shelves.map((shelf) => {
+          const shut = folded.has(shelf.kind);
+          return (
+            <section key={shelf.kind} className={shut ? "gl-shelf shut" : "gl-shelf"} aria-label={shelf.name}>
+              <h3 className="gl-shead">
+                <button
+                  type="button"
+                  className="gl-fold"
+                  aria-expanded={!shut}
+                  title={`${shut ? "Unfold" : "Fold"}  ·  ${ALT_CLICK} for every shelf`}
+                  onClick={(event) => fold(shelf.kind, event.altKey)}
+                >
+                  <Caret />
+                  {shelf.name}
+                  <span className="gl-n">{words.length > 0 ? `${shelf.files.length} of ${shelf.total}` : shelf.total}</span>
+                  {shut && <Peek files={shelf.files} kind={shelf.kind} projectId={projectId} />}
+                </button>
+              </h3>
+              {shut ? null : shelf.kind === "sound" ? (
+                <div className="gl-slist">
+                  {shelf.files.map((file) => (
+                    <SoundRow key={file.path} projectId={projectId} {...tile(file)} />
+                  ))}
+                </div>
+              ) : (
+                <div className={`gl-grid ${shelf.kind}`}>
+                  {shelf.files.map((file) =>
+                    shelf.kind === "picture" ? (
+                      <PictureTile key={file.path} projectId={projectId} {...tile(file)} />
+                    ) : shelf.kind === "video" ? (
+                      <VideoTile key={file.path} projectId={projectId} {...tile(file)} />
+                    ) : (
+                      <WritingTile key={file.path} {...tile(file)} />
+                    ),
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+        {words.length > 0 && shelves.length === 0 && <p className="gl-none">Nothing matches “{props.query?.trim()}”</p>}
       </div>
       {open && (
         <Viewer
           key={open.path}
           file={open}
           index={index}
-          count={files.length}
-          onStep={(by) => onView(files[Math.min(files.length - 1, Math.max(0, index + by))].path)}
+          count={steps.length}
+          onStep={(by) => onView(steps[Math.min(steps.length - 1, Math.max(0, index + by))].path)}
           onBack={() => onView(null)}
           projectId={projectId}
           list={comments.filter((c) => c.path === open.path)}

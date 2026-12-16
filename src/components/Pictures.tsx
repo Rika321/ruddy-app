@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { PictureAccessContext as Access, describe, nameOf } from "../lib/pictures";
 import type { Shot } from "../lib/pictures";
 import { Icon } from "./Icon";
+import { ZoomPill, ZoomWell, useZoom } from "./ZoomPicture";
+import type { Zoom } from "./ZoomPicture";
 import "../pictures.css";
 
 /** How many pictures a row shows before it counts the rest. */
@@ -120,7 +122,7 @@ export function CopyPicture({ url }: { url: string }) {
   );
 }
 
-function Frame({ shot, url }: { shot: Shot; url: string }) {
+function Frame({ shot, url, zoom }: { shot: Shot; url: string; zoom: Zoom }) {
   const [gone, setGone] = useState(false);
   const { width, height } = shot.picture;
   return (
@@ -128,15 +130,7 @@ function Frame({ shot, url }: { shot: Shot; url: string }) {
       {gone ? (
         <p className="viewer-gone">This picture is no longer kept.</p>
       ) : (
-        <img
-          src={url}
-          alt={nameOf(shot)}
-          width={width || undefined}
-          height={height || undefined}
-          decoding="async"
-          draggable={false}
-          onError={() => setGone(true)}
-        />
+        <ZoomWell zoom={zoom} url={url} alt={nameOf(shot)} width={width || undefined} height={height || undefined} onError={() => setGone(true)} />
       )}
     </div>
   );
@@ -238,6 +232,7 @@ interface ViewerProps {
 export function PictureViewer({ shots, at, head, onStep, onClose }: ViewerProps) {
   const access = useContext(Access);
   const shot = shots[at];
+  const zoom = useZoom(shot?.key ?? "");
   if (!access || !shot) return null;
 
   const url = access.url(shot.picture);
@@ -250,13 +245,14 @@ export function PictureViewer({ shots, at, head, onStep, onClose }: ViewerProps)
       foot={
         <>
           <span className="viewer-meta">{describe(shot.picture)}</span>
+          <ZoomPill scale={zoom.scale} fit={zoom.fit} fitted={zoom.level === "fit"} onZoom={zoom.to} />
           <CopyPicture key={shot.key} url={url} />
         </>
       }
       onStep={onStep}
       onClose={onClose}
     >
-      <Frame key={shot.key} shot={shot} url={url} />
+      <Frame key={shot.key} shot={shot} url={url} zoom={zoom} />
     </ViewerShell>
   );
 }

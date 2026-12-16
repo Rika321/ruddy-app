@@ -5,6 +5,8 @@ import { KIND_WORD, MediaLinksContext, MediaScopeContext, baseName, clockOf, des
 import type { Measured, MediaFile, MediaLinks, MediaScope } from "../lib/media";
 import { Icon } from "./Icon";
 import { CopyPicture, ViewerShell } from "./Pictures";
+import { ZoomPill, ZoomWell, useZoom } from "./ZoomPicture";
+import type { Zoom } from "./ZoomPicture";
 import "../media.css";
 import { FILES } from "../lib/platform";
 
@@ -98,8 +100,8 @@ function Tile({ scope, file, sentPath, onOpen }: TileProps) {
   );
 }
 
-/** The opened file: a picture as it is on disk, or a player. */
-function Stage({ file, url, onMeasured }: { file: MediaFile; url: string; onMeasured(measured: Measured): void }) {
+/** The opened file: a picture as it is on disk, to zoom and move around, or a player. */
+function Stage({ file, url, zoom, onMeasured }: { file: MediaFile; url: string; zoom: Zoom; onMeasured(measured: Measured): void }) {
   const [gone, setGone] = useState(false);
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
 
@@ -130,14 +132,7 @@ function Stage({ file, url, onMeasured }: { file: MediaFile; url: string; onMeas
   return (
     <div className={`viewer-well media-stage ${file.kind}`}>
       {file.kind === "image" && (
-        <img
-          src={url}
-          alt={file.path}
-          decoding="async"
-          draggable={false}
-          onLoad={(event) => onMeasured({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-          onError={() => setGone(true)}
-        />
+        <ZoomWell zoom={zoom} url={url} alt={file.path} onSize={(width, height) => onMeasured({ width, height })} onError={() => setGone(true)} />
       )}
       {file.kind === "video" && (
         <video
@@ -178,6 +173,7 @@ interface ViewerProps {
 function MediaViewer({ scope, files, at, onStep, onClose }: ViewerProps) {
   const file = files[at];
   const [measured, setMeasured] = useState<{ path: string; found: Measured }>({ path: "", found: {} });
+  const zoom = useZoom(file?.path ?? "");
   if (!file) return null;
 
   const url = urlOf(scope, file);
@@ -198,6 +194,7 @@ function MediaViewer({ scope, files, at, onStep, onClose }: ViewerProps) {
       foot={
         <>
           <span className="viewer-meta">{describeMedia(file, measured.path === file.path ? measured.found : {})}</span>
+          {file.kind === "image" && <ZoomPill scale={zoom.scale} fit={zoom.fit} fitted={zoom.level === "fit"} onZoom={zoom.to} />}
           <span className="media-acts">
             <button
               type="button"
@@ -215,7 +212,7 @@ function MediaViewer({ scope, files, at, onStep, onClose }: ViewerProps) {
       onStep={onStep}
       onClose={onClose}
     >
-      <Stage key={url} file={file} url={url} onMeasured={(found) => setMeasured({ path: file.path, found })} />
+      <Stage key={url} file={file} url={url} zoom={zoom} onMeasured={(found) => setMeasured({ path: file.path, found })} />
     </ViewerShell>
   );
 }

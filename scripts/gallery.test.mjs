@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commentsMessage, momentOf, peaks, resample, shelfOf, sideFor, splitMedia } from "../src/lib/gallery.ts";
+import { commentsMessage, hasWords, markParts, momentOf, peaks, resample, shelfOf, shelvesOf, sideFor, sortMedia, splitMedia, wordsOf } from "../src/lib/gallery.ts";
+import { ZOOM_MAX, clampCentre, closerThanFit, inView, keepUnder, offsetFor, stepZoom, zoomTo } from "../src/lib/zoom.ts";
 
 const file = (path, binary = false) => ({ path, binary });
 
@@ -114,5 +115,93 @@ test("the message says where each comment is: a line, a spot or a moment", () =>
       "music/theme.ogg, before the change, at 1.1 s",
       "Too high",
     ].join("\n"),
+  );
+});
+
+test("sorting a shelf by name counts numbers up and keeps ties in Review's order", () => {
+  const files = [
+    { path: "art/shots/shot-10.png", status: "added" },
+    { path: "art/b/Shot-2.png", status: "modified" },
+    { path: "art/a/shot-2.png", status: "deleted" },
+    { path: "art/duck.png", status: "modified" },
+  ];
+  assert.deepEqual(
+    sortMedia(files, "name").map((f) => f.path),
+    ["art/duck.png", "art/b/Shot-2.png", "art/a/shot-2.png", "art/shots/shot-10.png"],
+  );
+  assert.deepEqual(
+    sortMedia(files, "new").map((f) => f.path),
+    ["art/shots/shot-10.png", "art/b/Shot-2.png", "art/duck.png", "art/a/shot-2.png"],
+  );
+  assert.equal(sortMedia(files, "folder"), files);
+});
+
+test("a search finds every word anywhere in the path and marks them in the name", () => {
+  assert.deepEqual(wordsOf("  Duck  RUN "), ["duck", "run"]);
+  assert.equal(hasWords("art/ducks/duck-run.png", wordsOf("duck run")), true);
+  assert.equal(hasWords("art/ducks/duck-run.png", wordsOf("ducks png")), true);
+  assert.equal(hasWords("art/ducks/duck-run.png", wordsOf("frog")), false);
+  assert.equal(hasWords("anything.wav", []), true);
+  assert.deepEqual(markParts("Duck-run-duck.png", wordsOf("duck")), [
+    { text: "Duck", hit: true },
+    { text: "-run-", hit: false },
+    { text: "duck", hit: true },
+    { text: ".png", hit: false },
+  ]);
+  assert.deepEqual(markParts("pond.png", wordsOf("on nd")), [
+    { text: "p", hit: false },
+    { text: "ond", hit: true },
+    { text: ".png", hit: false },
+  ]);
+  assert.deepEqual(markParts("pond.png", []), [{ text: "pond.png", hit: false }]);
+});
+
+test("zoom stops include the scale that fits and stay within bounds", () => {
+  assert.equal(stepZoom(0.37, 1, 0.37), 0.5);
+  assert.equal(stepZoom(0.5, -1, 0.37), "fit");
+  assert.equal(stepZoom(0.37, -1, 0.37), "fit");
+  // Every press goes far enough to see: from 0.63 the next is 1, not a step just past it.
+  assert.equal(stepZoom(0.63, 1, 0.63), 1);
+  assert.equal(stepZoom(0.87, 1, 0.87), 1);
+  assert.equal(stepZoom(1, 1, 0.87), 1.5);
+  assert.equal(stepZoom(12, 1, 12), 16);
+  assert.equal(stepZoom(12, -1, 12), 8);
+  assert.equal(stepZoom(1, -1, 12), 1);
+  assert.equal(stepZoom(32, 1, 4), 32);
+  assert.equal(zoomTo(0.05, 0.4), "fit");
+  assert.equal(zoomTo(100, 0.4), ZOOM_MAX);
+  assert.equal(closerThanFit(0.3), 1);
+  assert.equal(closerThanFit(1), 2);
+  assert.equal(closerThanFit(5), 12);
+});
+
+test("the view on a zoomed picture never shows past its edges", () => {
+  assert.equal(clampCentre(0, 100, 400), 0.125);
+  assert.equal(clampCentre(1, 100, 400), 0.875);
+  assert.equal(clampCentre(0.3, 100, 80), 0.5);
+  assert.equal(offsetFor(0, 100, 400), 0);
+  assert.equal(offsetFor(1, 100, 400), -300);
+  // The point under the pointer stays there: a quarter in, pointer 20 px into a 100 px view.
+  const at = keepUnder(0.25, 20, 100, 400);
+  assert.equal(offsetFor(at, 100, 400) + 0.25 * 400, 20);
+  assert.equal(inView(0.5, 0.5, { w: 100, h: 100 }, { w: 80, h: 90 }), null);
+  assert.deepEqual(inView(0, 0.5, { w: 100, h: 100 }, { w: 400, h: 100 }), { x: 0, y: 0, w: 0.25, h: 1 });
+});
+
+test("shelves show what a search found, in the order picked, and drop when nothing is", () => {
+  const files = [
+    { path: "art/frog.png", binary: true, status: "modified" },
+    { path: "art/duck-10.png", binary: true, status: "modified" },
+    { path: "art/duck-2.png", binary: true, status: "added" },
+    { path: "sounds/quack.wav", binary: true, status: "added" },
+  ];
+  const shelves = shelvesOf(files, wordsOf("duck"), "name");
+  assert.deepEqual(
+    shelves.map((s) => [s.name, s.total, s.files.map((f) => f.path)]),
+    [["Pictures", 3, ["art/duck-2.png", "art/duck-10.png"]]],
+  );
+  assert.deepEqual(
+    shelvesOf(files, [], "new").map((s) => s.files.map((f) => f.path)),
+    [["art/duck-2.png", "art/frog.png", "art/duck-10.png"], ["sounds/quack.wav"]],
   );
 });

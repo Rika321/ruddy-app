@@ -10,10 +10,10 @@ import { Icon } from "./Icon";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Showing } from "./ResizeHandle";
 import "../review.css";
-import { FILES, keys } from "../lib/platform";
+import { FILES, isMac, keys } from "../lib/platform";
 import { forgetLink, linkAppOf, linkFile } from "../lib/links";
-import { commentsMessage, shelfOf, sideFor, splitMedia } from "../lib/gallery";
-import type { Spot } from "../lib/gallery";
+import { MEDIA_SORTS, commentsMessage, shelfOf, shelvesOf, sideFor, splitMedia, wordsOf } from "../lib/gallery";
+import type { MediaSort, Spot } from "../lib/gallery";
 import { Gallery } from "./Gallery";
 import type { GalleryActions } from "./Gallery";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
@@ -63,6 +63,18 @@ const WRAP = "ruddy:review-wrap";
 const LAYOUT = "ruddy:review-layout";
 /** Media or code, as last picked in each project while Ruddy is open. */
 const sidePicked = new Map<string, "media" | "code">();
+/** How the gallery's shelves are sorted, by project, while Ruddy runs. */
+const sortedIn = new Map<string, MediaSort>();
+
+/** Sort: an arrow down beside lines getting shorter. */
+function SortGlyph() {
+  return (
+    <svg className="i small" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5" />
+      <path d="M14 6h7M14 11h5M14 16h3" />
+    </svg>
+  );
+}
 /** Below this width the panel shows one column; side by side opens the wide review instead. */
 const ROOM_FOR_SPLIT = 680;
 /** Files with more changed lines than this start folded. */
@@ -869,6 +881,28 @@ export function ReviewPanel(props: Props) {
   /** The picture, sound, video or writing open on its own in the gallery. */
   const [viewing, setViewing] = useState<string | null>(null);
   const viewed = side === "media" && viewing && media.some((f) => f.path === viewing) ? viewing : null;
+  /** The gallery's search: open or not, and what it looks for. */
+  const [finding, setFinding] = useState(false);
+  const [mediaQuery, setMediaQuery] = useState("");
+  const [sorting, setSorting] = useState<{ projectId: string; by: MediaSort } | null>(null);
+  const mediaSort = sorting?.projectId === projectId ? sorting.by : (sortedIn.get(projectId) ?? "folder");
+  const findField = useRef<HTMLInputElement>(null);
+
+  function stopFinding() {
+    setFinding(false);
+    setMediaQuery("");
+  }
+
+  function sortGallery(by: MediaSort) {
+    sortedIn.set(projectId, by);
+    setSorting({ projectId, by });
+  }
+
+  // Another project's review starts without a search.
+  useEffect(() => {
+    setFinding(false);
+    setMediaQuery("");
+  }, [projectId]);
 
   const [wrap, setWrap] = useState(() => stored(WRAP, "on") === "on");
   const [layout, setLayout] = useState<"unified" | "split">(() =>
@@ -927,6 +961,7 @@ export function ReviewPanel(props: Props) {
     setPickedAgain((n) => n + 1);
     setJumpOpen(false);
     setQuery("");
+    stopFinding();
   }
 
   const actions = useMemo<FileActions>(
@@ -1379,6 +1414,25 @@ export function ReviewPanel(props: Props) {
 
   const hasFiles = files.length > 0;
   const hasChanges = hasFiles || packages.length > 0;
+  /** The gallery's shelves are in view, not one file opened from them. */
+  const shelvesShown = hasChanges && side === "media" && !viewed;
+  const shelvesLatest = useRef(shelvesShown);
+  shelvesLatest.current = shelvesShown;
+
+  // ⌘F finds in the gallery while its shelves are in view, unless you are typing somewhere else.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const held = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!held || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f" || !shelvesLatest.current) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, [contenteditable]") && !target.closest(".review")) return;
+      event.preventDefault();
+      setFinding(true);
+      requestAnimationFrame(() => findField.current?.select());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   let notice = null;
   if (review === null) notice = "Checking for changes…";
   else if (!review.isRepo) notice = "This folder is not a git repository, so there are no changes to review.";
@@ -1576,6 +1630,8 @@ export function ReviewPanel(props: Props) {
         copied={copied}
         revealed={revealed}
         actions={galleryActions}
+        query={mediaQuery}
+        sortBy={mediaSort}
       />
     ) : (
       <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scroller}>
@@ -1610,6 +1666,57 @@ export function ReviewPanel(props: Props) {
         <span className="gl-n">{code.length}</span>
       </button>
     </span>
+  );
+
+  /** The gallery's search field: Enter opens the first file found, Esc puts the search away. */
+  const mediaFind = (
+    <label className="rv-find gl-find">
+      <Icon name="search" small />
+      <input
+        ref={findField}
+        type="text"
+        value={mediaQuery}
+        placeholder={`Find in ${plural(media.length, "file")}`}
+        aria-label="Find media"
+        autoFocus
+        onChange={(event) => setMediaQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            stopFinding();
+          } else if (event.key === "Enter") {
+            const first = shelvesOf(media, wordsOf(mediaQuery), mediaSort)[0]?.files[0];
+            if (first) setViewing(first.path);
+          }
+        }}
+      />
+      <button type="button" className="gl-clear" aria-label="Stop finding" title="Close  Esc" onClick={stopFinding}>
+        <Icon name="close" small />
+      </button>
+    </label>
+  );
+
+  const sortPills = (
+    <div className="gl-sorts" role="group" aria-label="Sort">
+      <SortGlyph />
+      {MEDIA_SORTS.map((each) => (
+        <button key={each.by} type="button" aria-pressed={mediaSort === each.by} onClick={() => sortGallery(each.by)}>
+          {each.name}
+        </button>
+      ))}
+    </div>
+  );
+
+  const findButton = (
+    <button
+      type="button"
+      className={mediaSort === "folder" ? "mini" : "mini gl-sorted"}
+      aria-label="Find and sort"
+      title={`Find and sort  ${keys("⌘F")}`}
+      onClick={() => setFinding(true)}
+    >
+      <Icon name="search" small />
+    </button>
   );
 
   const wideButton = (
@@ -1707,6 +1814,7 @@ export function ReviewPanel(props: Props) {
               {anyOpen ? "Fold all" : "Unfold all"}
             </button>
           )}
+          {shelvesShown && !finding && findButton}
           <button
             type="button"
             className="mini"
@@ -1726,6 +1834,12 @@ export function ReviewPanel(props: Props) {
             </nav>
           )}
           <div className="rv-files">
+            {shelvesShown && finding && (
+              <div className="gl-findbar">
+                {mediaFind}
+                {sortPills}
+              </div>
+            )}
             {cards}
             {tray}
             {toastNote}
@@ -1742,18 +1856,24 @@ export function ReviewPanel(props: Props) {
         {props.lead ?? <h2>Review</h2>}
         {props.tail ?? closeButton}
       </div>
-      {hasChanges && !viewed && side === "media" && (
+      {shelvesShown && (
         <div className="rv-sub">
-          {sideSwitch || (
-            <span className="gl-total" title={plural(media.length, "file")}>
-              <Icon name="image" small />
-              {plural(media.length, "file")}
-            </span>
-          )}
-          <span className="rv-gap-fill" />
-          <span className="rv-tools">{wideButton}</span>
+          {finding
+            ? mediaFind
+            : sideSwitch || (
+                <span className="gl-total" title={plural(media.length, "file")}>
+                  <Icon name="image" small />
+                  {plural(media.length, "file")}
+                </span>
+              )}
+          {!finding && <span className="rv-gap-fill" />}
+          <span className="rv-tools">
+            {!finding && findButton}
+            {wideButton}
+          </span>
         </div>
       )}
+      {shelvesShown && finding && sortPills}
       {hasChanges && side === "code" && (
         <div className="rv-sub code">
           {sideSwitch}
@@ -1811,7 +1931,8 @@ export function ReviewPanel(props: Props) {
         {cards}
         {toastNote}
       </div>
-      {tray || (hasChanges && foot)}
+      {/* Commit and Create PR are for code: the media side gives that row to the gallery. */}
+      {tray || (hasChanges && side === "code" && foot)}
       {jumpOpen && (
         <div className="rv-pop rv-jump" role="dialog" aria-label="Go to a changed file">
           {find}

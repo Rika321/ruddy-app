@@ -166,6 +166,127 @@
   font-weight: 700;
 }
 
+/* A shelf's title stays at the top while its tiles scroll by; its caret folds it, like the sidebar's projects. */
+.gl-shelf > .gl-shead {
+  position: sticky;
+  top: -6px;
+  z-index: 3;
+  margin: 0 -12px 6px;
+  padding: 6px 12px;
+  background: var(--page);
+}
+
+.review.wide .gl-shelf > .gl-shead {
+  top: -10px;
+  margin: 0 -20px 6px;
+  padding: 8px 20px;
+}
+
+.gl-shelf.shut + .gl-shelf,
+.gl-shelf + .gl-shelf.shut {
+  margin-top: 0;
+}
+
+.gl-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-left: -6px;
+  padding: 0 8px 0 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.gl-fold:hover {
+  background: var(--active);
+}
+
+.gl-fold .caret {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+  color: var(--text-2);
+  transform: rotate(90deg);
+  transition: transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+.gl-fold[aria-expanded="false"] .caret {
+  transform: none;
+}
+
+.gl-shelf.shut .gl-fold {
+  color: var(--text-1);
+}
+
+/* A folded shelf's first few, fanned like a little stack */
+.gl-stack {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+}
+
+.gl-stack-one {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  place-items: center;
+  background: var(--gl-check);
+  border: 2px solid var(--page);
+  border-radius: 8px;
+  color: var(--text-2);
+  transition: transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+.gl-stack-one + .gl-stack-one {
+  margin-left: -9px;
+}
+
+.gl-stack-one:nth-child(odd) {
+  transform: rotate(-6deg);
+}
+
+.gl-stack-one:nth-child(even) {
+  transform: rotate(5deg) translateY(1px);
+}
+
+.gl-fold:hover .gl-stack-one:nth-child(odd) {
+  transform: rotate(-10deg) translateY(-1px);
+}
+
+.gl-fold:hover .gl-stack-one:nth-child(even) {
+  transform: rotate(9deg) translateY(1px);
+}
+
+.gl-stack-one img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+/* Words a search found, marked in names */
+.gl-name mark {
+  padding: 0 1px;
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
+  border-radius: 4px;
+  color: inherit;
+}
+
+.gl-none {
+  margin: 28px 4px;
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: center;
+}
+
 .gl-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -913,23 +1034,6 @@ button.gl-at:hover {
   accent-color: var(--primary);
 }
 
-.gl-zoom {
-  height: 30px;
-  min-width: 44px;
-  padding: 0 12px;
-  background: var(--active);
-  border: 0;
-  border-radius: 999px;
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.gl-zoom:hover {
-  background: color-mix(in srgb, var(--text) 12%, var(--active));
-}
-
 .gl-clock {
   font-size: 13px;
   font-weight: 700;
@@ -1113,4 +1217,149 @@ div + div > .gl-run {
 .gl-doc .rv-fold {
   position: relative;
   margin: 8px 0;
+}
+
+/* ---------- Zooming a picture ---------- */
+
+.gl-stagewrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 180px;
+}
+
+.gl-stagewrap > .gl-stage {
+  flex: 1 1 auto;
+}
+
+/* Bigger than its view, a picture moves with a drag; a click that doesn't move still drops a comment. */
+.gl-stagewrap.movable .gl-pic {
+  cursor: grab;
+}
+
+.gl-stagewrap.moving .gl-pic {
+  cursor: grabbing;
+}
+
+.gl-stagewrap .zoom-map {
+  right: 22px;
+  bottom: 10px;
+}
+
+/* Side by side, the map keeps clear of the Before and After labels. */
+.gl-stagewrap.ported .zoom-map {
+  bottom: 44px;
+}
+
+.gl-port {
+  position: relative;
+  overflow: hidden;
+  background: repeating-conic-gradient(var(--gl-check) 0 25%, transparent 0 50%) 0 0 / 16px 16px, var(--gl-stage);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.gl-port > .gl-pic {
+  position: absolute;
+}
+
+/* ---------- Finding and sorting media (ReviewPanel.tsx) ---------- */
+
+.rv-sub .gl-find {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+}
+
+.gl-clear {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: -4px;
+  padding: 0;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.gl-clear:hover {
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text);
+}
+
+/* A sort other than by folder: a dot on the magnifier says so. */
+.rv-tools .mini.gl-sorted,
+.mini.gl-sorted {
+  position: relative;
+}
+
+.mini.gl-sorted::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  background: var(--primary);
+  border: 1.5px solid var(--surface);
+  border-radius: 999px;
+}
+
+.gl-sorts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 14px 8px;
+  color: var(--text-2);
+}
+
+.gl-sorts button {
+  height: 28px;
+  padding: 0 11px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.gl-sorts button:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.gl-sorts button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+/* The wide review: the field and the ways to sort on one line above the shelves */
+.gl-findbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 20px 0;
+}
+
+.gl-findbar .gl-find {
+  flex: 0 1 340px;
+  min-width: 200px;
+  height: 36px;
+  margin: 0;
+}
+
+.gl-findbar .gl-sorts {
+  padding: 0;
 }

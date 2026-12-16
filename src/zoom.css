@@ -1,0 +1,142 @@
+/* Pictures that zoom and move (ZoomPicture.tsx): the − % + pill, the little map, and the view
+   a picture over the window zooms in. */
+
+.zoom-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--active);
+  border-radius: 999px;
+}
+
+.zoom-pill button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-pill button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.zoom-pill button:disabled {
+  opacity: 0.4;
+}
+
+.zoom-pill .zoom-level {
+  min-width: 52px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.zoom-pill .zoom-level:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+/* The little map, at the bottom right of the view */
+.zoom-map {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 4;
+  display: block;
+  padding: 4px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--text) 14%, transparent);
+  cursor: pointer;
+}
+
+.zoom-map-in {
+  position: relative;
+  display: block;
+  touch-action: none;
+}
+
+/* Two classes deep, to win over the viewer's own rule for its pictures. */
+.zoom-map .zoom-map-in img {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  background: var(--inset);
+  border: 0;
+  border-radius: 7px;
+  user-select: none;
+}
+
+.zoom-map .zoom-map-in img.crisp {
+  image-rendering: pixelated;
+}
+
+.zoom-map-view {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 6px;
+  min-height: 6px;
+  border: 2px solid var(--primary);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+/* A picture over the window: fitted as before, then zoomed inside a view of its own. The viewer's
+   column is held to the card's width, so a zoomed view is as wide as the card and no wider. */
+.viewer-well:has(> .zoom-well) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.zoom-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.zoom-port {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: calc(100vh - 244px);
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.zoom-port.moving {
+  cursor: grabbing;
+}
+
+.zoom-well .zoom-port > img {
+  position: absolute;
+  display: block;
+  max-width: none;
+  max-height: none;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.zoom-well .zoom-port > img.crisp {
+  image-rendering: pixelated;
+}
