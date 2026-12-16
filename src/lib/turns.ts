@@ -120,8 +120,9 @@ export function toTurns(thread: Thread): Turn[] {
     // it answered stays with the answer, where it was asked, and so does what it left running.
     if (!live) while (start > 0 && isClosing(rest[start - 1])) start--;
     // A plan nobody carried out is the last thing the agent said: not yet, or never answered.
+    // So is a step the user denied, where the agent ended its turn on it (Antigravity does).
     const ending = !live && start === end && start > 0 ? rest[start - 1] : null;
-    const plan = ending?.kind === "approval" && ending.plan ? ending : null;
+    const plan = ending?.kind === "approval" && (ending.plan || ending.state === "denied") ? ending : null;
 
     const startedAt = at ?? rest[0]?.at ?? thread.createdAt;
     if (!joins) since = startedAt;

@@ -13,7 +13,7 @@
 
 use crate::model::{GoalState, Thread, Tokens};
 use crate::runner::tokens;
-use crate::{agents, codex, context, dsh, runner, update_thread, AppState};
+use crate::{agents, agy, codex, context, dsh, runner, update_thread, AppState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Runtime};
@@ -314,6 +314,46 @@ const PI_NO_COUNT: &str = "Pi says how full the context is with each reply. This
 /// What DeepSeek Harness has not said yet about a thread.
 const DSH_NO_COUNT: &str = "DeepSeek Harness says how full the context is after each reply. This thread has had none since Ruddy began keeping count.";
 
+const AGY_NO_COUNT: &str = "Antigravity says how full the context is during each turn. This thread has had none since Ruddy began keeping count.";
+
+/// What Antigravity is, the plan it is signed in with, and where the thread stands.
+fn agy_status(about: &agents::AgentStatus, thread: Option<&Thread>) -> Vec<Section> {
+    let mut rows = Vec::new();
+    if let Some(version) = &about.version {
+        rows.push(Row::new("Version", version.clone()));
+    }
+    match (about.signed_in, &about.plan) {
+        (Some(true), Some(plan)) => rows.push(Row::new("Plan", plan.clone())),
+        (Some(false), _) => rows.push(Row::new("Signed in", "No. Sign in under Settings › Antigravity.")),
+        _ => {}
+    }
+    if let Some(session) = thread.and_then(|thread| thread.session_id.as_deref()) {
+        rows.push(Row::new("Session ID", session));
+    }
+    let mut sections = Vec::new();
+    if !rows.is_empty() {
+        sections.push(Section { title: agy::NAME.into(), rows });
+    }
+    if let Some(thread) = thread {
+        sections.push(Section { title: "Context".into(), rows: vec![context_row(thread.tokens.as_ref(), AGY_NO_COUNT)] });
+    }
+    sections
+}
+
+/// How much of the plan is used, by family of models, as `agy usage` says.
+fn agy_usage(quotas: &[agy::Quota]) -> Vec<Section> {
+    let mut rows = Vec::new();
+    for quota in quotas {
+        if let Some(left) = quota.hours {
+            rows.push(Row::used(format!("{} · 5-hour window", quota.name), f64::from(100 - left.min(100)), quota.hours_resets_at));
+        }
+        if let Some(left) = quota.week {
+            rows.push(Row::used(format!("{} · This week", quota.name), f64::from(100 - left.min(100)), quota.week_resets_at));
+        }
+    }
+    vec![Section { title: "Plan limits".into(), rows }]
+}
+
 /// What the harness is, who is signed in to it, and where the thread stands: its session, how
 /// full the context is, and the goal it has.
 fn dsh_status(about: &agents::AgentStatus, thread: Option<&Thread>) -> Vec<Section> {
@@ -468,6 +508,8 @@ pub fn report<R: Runtime>(
                 codex_status(&account, thread.as_ref(), version)
             }
         }
+        agy::ID if usage => agy_usage(&agy::agy_usage()?),
+        agy::ID => agy_status(&agy::status(), thread.as_ref()),
         // The harness has no plan limits to ask for: only Status says something of it.
         dsh::ID if !usage => dsh_status(&dsh::status(), thread.as_ref()),
         "pi" if !usage => thread

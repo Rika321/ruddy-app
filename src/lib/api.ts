@@ -15,6 +15,7 @@ import type { SideChat } from "./side";
 import type {
   AgentOptions,
   AgentStatus,
+  AgyQuota,
   Answer,
   AppData,
   Attachment,
@@ -54,6 +55,8 @@ export interface Api {
    * project, that project's own; null for a project takes its own away.
    */
   setTeam(team: import("./types").Team | null, project?: string | null): Promise<void>;
+  /** The team a new thread in the project starts from where no usual team was saved: its newest thread's own. */
+  teamCarried(project: string): Promise<import("./types").Team | null>;
   /** Every agent and where its command is. `fresh` asks the login shell for its PATH again. */
   agentsStatus(fresh?: boolean): Promise<AgentStatus[]>;
   /** Keeps the command chosen for an agent, or (null) goes back to finding it. Refuses a path it cannot run. */
@@ -80,6 +83,8 @@ export interface Api {
   /** Takes a provider's sign-in or key out of Pi. Pi's running threads on it stop first. */
   piSignOut(provider: string): Promise<void>;
   onPiSignIn(handler: (event: PiSignInEvent) => void): () => void;
+  /** What is left of Antigravity's plan, by family of models. Takes a few seconds. */
+  agyUsage(): Promise<AgyQuota[]>;
   /** The models, thinking levels and modes one agent offers. Claude Code's, when none is named. Takes a second or two. */
   agentOptions(agent?: string): Promise<AgentOptions>;
   /** The browser each run is given: ready or not, and what is missing. Null if the app cannot say. */
@@ -271,6 +276,7 @@ function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
 const tauriApi: Api = {
   load: () => invoke("load"),
   setTeam: (team, project) => invoke("team_set", { team, project: project ?? null }),
+  teamCarried: (project) => invoke("team_carried", { project }),
   agentsStatus: (fresh) => invoke("agents_status", { fresh: fresh ?? false }),
   setAgentCommand: (agent, path) => invoke("agent_command_set", { agent, path }),
   testAgentCommand: (agent) => invoke("agent_command_test", { agent }),
@@ -292,6 +298,7 @@ const tauriApi: Api = {
   piCancel: (provider) => invoke("pi_provider_cancel", { provider }),
   piSignOut: (provider) => invoke("pi_provider_sign_out", { provider }),
   onPiSignIn: (handler) => subscribe("ruddy:pi-sign-in", handler),
+  agyUsage: () => invoke("agy_usage"),
   agentOptions: (agent) => invoke("agent_options", { agent: agent ?? null }),
   browserStatus: () => invoke<BrowserStatus>("browser_status").catch(() => null),
   onBrowser: (handler) => subscribe("ruddy:browser", handler),

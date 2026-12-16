@@ -18,10 +18,10 @@ export function needsYou(thread: Pick<ThreadSummary, "status" | "wants">): boole
 /** What an agent can be asked for, in the groups the Team panel's "+" lists them in. */
 export const CAPABILITIES: { name: string; caps: string[] }[] = [
   { name: "Code", caps: ["writes code", "fixes bugs", "writes tests", "reviews code", "refactors"] },
-  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound"] },
+  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models"] },
   { name: "Look up", caps: ["searches the web", "reads long files", "analyses data"] },
   { name: "Computer", caps: ["uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types"] },
-  { name: "Words", caps: ["writes docs", "plans the work", "translates"] },
+  { name: "Words", caps: ["writes articles", "writes docs", "plans the work", "translates"] },
   { name: "Manner", caps: ["fast", "cheap", "careful"] },
 ];
 
@@ -68,13 +68,23 @@ export const PRESETS: Preset[] = [
     id: "code",
     name: "Code",
     icon: "M9 7 4 12l5 5M15 7l5 5-5 5",
-    members: { claude: { tags: ["writes code", "reviews code"] }, codex: { tags: ["writes code", "fixes bugs"] }, dsh: { tags: ["writes tests"] } },
+    members: {
+      claude: { tags: ["writes code", "reviews code"] },
+      codex: { tags: ["writes code", "fixes bugs"] },
+      agy: { tags: ["writes code", "reviews code"] },
+      dsh: { tags: ["writes tests"] },
+    },
   },
   {
     id: "game",
     name: "Game maker",
     icon: "M7 8h10a4 4 0 0 1 4 4v1.5a2.5 2.5 0 0 1-4.6 1.4L15 13H9l-1.4 1.9A2.5 2.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4zM8 10.5v3M6.5 12h3M15.5 11.2v.1M17.5 12.8v.1",
-    members: { claude: { tags: ["writes code", "plans the work"] }, codex: { tags: ["makes pictures", "makes sound"] }, dsh: { tags: ["writes tests"] } },
+    members: {
+      claude: { tags: ["writes code", "plans the work"] },
+      codex: { tags: ["makes pictures", "makes sound"] },
+      agy: { tags: ["makes pictures", "uses a browser"] },
+      dsh: { tags: ["writes tests"] },
+    },
   },
   {
     // Claude Code writes the code, cuts the video and the rest; Codex draws, with the computer to
@@ -88,16 +98,31 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    // Antigravity writes; Claude Code edits it; Codex draws for it.
+    id: "writing",
+    name: "Writing",
+    icon: "M4 20l4-1 11-11-3-3L5 16zM14 7l3 3M4 20h16",
+    members: {
+      agy: { tags: ["writes articles", "searches the web", "plans the work"] },
+      claude: { tags: ["writes docs", "careful"] },
+      codex: { tags: ["makes pictures"] },
+    },
+  },
+  {
     id: "research",
     name: "Research",
     icon: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20",
-    members: { claude: { tags: ["searches the web", "reads long files"] }, dsh: { tags: ["analyses data"] } },
+    members: {
+      claude: { tags: ["searches the web", "reads long files"] },
+      agy: { tags: ["searches the web", "reads long files", "writes articles"] },
+      dsh: { tags: ["analyses data"] },
+    },
   },
   {
     id: "review",
     name: "Review",
     icon: "M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6zM9 12l2.2 2.2L15.5 10",
-    members: { claude: { tags: ["reviews code", "careful"] }, codex: { tags: ["reviews code"] } },
+    members: { claude: { tags: ["reviews code", "careful"] }, codex: { tags: ["reviews code"] }, agy: { tags: ["reviews code"] } },
   },
 ];
 
@@ -148,7 +173,53 @@ export function presetWords(wants: PresetMember, offered: AgentOptions | null | 
 /** What the switch for full control is called, and what it does on this agent. */
 export const FULL_LABEL = "Full control";
 export function fullTitle(agent: string): string {
-  return agent === "codex" ? "Full access, and any app on the computer without asking" : "Full access, whatever Ruddy’s own mode";
+  if (agent === "codex") return "Full access, and any app on the computer without asking";
+  // Antigravity has no Full access: its Auto is the most it gets.
+  return agent === "agy" ? "Auto, whatever Ruddy’s own mode" : "Full access, whatever Ruddy’s own mode";
+}
+
+/**
+ * How freely each agent's modes let it work, lowest first, as team.rs `level` has them: asks (0),
+ * edits (1), auto (2), full access (3). Plan has none.
+ */
+const MODE_LEVELS: Record<string, Record<string, number>> = {
+  claude: { default: 0, acceptEdits: 1, auto: 2, bypassPermissions: 3 },
+  codex: { "read-only": 0, auto: 2, "full-access": 3 },
+  agy: { default: 0, "accept-edits": 1, auto: 2 },
+  dsh: { "read-only": 0, "workspace-write": 2, "danger-full-access": 3 },
+  pi: { read: 0, ask: 0, full: 3 },
+};
+
+/** The mode an agent's run takes when given none, as team.rs `usual_mode`. Claude Code's is taken as Ask first. */
+const USUAL_MODES: Record<string, string> = { claude: "default", codex: "auto", agy: "default", dsh: "workspace-write", pi: "ask" };
+
+/**
+ * The mode a worker works in, as team.rs `mode_of` decides it: with full control, its freest; else, on
+ * the manager's agent, the manager's mode; else its freest mode at the manager's level, never below its
+ * usual one. Claude Code's Auto needs a model that has it (`autoOk`), else Accept edits.
+ * Returns the mode's value, its usual one included.
+ */
+export function workerMode(leadAgent: string, leadMode: string | null, agent: string, full: boolean, autoOk: boolean): string | null {
+  const levels = MODE_LEVELS[agent];
+  const usual = USUAL_MODES[agent];
+  if (!levels || !usual) return null;
+  const at = (level: number): string => {
+    const wanted = Math.max(level, levels[usual] ?? 0);
+    let best: string | null = null;
+    for (const [mode, l] of Object.entries(levels)) {
+      if (l > wanted) continue;
+      if (best === null || l > levels[best] || (l === levels[best] && mode === usual)) best = mode;
+    }
+    if (agent === "claude" && best === "auto" && !autoOk) return at(1);
+    return best ?? usual;
+  };
+  if (full) return at(3);
+  if (agent === leadAgent) {
+    if (agent === "claude" && leadMode === "auto" && !autoOk) return "acceptEdits";
+    return leadMode ?? usual;
+  }
+  const leadLevel = MODE_LEVELS[leadAgent]?.[leadMode ?? USUAL_MODES[leadAgent] ?? ""];
+  return leadLevel === undefined ? usual : at(leadLevel);
 }
 
 /** The note a message keeps when it changed that: `codex:full control`, `codex:full control off`. */
@@ -166,6 +237,11 @@ export interface TeamSetup {
   project: { id: string; name: string } | null;
   /** The thread's own team, when one was set for it. */
   own: Team | null;
+  /**
+   * For a new thread, where no usual team was saved: the team the project's newest thread kept,
+   * which it starts from as if picked again. Reset still goes back to the usual one.
+   */
+  carried?: Team | null;
   /** Ruddy's usual words: what a text is until the user writes one. */
   words: TeamWords;
   /** The agents Ruddy can ask now: installed, signed in and switched on. Null until they have said. */
@@ -400,6 +476,11 @@ export function shownTeam(team: Team, ids: string[], offered: Offered): TeamShow
   });
 }
 
+/** The team a place shows before anything is changed there: the thread's own, the one carried over, or the usual one. */
+export function startingTeam(setup: Pick<TeamSetup, "own" | "carried" | "usual">): Team {
+  return setup.own ?? setup.carried ?? setup.usual;
+}
+
 /**
  * What a message to Ruddy takes along. `draft` is the team as the panel has it, or null while
  * nothing was changed there. The team in force is the thread's own, or else the usual one.
@@ -407,7 +488,8 @@ export function shownTeam(team: Team, ids: string[], offered: Offered): TeamShow
  */
 export function outgoingTeam(setup: TeamSetup, draft: Team | null, once: boolean): Outgoing {
   const base = setup.own ?? setup.usual;
-  const edited = tidy(draft ?? base);
+  // A team carried over from the project's newest thread goes as a change of this thread's own.
+  const edited = tidy(draft ?? startingTeam(setup));
   const changed = !sameTeam(edited, base);
   // An agent that cannot be asked now is not on the team that goes out, whatever is kept of it.
   const ids = setup.agents?.map((a) => a.id) ?? null;

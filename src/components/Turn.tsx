@@ -14,6 +14,7 @@ import { CopyButton } from "./CopyButton";
 import { ForkMark } from "./ForkMark";
 import { SentText } from "./PasteCard";
 import { AppTile } from "./AppTile";
+import { ChecklistRow, DocCards } from "./Checklist";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
 import { Markdown } from "./Markdown";
@@ -49,6 +50,10 @@ interface Props {
   alsoOnPhone?: boolean;
   /** Buttons that answer the question the turn's reply ends on. */
   answers?: ReactNode;
+  /** A plan's answer is over the box (Antigravity's): its card in the turn is short, with no buttons. */
+  planOverBox?: boolean;
+  /** The turn's checklist is over the box while the turn is under way. */
+  checklistOverBox?: boolean;
 }
 
 const OUTCOMES = {
@@ -633,8 +638,9 @@ function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
   );
 }
 
-function PlanCard({ item, onAnswer }: { item: ApprovalItem; onAnswer: Props["onAnswer"] }) {
-  const long = item.detail.length > 900 || item.detail.split("\n").length > 20;
+function PlanCard({ item, onAnswer, quiet }: { item: ApprovalItem; onAnswer: Props["onAnswer"]; quiet?: boolean }) {
+  // Answered over the box, the plan is shown short, and opens whole.
+  const long = quiet || item.detail.length > 900 || item.detail.split("\n").length > 20;
   const [full, setFull] = useState(false);
   const pending = item.state === "pending";
 
@@ -645,12 +651,12 @@ function PlanCard({ item, onAnswer }: { item: ApprovalItem; onAnswer: Props["onA
         <span className="title">{pending ? item.title : PLAN_OUTCOMES[item.state as keyof typeof PLAN_OUTCOMES]}</span>
         <CopyButton text={item.detail} label="Copy plan" />
       </div>
-      <div className={long && !full ? "plan-body clipped" : "plan-body"}>
+      <div className={long && !full ? (quiet ? "plan-body clipped short" : "plan-body clipped") : "plan-body"}>
         <Markdown text={item.detail} />
       </div>
-      {(long || pending) && (
+      {(long || (pending && !quiet)) && (
         <div className="actions">
-          {pending && (
+          {pending && !quiet && (
             <>
               <button type="button" className="pill primary tap" onClick={() => onAnswer(item.id, "once")}>
                 Approve plan
@@ -667,7 +673,7 @@ function PlanCard({ item, onAnswer }: { item: ApprovalItem; onAnswer: Props["onA
           )}
         </div>
       )}
-      {pending && item.note && <p className="note">{withCode(item.note)}</p>}
+      {pending && !quiet && item.note && <p className="note">{withCode(item.note)}</p>}
     </section>
   );
 }
@@ -687,10 +693,12 @@ interface ApprovalProps {
   withRuddy?: boolean;
   /** The phone was asked as well: the first answer counts. */
   alsoOnPhone?: boolean;
+  /** A plan's answer is over the box. */
+  quiet?: boolean;
 }
 
-function Approval({ item, project, onAnswer, byRuddy, withRuddy, alsoOnPhone }: ApprovalProps) {
-  if (item.plan) return <PlanCard item={item} onAnswer={onAnswer} />;
+function Approval({ item, project, onAnswer, byRuddy, withRuddy, alsoOnPhone, quiet }: ApprovalProps) {
+  if (item.plan) return <PlanCard item={item} onAnswer={onAnswer} quiet={quiet} />;
   if (item.app) return <AppAsk item={item} app={item.app} onAnswer={onAnswer} byRuddy={byRuddy} withRuddy={withRuddy} />;
 
   if (item.state !== "pending") {
@@ -889,10 +897,13 @@ export function TurnView(props: Props) {
                   byRuddy={props.answeredByRuddy?.includes(item.id)}
                   withRuddy={props.withRuddy === item.id}
                   alsoOnPhone={props.alsoOnPhone}
+                  quiet={props.planOverBox}
                 />
               );
             }
             if (item.kind === "notice") return <Notice key={row.key} item={item} />;
+            // While the turn is under way its checklist is over the box (ThreadView).
+            if (item.kind === "checklist") return props.checklistOverBox ? null : <ChecklistRow key={row.key} steps={item.steps} />;
             if (item.kind === "asked") return <AskedCard key={row.key} item={item} />;
             if (item.kind === "background") return <BackgroundCard key={row.key} item={item} onStop={props.onStopBackground} />;
             return null;
@@ -907,7 +918,7 @@ export function TurnView(props: Props) {
       {!shown && asked.length > 0 && <AskedCards items={asked} />}
       {!shown && left.length > 0 && <BackgroundCards items={left} onStop={props.onStopBackground} />}
 
-      {turn.plan && <Approval item={turn.plan} project={project} onAnswer={props.onAnswer} />}
+      {turn.plan && <Approval item={turn.plan} project={project} onAnswer={props.onAnswer} quiet={props.planOverBox} />}
 
       {closing.map((row, index) =>
         row.kind === "text" ? (
@@ -924,6 +935,8 @@ export function TurnView(props: Props) {
       {props.answers}
 
       <PageCards work={turn.work} />
+
+      <DocCards work={turn.plan ? [...turn.work, turn.plan] : turn.work} />
 
       {turn.tail.map((item, index) => (
         <Notice key={item.id} item={item} bad={props.failed && index === turn.tail.length - 1} />

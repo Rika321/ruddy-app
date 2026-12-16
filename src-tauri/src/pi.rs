@@ -46,6 +46,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Manager, Runtime};
 
 pub mod providers;
+pub mod side;
 
 /// The id threads and picks carry for this agent: the name of its command.
 pub const ID: &str = "pi";
@@ -1601,12 +1602,19 @@ pub fn has_run(thread_id: &str) -> bool {
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), String> {
+    let launch = launch_in(&args.cwd)?;
+    start_with(app, args, launch)
+}
+
+/// The Pi that runs in `cwd`: the one on this machine, unless a test set one up for the folder.
+fn launch_in(cwd: &str) -> Result<Launch, String> {
     // The tests give some projects a Pi of their own, away from the user's.
     #[cfg(test)]
-    if let Some(launch) = tests::launch_for(&args.cwd) {
-        return start_with(app, args, launch);
+    if let Some(launch) = tests::launch_for(cwd) {
+        return Ok(launch);
     }
-    start_with(app, args, Launch::found()?)
+    let _ = cwd;
+    Launch::found()
 }
 
 fn start_with<R: Runtime>(app: &AppHandle<R>, args: StartArgs, launch: Launch) -> Result<(), String> {

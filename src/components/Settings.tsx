@@ -10,7 +10,8 @@ import { closePiProviders, openPiProviders, usePi } from "../lib/pi";
 import { cancelSignIn, dismissSignIn, replySignIn, startSignIn, useSignIns } from "../lib/signin";
 import type { SignIn } from "../lib/signin";
 import type { Theme } from "../lib/theme";
-import type { AgentOptions, AgentStatus, Team } from "../lib/types";
+import { resetWords } from "../lib/report";
+import type { AgentOptions, AgentStatus, AgyQuota, Team } from "../lib/types";
 import "../settings.css";
 import { AgentLogo } from "./AgentLogo";
 import { AppTile } from "./AppTile";
@@ -285,6 +286,82 @@ function Waiting({ agent, signIn }: { agent: AgentStatus; signIn: SignIn }) {
 function listed(names: string[]): string {
   if (names.length < 2) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+const COUNTS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/**
+ * Model names said short, a family at a time: `Gemini 4 Neon, Carbon and Hydrogen · Claude Opus 5.5
+ * and Sonnet 5.5 · three Orchestrators`. What the names of a family begin with is said once.
+ */
+export function grouped(names: string[]): string {
+  const families = new Map<string, string[][]>();
+  for (const name of names) {
+    const words = name.split(" ");
+    families.set(words[0], [...(families.get(words[0]) ?? []), words]);
+  }
+  return [...families.entries()]
+    .map(([family, members]) => {
+      if (members.length === 1) return members[0].join(" ");
+      let shared = 0;
+      while (members.every((words) => words.length > shared + 1 && words[shared] === members[0][shared])) shared++;
+      const rest = members.map((words) => words.slice(shared).join(" "));
+      // Told apart only in brackets: they are counted.
+      if (rest.every((part) => part.startsWith("("))) return `${COUNTS[members.length] || members.length} ${family}s`;
+      return `${members[0].slice(0, shared).join(" ")} ${listed(rest)}`;
+    })
+    .join(" · ");
+}
+
+/** What is left of Antigravity's plan, as `agy usage` says, asked for when the row opens. */
+function AgyUsage() {
+  const [quotas, setQuotas] = useState<AgyQuota[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .agyUsage()
+      .then((next) => live && setQuotas(next))
+      .catch((error) => live && setProblem(message(error)));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const filled = (at: number | null) => (at ? resetWords(at) : "full");
+  return (
+    <Detail title="Usage" tip="What is left of your plan. Threads in the Antigravity app count too.">
+      {problem ?? (!quotas && "Asking…")}
+      {quotas && quotas.length > 0 && (
+        <span className="agy-usages">
+          {quotas.map((quota) => (
+            <span
+              className="agy-usage"
+              key={quota.name}
+              title={`This week: ${filled(quota.weekResetsAt)} · 5 h: ${filled(quota.hoursResetsAt)}`}
+            >
+              <span className="agy-usage-name">{quota.name}</span>
+              <span className="agy-meter" aria-hidden="true">
+                <span style={{ width: `${quota.week ?? 0}%` }} />
+              </span>
+              <span>
+                {quota.week !== null && (
+                  <>
+                    <b>{quota.week}%</b> this week
+                  </>
+                )}
+                {quota.week !== null && quota.hours !== null && " · "}
+                {quota.hours !== null && (
+                  <>
+                    <b>{quota.hours}%</b> for 5 h
+                  </>
+                )}
+              </span>
+            </span>
+          ))}
+        </span>
+      )}
+    </Detail>
+  );
 }
 
 /** Where an agent's command was found, in a word or two. */
@@ -648,6 +725,11 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
         {asking ? (
           <Detail
             title={`Sign out of ${agent.name}?`}
+            tip={
+              agent.id === "agy"
+                ? "This signs out the Antigravity app and agy in your terminal too: they share one sign-in."
+                : "This signs it out in your terminal too, because Ruddy shares its sign-in."
+            }
             action={
               <>
                 <button type="button" className="set-btn danger" disabled={leaving} onClick={() => void signOut()}>
@@ -659,8 +741,7 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
               </>
             }
           >
-            This signs it out in your terminal too, because Ruddy shares its sign-in.
-            {running > 0 && ` ${running} running ${running === 1 ? "thread" : "threads"} will stop.`}
+            {running > 0 && `${running} running ${running === 1 ? "thread" : "threads"} will stop`}
           </Detail>
         ) : (
           <Detail
@@ -698,6 +779,12 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
               <span>{trouble}</span>
             </div>
           </div>
+        )}
+        {agent.id === "agy" && (
+          <>
+            <Detail title="Models">{models?.length ? grouped(models) : "Not listed yet"}</Detail>
+            <AgyUsage />
+          </>
         )}
         {agent.keySource && (
           <Detail title="An API key is set too">

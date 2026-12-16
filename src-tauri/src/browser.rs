@@ -197,8 +197,9 @@ impl Browser {
     }
 
     /// What gives a run its browser on an agent that takes servers with each session, if the
-    /// browser is ready: DeepSeek Harness. Such an agent has no say in when a server's tool
-    /// asks, so there nothing the browser does asks first.
+    /// browser is ready: DeepSeek Harness and Antigravity. DeepSeek Harness has no say in when
+    /// a server's tool asks, so there nothing the browser does asks first. Antigravity asks
+    /// before each, even in Auto, and Ruddy answers yes for the user (`agy::Run::on_request`).
     pub fn for_acp(&self, thread_id: &str) -> Option<ForAcp> {
         let inner = self.inner.lock().unwrap();
         let (launch, out) = (inner.launch.as_ref()?, run_folder(&inner.out, thread_id)?);

@@ -51,6 +51,8 @@ export interface Assembled {
 export interface Lead {
   agent: string;
   model: string | null;
+  /** The mode it works in, which the workers work at (team.ts `workerMode`). Null is its agent's usual one. */
+  mode?: string | null;
   /** "Opus 5.5", for the button's tooltip. */
   name: string;
 }

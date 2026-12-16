@@ -78,7 +78,18 @@ export type Page =
   /** A Claude artifact the agent published, at its claude.ai address. */
   | { kind: "artifact"; url: string; title: string | null; version: number | null }
   /** An HTML or SVG file the agent wrote, by its full path. */
-  | { kind: "file"; path: string };
+  | { kind: "file"; path: string }
+  /** A document the agent wrote for the user to read, such as Antigravity's walkthrough, as it was written. */
+  | { kind: "doc"; title: string; path: string; text: string };
+
+/** Where a step on an agent's checklist stands. */
+export type TodoState = "pending" | "in_progress" | "done";
+
+/** One of the steps on an agent's checklist. */
+export interface Todo {
+  title: string;
+  status: TodoState;
+}
 
 export type Item =
   | {
@@ -168,7 +179,9 @@ export type Item =
       endedAt?: number;
     }
   /** The agent began a turn of its own, with no message: work it left in the background had ended. */
-  | { kind: "woke"; id: string; at: number };
+  | { kind: "woke"; id: string; at: number }
+  /** The steps the agent set out for its work, as it last ticked them off: one a turn (Antigravity's). */
+  | { kind: "checklist"; id: string; at: number; steps: Todo[] };
 
 export interface ThreadSummary {
   id: string;
@@ -597,6 +610,17 @@ export interface AgentOptions {
   defaultMode: string | null;
   /** What the agent lists that a message can ask for by name. */
   commands?: CommandOption[];
+}
+
+/** What is left of one family of Antigravity's models, as `agy usage` says, in percent. */
+export interface AgyQuota {
+  /** Gemini, or Claude and GPT. */
+  name: string;
+  week: number | null;
+  hours: number | null;
+  /** When each is full again, in milliseconds since 1970. A full one has none. */
+  weekResetsAt: number | null;
+  hoursResetsAt: number | null;
 }
 
 export interface AgentStatus {

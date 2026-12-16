@@ -32,6 +32,7 @@ fn commands(agent: &str) -> Option<(&'static str, &'static [&'static str], &'sta
     match agent {
         "claude" => Some(("claude", &["auth", "login"], &["auth", "logout"])),
         "codex" => Some(("codex", &["login"], &["logout"])),
+        crate::agy::ID => Some((crate::agy::ID, &["login"], &["logout"])),
         _ => None,
     }
 }
@@ -671,7 +672,12 @@ pub fn agent_sign_out<R: Runtime>(app: AppHandle<R>, agent: String) -> Result<()
     for id in &busy {
         crate::runner::stop(&app, id);
     }
-    sign_out(&agent, &bin, args)
+    let out = sign_out(&agent, &bin, args);
+    // Whoever signs in next may have another plan.
+    if out.is_ok() && agent == crate::agy::ID {
+        crate::agy::forget_plan();
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1032,7 +1038,7 @@ read -r never"#;
 
     #[test]
     fn every_agent_ruddy_knows_has_both_commands() {
-        for agent in ["claude", "codex"] {
+        for agent in ["claude", "codex", "agy"] {
             let (bin, sign_in, sign_out) = commands(agent).unwrap();
             assert!(!bin.is_empty() && !sign_in.is_empty() && !sign_out.is_empty());
         }

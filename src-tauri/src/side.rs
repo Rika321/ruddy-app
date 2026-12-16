@@ -5,7 +5,11 @@
 //! Claude Code has a request for it (`side_question`), which a running process
 //! answers between its steps and an idle thread answers from a process started
 //! just for the question. Codex answers in a copy of the thread that it does not
-//! keep (`thread/fork` with `ephemeral`). The other agents have no way yet.
+//! keep (`thread/fork` with `ephemeral`). The other agents have no way of their own
+//! that Ruddy can reach, so Ruddy makes the copy: in a process apart from the
+//! thread's run, which may be at work, it copies the conversation, asks there with
+//! every step refused or taken away, and deletes the copy (`agy/side.rs`,
+//! `dsh/side.rs`, `pi/side.rs`).
 //!
 //! Each thread keeps its side chat (candidate A of the side chat mocks): the questions
 //! and answers stay when you go to another thread, and are still there after Ruddy
@@ -16,11 +20,14 @@
 use crate::model::{new_id, now_ms};
 use crate::{codex, runner, AppState};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 /// How long an answer is waited for.
@@ -182,12 +189,159 @@ fn with_earlier(question: &str, earlier: &[(String, String)]) -> String {
     format!("Earlier side questions and your answers:\n\n{}\n\nThe question now:\n\n{question}", said.join("\n\n"))
 }
 
+/// A process started for one question on the side, with pipes to talk through. Its words
+/// come a message at a time; anything it prints that is not JSON is passed over.
+pub struct Process {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    said: mpsc::Receiver<Value>,
+}
+
+/// How long a process started for a question may take to go once Ruddy has closed its end.
+const GOES_WITHIN: Duration = Duration::from_secs(4);
+
+impl Process {
+    pub fn start(mut command: Command, name: &str) -> Result<Self, String> {
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut child = command.spawn().map_err(|err| format!("Could not start {name}: {err}"))?;
+        crate::strays::started(&child, command.get_program());
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            crate::strays::ended(child.id());
+            return Err(format!("Could not connect to {name}."));
+        };
+        let (found, said) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                    if found.send(message).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(Process { child, stdin: Some(stdin), said })
+    }
+
+    /// Where Ruddy's lines go, and where the process's come from.
+    pub fn talk(&mut self) -> (&mut dyn Write, &mpsc::Receiver<Value>) {
+        // Only `end`, which takes the process, closes the input.
+        (self.stdin.as_mut().expect("the input is open until the process ends"), &self.said)
+    }
+
+    /// Closes Ruddy's end, which ends the process, and waits for it a moment.
+    pub fn end(mut self) {
+        self.stdin = None;
+        let patience = Instant::now() + GOES_WITHIN;
+        while Instant::now() < patience && matches!(self.child.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        crate::strays::ended(self.child.id());
+    }
+}
+
+/// Ruddy's end of a talk over ACP with a copy of a conversation, a request at a time. What the
+/// agent says meanwhile is heard: the copy's words are kept, and a step it asks to take is
+/// refused. Anything else it asks of Ruddy, Ruddy does not do.
+pub struct Acp<'a> {
+    out: &'a mut dyn Write,
+    said: &'a mpsc::Receiver<Value>,
+    deadline: Instant,
+    next: u64,
+    name: &'static str,
+    /// The session whose words are kept.
+    copy: Option<String>,
+    words: String,
+}
+
+impl<'a> Acp<'a> {
+    pub fn new(out: &'a mut dyn Write, said: &'a mpsc::Receiver<Value>, deadline: Instant, name: &'static str) -> Self {
+        Acp { out, said, deadline, next: 1, name, copy: None, words: String::new() }
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), String> {
+        let name = self.name;
+        writeln!(self.out, "{message}").and_then(|()| self.out.flush()).map_err(|err| format!("Could not reach {name}: {err}"))
+    }
+
+    /// Asks, and waits for the answer.
+    pub fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next;
+        self.next += 1;
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
+        loop {
+            let left = self.deadline.saturating_duration_since(Instant::now());
+            let name = self.name;
+            let message = self.said.recv_timeout(left).map_err(|_| format!("{name} did not answer."))?;
+            match message["method"].as_str() {
+                None if message["id"].as_u64() == Some(id) => {
+                    return match message.get("error").filter(|error| !error.is_null()) {
+                        Some(error) => Err(error["message"].as_str().map_or_else(|| format!("{name} refused."), str::to_string)),
+                        None => Ok(message["result"].clone()),
+                    };
+                }
+                Some("session/update") => self.heard(&message["params"]),
+                Some("session/request_permission") => {
+                    let options = message["params"]["options"].as_array().cloned().unwrap_or_default();
+                    let refusal = ["reject_once", "reject_always"]
+                        .iter()
+                        .find_map(|kind| options.iter().find(|option| option["kind"] == *kind))
+                        .and_then(|option| option["optionId"].as_str());
+                    let outcome = match refusal {
+                        Some(option) => json!({ "outcome": "selected", "optionId": option }),
+                        None => json!({ "outcome": "cancelled" }),
+                    };
+                    self.send(&json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "outcome": outcome } }))?;
+                }
+                Some(_) if !message["id"].is_null() => {
+                    self.send(&json!({ "jsonrpc": "2.0", "id": message["id"], "error": { "code": -32601, "message": "Ruddy does not do that here." } }))?;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// From here on, what `session` says is the answer.
+    pub fn hear(&mut self, session: &str) {
+        self.copy = Some(session.to_string());
+    }
+
+    fn heard(&mut self, params: &Value) {
+        if self.copy.as_deref().is_none_or(|copy| params["sessionId"] != copy) {
+            return;
+        }
+        let update = &params["update"];
+        if update["sessionUpdate"] == "agent_message_chunk" && update["content"]["type"] == "text" {
+            self.words.push_str(update["content"]["text"].as_str().unwrap_or_default());
+        }
+    }
+
+    /// Asks the copy the question, told as `prompt` tells it, and closes the copy. Its words are the answer.
+    pub fn answer(&mut self, question: &str) -> Result<String, String> {
+        let session = self.copy.clone().unwrap_or_default();
+        let asked = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": prompt(question) }] });
+        let ended = self.ask("session/prompt", asked)?;
+        let _ = self.ask("session/close", json!({ "sessionId": session }));
+        let words = self.words.trim().to_string();
+        let name = self.name;
+        match ended["stopReason"].as_str() {
+            _ if !words.is_empty() => Ok(words),
+            Some("refusal") => Err(format!("{name} would not answer that.")),
+            _ => Err(format!("{name} had no answer.")),
+        }
+    }
+}
+
 /// The thread a question is for, its folder and the agent's session, or why it cannot be asked.
 fn target<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> Result<(crate::model::Thread, String, String), String> {
     let state = app.state::<AppState>();
     let store = state.store.lock().unwrap();
     let thread = store.data.threads.iter().find(|t| t.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
-    if !matches!(thread.agent.as_str(), "claude" | "codex") {
+    if !matches!(thread.agent.as_str(), "claude" | "codex" | "agy" | "dsh" | "pi") {
         return Err("This agent cannot answer on the side yet.".into());
     }
     let cwd = store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| p.path.clone()).ok_or("That project is no longer in Ruddy.")?;
@@ -201,6 +355,9 @@ fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, question: &str, earli
     match thread.agent.as_str() {
         "claude" => runner::side(app, &thread.id, &cwd, &session, thread.model.as_deref(), question, earlier),
         "codex" => codex::side(&thread.id, &cwd, &session, &with_earlier(question, earlier)),
+        "agy" => crate::agy::side::ask(&cwd, &session, thread.model.as_deref(), &with_earlier(question, earlier)),
+        "dsh" => crate::dsh::side::ask(&cwd, &session, thread.model.as_deref(), &with_earlier(question, earlier)),
+        "pi" => crate::pi::side::ask(&cwd, &session, thread.model.as_deref(), &with_earlier(question, earlier)),
         _ => Err("This agent cannot answer on the side yet.".into()),
     }
 }

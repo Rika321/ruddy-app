@@ -898,7 +898,8 @@ pub(super) fn launch_for(cwd: &str) -> Option<Launch> {
 ///   "WRITE <file>"       writes the file
 ///   "TOUCH <file>"       runs a command that makes the file
 ///   "SLOW"               replies a word at a time, for about three seconds
-///   "RECALL"             says whether an earlier message had "REMEMBER" in it
+///   "RECALL"             says whether an earlier message had "REMEMBER" in it, and with
+///                        "TOOLS" the tools Pi gave it
 ///   "PICTURE"            says whether Pi handed it a picture
 ///   "BROWSE <address>"   opens the address in the browser Ruddy gave the run, then takes a screenshot
 ///   "CHROME <address>"   opens the address in the user's own Chrome, then closes the tabs it opened
@@ -1021,6 +1022,11 @@ fn answer_as_a_model(stream: TcpStream) -> std::io::Result<()> {
             send(json!({ "role": "assistant", "content": "" }), Value::Null)?;
             if steps > 0 {
                 send(json!({ "content": "Done." }), Value::Null)?;
+            } else if pending.contains("RECALL") {
+                // With TOOLS, the tools it was given as well. A copy made mid-turn has the turn's
+                // message unanswered before the question, so this comes first.
+                let given = if pending.contains("TOOLS") { format!(" with {}", tools.join(",")) } else { String::new() };
+                send(json!({ "content": format!("recalled {}{given}", if earlier.contains("REMEMBER") { "yes" } else { "no" }) }), Value::Null)?;
             } else if pending.contains("SLOW") {
                 for word in 1..=12 {
                     send(json!({ "content": format!("word{word} ") }), Value::Null)?;
@@ -1028,8 +1034,6 @@ fn answer_as_a_model(stream: TcpStream) -> std::io::Result<()> {
                 }
             } else if pending.contains("PICTURE") {
                 send(json!({ "content": if pictured { "saw a picture" } else { "saw none" } }), Value::Null)?;
-            } else if pending.contains("RECALL") {
-                send(json!({ "content": format!("recalled {}", if earlier.contains("REMEMBER") { "yes" } else { "no" }) }), Value::Null)?;
             } else {
                 send(json!({ "content": "pineapple" }), Value::Null)?;
             }
@@ -1269,6 +1273,49 @@ fn real_pi_asks_first_and_goes_by_the_answer() {
     assert_eq!(steps(&thread).last().map(String::as_str), Some("Write: Wrote never.txt [Error]"));
     assert_eq!(approvals(&thread).len(), 2);
     gone(&id);
+}
+
+#[test]
+#[ignore = "runs the real Pi, on a stand-in model"]
+fn real_pi_answers_on_the_side_in_a_copy_that_only_reads() {
+    let (app, project, _tidy) = app_with_pi();
+    let records = || -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![project.parent().unwrap().join("pi-home").join("sessions")];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() { folders.push(path) } else { found.push(path) }
+            }
+        }
+        found.sort();
+        found
+    };
+    let id = send(&app, "REMEMBER the first turn.", Choice::New, Some("full"));
+    let thread = settled(&app, &id);
+    gone(&id);
+    let session = thread.session_id.clone().unwrap();
+    let before = records();
+    assert_eq!(before.len(), 1, "{before:?}");
+
+    // Asked while nothing runs: the copy knows the thread, has Pi's reading tools alone, and goes.
+    let answer = crate::side::side_question(app.clone(), id.clone(), "RECALL TOOLS".into());
+    assert_eq!(answer.as_deref(), Ok("recalled yes with read,grep,find,ls"));
+    assert_eq!(records(), before, "the copy was deleted");
+
+    // Asked while a turn runs: the turn goes on, in the thread's own session.
+    say(&app, &id, "SLOW", Some("full"));
+    on_a_turn(&id);
+    let answer = crate::side::side_question(app.clone(), id.clone(), "RECALL".into());
+    assert_eq!(answer.as_deref(), Ok("recalled yes"));
+    let thread = settled(&app, &id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert!(last_reply(&thread).starts_with("word1"), "{thread:#?}");
+    assert_eq!(thread.session_id.as_deref(), Some(session.as_str()));
+    // Neither the question nor its answer is in the thread.
+    assert!(!thread.items.iter().any(|item| matches!(item, Item::User { text, .. } if text.contains("RECALL"))), "{thread:#?}");
+    gone(&id);
+    assert_eq!(records(), before);
 }
 
 #[test]

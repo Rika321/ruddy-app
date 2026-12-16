@@ -21,10 +21,10 @@ const PATIENCE: Duration = Duration::from_secs(120);
 /// The phrases a tag should be, where one fits (the window's `CAPABILITIES`).
 const LISTED: &[&str] = &[
     "writes code", "fixes bugs", "writes tests", "reviews code", "refactors",
-    "makes pictures", "makes diagrams", "makes video", "makes sound",
+    "makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models",
     "searches the web", "reads long files", "analyses data",
     "uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types",
-    "writes docs", "plans the work", "translates",
+    "writes articles", "writes docs", "plans the work", "translates",
     "fast", "cheap", "careful",
 ];
 

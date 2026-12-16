@@ -2,6 +2,7 @@
 // what the agent in use lists for itself. One list, built again whenever something it shows changes.
 
 import { EFFORT_NAMES, fit, modesFor, pickedModel } from "./options";
+import { canAnswerAside } from "./side";
 import type { Theme } from "./theme";
 import type { AgentOptions, CommandOption, Repeat, RunOptions } from "./types";
 
@@ -187,15 +188,16 @@ const LEFT_OUT: Record<string, string[]> = {
   dsh: ["goal", "compact"],
   // Its compaction is the Compact row.
   pi: ["compact"],
+  // Its goal is the Goal row, and its compaction the Compact row. Plan, Usage and Schedule it does not list.
+  agy: ["goal", "compact"],
 };
 
-/** Agents that can be asked a question on the side, and the word each has for it. */
-const ANSWERS_ASIDE = new Set(["claude", "codex"]);
+/** The word each agent that answers on the side has for it (`side.ts`). */
 const SIDE_WORD: Record<string, string> = { claude: "/btw", codex: "/side" };
 const SIDE_WORDS = ["btw", "side", "aside"];
 
 /** Agents that say what a thread has used and how much of the plan is. */
-const SAYS_USAGE = new Set(["claude", "codex"]);
+const SAYS_USAGE = new Set(["claude", "codex", "agy"]);
 
 /** Commands an agent takes only between turns, though it takes messages in the middle of one. */
 const BETWEEN_TURNS: Record<string, string[]> = { codex: ["/compact", "/review", "/init"], dsh: ["/compact"], pi: ["/compact"] };
@@ -257,8 +259,8 @@ function loopNote(rest: string): string {
   return `Sent now, then again ${everyWords(every)} while Ruddy is open, until you end the loop. Start with a time (5m, 2h) for another pace.${least}`;
 }
 
-/** Agents that take a command only as a turn's first message. A follow-up reaches them as plain words. */
-const FIRST_MESSAGE_ONLY = new Set(["claude"]);
+/** Agents that take a command only as a turn's first message. A follow-up reaches them as plain words, or waits for the turn to end. */
+const FIRST_MESSAGE_ONLY = new Set(["claude", "agy"]);
 
 function listed(offered: AgentOptions | null): CommandOption[] {
   return offered?.commands ?? [];
@@ -313,7 +315,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     words: { ghost: "[10m] what to send again", note: loopNote(""), noteFor: loopNote },
     via: "loop",
   });
-  if (ANSWERS_ASIDE.has(ctx.agent)) {
+  if (canAnswerAside(ctx.agent)) {
     // Each agent has its own word for it, and either word finds it.
     const word = SIDE_WORD[ctx.agent] ?? "/btw";
     all.push({

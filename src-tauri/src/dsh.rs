@@ -3186,6 +3186,7 @@ fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd:
 }
 
 mod record;
+pub mod side;
 
 #[cfg(test)]
 mod tests;

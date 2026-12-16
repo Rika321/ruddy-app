@@ -10,7 +10,9 @@ import type { Item, Page, Thread } from "./types";
 export type PageTarget =
   | { kind: "artifact"; url: string; title?: string | null; version?: number | null }
   | { kind: "file"; path: string }
-  | { kind: "address"; url: string };
+  | { kind: "address"; url: string }
+  /** A document the agent wrote, shown from the thread rather than in a native view. */
+  | { kind: "doc"; title: string; path: string; text: string };
 
 /** A rectangle in the window, in CSS pixels. */
 export interface Rect {
@@ -92,6 +94,7 @@ export function targetOfLink(url: string): PageTarget | null {
 }
 
 export function targetOfPage(page: Page): PageTarget {
+  if (page.kind === "doc") return { kind: "doc", title: page.title, path: page.path, text: page.text };
   return page.kind === "artifact"
     ? { kind: "artifact", url: page.url, title: page.title, version: page.version }
     : { kind: "file", path: page.path };
@@ -108,6 +111,7 @@ export function sameTarget(a: PageTarget | null, b: PageTarget | null): boolean 
   if (!a || !b || a.kind !== b.kind) return false;
   if (a.kind === "artifact" && b.kind === "artifact") return artifactKey(a.url) === artifactKey(b.url);
   if (a.kind === "file" && b.kind === "file") return a.path === b.path;
+  if (a.kind === "doc" && b.kind === "doc") return a.path === b.path;
   return a.kind === "address" && b.kind === "address" && a.url === b.url;
 }
 
@@ -120,6 +124,7 @@ export function relativePath(path: string, root: string | undefined): string {
 /** A few words for a page: its title, its path in the project, or its address. */
 export function nameOf(target: PageTarget, root?: string): string {
   if (target.kind === "file") return relativePath(target.path, root);
+  if (target.kind === "doc") return target.title;
   if (target.kind === "address") return target.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return target.title?.trim() || "Artifact";
 }

@@ -216,3 +216,54 @@ fn dsh_account_runs_a_turn_carries_it_on_and_asks_before_leaving_the_project() {
         [&first.thread_id, &third.thread_id].iter().map(|id| current(&app, id).session_id).collect();
     println!("sessions left in the harness's own list: {left:?}");
 }
+
+/// Asks on the side, in a copy of the conversation that goes once it has answered: while the
+/// thread is idle, and while its turn runs a command. Spends a little of your DeepSeek allowance:
+///
+///     cargo test -- --ignored dsh_account_answers_on_the_side
+#[test]
+#[ignore = "runs the real DeepSeek Harness: two short turns and two questions on the side"]
+fn dsh_account_answers_on_the_side_in_a_copy_it_then_takes_away() {
+    as_the_app_does();
+    let options = on_the_harness();
+    let (app, _project, _outside, _tidy) = app_with_a_project_at_home();
+    let first = dispatch(&app, "p", "Reply with exactly this word and nothing else: pineapple", Choice::New, options.clone(), Vec::new()).unwrap();
+    let thread = settled(&app, &first.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    gone(&first.thread_id);
+    let session = thread.session_id.clone().unwrap();
+    // The sessions the harness keeps for the project: the copy is made among them.
+    let home = std::env::var_os("DSH_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join(".dsh"));
+    let folder = std::fs::read_dir(home.join("sessions")).unwrap().flatten().map(|project| project.path()).find(|project| project.join(&session).is_dir()).unwrap();
+    let sessions = || std::fs::read_dir(&folder).unwrap().count();
+    let before = sessions();
+
+    let asked = Instant::now();
+    let answer = crate::side::side_question(app.clone(), first.thread_id.clone(), "Which fruit did you name? Answer with one word.".into());
+    println!("asked on the side while idle, in {:?}: {answer:?}", asked.elapsed());
+    assert!(answer.as_deref().unwrap_or_default().to_lowercase().contains("pineapple"), "{answer:?}");
+    assert_eq!(sessions(), before, "the copy was taken away");
+
+    let resume = Choice::Resume { thread_id: first.thread_id.clone() };
+    dispatch(&app, "p", "Run exactly this shell command in the project folder: sleep 20  Then reply: slept", resume, options, Vec::new()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        let thread = current(&app, &first.thread_id);
+        let running = thread.items.iter().any(|item| matches!(item, Item::Tool { summary, state: crate::model::ToolState::Running, .. } if summary.contains("sleep")));
+        if running {
+            break;
+        }
+        assert!(thread.status == Status::Working && Instant::now() < deadline, "the command never ran: {thread:#?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let asked = Instant::now();
+    let answer = crate::side::side_question(app.clone(), first.thread_id.clone(), "Which fruit did you name first? Answer with one word.".into());
+    println!("asked on the side mid-turn, in {:?}: {answer:?}", asked.elapsed());
+    assert!(answer.as_deref().unwrap_or_default().to_lowercase().contains("pineapple"), "{answer:?}");
+    let thread = settled(&app, &first.thread_id);
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert!(last_reply(&thread).contains("slept"), "{thread:#?}");
+    assert_eq!(thread.session_id.as_deref(), Some(session.as_str()));
+    gone(&first.thread_id);
+    assert_eq!(sessions(), before);
+}

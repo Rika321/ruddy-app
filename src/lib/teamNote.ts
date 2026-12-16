@@ -50,6 +50,16 @@ const LOOK_OF: Record<string, Look> = Object.fromEntries(
   CAPABILITIES.flatMap((group) => group.caps.map((cap) => [cap, LOOK_OF_GROUP[group.name] ?? "yours"])),
 );
 
+/** A tag's colour: its capability's group, or "yours" for words of the user's own. */
+export function capLook(tag: string): Look {
+  return LOOK_OF[tag] ?? "yours";
+}
+
+/** A tag's icon: its capability's own, or the one for words of the user's own. */
+export function capIcon(tag: string): string {
+  return tag in LOOK_OF ? tag : "yours";
+}
+
 /** The texts of the Team panel's Advanced view, as its fields name them. */
 const EDITED: Record<string, string> = { instructions: "Instructions", reads: "Ruddy reads", brief: "Brief" };
 
@@ -76,9 +86,8 @@ function change(id: string, words: string): Change | null {
   const sign = words.match(/^([+−-])\s*(.+)$/);
   if (sign) {
     const tag = sign[2];
-    const listed = tag in LOOK_OF;
-    if (sign[1] === "+") return { kind: "add", text: tag, icon: listed ? tag : "yours", look: LOOK_OF[tag] ?? "yours", said: `+ ${tag}` };
-    return { kind: "drop", text: tag, icon: listed ? tag : "yours", look: "gone", said: `− ${tag}` };
+    if (sign[1] === "+") return { kind: "add", text: tag, icon: capIcon(tag), look: capLook(tag), said: `+ ${tag}` };
+    return { kind: "drop", text: tag, icon: capIcon(tag), look: "gone", said: `− ${tag}` };
   }
   const edited = EDITED[words];
   if (edited) return { kind: "words", text: edited, icon: "edited", look: "plain", said: `${edited} edited` };
@@ -162,8 +171,7 @@ export function readWhole(shown: TeamShown[], notes: string[]): WholeNote | null
     const added = (text: string) => changes.some((one) => one.kind === "add" && one.text === text);
     const chips: WholeChip[] = [];
     for (const tag of member.tags ?? []) {
-      const listed = tag in LOOK_OF;
-      chips.push({ kind: "add", text: tag, icon: listed ? tag : "yours", look: LOOK_OF[tag] ?? "yours", said: tag, changed: added(tag) });
+      chips.push({ kind: "add", text: tag, icon: capIcon(tag), look: capLook(tag), said: tag, changed: added(tag) });
     }
     const model = changes.find((one) => one.kind === "model");
     if (member.model || model) {

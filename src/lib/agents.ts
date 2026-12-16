@@ -59,6 +59,7 @@ export function footLine(agent: AgentStatus): { ready: boolean; name: string; no
 export const INSTALL: Record<string, string> = {
   claude: "curl -fsSL https://claude.ai/install.sh | bash",
   codex: "npm install -g @openai/codex",
+  agy: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   dsh: "brew install --cask deepseek-harness",
   pi: "curl -fsSL https://pi.dev/install.sh | sh",
 };

@@ -14,8 +14,9 @@ import { useStickToEnd } from "../lib/stickToEnd";
 import { isUnread, isWaiting, toTurns } from "../lib/turns";
 import type { UserItem } from "../lib/turns";
 import { readBox, type Command } from "../lib/commands";
-import type { Answer, Attachment, How, Project, Thread, ThreadSummary } from "../lib/types";
+import type { Answer, Attachment, How, Item, Project, Thread, ThreadSummary } from "../lib/types";
 import { CommandWords } from "./CommandMenu";
+import { ChecklistOverBox, PlanOverBox, planWaiting } from "./Checklist";
 import { Composer } from "./Composer";
 import { ForkLine } from "./ForkMark";
 import { PictureViewer } from "./Pictures";
@@ -97,6 +98,15 @@ export function ThreadView(props: Props) {
   const asking = !draft && thread.status === "idle" && unread.length === 0 ? askingReply(turns[turns.length - 1]) : null;
   // What is queued for the end of the turn, or was never sent, waits over the composer.
   const waiting = draft ? [] : thread.items.filter(isWaiting);
+  // Antigravity's plan waits for its answer over the box, once its turn is over, and the
+  // checklist of the turn under way stays in sight there.
+  const overBox = thread.agent === "agy";
+  const plan = !draft && overBox && thread.status === "waiting" ? planWaiting(thread.items) : null;
+  const newest = turns[turns.length - 1];
+  const checklist =
+    busy && !plan && newest?.live
+      ? [...newest.work].reverse().find((item): item is Extract<Item, { kind: "checklist" }> => item.kind === "checklist")
+      : undefined;
   /** DeepSeek Harness reads nothing while an ordinary turn runs: there a message can only be left to wait. */
   const takesNow = thread.agent !== "dsh";
   /** A waiting command the agent takes only between turns, while it works: it can only be queued. */
@@ -273,6 +283,8 @@ export function ThreadView(props: Props) {
                     onOpenFork={props.onOpenThread}
                     onStopBackground={draft ? undefined : (task) => api.threadDo(thread.id, `background-stop:${task}`)}
                     alsoOnPhone={alsoOnPhone}
+                    planOverBox={overBox}
+                    checklistOverBox={Boolean(checklist) && index === turns.length - 1}
                     answers={
                       asking && index === turns.length - 1 ? (
                         <ReplyAnswers threadId={thread.id} itemId={asking.id} onSend={(text) => props.onReply(text, [], false)} />
@@ -313,6 +325,8 @@ export function ThreadView(props: Props) {
               onRemove={removeWaiting}
             />
           )}
+          {plan && <PlanOverBox item={plan} onAnswer={props.onAnswer} />}
+          {checklist && <ChecklistOverBox steps={checklist.steps} />}
           <Composer
             // Each thread has its own box, with what was typed in it and not sent.
             key={draft ? "fork" : thread.id}

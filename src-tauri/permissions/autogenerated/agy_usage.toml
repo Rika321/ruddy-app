@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agy-usage"
+description = "Enables the agy_usage command without any pre-configured scope."
+commands.allow = ["agy_usage"]
+
+[[permission]]
+identifier = "deny-agy-usage"
+description = "Denies the agy_usage command without any pre-configured scope."
+commands.deny = ["agy_usage"]

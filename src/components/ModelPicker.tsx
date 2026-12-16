@@ -14,7 +14,7 @@ import {
   toggleStarred,
 } from "../lib/options";
 import { openPiProviders } from "../lib/pi";
-import { ANSWERS_TITLE, answersOf, memberOf, sameTeam } from "../lib/team";
+import { ANSWERS_TITLE, answersOf, memberOf, sameTeam, startingTeam } from "../lib/team";
 import { TeamBoxContext } from "../lib/teamBox";
 import type { AgentOptions, AgentStatus, ModelOption, RunOptions } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
@@ -263,7 +263,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const leads = tab === RUDDY;
   /** Ruddy's tab shows the manager over the workers, not the manager's model list. */
   const setupShown = Boolean(teamBox) && tab === RUDDY && !leadView && !q;
-  const team = teamBox ? (teamBox.draft ?? teamBox.setup.own ?? teamBox.setup.usual) : null;
+  const team = teamBox ? (teamBox.draft ?? startingTeam(teamBox.setup)) : null;
   /** The workers Ruddy may ask, and whether they are not the usual ones: the chip shows both while Ruddy leads. */
   const workers = team && teamBox ? (teamBox.setup.agents ?? []).filter((a) => memberOf(team, a.id).on) : [];
   const teamChanged = Boolean(team && teamBox && !sameTeam(team, teamBox.setup.usual));
@@ -671,7 +671,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 onDraft={teamBox.onDraft}
                 onOnce={teamBox.onOnce}
                 manager={managerChip}
-                lead={leading ? { agent, model: model.value, name: modelLabel } : null}
+                lead={leading ? { agent, model: model.value, name: modelLabel, mode: picked.mode } : null}
                 message={teamBox.message ?? ""}
                 foot={footBox}
                 narrow={narrow}

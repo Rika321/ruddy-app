@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UIEvent } from "react";
 import { CardHead } from "./components/CardHead";
+import { PaneButton } from "./components/PaneButton";
 import type { OpenThread } from "./components/CardHead";
 import { Home } from "./components/Home";
 import { Icon } from "./components/Icon";
@@ -18,7 +19,7 @@ import { Settings } from "./components/Settings";
 import { EdgeStrip } from "./components/ResizeHandle";
 import type { Showing } from "./components/ResizeHandle";
 import { SavedLine } from "./components/SavedLine";
-import { SidePane } from "./components/SidePane";
+import { SidePane, sideTip } from "./components/SidePane";
 import { Sidebar } from "./components/Sidebar";
 import type { SideMark } from "./components/Sidebar";
 import { ThreadView } from "./components/ThreadView";
@@ -134,6 +135,7 @@ export default function App() {
   const [picks, setPicks] = useState<Record<string, RunOptions>>(() => ({
     claude: storedOptions("claude"),
     codex: storedOptions("codex"),
+    agy: storedOptions("agy"),
     dsh: storedOptions("dsh"),
     pi: storedOptions("pi"),
   }));
@@ -147,6 +149,8 @@ export default function App() {
   const [team, setTeam] = useState<Team | null>(null);
   /** The projects with a usual team of their own, by project id. */
   const [projectTeams, setProjectTeams] = useState<Record<string, Team>>({});
+  /** The team a new thread in a project starts from, where no usual team was saved, as the app last said. */
+  const [carried, setCarried] = useState<{ project: string; team: Team | null } | null>(null);
   const [teamWords, setTeamWords] = useState<TeamWords | null>(null);
   /** A model picked to start a separate thread, on another agent or as a lead from a worker thread. */
   const [elsewhere, setElsewhere] = useState<{ threadId: string; agent: string; ruddy: boolean } | null>(null);
@@ -738,6 +742,21 @@ export default function App() {
     closeSide();
   }
 
+  /**
+   * The right pane's button: puts the pane away, side chat and all, or brings it back on what it
+   * showed last. An answer not seen yet in the side chat brings that back instead.
+   */
+  function togglePane() {
+    // Closing the side chat sends the keys back where they were before it opened.
+    if (showSideTab) return closeSide();
+    const keys = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("pane-btn");
+    if (reviewShown) settleReview(false);
+    else if (sideHere && hereFresh) openSide(false);
+    else settleReview(true);
+    // The button moves between the card's head and the pane's: the keys go with it.
+    if (keys) window.requestAnimationFrame(() => document.querySelector<HTMLElement>(".pane-btn")?.focus());
+  }
+
   /** `/btw` and the side chat's box: a question for the open thread's side chat. With none, it opens. */
   function askSide(question: string) {
     const at = threadIdRef.current;
@@ -1173,6 +1192,20 @@ export default function App() {
   /** A thread is open and the next message goes to it: not a fork being written, nor a message for another agent. */
   const inThread = Boolean(threadId) && !draft && !picked;
 
+  // A new thread starts from the team the project's newest thread kept, until a usual team is
+  // saved: asked again each time a new thread is being written, so a thread just started counts.
+  useEffect(() => {
+    if (!loaded || !projectId || inThread) return;
+    let current = true;
+    api
+      .teamCarried(projectId)
+      .then((team) => current && setCarried({ project: projectId, team }))
+      .catch(() => current && setCarried({ project: projectId, team: null }));
+    return () => {
+      current = false;
+    };
+  }, [loaded, projectId, inThread, team, projectTeams]);
+
   /** Opens the card that says what the agent and the thread are, or what has been used, and asks the agent for its part. */
   function openReport(kind: "status" | "usage" | "context") {
     if (!project) return;
@@ -1320,10 +1353,10 @@ export default function App() {
 
   const openStatus = openSummary?.status ?? openLoaded?.status;
   const openBusy = openStatus === "working" || openStatus === "waiting";
-  // Codex has finished its run while it waits for its plan to be approved.
-  const waitsForCodexPlan = threadAgent === "codex" && openStatus === "waiting"
+  // Codex and Antigravity have finished their run while they wait for their plan to be approved.
+  const waitsForPlan = (threadAgent === "codex" || threadAgent === "agy") && openStatus === "waiting"
     && openLoaded?.items.some((item) => item.kind === "approval" && item.plan && item.state === "pending");
-  const hasActiveRun = openBusy && !waitsForCodexPlan;
+  const hasActiveRun = openBusy && !waitsForPlan;
 
   // A message to Ruddy can change who it may ask: the thread keeps it, unless it is for that
   // message only. Save as usual keeps it for the project or for every project.
@@ -1338,6 +1371,7 @@ export default function App() {
           usual: (projectId ? projectTeams[projectId] : undefined) ?? team,
           project: project ? { id: project.id, name: project.name } : null,
           own: inThread ? (openLoaded?.team?.own ?? null) : null,
+          carried: !inThread && carried?.project === projectId ? carried.team : null,
           words: teamWords,
           agents: askable(agents, agentsOff),
           offered,
@@ -1611,7 +1645,9 @@ export default function App() {
     if (!showPageTab || !page) void api.pageClose().catch(fail);
   }, [showPageTab, page, paneOpen, fail]);
 
-  const changed = review ? review.files.length : 0;
+  // Every changed file of the project's own, the new ones Review has not listed yet too (it lists
+  // them 500 at a time). Installed packages are counted on their own rows in Review, not here.
+  const changed = review ? review.files.length + (review.more?.count ?? 0) : 0;
   const tabs = (
     <div className="pane-tabs" role="tablist" aria-label="Right pane">
       <button
@@ -1622,7 +1658,7 @@ export default function App() {
         onClick={() => paneTo("review")}
       >
         Review
-        {changed > 0 && <span className="pane-count">{changed}</span>}
+        {changed > 0 && <span className="pane-count">{changed.toLocaleString()}</span>}
       </button>
       <button
         type="button"
@@ -1634,7 +1670,14 @@ export default function App() {
         Page
       </button>
       {sideHere && (
-        <button type="button" role="tab" className="pane-tab" aria-selected={showSideTab} onClick={() => openSide(false)}>
+        <button
+          type="button"
+          role="tab"
+          className="pane-tab"
+          aria-selected={showSideTab}
+          title={threadAgent ? sideTip(threadAgent, AGENT_NAMES[threadAgent] ?? threadAgent) : undefined}
+          onClick={() => openSide(false)}
+        >
           Side chat
           {hereFresh && !showSideTab && (
             <>
@@ -1645,6 +1688,9 @@ export default function App() {
         </button>
       )}
     </div>
+  );
+  const paneButton = (
+    <PaneButton open={reviewShown} changes={changed} fresh={Boolean(sideHere && hereFresh && !showSideTab)} onClick={togglePane} />
   );
 
   // Layout A: the projects (with the open project's threads) beside one card holding
@@ -1731,12 +1777,8 @@ export default function App() {
             project={project}
             thread={headThread}
             sidebarOpen={sidebarShown}
-            reviewOpen={reviewShown && !showSideTab}
-            changes={review ? review.files.length : null}
             settings={settingsOpen}
             onCloseSettings={() => setSettingsOpen(false)}
-            onToggleReview={toggleReview}
-            onStop={stop}
             onRemoveProject={removeProject}
             onFork={() => void startFork(null)}
             onNew={newThread}
@@ -1745,17 +1787,7 @@ export default function App() {
               setSettingsAt("apps");
               setSettingsOpen(true);
             }}
-            side={
-              openThread?.agent && !draft
-                ? {
-                    count: hereSide?.length ?? 0,
-                    unseen: hereFresh,
-                    open: showSideTab,
-                    off: canAnswerAside(openThread.agent) ? null : `${AGENT_NAMES[openThread.agent] ?? openThread.agent} can’t answer on the side yet`,
-                  }
-                : null
-            }
-            onToggleSide={toggleSide}
+            paneButton={reviewShown ? null : paneButton}
           />
           {main}
           {/* With the right pane closed, the card's right edge drags it back out. */}
@@ -1770,6 +1802,7 @@ export default function App() {
               target={page}
               reloadKey={pageReload}
               lead={tabs}
+              tail={paneButton}
               wide={pageWide}
               onWide={setPageWide}
               showing={reviewShowing}
@@ -1781,6 +1814,7 @@ export default function App() {
           {project && showSideTab && threadId && threadAgent && (
             <SidePane
               lead={tabs}
+              tail={paneButton}
               thread={{ id: threadId, title: openThread?.title ?? "" }}
               agent={threadAgent}
               agentName={AGENT_NAMES[threadAgent] ?? threadAgent}
@@ -1800,6 +1834,7 @@ export default function App() {
             <ReviewPanel
               key={project.id}
               lead={tabs}
+              tail={paneButton}
               review={review}
               projectId={project.id}
               projectPath={project.path}

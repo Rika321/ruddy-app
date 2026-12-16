@@ -5,11 +5,12 @@ import type { Api, KeptDraft, Loaded } from "./api";
 import { fromFile, isPaste, lines, previewOf } from "./attachments";
 import { asksUser } from "./answers";
 import { demoPiAgent, demoPiApi, piOffered } from "./demoPi";
+import { agyCarryOut, agyOffered, agyPlanThreads, demoAgyAgent, demoAgyApi } from "./demoAgy";
 import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
 import type { PageEvent } from "./pages";
 import { demoAssemble } from "./demoAssemble";
-import type { SideChat, SideExchange } from "./side";
+import { canAnswerAside, type SideChat, type SideExchange } from "./side";
 import type {
   AgentOptions,
   AgentStatus,
@@ -799,6 +800,39 @@ const threads: Thread[] = [
       { kind: "notice", id: id(), at: now - 9 * MIN, text: "Stopped." },
     ],
   }),
+  // A thread on Antigravity whose last step was denied: Antigravity ends its turn there, and the step stays in sight.
+  thread({
+    id: "t-agy-denied",
+    projectId: "p-ruddy",
+    title: "Clean the build folder",
+    agent: "agy",
+    model: "gemini-4-neon",
+    status: "idle",
+    lastActiveAt: now - 6 * MIN,
+    items: [
+      { kind: "user", id: id(), at: now - 8 * MIN, text: "The build folder is huge. Clean it up." },
+      { kind: "tool", id: id(), at: now - 8 * MIN + 2_000, name: "Glob", summary: "Listed src-tauri/target", state: "ok" },
+      {
+        kind: "text",
+        id: id(),
+        at: now - 7 * MIN,
+        text: "It is 19 GB of build output. Cargo makes it all again, so it can go.",
+      },
+      { kind: "tool", id: id(), at: now - 7 * MIN + 4_000, name: "Bash", summary: "Ran rm -rf src-tauri/target", state: "error" },
+      {
+        kind: "approval",
+        id: id(),
+        at: now - 7 * MIN + 5_000,
+        tool: "Bash",
+        title: "Antigravity wants to run a command",
+        detail: "rm -rf src-tauri/target",
+        canAlways: false,
+        plan: false,
+        state: "denied",
+      },
+      { kind: "notice", id: id(), at: now - 6 * MIN, text: "Antigravity ended the turn there." },
+    ],
+  }),
   // A thread on DeepSeek Harness in Plan: its plan is put up for review before anything is carried out.
   thread({
     id: "t-cache-plan",
@@ -990,6 +1024,8 @@ const threads: Thread[] = [
 // A thread Ruddy leads and the agents it asked, in a project of their own at the top (demoTeam.ts).
 projects.unshift(duckProject(now));
 threads.push(...duckThreads(now, id).map(thread));
+// Antigravity's plans, checklists and walkthroughs, in the same project (demoAgy.ts).
+threads.push(...agyPlanThreads(now, id).map(thread));
 
 // The Review panel's sample: a few kinds of change, with the files as they are
 // now so "⋯ unmodified lines" can open, and stand-in pictures for the previews.
@@ -1109,6 +1145,27 @@ const ROUTING_MD = [
   "See [the rules](../router/rules.rs) for the code.",
 ];
 
+const README_NOW = [
+  "# ruddy",
+  "",
+  "A small desktop app for coding agents, organised by project.",
+  "",
+  "## Getting started",
+  "",
+  "1. Install the agent CLIs you use and sign in to them.",
+  "2. Open Ruddy and add a project folder.",
+  "3. Start a thread and say what you want done.",
+  "",
+  "## Review",
+  "",
+  "Every change an agent makes shows up in **Review**, file by file.",
+  "Comment on a line and send the comments back as your next message.",
+  "",
+  "## Licence",
+  "",
+  "MIT",
+];
+
 const CHIP_SVG = [
   '<svg xmlns="http://www.w3.org/2000/svg" width="260" height="64" viewBox="0 0 260 64">',
   '  <rect x="2" y="2" width="256" height="60" rx="30" fill="#fff8e8" stroke="#9a825f" stroke-width="2"/>',
@@ -1134,6 +1191,7 @@ const DEMO_NOW: Record<string, string[]> = {
   "router/config.rs": CONFIG_NOW,
   "src/lib/route.ts": ROUTE_NOW,
   "docs/routing.md": ROUTING_MD,
+  "README.md": README_NOW,
   "assets/route-chip.svg": CHIP_SVG,
 };
 
@@ -1238,6 +1296,32 @@ const review: Review = {
     },
   ],
   files: [
+    reviewFile(
+      "README.md",
+      "modified",
+      hunks([
+        { old: 1, new: 1, lines: [" # ruddy", " ", "-A desktop app for coding agents.", "+A small desktop app for coding agents, organised by project.", " ", " ## Getting started"] },
+        {
+          old: 8,
+          new: 8,
+          lines: [
+            " 2. Open Ruddy and add a project folder.",
+            "-3. Start a thread.",
+            "+3. Start a thread and say what you want done.",
+            " ",
+            "-## Status",
+            "-",
+            "-Early days; expect rough edges.",
+            "+## Review",
+            "+",
+            "+Every change an agent makes shows up in **Review**, file by file.",
+            "+Comment on a line and send the comments back as your next message.",
+            " ",
+            " ## Licence",
+          ],
+        },
+      ]),
+    ),
     reviewFile(
       "router/rules.rs",
       "modified",
@@ -1387,9 +1471,9 @@ function readFollowUps(target: Thread) {
   changed(target);
 }
 
-/** The plan a thread on Codex waits on. Codex's turn is over by then, so no run is behind the card. */
+/** The plan a thread on Codex or Antigravity waits on. Its turn is over by then, so no run is behind the card. */
 function waitingCodexPlan(target: Thread) {
-  if (target.agent !== "codex" || target.status !== "waiting") return null;
+  if ((target.agent !== "codex" && target.agent !== "agy") || target.status !== "waiting") return null;
   const item = target.items.find((i) => i.kind === "approval" && i.plan && i.state === "pending");
   return item?.kind === "approval" ? item : null;
 }
@@ -1632,7 +1716,7 @@ const dshOffered: AgentOptions = {
   count("t-flaky-tests", { input: 0, output: 0, context: 61_200, window: 1_000_000 });
 }
 
-const offeredBy: Record<string, AgentOptions> = { claude: offered, codex: codexOffered, dsh: dshOffered };
+const offeredBy: Record<string, AgentOptions> = { claude: offered, codex: codexOffered, agy: agyOffered, dsh: dshOffered };
 // Pi's models are those of the providers connected just now, so they are asked for each time.
 Object.defineProperty(offeredBy, "pi", { get: piOffered, enumerable: true });
 
@@ -1645,6 +1729,7 @@ const SIGNED_IN: Record<string, Partial<AgentStatus>> = {
   claude: { signedIn: true, email: "you@example.com", plan: "Claude Max", hint: null },
   codex: { signedIn: true, email: null, plan: "ChatGPT", hint: null },
   dsh: { signedIn: true, email: null, plan: "DeepSeek account", hint: null },
+  agy: { signedIn: true, email: "you@gmail.com", plan: "Google AI Ultra", hint: null },
 };
 const SIGNED_OUT: Partial<AgentStatus> = { signedIn: false, email: null, plan: null, hint: "sign in" };
 const demoAgents: AgentStatus[] = [
@@ -1661,6 +1746,7 @@ const demoAgents: AgentStatus[] = [
     hint: null,
     ...SIGNED_IN.codex,
   },
+  demoAgyAgent,
   {
     id: "dsh",
     name: "DeepSeek Harness",
@@ -1765,6 +1851,7 @@ let demoTeam: import("./types").Team = {
   members: {
     claude: { on: true, tags: ["writes code", "reviews code"] },
     codex: { on: true, tags: ["writes code", "makes pictures"] },
+    agy: { on: true, tags: ["writes code", "writes articles", "writes docs", "searches the web", "reads long files", "makes pictures"] },
     dsh: { on: true, tags: ["writes code", "writes tests"] },
     pi: { on: false, tags: [] },
   },
@@ -1801,15 +1888,24 @@ function keepDemoDrafts(all: Record<string, KeptDraft>) {
 
 /** The sample projects' own usual teams, as Settings or the Team panel saved them. */
 const demoProjectTeams: Record<string, import("./types").Team> = {};
+/** Whether a usual team for every project was saved: until then a new thread starts from the newest one's. */
+let demoTeamSaved = false;
 
 export const demoApi: Api = {
   ...demoPiApi,
+  ...demoAgyApi,
   load: async () => ({ projects, threads: threads.map(summarize), team: demoTeam, projectTeams: { ...demoProjectTeams }, teamWords: demoTeamWords }),
   async setTeam(team, project) {
     if (!project) {
-      if (team) demoTeam = team;
+      if (team) [demoTeam, demoTeamSaved] = [team, true];
     } else if (team) demoProjectTeams[project] = team;
     else delete demoProjectTeams[project];
+  },
+  // As in the app: the newest thread Ruddy leads in the project, while no usual team was saved.
+  async teamCarried(project) {
+    if (demoTeamSaved || demoProjectTeams[project]) return null;
+    const newest = threads.filter((t) => t.projectId === project && t.team).sort((a, b) => b.createdAt - a.createdAt)[0];
+    return newest?.team?.own ? structuredClone(newest.team.own) : null;
   },
   async agentOptions(agent = "claude") {
     // As in the app: an agent that is signed out lists nothing.
@@ -2127,7 +2223,7 @@ export const demoApi: Api = {
   async sideAsk(threadId, question) {
     const target = find(threadId);
     // As in the app: only some agents can be asked on the side.
-    if (target.agent !== "claude" && target.agent !== "codex") throw "This agent cannot answer on the side yet.";
+    if (!canAnswerAside(target.agent)) throw "This agent cannot answer on the side yet.";
     const asked: SideExchange = { id: id(), question, askedAt: Date.now() };
     const chat = [...(sideChats.get(threadId) ?? []), asked];
     sideChats.set(threadId, chat);
@@ -2209,7 +2305,7 @@ export const demoApi: Api = {
     if (options.agent && options.agent !== target.agent) {
       return demoApi.send(target.projectId, text, options, attachments, how);
     }
-    // As in the app: a message sent while a plan of Codex's waits is the plan's answer, not yet.
+    // As in the app: a message sent while a plan of Codex's or Antigravity's waits is the plan's answer, not yet.
     const plan = waitingCodexPlan(target);
     if (plan) {
       plan.state = "denied";
@@ -2279,7 +2375,8 @@ export const demoApi: Api = {
       if (answer === "deny") {
         target.status = "idle";
         changed(target);
-      } else carryOut(target);
+      } else if (target.agent === "agy") agyCarryOut(target, id, changed);
+      else carryOut(target);
       return;
     }
     item.state = answer === "once" ? "allowed" : answer === "always" ? "alwaysAllowed" : "denied";

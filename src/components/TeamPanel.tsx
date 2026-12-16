@@ -3,11 +3,9 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ANSWERS_TITLE,
-  CAPABILITIES,
   PRESETS,
   answersOf,
   briefOf,
-  isListed,
   isOwn,
   isPreset,
   presetWords,
@@ -15,7 +13,7 @@ import {
   modelWords,
   readsOf,
   sameTeam,
-  tagOf,
+  startingTeam,
   withMember,
 } from "../lib/team";
 import type { Preset, TeamSetup, UsualFor } from "../lib/team";
@@ -44,6 +42,10 @@ import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { FullMark, ModelMenuBody } from "./TeamModel";
+import { CapGroups, capSearch } from "./CapGroups";
+import { CapIcon } from "./CapIcon";
+import { Mark } from "./Mark";
+import { capIcon, capLook } from "../lib/teamNote";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import { useEditor, useTextFiles } from "../lib/textFiles";
 import { TeamTexts } from "./TeamTexts";
@@ -94,15 +96,6 @@ const YOURS = "M7 4h10v16l-5-4-5 4z";
 const EXPAND = "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7";
 const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4";
 
-function Mark({ name, size }: { name: "plus" | "close" | "check" | "back"; size: number }) {
-  const paths = { plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6 6 18", check: "m5 12.5 4.5 4.5L19 7.5", back: "m15 6-6 6 6 6" };
-  return (
-    <svg className="tp-mark" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
-      <path d={paths[name]} />
-    </svg>
-  );
-}
-
 /**
  * Ruddy's manager and workers, in the model picker's Ruddy tab (candidate A of the manager mocks;
  * the workers' part is candidate A of the "set once" mocks, with ready-made teams): the manager's
@@ -144,7 +137,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   place.current = setup.key;
 
   const usual = setup.usual;
-  const base = setup.own ?? usual;
+  const base = startingTeam(setup);
   const team = draft ?? base;
   const agents = setup.agents ?? [];
   const asked = agents.filter((a) => memberOf(team, a.id).on);
@@ -258,6 +251,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     const from = drill;
     setView("rows");
     setQuery("");
+    setSaveMenu(false);
     // Back to the button that led here, once it is drawn again.
     requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(`[data-more="${from}"]`)?.focus());
   }
@@ -376,7 +370,8 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
         {member.on && (
           <div className="tp-tags">
             {member.tags.map((tag) => (
-              <span className="tp-tag" key={tag} data-new={!usualTags.includes(tag)}>
+              <span className="tp-tag" key={tag} data-new={!usualTags.includes(tag)} data-look={capLook(tag)}>
+                <CapIcon name={capIcon(tag)} />
                 {tag}
                 <button
                   type="button"
@@ -389,8 +384,16 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
               </span>
             ))}
             {dropped.map((tag) => (
-              <button type="button" className="tp-sugg" key={tag} onClick={() => change(a.id, { tags: [...member.tags, tag] })}>
+              <button
+                type="button"
+                className="tp-sugg"
+                key={tag}
+                data-look={capLook(tag)}
+                title="Add back"
+                onClick={() => change(a.id, { tags: [...member.tags, tag] })}
+              >
                 <Mark name="plus" size={11} />
+                <CapIcon name={capIcon(tag)} />
                 {tag}
               </button>
             ))}
@@ -402,6 +405,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
               title="More"
               onClick={() => {
                 setMenu(null);
+                setSaveMenu(false);
                 setDrill(a.id);
                 setQuery("");
                 setView("add");
@@ -438,6 +442,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
           name={menuAgent.name}
           member={member}
           offered={setup.offered[menuAgent.id]}
+          lead={lead}
           onChange={(next) => change(menuAgent.id, next)}
         />
       </div>,
@@ -568,17 +573,60 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     />
   );
 
+  /**
+   * Save as usual and its menu, once the team is not the usual one: in the Workers head, and in
+   * an agent's list of capabilities, where tags are picked.
+   */
+  const saveButton = changed && (
+    <div className="tp-save-wrap">
+      <button
+        type="button"
+        className="tp-save"
+        aria-haspopup="menu"
+        aria-expanded={saveMenu}
+        title="Make this your usual team"
+        onClick={() => {
+          setMenu(null);
+          setSaveMenu(!saveMenu);
+        }}
+      >
+        Save<span className="tp-save-tail"> as usual</span>
+        <Icon name="down" small />
+      </button>
+      {saveMenu && (
+        <div className="tp-save-menu" role="menu" aria-label="Save as usual for">
+          {setup.project && (
+            <button type="button" role="menuitem" autoFocus onClick={() => void saveAs("project")}>
+              <Drawing d={FOLDER} size={15} />
+              <span>This project</span>
+              <span className="tp-save-sub">{setup.project.name}</span>
+            </button>
+          )}
+          <button type="button" role="menuitem" autoFocus={!setup.project} onClick={() => void saveAs("every")}>
+            <Drawing d={EVERY} size={15} />
+            <span>Every project</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  /** Where the team was saved, until it is changed again. A narrow list's head says only that it was. */
+  const savedWords = saved === "project" && setup.project ? `Usual for ${setup.project.name}` : "Usual for every project";
+  const savedLine = !changed && saved && (
+    <span className="tp-saved" role="status" title={savedWords}>
+      <Mark name="check" size={13} />
+      <span className="tp-saved-long">{savedWords}</span>
+      <span className="tp-saved-short">Saved</span>
+    </span>
+  );
+
   /** Every capability, in groups, for one agent: pressed ones are its tags. */
   const addView = (() => {
     if (!drilled) return null;
     const member = memberOf(team, drilled.id);
     // The words in the field narrow the list, and are a tag of your own once ↩ adds them.
-    const word = tagOf(query);
-    const own = member.tags.filter((tag) => !isListed(tag));
-    const addable = Boolean(word) && !member.tags.includes(word) && !isListed(word);
-    const groups = [...CAPABILITIES, { name: "Yours", caps: own }]
-      .map((group) => ({ name: group.name, caps: group.caps.filter((cap) => !word || cap.includes(word)) }))
-      .filter((group) => group.caps.length > 0 || (group.name === "Yours" && addable));
+    const { word, addable } = capSearch(member.tags, query);
     const flip = (cap: string) =>
       change(drilled.id, { tags: member.tags.includes(cap) ? member.tags.filter((t) => t !== cap) : [...member.tags, cap] });
     const addWord = () => {
@@ -619,32 +667,10 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
               </kbd>
             )}
           </label>
+          {saveButton}
+          {savedLine}
         </div>
-        <div className="tp-groups">
-          {groups.map((group) => (
-            <div className="tp-group" key={group.name}>
-              <h3>{group.name}</h3>
-              <div className="tp-caps">
-                {group.caps.map((cap) => {
-                  const on = member.tags.includes(cap);
-                  return (
-                    <button type="button" className="tp-cap" key={cap} aria-pressed={on} onClick={() => flip(cap)}>
-                      {on && <Mark name="check" size={12} />}
-                      {cap}
-                    </button>
-                  );
-                })}
-                {/* The words being written, to add as they are. */}
-                {group.name === "Yours" && addable && (
-                  <button type="button" className="tp-sugg" title="Add  ↩" onClick={addWord}>
-                    <Mark name="plus" size={11} />
-                    {word}
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+        <CapGroups tags={member.tags} query={query} onFlip={flip} onAdd={addWord} />
       </>
     );
   })();
@@ -667,45 +693,8 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
           Reset
         </button>
       )}
-      {changed && (
-        <div className="tp-save-wrap">
-          <button
-            type="button"
-            className="tp-save"
-            aria-haspopup="menu"
-            aria-expanded={saveMenu}
-            title="Make this your usual team"
-            onClick={() => {
-              setMenu(null);
-              setSaveMenu(!saveMenu);
-            }}
-          >
-            Save as usual
-            <Icon name="down" small />
-          </button>
-          {saveMenu && (
-            <div className="tp-save-menu" role="menu" aria-label="Save as usual for">
-              {setup.project && (
-                <button type="button" role="menuitem" autoFocus onClick={() => void saveAs("project")}>
-                  <Drawing d={FOLDER} size={15} />
-                  <span>This project</span>
-                  <span className="tp-save-sub">{setup.project.name}</span>
-                </button>
-              )}
-              <button type="button" role="menuitem" autoFocus={!setup.project} onClick={() => void saveAs("every")}>
-                <Drawing d={EVERY} size={15} />
-                <span>Every project</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {!changed && saved && (
-        <span className="tp-saved" role="status">
-          <Mark name="check" size={13} />
-          {saved === "project" && setup.project ? `Usual for ${setup.project.name}` : "Usual for every project"}
-        </span>
-      )}
+      {saveButton}
+      {savedLine}
     </>
   );
 

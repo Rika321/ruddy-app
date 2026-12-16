@@ -10,6 +10,7 @@ mod codex;
 mod context;
 mod dictation;
 mod drafts;
+mod agy;
 mod dsh;
 mod export;
 mod find;
@@ -233,6 +234,7 @@ fn dispatch_as<R: Runtime>(
         let picked_agent = match options.agent.as_deref() {
             None | Some("claude") => "claude",
             Some("codex") => "codex",
+            Some(agy::ID) => agy::ID,
             Some(dsh::ID) => dsh::ID,
             Some(pi::ID) => pi::ID,
             Some(other) => return Err(format!("Ruddy cannot run “{other}”.")),
@@ -254,8 +256,8 @@ fn dispatch_as<R: Runtime>(
         };
         // A message for a thread that is mid-run goes to its running agent,
         // which reads it at its next step. A thread that waits on a plan of
-        // Codex's has no run: there the message starts the next turn.
-        let follow_up = carry_on && target.as_ref().is_some_and(|t| busy(t) && !codex::plan_waits(&t.id));
+        // Codex's or Antigravity's has no run: there the message starts the next turn.
+        let follow_up = carry_on && target.as_ref().is_some_and(|t| busy(t) && !plan_waits(&t.id));
         // A message that takes a waiting one's place needs that one to be waiting still.
         if let Some(old) = how.replaces.as_deref() {
             if !(carry_on && target.as_ref().is_some_and(|t| t.waits(old))) {
@@ -267,6 +269,9 @@ fn dispatch_as<R: Runtime>(
         let agent = target.as_ref().map_or(picked_agent, |t| t.agent.as_str()).to_string();
         if agent == "codex" {
             codex::check(&attachments)?;
+        }
+        if agent == agy::ID {
+            agy::check(&attachments)?;
         }
         if agent == dsh::ID {
             dsh::check(&attachments)?;
@@ -425,6 +430,7 @@ fn dispatch_as<R: Runtime>(
         if !follow_up {
             // A plan the thread was waiting on has its answer in this message: not yet.
             codex::set_plan_aside(thread);
+            agy::set_plan_aside(thread);
             thread.status = Status::Working;
             if let Some(asked) = thread.asked.as_mut() {
                 asked.since = now;
@@ -516,13 +522,18 @@ fn dispatch_as<R: Runtime>(
 }
 
 /// What a fork of `parent` takes along, cut before the message `at` or after everything.
+/// Whether the thread waits on a plan with no run going: Codex and Antigravity end their turn on one.
+fn plan_waits(thread_id: &str) -> bool {
+    codex::plan_waits(thread_id) || agy::plan_waits(thread_id)
+}
+
 /// `cwd` is the project's folder.
 fn fork_cut(parent: &Thread, at: Option<&str>, cwd: &str) -> Result<model::Cut, String> {
     let Some(session) = &parent.session_id else {
         return Err("The agent has no record of this thread to copy yet.".into());
     };
-    // A thread that waits on a plan of Codex's has no turn under way.
-    let mut running = busy(parent) && !codex::plan_waits(&parent.id);
+    // A thread that waits on a plan has no turn under way.
+    let mut running = busy(parent) && !plan_waits(&parent.id);
     if parent.agent != dsh::ID {
         return parent.cut(at, running);
     }
@@ -581,6 +592,7 @@ fn agent_command_test(agent: String) -> Result<String, String> {
 fn agent_options(agent: Option<String>) -> Result<agents::Options, String> {
     match agent.as_deref() {
         Some("codex") => codex::options(),
+        Some(agy::ID) => agy::options(),
         Some(dsh::ID) => dsh::options(),
         Some(pi::ID) => pi::options(),
         _ => agents::options(),
@@ -885,6 +897,7 @@ fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String) -
             done
         }
         "goal-clear" | "goal-resume" | "goal-dismiss" if dsh::runs(&app, &thread_id) => dsh::goal_do(&app, &thread_id, &action),
+        "goal-clear" | "goal-resume" | "goal-dismiss" if agy::runs(&app, &thread_id) => agy::goal_do(&app, &thread_id, &action),
         "goal-clear" | "goal-resume" | "goal-dismiss" => codex::goal_do(&app, &thread_id, &action),
         _ if action.starts_with("waiting-") => waiting_do(&app, &thread_id, &action),
         // Stop on a card for something the agent left running in the background.
@@ -1188,6 +1201,7 @@ pub fn run() {
             menu(app.handle())?;
             // Where the little Ruddy writes for DeepSeek Harness goes.
             dsh::settle(&data.join("dsh"));
+            agy::settle(&data.join("agy"));
             // And for Pi: the extension each run loads, and the script that reads its providers.
             pi::settle(&data.join("pi"));
             // Runs started before the browser is ready go without it.
@@ -1235,6 +1249,7 @@ pub fn run() {
             agent_command_set,
             agent_command_test,
             agent_options,
+            agy::agy_usage,
             browser_status,
             add_project,
             remove_project,
@@ -1248,6 +1263,7 @@ pub fn run() {
             thread_do,
             step_output,
             team::team_set,
+            team::team_carried,
             assemble::team_assemble,
             side::side_ask,
             side::side_chats,

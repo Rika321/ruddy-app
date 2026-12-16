@@ -225,7 +225,8 @@
   background: var(--active);
 }
 
-/* What an agent is asked for. A tag that is not one of its usual ones has a line round it. */
+/* What an agent is asked for, each tag in its capability group's tint with its pixel icon (caps.css).
+   A tag that is not one of its usual ones has a line round it, in its own colour. */
 .tp-tags {
   display: flex;
   flex-wrap: wrap;
@@ -239,17 +240,23 @@
   align-items: center;
   gap: 1px;
   height: 26px;
-  padding: 0 3px 0 9px;
-  background: var(--active);
+  padding: 0 3px 0 8px;
+  background: var(--look-bg, var(--active));
   border: 2px solid transparent;
   border-radius: 999px;
+  color: var(--look-fg, inherit);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
 }
 
+.tp-tag .cap-icon,
+.who-tag .cap-icon {
+  margin-right: 5px;
+}
+
 .tp-tag[data-new="true"] {
-  border-color: var(--line);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
 .tp-x {
@@ -273,24 +280,37 @@
   color: var(--text);
 }
 
-/* A usual tag that was taken off, to put back. */
+/* On a tinted tag the cross is drawn in the tag's colour. */
+:is(.tp-tag, .who-tag) .tp-x {
+  color: inherit;
+  opacity: 0.7;
+}
+
+:is(.tp-tag, .who-tag) .tp-x:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  color: inherit;
+  opacity: 1;
+}
+
+/* A usual tag that was taken off, to put back: dashed and faded, in its own colour. */
 .tp-sugg {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: 26px;
   padding: 0 9px 0 6px;
   background: transparent;
-  border: 2px dashed var(--line-soft);
+  border: 2px dashed color-mix(in srgb, var(--look-fg, var(--text)) 32%, transparent);
   border-radius: 999px;
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--look-fg, var(--text)) 72%, transparent);
   font-size: 12.5px;
   white-space: nowrap;
 }
 
 .tp-sugg:hover {
-  border-color: var(--line);
-  color: var(--text-1);
+  background: var(--look-bg, transparent);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 55%, transparent);
+  color: var(--look-fg, var(--text-1));
 }
 
 .tp-more,
@@ -579,12 +599,13 @@
   gap: 5px;
 }
 
+/* Each capability with its icon in its group's colour; a pressed one is tinted, with a tick. */
 .tp-cap {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 10px 0 8px;
   background: transparent;
   border: 2px solid var(--line-soft);
   border-radius: 999px;
@@ -592,7 +613,12 @@
   white-space: nowrap;
 }
 
+.tp-cap .cap-icon {
+  color: var(--look-fg, var(--text-1));
+}
+
 .tp-cap .tp-mark {
+  margin-right: -2px;
   stroke-width: 3;
 }
 
@@ -601,8 +627,9 @@
 }
 
 .tp-cap[aria-pressed="true"] {
-  background: var(--active);
-  border-color: var(--line);
+  background: var(--look-bg, var(--active));
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
+  color: var(--look-fg, inherit);
   font-weight: 600;
 }
 
@@ -810,7 +837,18 @@
   display: none;
 }
 
-/* Settings: who does what. One row for each agent: its tags, common ones to add, and a pencil for your own words. */
+/* Save as usual in a narrow list's head: "Save", and "Saved" once it is, so the search keeps its room. */
+.tp-saved-short,
+.tp.narrow .tp-head.add .tp-save-tail,
+.tp.narrow .tp-head.add .tp-saved-long {
+  display: none;
+}
+
+.tp.narrow .tp-head.add .tp-saved-short {
+  display: inline;
+}
+
+/* Settings: who does what. One row for each agent: its tags, common ones to add, and a "+" that opens every capability under it. */
 
 .who-row {
   display: grid;
@@ -869,9 +907,10 @@
   align-items: center;
   gap: 2px;
   height: 28px;
-  padding: 0 4px 0 11px;
-  background: var(--active);
+  padding: 0 4px 0 10px;
+  background: var(--look-bg, var(--active));
   border-radius: 999px;
+  color: var(--look-fg, inherit);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
@@ -882,6 +921,7 @@
   height: 20px;
 }
 
+/* A common tag to add: dashed and faded, in its group's colour. */
 .who-sugg {
   display: inline-flex;
   align-items: center;
@@ -889,121 +929,89 @@
   height: 28px;
   padding: 0 11px 0 7px;
   background: transparent;
-  border: 2px dashed var(--line-soft);
+  border: 2px dashed color-mix(in srgb, var(--look-fg, var(--text)) 32%, transparent);
   border-radius: 999px;
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--look-fg, var(--text)) 72%, transparent);
   font-size: 13px;
   white-space: nowrap;
 }
 
 .who-sugg:hover {
-  border-color: var(--line);
-  color: var(--text-1);
+  background: var(--look-bg, transparent);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 55%, transparent);
+  color: var(--look-fg, var(--text-1));
 }
 
-.who-own {
-  display: grid;
-  flex: none;
-  place-items: center;
+.who-more {
   width: 28px;
   height: 28px;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 999px;
-  color: var(--text-1);
 }
 
-.who-own:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+.who-more .tp-mark {
+  transition: transform 0.15s;
+}
+
+/* Open, the "+" turns to a cross that closes the list. */
+.who-more[aria-expanded="true"] {
+  background: var(--active);
   color: var(--text);
 }
 
-.who-own .i {
-  width: 15px;
-  height: 15px;
+.who-more[aria-expanded="true"] .tp-mark {
+  transform: rotate(45deg);
 }
 
-.who-input {
-  width: 150px;
-  height: 28px;
-  padding: 0 11px;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  outline: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.who-reads {
+/* Every capability, under the row's tags and as wide as them: the search, then the groups. */
+.who-list-open {
+  grid-column: 2 / -1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin-top: 4px;
+  gap: 12px;
+  padding: 10px 12px 14px;
+  background: var(--band3);
+  border-radius: 16px;
 }
 
-.who-reads h3 {
+.who-list-open .tp-search {
+  flex: none;
+  margin-left: 0;
+  background: var(--surface);
+}
+
+.who-list-open .tp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* Not the row's name: the group's, as in the Team panel. */
+.who-list-open .tp-group h3 {
+  flex: none;
+  width: 64px;
   margin: 0;
-  padding-left: 2px;
+  padding-top: 4px;
+  overflow: visible;
   color: var(--text-2);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
-}
-
-/* What Ruddy is told of the team: one line for each agent it may ask. */
-.who-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 12px 16px;
-  background: var(--band3);
-  border: 2px solid var(--line-soft);
-  border-radius: 14px;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  line-height: 1.6;
-  user-select: text;
-}
-
-.who-list > div {
-  display: grid;
-  grid-template-columns: 58px 136px minmax(0, 1fr);
-  column-gap: 14px;
-}
-
-.who-list span:first-child {
-  color: var(--text-2);
-}
-
-.who-list span:last-child {
-  color: var(--text-1);
-  overflow-wrap: anywhere;
-}
-
-.who-list span.none {
-  color: var(--text-2);
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 /* In a narrow card a row's tags take the whole width under it. */
 @container (max-width: 560px) {
-  .who-tags {
+  .who-tags,
+  .who-list-open {
     grid-column: 1 / -1;
-  }
-
-  .who-list > div {
-    grid-template-columns: 48px minmax(0, 1fr);
-  }
-
-  .who-list span:last-child {
-    grid-column: 2;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tp-switch,
-  .tp-switch::after {
+  .tp-switch::after,
+  .who-more .tp-mark {
     transition: none;
   }
 }
@@ -1250,7 +1258,7 @@
 
 /* A tag the project has and every project's team does not. */
 .who-tag[data-new="true"] {
-  box-shadow: inset 0 0 0 2px var(--line);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
 /* The model an agent is given, at the end of its name's line. */
