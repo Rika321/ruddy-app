@@ -837,6 +837,17 @@
   display: none;
 }
 
+/* Save as usual in a narrow list's head: "Save", and "Saved" once it is, so the search keeps its room. */
+.tp-saved-short,
+.tp.narrow .tp-head.add .tp-save-tail,
+.tp.narrow .tp-head.add .tp-saved-long {
+  display: none;
+}
+
+.tp.narrow .tp-head.add .tp-saved-short {
+  display: inline;
+}
+
 /* Settings: who does what. One row for each agent: its tags, common ones to add, and a "+" that opens every capability under it. */
 
 .who-row {

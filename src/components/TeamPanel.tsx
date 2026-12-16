@@ -251,6 +251,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     const from = drill;
     setView("rows");
     setQuery("");
+    setSaveMenu(false);
     // Back to the button that led here, once it is drawn again.
     requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(`[data-more="${from}"]`)?.focus());
   }
@@ -404,6 +405,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
               title="More"
               onClick={() => {
                 setMenu(null);
+                setSaveMenu(false);
                 setDrill(a.id);
                 setQuery("");
                 setView("add");
@@ -571,6 +573,54 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     />
   );
 
+  /**
+   * Save as usual and its menu, once the team is not the usual one: in the Workers head, and in
+   * an agent's list of capabilities, where tags are picked.
+   */
+  const saveButton = changed && (
+    <div className="tp-save-wrap">
+      <button
+        type="button"
+        className="tp-save"
+        aria-haspopup="menu"
+        aria-expanded={saveMenu}
+        title="Make this your usual team"
+        onClick={() => {
+          setMenu(null);
+          setSaveMenu(!saveMenu);
+        }}
+      >
+        Save<span className="tp-save-tail"> as usual</span>
+        <Icon name="down" small />
+      </button>
+      {saveMenu && (
+        <div className="tp-save-menu" role="menu" aria-label="Save as usual for">
+          {setup.project && (
+            <button type="button" role="menuitem" autoFocus onClick={() => void saveAs("project")}>
+              <Drawing d={FOLDER} size={15} />
+              <span>This project</span>
+              <span className="tp-save-sub">{setup.project.name}</span>
+            </button>
+          )}
+          <button type="button" role="menuitem" autoFocus={!setup.project} onClick={() => void saveAs("every")}>
+            <Drawing d={EVERY} size={15} />
+            <span>Every project</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  /** Where the team was saved, until it is changed again. A narrow list's head says only that it was. */
+  const savedWords = saved === "project" && setup.project ? `Usual for ${setup.project.name}` : "Usual for every project";
+  const savedLine = !changed && saved && (
+    <span className="tp-saved" role="status" title={savedWords}>
+      <Mark name="check" size={13} />
+      <span className="tp-saved-long">{savedWords}</span>
+      <span className="tp-saved-short">Saved</span>
+    </span>
+  );
+
   /** Every capability, in groups, for one agent: pressed ones are its tags. */
   const addView = (() => {
     if (!drilled) return null;
@@ -617,6 +667,8 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
               </kbd>
             )}
           </label>
+          {saveButton}
+          {savedLine}
         </div>
         <CapGroups tags={member.tags} query={query} onFlip={flip} onAdd={addWord} />
       </>
@@ -641,45 +693,8 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
           Reset
         </button>
       )}
-      {changed && (
-        <div className="tp-save-wrap">
-          <button
-            type="button"
-            className="tp-save"
-            aria-haspopup="menu"
-            aria-expanded={saveMenu}
-            title="Make this your usual team"
-            onClick={() => {
-              setMenu(null);
-              setSaveMenu(!saveMenu);
-            }}
-          >
-            Save as usual
-            <Icon name="down" small />
-          </button>
-          {saveMenu && (
-            <div className="tp-save-menu" role="menu" aria-label="Save as usual for">
-              {setup.project && (
-                <button type="button" role="menuitem" autoFocus onClick={() => void saveAs("project")}>
-                  <Drawing d={FOLDER} size={15} />
-                  <span>This project</span>
-                  <span className="tp-save-sub">{setup.project.name}</span>
-                </button>
-              )}
-              <button type="button" role="menuitem" autoFocus={!setup.project} onClick={() => void saveAs("every")}>
-                <Drawing d={EVERY} size={15} />
-                <span>Every project</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {!changed && saved && (
-        <span className="tp-saved" role="status">
-          <Mark name="check" size={13} />
-          {saved === "project" && setup.project ? `Usual for ${setup.project.name}` : "Usual for every project"}
-        </span>
-      )}
+      {saveButton}
+      {savedLine}
     </>
   );
 
