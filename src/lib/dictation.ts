@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { joined } from "./attachments";
 import type { DictationLocale } from "./types";
 
 const LOCALE_KEY = "ruddy:dictation-locale";
@@ -54,7 +55,7 @@ const OFF: DictationState = { phase: "off", final: "", volatile: "", levels: [],
 export function useDictation(handlers: DictationHandlers) {
   const [state, setState] = useState<DictationState>(OFF);
   const [locale, setLocale] = useState(savedLocale);
-  function chooseLocale(value: string) {
+  const chooseLocale = useCallback((value: DictationLocale) => {
     const next = languageFor(value).locale;
     setLocale(next);
     try {
@@ -63,9 +64,13 @@ export function useDictation(handlers: DictationHandlers) {
     } catch {
       // Still use this language for the current composer.
     }
-  }
+  }, []);
   // The session whose events count. Anything from an older one is ignored.
   const session = useRef<number | null>(null);
+  // Words heard before the language was switched: one take with what the new session hears.
+  const carry = useRef("");
+  const now = useRef(state);
+  now.current = state;
   const latest = useRef(handlers);
   latest.current = handlers;
 
@@ -80,27 +85,30 @@ export function useDictation(handlers: DictationHandlers) {
             break;
           }
           case "listening":
-            setState((s) => ({ ...s, phase: s.phase === "finishing" ? s.phase : "listening", since: Date.now(), note: null }));
+            setState((s) => ({ ...s, phase: s.phase === "finishing" ? s.phase : "listening", since: s.since ?? Date.now(), note: null }));
             break;
           case "level":
             setState((s) => ({ ...s, levels: [...s.levels.slice(1 - LEVEL_SAMPLES), event.value] }));
             break;
           case "text":
-            setState((s) => ({ ...s, final: event.final, volatile: event.volatile }));
+            setState((s) => ({ ...s, final: joined(carry.current, event.final), volatile: event.volatile }));
             break;
-          case "done":
+          case "done": {
+            const text = joined(carry.current, event.text);
             session.current = null;
+            carry.current = "";
             setState(OFF);
-            latest.current.onDone(event.text, event.reason);
+            latest.current.onDone(text, event.reason);
             break;
+          }
           case "cancelled":
             session.current = null;
+            carry.current = "";
             setState(OFF);
             break;
           case "error":
             session.current = null;
-            setState(OFF);
-            latest.current.onError(event.code, event.message);
+            failed(event.code, event.message);
             break;
         }
       }),
@@ -115,16 +123,47 @@ export function useDictation(handlers: DictationHandlers) {
     [],
   );
 
-  const start = useCallback(async () => {
-    setState({ ...OFF, phase: "starting" });
+  // A failure keeps what was heard before a switch rather than lose it.
+  function failed(code: string, message: string) {
+    const kept = carry.current;
+    carry.current = "";
+    setState(OFF);
+    if (kept) latest.current.onDone(kept, "stop");
+    latest.current.onError(code, message);
+  }
+
+  const begin = useCallback(async (language: DictationLocale, carried = "") => {
+    carry.current = carried;
+    // A switch keeps the words and the clock; a new start begins afresh.
+    setState((s) => (carried ? { ...OFF, phase: "starting", final: carried, since: s.since } : { ...OFF, phase: "starting" }));
     try {
-      session.current = await api.startDictation(locale);
+      session.current = await api.startDictation(language);
     } catch (err) {
       session.current = null;
-      setState(OFF);
-      latest.current.onError("start", String(err));
+      failed("start", String(err));
     }
-  }, [locale]);
+    // failed() reads only refs and stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const start = useCallback(() => begin(locale), [begin, locale]);
+
+  /**
+   * Listens on in another language. What was heard so far is kept as the start of the same take, so
+   * Stop keeps it and Cancel drops it with the rest. The helper drops the old session as the new
+   * one starts, and its last events are ignored.
+   */
+  const relisten = useCallback(
+    (value: DictationLocale) => {
+      // Not while a session is still starting, nor once Stop has been pressed.
+      if (session.current === null || now.current.phase === "finishing") return;
+      const kept = joined(now.current.final, now.current.volatile);
+      chooseLocale(value);
+      session.current = null;
+      void begin(languageFor(value).locale, kept);
+    },
+    [begin, chooseLocale],
+  );
 
   const stop = useCallback(() => {
     if (session.current === null) return;
@@ -135,9 +174,10 @@ export function useDictation(handlers: DictationHandlers) {
   const cancel = useCallback(() => {
     if (session.current === null) return;
     session.current = null;
+    carry.current = "";
     setState(OFF);
     void api.cancelDictation();
   }, []);
 
-  return { ...state, language: languageFor(locale), chooseLocale, active: state.phase !== "off", start, stop, cancel };
+  return { ...state, language: languageFor(locale), chooseLocale, relisten, active: state.phase !== "off", start, stop, cancel };
 }

@@ -1478,10 +1478,12 @@ The composer follows candidate A of the composer mocks.
   instead of attaching a copy.
 - **Stop** a run from the composer too: while the agent works on the open
   thread, Stop sits beside Send (or press ⌘.).
-- **Dictate** with the mic or ⌘⇧Space. On Mac, use the language menu beside the
-  mic before recording to pick **中文 + English** for both languages in the same
-  sentence, 中文（普通话） for Mandarin, English (US), or System language (the default).
-  Ruddy remembers the choice for both the button and the shortcut.
+- **Dictate** with the mic or ⌘⇧Space. On Mac, the recorder shows the language it
+  listens for as a little mochi beside the clock; click it to pick **中文 + English**
+  for both languages in the same sentence, 中文（普通话） for Mandarin, English (US),
+  or System language (the default). Switching keeps what was heard and listens on in
+  the new language. Ruddy remembers the choice for both the button and the shortcut,
+  and the mic's tooltip names it.
   In bilingual mode the Mandarin model previews the sentence. When you stop,
   Ruddy checks the English passages against a second local model using word
   timings and confidence scores. Short names and technical terms may need edits.

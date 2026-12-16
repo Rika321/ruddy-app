@@ -17,7 +17,8 @@ import {
 } from "../lib/attachments";
 import { matchChoices, matchCommands, offNote, parseLoop, readBox } from "../lib/commands";
 import type { Command } from "../lib/commands";
-import { DICTATION_LANGUAGES, LEVEL_SAMPLES, useDictation } from "../lib/dictation";
+import { LEVEL_SAMPLES, useDictation } from "../lib/dictation";
+import { useGiveWay } from "../lib/giveWay";
 import { clearDraft, getDraft, keepDraft, onDraftChange } from "../lib/drafts";
 import { setKindAt } from "../lib/assemble";
 import { outgoingTeam } from "../lib/team";
@@ -25,10 +26,11 @@ import type { TeamSetup } from "../lib/team";
 import { TeamBoxContext } from "../lib/teamBox";
 import { keepTeamDraft, teamDrafts } from "../lib/teamDrafts";
 import type { TeamDraft } from "../lib/teamDrafts";
-import type { Attachment, AttachmentKind, How } from "../lib/types";
+import type { Attachment, AttachmentKind, DictationLocale, How } from "../lib/types";
 import { CommandMenu, SlashIcon } from "./CommandMenu";
 import type { KindPick, Stage } from "./CommandMenu";
 import { Icon } from "./Icon";
+import { LanguageButton } from "./LangMark";
 import { PasteCard } from "./PasteCard";
 import { TextSheet } from "./TextSheet";
 import "../waiting.css";
@@ -197,6 +199,8 @@ export function Composer(props: Props) {
   });
 
   const listening = dictation.active;
+  const row = useRef<HTMLDivElement>(null);
+  useGiveWay(row);
   const preparing = cards.some((card) => !card.ready);
   const blocked = Boolean(disabled) || sending;
   const heard = joined(dictation.final, dictation.volatile);
@@ -738,6 +742,11 @@ export function Composer(props: Props) {
     void dictation.start();
   }
 
+  /** Another language while listening: what was heard is kept, and listening goes on. */
+  function switchLanguage(locale: DictationLocale) {
+    if (locale !== dictation.language.locale) dictation.relisten(locale);
+  }
+
   function cancelDictation() {
     sendWhenDone.current = false;
     dictation.cancel();
@@ -1107,7 +1116,7 @@ export function Composer(props: Props) {
           </div>
         )}
 
-        <div className="controls">
+        <div className="controls" ref={row}>
           <button
             ref={plus}
             type="button"
@@ -1170,6 +1179,14 @@ export function Composer(props: Props) {
                   ))}
                 </span>
               )}
+              {isMac && (
+                <LanguageButton
+                  locale={language.locale}
+                  label={language.label}
+                  disabled={dictation.phase === "finishing"}
+                  onPick={switchLanguage}
+                />
+              )}
               <button type="button" className="rec-cancel" aria-label="Cancel and drop what was heard" title="Cancel  Esc" onClick={cancelDictation}>
                 <Icon name="close" small />
               </button>
@@ -1185,37 +1202,16 @@ export function Composer(props: Props) {
               </button>
             </div>
           ) : (
-            <div className="mic">
-              {isMac && (
-                <label className="mic-language" title={`Dictation language: ${language.label}`}>
-                  {language.short || <Icon name="globe" small />}
-                  <Icon name="down" small />
-                  <select
-                    aria-label="Dictation language"
-                    disabled={blocked}
-                    value={language.locale ?? ""}
-                    onChange={(event) => {
-                      dictation.chooseLocale(event.currentTarget.value);
-                      focusEnd();
-                    }}
-                  >
-                    {DICTATION_LANGUAGES.map(({ locale, label }) => (
-                      <option key={locale ?? ""} value={locale ?? ""}>{label}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <button
-                type="button"
-                className="round plain"
-                aria-label="Dictate"
-                title={isMac ? `Dictate · ${language.label}  ${keys("⌘⇧Space")}` : "Voice typing  Win+H"}
-                disabled={blocked}
-                onClick={startDictation}
-              >
-                <Icon name="mic" />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="round plain mic"
+              aria-label="Dictate"
+              title={isMac ? `Dictate · ${language.label}  ${keys("⌘⇧Space")}` : "Voice typing  Win+H"}
+              disabled={blocked}
+              onClick={startDictation}
+            >
+              <Icon name="mic" />
+            </button>
           )}
           {midTurn?.now && !edit && !queueOnly && (
             <button type="button" className="queue-btn tap" title="Sent when this turn ends" disabled={!canSend} onClick={() => sendNow(true)}>

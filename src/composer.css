@@ -6,44 +6,6 @@
   margin-left: auto;
 }
 
-.composer .mic,
-.mic-language {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-}
-
-.mic-language {
-  position: relative;
-  justify-content: center;
-  min-width: 36px;
-  padding: 0 4px;
-  height: 32px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-  border-radius: 16px;
-}
-
-.mic-language .i:last-of-type {
-  width: 12px;
-}
-
-.mic-language:hover,
-.mic-language:focus-within {
-  color: var(--text);
-  background: var(--active);
-}
-
-.mic-language select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
 .composer .send {
   margin-left: 0;
 }

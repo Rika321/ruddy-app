@@ -97,7 +97,39 @@ div.composer .controls {
   border-radius: 14px;
 }
 
-/* What gives way. */
+/* What gives way, measured (useGiveWay in giveWay.ts): a step at a time until the model's chip holds
+   what it shows. The level, then all but one of the workers' marks, then the mode's name, then "/". */
+.composer .controls.give-1 .mp-chip .level {
+  display: none;
+}
+
+.composer .controls.give-2 .mp-marks > .agent-logo:not(:first-child) {
+  display: none;
+}
+
+.composer .controls.give-2 .mp-count {
+  display: inline;
+}
+
+.composer .controls.give-3 .mode-name {
+  display: none;
+}
+
+.composer .controls.give-4 .slash {
+  display: none;
+}
+
+/* And should a box be narrower still, the chip cuts its own words short rather than draw over the
+   mic: the marks keep their size and the name gives way. */
+.composer .controls .mp-chip {
+  overflow: hidden;
+}
+
+.composer .controls .mp-marks {
+  flex: none;
+}
+
+/* What gives way at fixed widths. */
 @container box (max-width: 523px) {
   .composer .mp-chip .level {
     display: none;

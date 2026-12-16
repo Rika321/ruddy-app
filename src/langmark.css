@@ -1,0 +1,117 @@
+/* The dictation language: mochi marks (D of the language-mark mocks), shown in the recorder while it
+   listens, with a menu that opens up over the box (C of the box-row mocks). */
+
+.lmark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 22px;
+}
+
+.mochi {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 18px;
+  border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%;
+  box-shadow: inset 0 -2px 0 rgba(90, 50, 20, 0.1);
+}
+
+.mochi b {
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+  font-family: var(--display), "PingFang SC", sans-serif;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mochi .i {
+  width: 12px;
+  height: 12px;
+}
+
+/* Blush. */
+.mochi::before,
+.mochi::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  width: 4px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: #ff8fa6;
+  opacity: 0.75;
+}
+
+.mochi::before {
+  left: 2px;
+}
+
+.mochi::after {
+  right: 2px;
+}
+
+.mochi.zh {
+  background: #ffd8c9;
+  color: #b8452f;
+}
+
+.mochi.en {
+  background: #d3e4ff;
+  color: #3461c1;
+}
+
+.mochi.system {
+  background: #fbe7a6;
+  color: #8a6418;
+}
+
+/* Both languages: the two snuggle, A in front. */
+.lmark.both .mochi.en {
+  margin-left: -5px;
+  box-shadow: inset 0 -2px 0 rgba(90, 50, 20, 0.1), -1.5px 0 0 var(--surface);
+}
+
+.rec-lang-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.rec-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px 0 5px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+.rec-lang:hover,
+.rec-lang[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.rec-lang:disabled {
+  opacity: 0.45;
+}
+
+.mode-menu.lang-menu {
+  left: auto;
+  right: 0;
+  width: 214px;
+}
+
+.lang-menu .lang-slot {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 36px;
+}
