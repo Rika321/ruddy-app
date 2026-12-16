@@ -45,6 +45,7 @@ export const agyOffered: AgentOptions = {
     { value: "accept-edits", name: "Accept edits", description: "edits files without asking, asks before commands", risky: false },
     { value: "auto", name: "Auto", description: "edits and runs safe commands, asks before what can’t be undone", risky: false },
     { value: "plan", name: "Plan", description: "plans first, asks before edits and commands", risky: false },
+    { value: "full-access", name: "Full access", description: "edits files and runs commands without asking, as Antigravity’s Turbo", risky: true },
   ],
   defaultMode: "default",
   // As agy.rs offers them: its own commands and a skill, without Plan, Usage and Schedule.

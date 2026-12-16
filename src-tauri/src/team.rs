@@ -1364,7 +1364,7 @@ fn level(agent: &str, mode: &str) -> Option<Level> {
         ("claude", "default") | ("codex", "read-only") | ("agy", "default") | ("dsh", "read-only") | ("pi", "read" | "ask") => Some(Level::Asks),
         ("claude", "acceptEdits") | ("agy", "accept-edits") => Some(Level::Edits),
         ("claude", "auto") | ("codex", "auto") | ("agy", "auto") | ("dsh", "workspace-write") => Some(Level::Auto),
-        ("claude", "bypassPermissions") | ("codex", "full-access") | ("dsh", "danger-full-access") | ("pi", "full") => Some(Level::Full),
+        ("claude", "bypassPermissions") | ("codex", "full-access") | ("agy", "full-access") | ("dsh", "danger-full-access") | ("pi", "full") => Some(Level::Full),
         _ => None,
     }
 }
@@ -1390,8 +1390,8 @@ fn mode_at(agent: &str, wanted: Level, auto_ok: &dyn Fn() -> bool) -> Option<Str
     (mode != usual).then(|| mode.to_string())
 }
 
-/// The mode an asked agent works in: at Full access where the user gave it full control (Antigravity,
-/// which has none, in its Auto), else as `mode_for`.
+/// The mode an asked agent works in: at Full access where the user gave it full control, else as
+/// `mode_for`.
 fn mode_of(lead_agent: &str, lead_mode: Option<&str>, agent: &str, full: bool, auto_ok: &dyn Fn() -> bool) -> Option<String> {
     if full {
         return mode_at(agent, Level::Full, auto_ok);
@@ -1669,8 +1669,9 @@ mod tests {
         assert_eq!(of("claude", Some("bypassPermissions"), crate::dsh::ID).as_deref(), Some("danger-full-access"));
         assert_eq!(of("claude", Some("bypassPermissions"), crate::pi::ID).as_deref(), Some("full"));
         assert_eq!(of("codex", Some("full-access"), "claude").as_deref(), Some("bypassPermissions"));
-        // Antigravity has no Full access: its Auto is the most it gets.
-        assert_eq!(of("claude", Some("bypassPermissions"), crate::agy::ID).as_deref(), Some("auto"));
+        assert_eq!(of("claude", Some("bypassPermissions"), crate::agy::ID).as_deref(), Some("full-access"));
+        assert_eq!(of(crate::agy::ID, Some("full-access"), "claude").as_deref(), Some("bypassPermissions"));
+        assert_eq!(of(crate::agy::ID, Some("full-access"), "codex").as_deref(), Some("full-access"));
         // An Antigravity manager in Auto: Claude Code in its Auto, the others in their usual modes,
         // which are Auto for Codex and "This project" for DeepSeek Harness; Pi has none between.
         assert_eq!(of(crate::agy::ID, Some("auto"), "claude").as_deref(), Some("auto"));
@@ -1700,10 +1701,11 @@ mod tests {
         assert_eq!(of("claude", Some("plan"), "claude").as_deref(), Some("plan"));
         assert_eq!(of("codex", Some("auto"), "codex").as_deref(), Some("auto"));
         assert_eq!(of("claude", None, "claude"), None);
-        // Full control: its own Full access, whatever the leading thread's mode; Antigravity's Auto.
+        // Full control: its own Full access, whatever the leading thread's mode.
         assert_eq!(mode_of("claude", None, "codex", true, &yes).as_deref(), Some("full-access"));
         assert_eq!(mode_of("claude", Some("auto"), "claude", true, &yes).as_deref(), Some("bypassPermissions"));
-        assert_eq!(mode_of(crate::agy::ID, Some("default"), crate::agy::ID, true, &yes).as_deref(), Some("auto"));
+        assert_eq!(mode_of(crate::agy::ID, Some("default"), crate::agy::ID, true, &yes).as_deref(), Some("full-access"));
+        assert_eq!(mode_of("claude", Some("default"), crate::agy::ID, true, &yes).as_deref(), Some("full-access"));
         assert_eq!(mode_of("claude", Some("auto"), "codex", false, &yes), None);
     }
 

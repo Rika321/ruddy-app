@@ -174,8 +174,7 @@ export function presetWords(wants: PresetMember, offered: AgentOptions | null | 
 export const FULL_LABEL = "Full control";
 export function fullTitle(agent: string): string {
   if (agent === "codex") return "Full access, and any app on the computer without asking";
-  // Antigravity has no Full access: its Auto is the most it gets.
-  return agent === "agy" ? "Auto, whatever Ruddy’s own mode" : "Full access, whatever Ruddy’s own mode";
+  return "Full access, whatever Ruddy’s own mode";
 }
 
 /**
@@ -185,7 +184,7 @@ export function fullTitle(agent: string): string {
 const MODE_LEVELS: Record<string, Record<string, number>> = {
   claude: { default: 0, acceptEdits: 1, auto: 2, bypassPermissions: 3 },
   codex: { "read-only": 0, auto: 2, "full-access": 3 },
-  agy: { default: 0, "accept-edits": 1, auto: 2 },
+  agy: { default: 0, "accept-edits": 1, auto: 2, "full-access": 3 },
   dsh: { "read-only": 0, "workspace-write": 2, "danger-full-access": 3 },
   pi: { read: 0, ask: 0, full: 3 },
 };
