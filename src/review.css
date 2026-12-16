@@ -355,6 +355,14 @@
   min-height: 0;
   padding: 0 14px 22px;
   overflow-y: auto;
+  container: rv-list / inline-size;
+}
+
+/* A narrow list keeps the file's name readable: Open is still in the file's menu. */
+@container rv-list (max-width: 360px) {
+  .rv-fhead .rv-open {
+    display: none;
+  }
 }
 
 .rv-scroll > :first-child {
@@ -999,6 +1007,14 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
 .rv-item:hover,
 .rv-item:focus-visible {
   background: var(--active);
+}
+
+.rv-sep {
+  flex: none;
+  height: 2px;
+  margin: 4px 6px;
+  background: var(--line-soft);
+  border-radius: 2px;
 }
 
 .rv-item small {
