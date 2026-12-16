@@ -220,6 +220,38 @@ function useSeen(ref: RefObject<HTMLElement | null>): boolean {
   return seen;
 }
 
+/** Gives the file header held at the top of the list `data-stuck`, so it squares its top corners:
+ * rounded, they would let the lines scrolling under it show through. An attribute, not a class,
+ * so React's own className updates leave it alone. */
+function markStuck(box: HTMLElement) {
+  const top = box.getBoundingClientRect().top;
+  const cards = box.querySelectorAll<HTMLElement>(".rv-file.open:not(.rv-group)");
+  // In page order the cards' tops only grow: find the last one that starts above the list's top.
+  let low = 0;
+  let high = cards.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (cards[mid].getBoundingClientRect().top < top) {
+      found = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  let stuck: HTMLElement | null = null;
+  if (found >= 0) {
+    const card = cards[found];
+    const head = card.querySelector<HTMLElement>(":scope > .rv-fhead");
+    // Held, it has moved down from its place under the card's 2px top border.
+    if (head && head.getBoundingClientRect().top - card.getBoundingClientRect().top > 3) stuck = head;
+  }
+  box.querySelectorAll<HTMLElement>(".rv-fhead[data-stuck]").forEach((was) => {
+    if (was !== stuck) was.removeAttribute("data-stuck");
+  });
+  if (stuck && !stuck.hasAttribute("data-stuck")) stuck.setAttribute("data-stuck", "");
+}
+
 /** Pictures already asked for, so redraws while an agent works do not fetch them again. */
 const pictureCache = new Map<string, Promise<string>>();
 
@@ -562,11 +594,12 @@ const FileCard = memo(function FileCard(props: FileProps) {
             return (
               <div key={`l${index}`}>
                 <div className={`rv-line ${row.kind}`}>
-                  <span className="rv-num">
+                  <span className="rv-num">{row.kind === "del" ? row.old : row.new}</span>
+                  {/* The comment button covers the mark, not the number. */}
+                  <span className="rv-mark">
                     {addButton(row)}
-                    {row.kind === "del" ? row.old : row.new}
+                    {row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""}
                   </span>
-                  <span className="rv-mark">{row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""}</span>
                   <Code tokens={row.tokens} className="rv-code" />
                 </div>
                 {notes(row)}
@@ -852,6 +885,24 @@ export function ReviewPanel(props: Props) {
       box.removeEventListener("scroll", onScroll);
     };
   }, [wide, files]);
+
+  // Marks the header stuck at the top of the list, after every redraw and while scrolling. The
+  // list is a new element when the review widens, so this subscribes again each time.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => markStuck(box));
+    };
+    markStuck(box);
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      box.removeEventListener("scroll", onScroll);
+    };
+  });
 
   useEffect(() => {
     if (!toast) return;
