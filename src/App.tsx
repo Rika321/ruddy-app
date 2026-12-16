@@ -1634,7 +1634,9 @@ export default function App() {
     if (!showPageTab || !page) void api.pageClose().catch(fail);
   }, [showPageTab, page, paneOpen, fail]);
 
-  const changed = review ? review.files.length : 0;
+  // Every changed file of the project's own, the new ones Review has not listed yet too (it lists
+  // them 500 at a time). Installed packages are counted on their own rows in Review, not here.
+  const changed = review ? review.files.length + (review.more?.count ?? 0) : 0;
   const tabs = (
     <div className="pane-tabs" role="tablist" aria-label="Right pane">
       <button
@@ -1645,7 +1647,7 @@ export default function App() {
         onClick={() => paneTo("review")}
       >
         Review
-        {changed > 0 && <span className="pane-count">{changed}</span>}
+        {changed > 0 && <span className="pane-count">{changed.toLocaleString()}</span>}
       </button>
       <button
         type="button"

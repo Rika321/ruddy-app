@@ -563,21 +563,22 @@ button.title-btn[aria-expanded="true"] {
   color: var(--text);
 }
 
-/* The count of changed files sits on the button's edge, a dot opposite it when a side answer waits. */
+/* The count of changed files sits on the button's rim, above its icon, so a long count never
+   covers it; a dot opposite it when a side answer waits. */
 .pane-btn .count {
   position: absolute;
-  top: -6px;
+  top: -9px;
   right: -9px;
   display: grid;
   place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 4px;
   background: var(--primary);
   border: 2px solid var(--surface);
   border-radius: 999px;
   color: var(--on-primary);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1;
 }
