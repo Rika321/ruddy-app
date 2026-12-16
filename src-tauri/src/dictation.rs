@@ -14,6 +14,30 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::AppState;
 
+/// With no override the helper uses the Mac's current locale.
+#[derive(Clone, Copy, serde::Deserialize)]
+pub enum Locale {
+    #[serde(rename = "zh-CN+en-US")]
+    Bilingual,
+    #[serde(rename = "zh-CN")]
+    Mandarin,
+    #[serde(rename = "en-US")]
+    English,
+}
+
+fn helper_command(bin: PathBuf, locale: Option<Locale>) -> std::process::Command {
+    let mut command = crate::sys::command(bin);
+    if let Some(locale) = locale {
+        let id = match locale {
+            Locale::Bilingual => "zh-CN+en-US",
+            Locale::Mandarin => "zh-CN",
+            Locale::English => "en-US",
+        };
+        command.args(["--locale", id]);
+    }
+    command
+}
+
 pub struct Session {
     id: u64,
     child: Child,
@@ -67,7 +91,7 @@ pub fn voice_typing() -> Result<(), String> {
 }
 
 /// Starts listening and returns the session id. A session still running is cancelled first.
-pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<u64, String> {
+pub fn start<R: Runtime>(app: &AppHandle<R>, locale: Option<Locale>) -> Result<u64, String> {
     let bin = helper().ok_or("Dictation is not part of this build of Ruddy.")?;
     let state = app.state::<AppState>();
     let id = {
@@ -85,7 +109,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<u64, String> {
         });
     }
 
-    let mut child = crate::sys::command(bin)
+    let mut child = helper_command(bin, locale)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -177,13 +201,31 @@ pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use super::helper;
-    
+    use super::{helper, helper_command, Locale};
 
-    /// Speech made with `say`, turned back into text by the helper. Needs macOS 26 and its speech model.
     #[test]
-    #[cfg(target_os = "macos")]
-    fn the_helper_turns_speech_into_text() {
+    fn system_language_leaves_the_helper_locale_unset() {
+        assert_eq!(helper_command("ruddy-dictate".into(), None).get_args().count(), 0);
+    }
+
+    #[test]
+    fn english_dictation() {
+        transcribe("en-US", "Samantha", "Ruddy listens to the microphone.", "microphone");
+    }
+
+    #[test]
+    fn mandarin_dictation() {
+        transcribe("zh-CN", "Tingting", "你好，请帮我检查一下这个项目的语音输入功能。", "语音输入");
+    }
+
+    #[test]
+    fn bilingual_dictation_keeps_english_inside_mandarin() {
+        transcribe("zh-CN+en-US", "Tingting", "请帮我检查一下API有没有问题", "检查一下 api 有没有问题");
+    }
+
+    /// Run the same command as the composer with synthetic audio instead of a live microphone.
+    fn transcribe(id: &str, voice: &str, phrase: &str, expected: &str) {
+        let locale: Locale = serde_json::from_value(serde_json::json!(id)).unwrap();
         let Some(bin) = helper() else {
             eprintln!("skipped: the dictation helper was not built");
             return;
@@ -191,12 +233,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ruddy-dictate-{}", crate::model::new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let speech = dir.join("speech.aiff");
-        let made = crate::sys::command("say").arg("-o").arg(&speech).arg("Ruddy listens to the microphone.").status();
+        let made = crate::sys::command("say").args(["-v", voice, "-o"]).arg(&speech).arg(phrase).status();
         if !made.is_ok_and(|s| s.success()) {
-            eprintln!("skipped: `say` is not available");
+            let _ = std::fs::remove_dir_all(&dir);
+            eprintln!("skipped: `say` voice {voice} is not available");
             return;
         }
-        let out = crate::sys::command(bin).arg("--file").arg(&speech).output().unwrap();
+        let out = helper_command(bin, Some(locale)).arg("--file").arg(&speech).output().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let lines = String::from_utf8_lossy(&out.stdout);
         if lines.contains("\"code\":\"macos\"") || lines.contains("\"code\":\"locale\"") {
@@ -209,6 +252,6 @@ mod tests {
             .find(|event: &serde_json::Value| event["type"] == "done")
             .unwrap_or_else(|| panic!("no done line in {lines}"));
         let text = done["text"].as_str().unwrap().to_lowercase();
-        assert!(text.contains("microphone"), "{text}");
+        assert!(text.contains(expected), "{text}");
     }
 }

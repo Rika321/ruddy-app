@@ -18,6 +18,7 @@ import type {
   ComputerApp,
   PhoneView,
   DictationEvent,
+  DictationLocale,
   DiffLine,
   FileDiff,
   FileStatus,
@@ -2567,13 +2568,13 @@ export const demoApi: Api = {
   readFiles: async () => [],
   screenshot: async () => sampleScreenshot(),
   chooseProjectFiles: async (projectPath) => [`${projectPath}/src/styles.css`],
-  startDictation: async () => talk(),
+  startDictation: async (locale) => talk(locale),
   voiceTyping: async () => {},
   async stopDictation() {
     const said = speech;
     hush();
     if (!said) return;
-    setTimeout(() => tell({ session: said.session, type: "done", text: said.words.slice(0, said.heard).join(" "), reason: "stop" }), 300);
+    setTimeout(() => tell({ session: said.session, type: "done", text: said.words.slice(0, said.heard).join(said.space), reason: "stop" }), 300);
   },
   async cancelDictation() {
     const said = speech;
@@ -2631,7 +2632,7 @@ function sampleScreenshot(): Attachment {
 const SAMPLE_SPEECH = "Check the paperclip and the plus button as well, they use the same grey.";
 const hearers = new Set<(event: DictationEvent) => void>();
 let sessions = 0;
-let speech: { session: number; words: string[]; heard: number; timers: number[] } | null = null;
+let speech: { session: number; words: string[]; space: string; heard: number; timers: number[] } | null = null;
 
 function tell(event: DictationEvent) {
   hearers.forEach((hearer) => hearer(event));
@@ -2643,13 +2644,17 @@ function hush() {
 }
 
 /** Pretends to hear the sample sentence, a word at a time, the way the helper reports it. */
-function talk(): number {
+function talk(locale: DictationLocale): number {
   hush();
   const session = ++sessions;
-  const said = { session, words: SAMPLE_SPEECH.split(" "), heard: 0, timers: [] as number[] };
+  const chinese = (locale ?? navigator.language).startsWith("zh");
+  const words = locale === "zh-CN+en-US"
+    ? ["请", "帮我", "检查", " the", " login", " page ", "有没有", "问题", "？"]
+    : chinese ? ["请", "检查", "一下", "回形针", "和", "加号", "按钮", "的", "颜色", "。"] : SAMPLE_SPEECH.split(" ");
+  const said = { session, words, space: chinese ? "" : " ", heard: 0, timers: [] as number[] };
   speech = said;
   const start = setTimeout(() => {
-    tell({ session, type: "listening", locale: "en-US" });
+    tell({ session, type: "listening", locale: locale ?? navigator.language });
     said.timers.push(
       window.setInterval(() => {
         const talking = said.heard < said.words.length;
@@ -2663,8 +2668,8 @@ function talk(): number {
         tell({
           session,
           type: "text",
-          final: said.words.slice(0, settled).join(" "),
-          volatile: said.words.slice(settled, said.heard).join(" "),
+          final: said.words.slice(0, settled).join(said.space),
+          volatile: said.words.slice(settled, said.heard).join(said.space),
         });
       }, 320),
     );

@@ -835,8 +835,8 @@ fn take_screenshot() -> Result<Option<Attachment>, String> {
 
 /// Starts listening. Returns the session id the `ruddy:dictation` events carry.
 #[tauri::command]
-fn start_dictation<R: Runtime>(app: AppHandle<R>) -> Result<u64, String> {
-    dictation::start(&app)
+fn start_dictation<R: Runtime>(app: AppHandle<R>, locale: Option<dictation::Locale>) -> Result<u64, String> {
+    dictation::start(&app, locale)
 }
 
 #[tauri::command]

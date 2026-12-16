@@ -753,6 +753,9 @@ export interface PackageFiles {
   more: number;
 }
 
+/** null lets the macOS speech helper follow the system language. */
+export type DictationLocale = "zh-CN+en-US" | "zh-CN" | "en-US" | null;
+
 /** What the dictation helper reports, tagged with the session it belongs to. */
 export type DictationEvent = { session: number } & (
   | { type: "preparing"; message: string; progress?: number }

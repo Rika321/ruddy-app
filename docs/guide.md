@@ -1478,7 +1478,14 @@ The composer follows candidate A of the composer mocks.
   instead of attaching a copy.
 - **Stop** a run from the composer too: while the agent works on the open
   thread, Stop sits beside Send (or press ⌘.).
-- **Dictate** with the mic or ⌘⇧Space. The words appear in the box as you speak,
+- **Dictate** with the mic or ⌘⇧Space. On Mac, use the language menu beside the
+  mic before recording to pick **中文 + English** for both languages in the same
+  sentence, 中文（普通话） for Mandarin, English (US), or System language (the default).
+  Ruddy remembers the choice for both the button and the shortcut.
+  In bilingual mode the Mandarin model previews the sentence. When you stop,
+  Ruddy checks the English passages against a second local model using word
+  timings and confidence scores. Short names and technical terms may need edits.
+  The words appear in the box as you speak,
   dimmed until they settle. Stop (or ⌘⇧Space) keeps them, ✕ or Esc drops them,
   and Enter or Send stops and sends. Listening ends by itself after five minutes.
 
@@ -1491,7 +1498,7 @@ for its card.
 
 Speech becomes text on this Mac, through macOS's own speech models (macOS 26 or
 later; the first use may download the model for your language). The helper is
-compiled from `src-tauri/dictate/main.swift` during the Rust build, with the
+compiled from the Swift files in `src-tauri/dictate/` during the Rust build, with the
 Swift compiler from Xcode or its command line tools. Without it Ruddy still
 builds, and the mic says dictation is missing.
 

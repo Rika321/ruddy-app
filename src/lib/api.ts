@@ -22,6 +22,7 @@ import type {
   BrowserStatus,
   ComputerApp,
   DictationEvent,
+  DictationLocale,
   Pairing,
   PhoneView,
   ForkDraft,
@@ -180,7 +181,7 @@ export interface Api {
   /** Asks for files in the project to mention with @. Resolves to the picked paths. */
   chooseProjectFiles(projectPath: string): Promise<string[]>;
   /** Starts listening. Resolves to the session id its events carry. */
-  startDictation(): Promise<number>;
+  startDictation(locale: DictationLocale): Promise<number>;
   /** Stops listening and keeps the words; a `done` event follows. */
   stopDictation(): Promise<void>;
   cancelDictation(): Promise<void>;
@@ -390,7 +391,7 @@ const tauriApi: Api = {
     const paths = await open({ multiple: true, defaultPath: projectPath, title: "Mention files in this project" });
     return paths ?? [];
   },
-  startDictation: () => invoke("start_dictation"),
+  startDictation: (locale) => invoke("start_dictation", { locale }),
   stopDictation: () => invoke("stop_dictation"),
   cancelDictation: () => invoke("cancel_dictation"),
   voiceTyping: () => invoke("voice_typing"),

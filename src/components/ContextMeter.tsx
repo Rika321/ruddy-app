@@ -273,7 +273,7 @@ export function ContextCard(props: {
   const { count, asked, agentName } = props;
   const parts = stretches(count, asked.figures);
   const { lead, rest } = cardSentence(count, agentName);
-  const note = [agentName, props.modelName, asked.pending && agentName === "Claude Code" ? "asking what fills it" : "as of its last reply"]
+  const note = [agentName, props.modelName, asked.pending && agentName === "Claude Code" ? "asking what fills it" : null]
     .filter(Boolean)
     .join(" · ");
   const used = parts.filter((part) => part.kind === "used");

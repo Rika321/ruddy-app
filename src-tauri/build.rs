@@ -120,6 +120,7 @@ fn windows_manifest(attributes: tauri_build::Attributes) -> tauri_build::Attribu
 /// stand-in that says dictation is missing.
 fn build_dictation_helper() {
     println!("cargo:rerun-if-changed=dictate/main.swift");
+    println!("cargo:rerun-if-changed=dictate/Bilingual.swift");
     println!("cargo:rerun-if-changed=dictate/Info.plist");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
@@ -139,7 +140,7 @@ fn build_dictation_helper() {
     let built = Command::new("xcrun")
         .args(["swiftc", "-O", "-swift-version", "5", "-parse-as-library"])
         .args(["-target", &format!("{arch}-apple-macos13.0")])
-        .arg("dictate/main.swift")
+        .args(["dictate/main.swift", "dictate/Bilingual.swift"])
         .arg("-o")
         .arg(&helper)
         // The usage notes macOS shows when it asks for the microphone.

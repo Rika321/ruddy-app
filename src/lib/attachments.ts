@@ -203,9 +203,13 @@ export async function prepare(attachment: Attachment): Promise<Attachment> {
   };
 }
 
-/** Text with more text after it, separated by one space. */
+/** Append speech to a draft without inserting spaces inside Chinese sentences. */
 export function joined(base: string, more: string): string {
-  const head = base.replace(/\s+$/, "");
+  const head = base.trimEnd();
   if (!more) return head;
-  return head ? `${head} ${more}` : more;
+  const tail = more.trimStart();
+  if (!head || !tail) return head || tail;
+  const compact = /^[，。！？、；：）”》]/u.test(tail) ||
+    (/[\p{Script=Han}，。！？、；：（“《]$/u.test(head) && /^\p{Script=Han}/u.test(tail));
+  return head + (compact ? "" : " ") + tail;
 }

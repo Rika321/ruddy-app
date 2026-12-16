@@ -7,7 +7,7 @@
 //
 //   ruddy-dictate                 listen to the microphone
 //   ruddy-dictate --file <path>   transcribe an audio file instead (used by tests)
-//   ruddy-dictate --locale <id>   pick the language, e.g. en-US
+//   ruddy-dictate --locale <id>   pick the language, e.g. en-US or zh-CN+en-US
 //
 // Lines written:
 //   {"type":"preparing","message":"…","progress":0.4}   getting the speech model ready
@@ -166,7 +166,8 @@ func makeConverter(from incoming: AVAudioFormat, to format: AVAudioFormat) -> AV
 @available(macOS 26, *)
 enum Session {
     static func run(source: Source, localeID: String?) async {
-        let wanted = localeID.map { Locale(identifier: $0) } ?? Locale.current
+        let bilingual = localeID == "zh-CN+en-US"
+        let wanted = bilingual ? Locale(identifier: "en-US") : localeID.map { Locale(identifier: $0) } ?? Locale.current
         guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: wanted) else {
             let language = Locale.current.localizedString(forIdentifier: wanted.identifier) ?? wanted.identifier
             fail("locale", "Dictation does not support \(language) on this Mac.")
@@ -176,45 +177,57 @@ enum Session {
             contentHints: [],
             transcriptionOptions: [.punctuation],
             reportingOptions: [.volatileResults, .frequentFinalization],
-            attributeOptions: []
+            attributeOptions: bilingual ? [.audioTimeRange, .transcriptionConfidence] : []
         )
+        let mandarin: SpeechTranscriber?
+        if bilingual {
+            guard SpeechTranscriber.isAvailable,
+                  let chinese = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "zh-CN")) else {
+                fail("locale", "Bilingual dictation is unavailable on this Mac. Choose Mandarin or English beside the mic.")
+            }
+            mandarin = SpeechTranscriber(
+                locale: chinese, transcriptionOptions: [], reportingOptions: [.volatileResults],
+                attributeOptions: [.audioTimeRange, .transcriptionConfidence]
+            )
+        } else {
+            mandarin = nil
+        }
+        var modules: [any SpeechModule] = [transcriber]
+        if let mandarin { modules.append(mandarin) }
         do {
             try await prepareModel(for: transcriber, locale: locale)
+            if let mandarin { try await prepareModel(for: mandarin, locale: Locale(identifier: "zh-CN")) }
         } catch {
             fail("model", "Could not get the speech model ready: \(error.localizedDescription)")
         }
 
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let collector = Task { () -> Result<String, Error> in
-            var settled = ""
-            do {
-                for try await result in transcriber.results {
-                    let text = String(result.text.characters)
-                    if result.isFinal {
-                        settled += text
-                        output.send(["type": "text", "final": settled, "volatile": ""])
-                    } else {
-                        output.send(["type": "text", "final": settled, "volatile": text])
-                    }
-                }
-                return .success(settled)
-            } catch {
-                return .failure(error)
+        let analyzer = SpeechAnalyzer(modules: modules)
+        let language = bilingual ? "zh-CN+en-US" : locale.identifier(.bcp47)
+        let collector = Task { () throws -> String in
+            if let mandarin {
+                return try await Bilingual.collect(mandarin: mandarin, english: transcriber)
             }
+            var settled = ""
+            for try await result in transcriber.results {
+                let text = String(result.text.characters)
+                if result.isFinal { settled += text }
+                output.send(["type": "text", "final": settled, "volatile": result.isFinal ? "" : text])
+            }
+            return settled
         }
 
         let reason: String
         switch source {
         case .microphone:
-            reason = await listen(with: analyzer, transcriber: transcriber, locale: locale)
+            reason = await listen(with: analyzer, language: language)
         case .file(let path):
             await transcribe(file: path, with: analyzer)
             reason = "stop"
         case .simulated(let path):
-            reason = await simulate(path: path, with: analyzer, transcriber: transcriber, locale: locale)
+            reason = await simulate(path: path, with: analyzer, language: language)
         }
 
-        switch await collector.value {
+        switch await collector.result {
         case .success(let text):
             if reason == "cancel" {
                 output.send(["type": "cancelled"])
@@ -232,7 +245,7 @@ enum Session {
     }
 
     /// Downloads the language's speech model the first time, and keeps it from being cleaned away.
-    static func prepareModel(for transcriber: DictationTranscriber, locale: Locale) async throws {
+    static func prepareModel(for transcriber: any SpeechModule, locale: Locale) async throws {
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             let progress = request.progress
             let reporter = Task {
@@ -268,8 +281,8 @@ enum Session {
     }
 
     /// The model's audio format, with the model loaded and ready for it.
-    static func ready(_ analyzer: SpeechAnalyzer, for transcriber: DictationTranscriber) async -> AVAudioFormat {
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+    static func ready(_ analyzer: SpeechAnalyzer) async -> AVAudioFormat {
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: analyzer.modules) else {
             fail("format", "The speech model did not offer an audio format.")
         }
         do {
@@ -281,8 +294,8 @@ enum Session {
     }
 
     /// Plays a file through the microphone's path in real time.
-    static func simulate(path: String, with analyzer: SpeechAnalyzer, transcriber: DictationTranscriber, locale: Locale) async -> String {
-        let format = await ready(analyzer, for: transcriber)
+    static func simulate(path: String, with analyzer: SpeechAnalyzer, language: String) async -> String {
+        let format = await ready(analyzer)
         do {
             let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
             let incoming = file.processingFormat
@@ -290,7 +303,7 @@ enum Session {
             let (inputs, feed) = AsyncStream.makeStream(of: AnalyzerInput.self)
             try await analyzer.start(inputSequence: inputs)
             listening.set()
-            output.send(["type": "listening", "locale": locale.identifier(.bcp47)])
+            output.send(["type": "listening", "locale": language])
             let meter = Meter()
             let chunk: AVAudioFrameCount = 2048
             while file.framePosition < file.length {
@@ -312,7 +325,7 @@ enum Session {
 
     /// Feeds the microphone to the analyzer until Ruddy says stop or cancel.
     /// Returns "stop", "cancel" or "limit".
-    static func listen(with analyzer: SpeechAnalyzer, transcriber: DictationTranscriber, locale: Locale) async -> String {
+    static func listen(with analyzer: SpeechAnalyzer, language: String) async -> String {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             break
@@ -324,7 +337,7 @@ enum Session {
             fail("mic-denied", "Ruddy is not allowed to use the microphone.")
         }
 
-        let format = await ready(analyzer, for: transcriber)
+        let format = await ready(analyzer)
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let micFormat = input.outputFormat(forBus: 0)
@@ -349,7 +362,7 @@ enum Session {
             fail("mic", "Could not start the microphone: \(error.localizedDescription)")
         }
         listening.set()
-        output.send(["type": "listening", "locale": locale.identifier(.bcp47)])
+        output.send(["type": "listening", "locale": language])
 
         let command = await nextCommand()
         engine.stop()
