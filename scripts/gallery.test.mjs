@@ -1,7 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commentsMessage, hasWords, markParts, momentOf, peaks, resample, shelfOf, shelvesOf, sideFor, sortMedia, splitMedia, wordsOf } from "../src/lib/gallery.ts";
-import { ZOOM_MAX, clampCentre, closerThanFit, inView, keepUnder, offsetFor, stepZoom, zoomTo } from "../src/lib/zoom.ts";
+import {
+  ZOOM_MAX,
+  boxZoom,
+  camCentre,
+  camPart,
+  camToImage,
+  centreCam,
+  clampCam,
+  clampCentre,
+  closerThanFit,
+  detailLayout,
+  easeCam,
+  easeShare,
+  finderOf,
+  fitScale,
+  flyAnchor,
+  inView,
+  keepUnder,
+  nudgeZoom,
+  offsetFor,
+  parsePercent,
+  resizeFinder,
+  scaleAt,
+  sliderAt,
+  stepZoom,
+  wheelFactor,
+  wheelKind,
+  zoomAround,
+  zoomTo,
+} from "../src/lib/zoom.ts";
 
 const file = (path, binary = false) => ({ path, binary });
 
@@ -204,4 +233,170 @@ test("shelves show what a search found, in the order picked, and drop when nothi
     shelvesOf(files, [], "new").map((s) => s.files.map((f) => f.path)),
     [["art/duck-2.png", "art/frog.png", "art/duck-10.png"], ["sounds/quack.wav"]],
   );
+});
+
+const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not close to ${b}`);
+
+test("the zoom slider goes by ratio: halfway between 50% and 200% is 100%, and back", () => {
+  near(sliderAt(1, 0.5, 2), 0.5);
+  near(sliderAt(0.5, 0.5, 2), 0);
+  near(sliderAt(2, 0.5, 2), 1);
+  assert.equal(sliderAt(0.1, 0.5, 2), 0);
+  assert.equal(sliderAt(9, 0.5, 2), 1);
+  near(scaleAt(0.5, 0.5, 2), 1);
+  for (const s of [0.37, 1, 4.2, 31]) near(scaleAt(sliderAt(s, 0.37, 32), 0.37, 32), s, 1e-9);
+  // A range with no length, or a bad floor, does not divide by nothing.
+  assert.equal(sliderAt(1, 1, 1), 0);
+  assert.equal(scaleAt(0.7, 1, 1), 1);
+});
+
+test("a short tap of − or + nudges by 15% and stays within bounds", () => {
+  near(nudgeZoom(1, 1, 0.2, 10), 1.15);
+  near(nudgeZoom(1.15, -1, 0.2, 10), 1);
+  assert.equal(nudgeZoom(9.5, 1, 0.2, 10), 10);
+  assert.equal(nudgeZoom(0.21, -1, 0.2, 10), 0.2);
+  near(nudgeZoom(2, 1, 0.2, 10, 0.25), 2.5);
+});
+
+test("a wheel turn away zooms in, toward zooms out, a pinch faster, and a huge turn is held back", () => {
+  assert.ok(wheelFactor(-100) > 1);
+  assert.ok(wheelFactor(100) < 1);
+  near(wheelFactor(100) * wheelFactor(-100), 1);
+  assert.ok(wheelFactor(-10, 0, true) > wheelFactor(-10));
+  // Lines and pages are made pixels: 3 lines are 48 px.
+  near(wheelFactor(3, 1), wheelFactor(48));
+  near(wheelFactor(-5000), wheelFactor(-120));
+});
+
+test("a wheel event is told apart: pinch, trackpad move or mouse wheel", () => {
+  const e = (o) => ({ deltaX: 0, deltaY: 0, deltaMode: 0, ctrlKey: false, metaKey: false, ...o });
+  assert.equal(wheelKind(e({ deltaY: 4, ctrlKey: true })), "pinch");
+  assert.equal(wheelKind(e({ deltaY: 100, metaKey: true })), "pinch");
+  assert.equal(wheelKind(e({ deltaY: 3, deltaMode: 1 })), "zoom");
+  assert.equal(wheelKind(e({ deltaX: 2.5, deltaY: 1 })), "pan");
+  // WebKit: a trackpad's wheelDeltaY is −3 × deltaY; a mouse notch is 120.
+  assert.equal(wheelKind(e({ deltaY: 40, wheelDeltaY: -120 })), "pan");
+  assert.equal(wheelKind(e({ deltaY: 4.000244140625, wheelDeltaY: -120 })), "zoom");
+  assert.equal(wheelKind(e({ deltaY: 100 })), "zoom");
+  assert.equal(wheelKind(e({ deltaY: 2.5 })), "pan");
+});
+
+test("fit leaves room around a picture and grows small ones by whole steps", () => {
+  assert.equal(fitScale({ w: 432, h: 332 }, { w: 800, h: 600 }, 16), 0.5);
+  assert.equal(fitScale({ w: 432, h: 332 }, { w: 64, h: 32 }, 16), 6);
+  assert.equal(fitScale({ w: 0, h: 300 }, { w: 64, h: 32 }), 1);
+  assert.equal(fitScale({ w: 300, h: 300 }, { w: 0, h: 0 }), 1);
+});
+
+const IMG = { w: 1000, h: 500 };
+const VIEW = { w: 400, h: 300 };
+
+test("a view keeps a big picture covering it and a small one in the middle", () => {
+  assert.deepEqual(clampCam({ s: 1, x: 50, y: 20 }, IMG, VIEW), { s: 1, x: 0, y: 0 });
+  assert.deepEqual(clampCam({ s: 1, x: -900, y: -400 }, IMG, VIEW), { s: 1, x: -600, y: -200 });
+  assert.deepEqual(clampCam({ s: 0.2, x: -50, y: 99 }, IMG, VIEW), { s: 0.2, x: 100, y: 100 });
+});
+
+test("zooming around a point keeps it under the pointer", () => {
+  const cam = { s: 1, x: -300, y: -100 };
+  const p = { x: 120, y: 80 };
+  const before = camToImage(cam, p);
+  const next = zoomAround(cam, 2, p, IMG, VIEW);
+  assert.equal(next.s, 2);
+  const after = camToImage(next, p);
+  near(after.x, before.x);
+  near(after.y, before.y);
+  // Out to where the picture fits, it sits in the middle instead.
+  assert.deepEqual(zoomAround(cam, 0.3, p, IMG, VIEW), { s: 0.3, x: 50, y: 75 });
+});
+
+test("centring puts the point in the middle, and the middle reads back", () => {
+  const cam = centreCam(600, 250, 2, IMG, VIEW);
+  assert.deepEqual(cam, { s: 2, x: -1000, y: -350 });
+  assert.deepEqual(camCentre(cam, VIEW), { x: 600, y: 250 });
+  // Near an edge, the view stops at it.
+  assert.deepEqual(centreCam(0, 0, 2, IMG, VIEW), { s: 2, x: 0, y: 0 });
+});
+
+test("a dragged box zooms so the box fills the view, aimed at its middle", () => {
+  const cam = { s: 0.4, x: 0, y: 50 };
+  const z = boxZoom(cam, { x: 100, y: 100 }, { x: 200, y: 175 }, VIEW, 0.4, 32, 1);
+  // 100 × 75 view pixels into a 400 × 300 view: four times closer.
+  near(z.s, 1.6);
+  near(z.cx, 375);
+  near(z.cy, 218.75);
+  // Dragged the other way, the same box.
+  assert.deepEqual(boxZoom(cam, { x: 200, y: 175 }, { x: 100, y: 100 }, VIEW, 0.4, 32, 1), z);
+  // A click is not a box; a tiny box stops at the closest zoom, one as big as the view stays put.
+  assert.equal(boxZoom(cam, { x: 10, y: 10 }, { x: 13, y: 12 }, VIEW, 0.4, 32), null);
+  assert.equal(boxZoom(cam, { x: 10, y: 10 }, { x: 18, y: 14 }, VIEW, 0.4, 2).s, 2);
+  assert.equal(boxZoom(cam, { x: 10, y: 10 }, { x: 10, y: 300 }, VIEW, 0.4, 2).s, 0.4);
+});
+
+test("easing flies straight and lands exactly on its target", () => {
+  const from = { s: 0.4, x: 0, y: 50 };
+  const to = centreCam(375, 218.75, 1.6, IMG, VIEW);
+  const anchor = flyAnchor(from, to);
+  // The fixed point is in the same place on the picture in both views.
+  near(camToImage(from, anchor).x, camToImage(to, anchor).x, 1e-6);
+  near(camToImage(from, anchor).y, camToImage(to, anchor).y, 1e-6);
+  let cam = from;
+  let frames = 0;
+  let done = false;
+  while (!done && frames < 400) {
+    ({ cam, done } = easeCam(cam, to, easeShare(1 / 60), anchor));
+    frames += 1;
+  }
+  assert.ok(done && frames < 120, `took ${frames} frames`);
+  assert.deepEqual(cam, to);
+  // A plain move eases without an anchor, and a move to where it is is already done.
+  assert.equal(flyAnchor(from, { ...from, x: 30 }), null);
+  assert.equal(easeCam(to, to, 0.2, null).done, true);
+  near(easeShare(0), 0);
+  near(easeShare(1), 1, 1e-5);
+});
+
+test("the part in view for the little map, null when all of it shows", () => {
+  assert.equal(camPart({ s: 0.3, x: 50, y: 75 }, IMG, VIEW), null);
+  const part = camPart({ s: 1, x: -300, y: -100 }, IMG, VIEW);
+  for (const [k, v] of Object.entries({ x: 0.3, y: 0.2, w: 0.4, h: 0.6 })) near(part[k], v, 1e-9);
+});
+
+test("the viewfinder is what the detail shows, kept to the picture", () => {
+  assert.deepEqual(finderOf({ s: 2, x: -400, y: -100 }, IMG, VIEW), { x: 200, y: 50, w: 200, h: 150 });
+  // A picture smaller than the detail: all of it.
+  assert.deepEqual(finderOf({ s: 0.2, x: 100, y: 100 }, IMG, VIEW), { x: 0, y: 0, w: 1000, h: 500 });
+});
+
+test("a viewfinder corner resizes around the opposite corner, in the detail's shape", () => {
+  // From the top left corner (100, 100) dragged to (300, 180): 200 wide wins over 80 × 4/3.
+  const z = resizeFinder({ x: 100, y: 100 }, { x: 300, y: 180 }, IMG, VIEW, 1, 10);
+  near(z.s, 2);
+  near(z.cx, 200);
+  near(z.cy, 175);
+  // Dragged up and to the left of it, the finder grows that way.
+  const back = resizeFinder({ x: 500, y: 400 }, { x: 300, y: 380 }, IMG, VIEW, 1, 10);
+  near(back.cx, 400);
+  near(back.cy, 325);
+  // Never closer than the most the detail allows, nor further than 100%.
+  assert.equal(resizeFinder({ x: 10, y: 10 }, { x: 11, y: 11 }, IMG, VIEW, 1, 10).s, 10);
+  assert.equal(resizeFinder({ x: 0, y: 0 }, { x: 1000, y: 500 }, IMG, VIEW, 1, 10).s, 1);
+});
+
+test("the overview goes beside the detail when wide, above it when narrow", () => {
+  assert.equal(detailLayout({ w: 1200, h: 600 }, { w: 1600, h: 900 }), "side");
+  assert.equal(detailLayout({ w: 420, h: 900 }, { w: 1600, h: 900 }), "stack");
+  assert.equal(detailLayout({ w: 800, h: 600 }, { w: 0, h: 0 }), "side");
+});
+
+test("a typed zoom reads as a percent, or as times with x", () => {
+  assert.equal(parsePercent("250"), 2.5);
+  assert.equal(parsePercent(" 250 % "), 2.5);
+  assert.equal(parsePercent("12.5%"), 0.125);
+  assert.equal(parsePercent("3x"), 3);
+  assert.equal(parsePercent("3×"), 3);
+  assert.equal(parsePercent(""), null);
+  assert.equal(parsePercent("0"), null);
+  assert.equal(parsePercent("-50"), null);
+  assert.equal(parsePercent("big"), null);
 });

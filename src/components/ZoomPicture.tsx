@@ -108,7 +108,7 @@ export function useZoomGestures(
   }, [target]);
 }
 
-function MinusGlyph() {
+export function MinusGlyph() {
   return (
     <svg className="i small" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
       <path d="M6 12h12" />

@@ -1,17 +1,39 @@
 // Review for creators: a turn's pictures, sound, video and writing as a gallery, and one file at a time.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../lib/api";
 import { buildRows, lineKey, signature } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow } from "../lib/diff";
 import { markParts, momentOf, peaks, resample, shelfOf, shelvesOf, wordsOf } from "../lib/gallery";
 import type { MediaSort, ShelfKind, Spot } from "../lib/gallery";
 import { FILES, isMac, keys } from "../lib/platform";
-import { clampCentre, inView, keepUnder, offsetFor, zoomTo } from "../lib/zoom";
-import type { InView, ZoomLevel } from "../lib/zoom";
+import {
+  ZOOM_MAX,
+  boxZoom,
+  camCentre,
+  camPart,
+  centreCam,
+  clampCam,
+  closerThanFit,
+  detailLayout,
+  easeCam,
+  easeShare,
+  finderOf,
+  fitScale,
+  flyAnchor,
+  nudgeZoom,
+  parsePercent,
+  resizeFinder,
+  scaleAt,
+  sliderAt,
+  wheelFactor,
+  wheelKind,
+  zoomAround,
+} from "../lib/zoom";
+import type { Cam, Pt, WheelKind } from "../lib/zoom";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
-import { ZoomMap, ZoomPill, useZoomGestures, zoomKey } from "./ZoomPicture";
+import { MinusGlyph, ZoomMap, typing } from "./ZoomPicture";
 import { Markdown } from "./Markdown";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
 import "../gallery.css";
@@ -602,6 +624,165 @@ function Pins({ list, draft, before, size }: { list: GalleryComment[]; draft: Ga
   );
 }
 
+/* ---------- Zooming a picture: the floating dock ---------- */
+
+type Tool = "view" | "box" | "detail" | "comment";
+/** The main view, or the detail beside the overview. */
+type Which = "main" | "det";
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Lens {
+  cur: Cam;
+  tgt: Cam;
+  /** The view point the zoom eases around, or null for a plain move. */
+  anchor: Pt | null;
+}
+
+/** Room kept at the bottom of the stage for the dock, so a fitted picture is not under it. */
+const DOCK_ROOM = 64;
+/** And for the tips above it, while they show. */
+const HINT_ROOM = 32;
+const FIT_PAD = 16;
+const PORT_GAP = 16;
+const CAPTION = 30;
+const DETAIL_INSET = 12;
+const DETAIL_GAP = 12;
+const DETAIL_MIN = 1;
+const DETAIL_MAX = 10;
+/** How fast a held − or + glides: the scale's ratio per second is e to this. */
+const HOLD_RATE = 1.6;
+const HINT_KEY = "ruddy.gallery.zoomHint";
+
+function Glyph({ children }: { children: ReactNode }) {
+  return (
+    <svg className="i small" viewBox="0 0 24 24" aria-hidden="true" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      {children}
+    </svg>
+  );
+}
+
+const TOOLS: { tool: Tool; label: string; key: string; tip: string; glyph: ReactNode }[] = [
+  {
+    tool: "view",
+    label: "View",
+    key: "V",
+    tip: "View: drag to pan, double-click to zoom",
+    glyph: (
+      <Glyph>
+        <path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-5.5a1.5 1.5 0 0 1 3 0V12m0-4.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-5-2.7L4.3 14.6a1.6 1.6 0 0 1 2.6-1.9L8 14" />
+      </Glyph>
+    ),
+  },
+  {
+    tool: "box",
+    label: "Box zoom",
+    key: "Z",
+    tip: "Box zoom: drag a box to fly into it",
+    glyph: (
+      <Glyph>
+        <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+        <circle cx="11.5" cy="11.5" r="3.5" />
+        <path d="M14 14l3 3" />
+      </Glyph>
+    ),
+  },
+  {
+    tool: "detail",
+    label: "Detail",
+    key: "S",
+    tip: "Detail: the whole picture beside a close-up",
+    glyph: (
+      <Glyph>
+        <rect x="2.5" y="5" width="8.5" height="14" rx="2" />
+        <rect x="13" y="5" width="8.5" height="14" rx="2" />
+        <rect x="4.5" y="9" width="3.5" height="3.5" rx=".8" />
+      </Glyph>
+    ),
+  },
+  {
+    tool: "comment",
+    label: "Comment",
+    key: "C",
+    tip: "Comment: click the picture to pin a comment",
+    glyph: (
+      <Glyph>
+        <path d="M5 19V8a4 4 0 0 1 4-4h7a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H9z" />
+      </Glyph>
+    ),
+  },
+];
+
+const HINTS: Record<Tool, string> = {
+  view: "Scroll to zoom · Drag to pan · Z box zoom · S detail split",
+  box: `Drag a box to zoom into it · Click for 2× · ${isMac ? "⌥-click" : "Alt-click"} to back out`,
+  detail: "Drag the gold frame · Corners resize · Scroll the detail to zoom",
+  comment: "Click the picture to comment · Space-drag to pan",
+};
+
+function hintHidden(): boolean {
+  try {
+    return localStorage.getItem(HINT_KEY) === "off";
+  } catch {
+    return false;
+  }
+}
+
+const pctOf = (s: number) => `${Math.round(s * 100)}%`;
+const inRect = (p: Pt, r: Rect) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const within = (p: Pt, r: Rect): Pt => ({ x: Math.min(r.x + r.w, Math.max(r.x, p.x)), y: Math.min(r.y + r.h, Math.max(r.y, p.y)) });
+const rectStyle = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
+/** Until its size is known, a picture waits in the middle. */
+const camStyle = (c: Cam, s: Size | null | undefined): CSSProperties =>
+  s ? { left: c.x, top: c.y, width: s.w * c.s, height: s.h * c.s } : { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
+const clampS = (s: number, min: number, max: number) => Math.min(max, Math.max(min, s));
+/** The same point on a picture of another size: the same share across and down. */
+const across = (p: Pt, from: Size, to: Size): Pt => ({ x: (p.x / from.w) * to.w, y: (p.y / from.h) * to.h });
+
+interface DetailGeo {
+  layout: "side" | "stack";
+  ov: Rect;
+  dt: Rect;
+  /** The whole picture in the overview: its scale and its top left corner in the pane. */
+  ovS: number;
+  ovX: number;
+  ovY: number;
+  view: Size;
+  /** The scale at which all of the picture shows in the detail. */
+  fit: number;
+  max: number;
+}
+
+/** The overview and the detail: side by side or one above the other, whichever shows the picture bigger. */
+function detailGeo(room: Size, bottom: number, img: Size): DetailGeo {
+  const area = { w: Math.max(160, room.w - DETAIL_INSET * 2), h: Math.max(160, room.h - bottom - DETAIL_INSET) };
+  const layout = detailLayout(area, img, DETAIL_GAP);
+  const ov =
+    layout === "side"
+      ? { x: DETAIL_INSET, y: DETAIL_INSET, w: (area.w - DETAIL_GAP) / 2, h: area.h }
+      : { x: DETAIL_INSET, y: DETAIL_INSET, w: area.w, h: (area.h - DETAIL_GAP) / 2 };
+  const dt = layout === "side" ? { ...ov, x: ov.x + ov.w + DETAIL_GAP } : { ...ov, y: ov.y + ov.h + DETAIL_GAP };
+  const ovS = Math.max(0.001, Math.min((ov.w - 20) / img.w, (ov.h - 44) / img.h));
+  const view = { w: dt.w, h: dt.h };
+  const fit = Math.min(view.w / img.w, view.h / img.h);
+  return {
+    layout,
+    ov,
+    dt,
+    ovS,
+    ovX: (ov.w - img.w * ovS) / 2,
+    ovY: 34 + (ov.h - 44 - img.h * ovS) / 2,
+    view,
+    fit,
+    max: Math.max(DETAIL_MAX, Math.min(ZOOM_MAX, fit * 3)),
+  };
+}
+
 function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   const version = signature(file);
   const sides = sidesOf(file);
@@ -616,236 +797,425 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   // sizes are known, the picked way (swipe at first) is assumed to work.
   const differ = Boolean(pair && sizes[0] && sizes[1] && !same);
   const mode: Mode | "one" = !pair ? "one" : differ ? "split" : (picked ?? "swipe");
-  const [zoom, setZoom] = useState<ZoomLevel>("fit");
-  /** Side by side and zoomed, both pictures show the same part: this point is in the middle of each. */
-  const [centre, setCentre] = useState({ fx: 0.5, fy: 0.5 });
-  /** The part of the picture in view while it is bigger than the stage, for the little map. */
-  const [shown, setShown] = useState<InView | null>(null);
-  const [moving, setMoving] = useState(false);
+  const [tool, setTool] = useState<Tool>("view");
+  /** In Detail on a pair, the version looked at closely: After unless Before is picked. */
+  const [detailSide, setDetailSide] = useState(1);
   const [swipeAt, setSwipeAt] = useState(0.5);
   const [fadeAt, setFadeAt] = useState(0.5);
+  const [moving, setMoving] = useState(false);
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [held, setHeld] = useState<0 | 1 | -1>(0);
+  const [pop, setPop] = useState(false);
+  const [custom, setCustom] = useState("");
+  const [hintOff, setHintOff] = useState(hintHidden);
+  const [slid, setSlid] = useState(false);
+  /** The box being dragged in Box zoom, in stage pixels, and the view it is in. */
+  const [marq, setMarq] = useState<{ a: Pt; b: Pt; port: number } | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<Size>({ w: 0, h: 0 });
-  /** A point of a picture to keep under the pointer once a zoom is drawn. */
-  const anchor = useRef<{ u: number; v: number; x: number; y: number; index: number } | null>(null);
-  /** The middle of the view to scroll to once the stage is drawn, after a change of way. */
-  const goTo = useRef<{ fx: number; fy: number } | null>(null);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  /** Both views' cameras, as drawn now and where they are heading; eased each frame. */
+  const anim = useRef({
+    main: { cur: { s: 1, x: 0, y: 0 }, tgt: { s: 1, x: 0, y: 0 }, anchor: null } as Lens,
+    det: { cur: { s: 1, x: 0, y: 0 }, tgt: { s: 1, x: 0, y: 0 }, anchor: null } as Lens,
+    raf: 0,
+    last: 0,
+    held: 0 as 0 | 1 | -1,
+    /** What the cameras were last laid out for, to keep the same part in view when that changes. */
+    mainWas: null as { img: Size; view: Size; fit: number } | null,
+    detWas: null as { img: Size; view: Size } | null,
+  });
   /** Set by a drag, so the click that ends it does not start a comment. */
   const dragged = useRef(false);
-  const pinchFrom = useRef(1);
+  const spaceRef = useRef(false);
+  const boxCancel = useRef<(() => void) | null>(null);
+  const wheelLock = useRef<{ kind: WheelKind; at: number }>({ kind: "zoom", at: 0 });
+  const pinch = useRef<{ on: boolean; from: number; which: Which }>({ on: false, from: 1, which: "main" });
+  const holdTimer = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = stage.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setRoom({ w: el.clientWidth, h: el.clientHeight }));
+    if (!el) return;
+    const measure = () => setRoom((was) => (was.w === el.clientWidth && was.h === el.clientHeight ? was : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  const main = sizes[pair ? 1 : 0] ?? sizes[0];
-  const widest = Math.max(sizes[0]?.w ?? 0, sizes[1]?.w ?? 0);
-  const tallest = Math.max(sizes[0]?.h ?? 0, sizes[1]?.h ?? 0);
+  useEffect(() => () => cancelAnimationFrame(anim.current.raf), []);
+
+  /* The layout: one view, or two side by side; the detail's panes. */
+  const bottom = DOCK_ROOM + (hintOff ? 0 : HINT_ROOM);
+  const mainIdx = pair ? 1 : 0;
+  const mainImg = sizes[mainIdx] ?? sizes[0];
+  const split = mode === "split";
+  const viewH = Math.max(60, room.h - bottom);
+  let views: Rect[];
+  if (split) {
+    const w = Math.max(60, (room.w - FIT_PAD * 2 - PORT_GAP) / 2);
+    const h = Math.max(60, viewH - FIT_PAD - CAPTION);
+    views = [
+      { x: FIT_PAD, y: FIT_PAD, w, h },
+      { x: FIT_PAD + w + PORT_GAP, y: FIT_PAD, w, h },
+    ];
+  } else {
+    views = [{ x: 0, y: 0, w: Math.max(60, room.w), h: viewH }];
+  }
+  const view: Size = { w: views[0].w, h: views[0].h };
+  const known = sizes.filter((s): s is Size => s != null);
   let fit = 1;
-  if (widest && tallest && room.w && room.h) {
-    const pad = 32;
-    const across = mode === "split" ? (room.w - pad - 16) / 2 : room.w - pad;
-    const down = room.h - pad - (mode === "split" ? 28 : 0);
-    fit = Math.max(0.01, Math.min(across / widest, down / tallest));
-    // Made bigger, a picture grows by whole steps, so every pixel stays a square of the same size.
-    if (fit > 1) fit = Math.floor(fit);
-  }
-  const scale = zoom === "fit" ? fit : zoom;
-  const crisp = scale > 1;
-  const box = (s: Size | null | undefined): CSSProperties => (s ? { width: s.w * scale, height: s.h * scale } : {});
-  /** Side by side and zoomed, each picture shows in a view of its own, and the two move together. */
-  const ported = mode === "split" && zoom !== "fit";
-  const portW = Math.max(60, Math.floor((room.w - 32 - 16) / 2));
-  const portH = Math.max(60, room.h - 32 - 28);
-  const whole = (s: Size | null | undefined) => ({ w: (s?.w ?? 1) * scale, h: (s?.h ?? 1) * scale });
-  /** A picture's view side by side: the room it has, or less when it is smaller than that. */
-  const portOf = (s: Size | null | undefined) => {
-    const size = whole(s);
-    return { w: Math.min(portW, Math.ceil(size.w)), h: Math.min(portH, Math.ceil(size.h)) };
-  };
-  const mainPort = portOf(main);
-  const latest = useRef({ scale, fit, ported, main, mainPort });
-  latest.current = { scale, fit, ported, main, mainPort };
+  if (mainImg && room.w && room.h) fit = split ? Math.min(...known.map((s) => fitScale(view, s, 4))) : fitScale(view, mainImg, FIT_PAD);
+  const maxS = Math.max(ZOOM_MAX, fit);
+  const dIdx = pair ? detailSide : 0;
+  const dImg = sizes[dIdx] ?? mainImg;
+  const det = tool === "detail" && dImg && room.w ? detailGeo(room, bottom, dImg) : null;
+  const geo = { views, view, fit, maxS, mainImg, dImg, dIdx, det, tool, room, bottom, split, pop };
+  const geoRef = useRef(geo);
+  geoRef.current = geo;
 
-  /** Measures the part of the picture in view, for the little map. */
-  function measure() {
-    const el = stage.current;
-    const pic = el?.querySelector<HTMLElement>(".gl-center > .gl-pic");
-    if (!el || !pic || latest.current.ported) return setShown(null);
-    const p = pic.getBoundingClientRect();
-    const s = el.getBoundingClientRect();
-    const left = s.left + el.clientLeft;
-    const top = s.top + el.clientTop;
-    if (p.width <= el.clientWidth + 1 && p.height <= el.clientHeight + 1) return setShown(null);
-    const part = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000;
-    const x = part((left - p.left) / p.width);
-    const y = part((top - p.top) / p.height);
-    const next = { x, y, w: part((left + el.clientWidth - p.left) / p.width) - x, h: part((top + el.clientHeight - p.top) / p.height) - y };
-    setShown((was) => (was && was.x === next.x && was.y === next.y && was.w === next.w && was.h === next.h ? was : next));
+  function boundsOf(which: Which): { img: Size; view: Size; min: number; max: number } | null {
+    const g = geoRef.current;
+    if (which === "main") return g.mainImg ? { img: g.mainImg, view: g.view, min: g.fit, max: g.maxS } : null;
+    return g.det && g.dImg ? { img: g.dImg, view: g.det.view, min: DETAIL_MIN, max: g.det.max } : null;
   }
 
-  // After a zoom, the point that was under the pointer is put back under it.
+  const activeLens = (): Which => (geoRef.current.tool === "detail" ? "det" : "main");
+
+  function tick(t: number) {
+    const a = anim.current;
+    const dt = Math.max(0, Math.min(64, t - a.last)) / 1000;
+    a.last = t;
+    if (a.held) {
+      const which = activeLens();
+      const b = boundsOf(which);
+      if (b) {
+        const L = a[which];
+        const mid = { x: b.view.w / 2, y: b.view.h / 2 };
+        L.tgt = zoomAround(L.tgt, clampS(L.tgt.s * Math.exp(a.held * HOLD_RATE * dt), b.min, b.max), mid, b.img, b.view);
+        L.anchor = mid;
+      }
+    }
+    const k = easeShare(dt);
+    const m = easeCam(a.main.cur, a.main.tgt, k, a.main.anchor);
+    const d = easeCam(a.det.cur, a.det.tgt, k, a.det.anchor);
+    a.main.cur = m.cam;
+    a.det.cur = d.cam;
+    redraw();
+    a.raf = !m.done || !d.done || a.held ? requestAnimationFrame(tick) : 0;
+  }
+
+  function kick() {
+    const a = anim.current;
+    if (a.raf) return;
+    a.last = performance.now();
+    a.raf = requestAnimationFrame(tick);
+  }
+
+  /** Eases to scale `s`, keeping the point under `p` (view pixels) where it is; without one, the middle. */
+  function zoomAt(which: Which, s: number, p?: Pt) {
+    const b = boundsOf(which);
+    if (!b) return;
+    const L = anim.current[which];
+    const at = p ?? { x: b.view.w / 2, y: b.view.h / 2 };
+    L.tgt = zoomAround(L.tgt, clampS(s, b.min, b.max), at, b.img, b.view);
+    L.anchor = at;
+    kick();
+  }
+
+  /** Flies straight to the view with the picture's point (`ix`, `iy`) in the middle at scale `s`. */
+  function flyTo(which: Which, ix: number, iy: number, s: number) {
+    const b = boundsOf(which);
+    if (!b) return;
+    const L = anim.current[which];
+    L.tgt = centreCam(ix, iy, clampS(s, b.min, b.max), b.img, b.view);
+    L.anchor = flyAnchor(L.cur, L.tgt);
+    kick();
+  }
+
+  function panBy(which: Which, dx: number, dy: number) {
+    const b = boundsOf(which);
+    if (!b) return;
+    const L = anim.current[which];
+    L.tgt = clampCam({ ...L.tgt, x: L.tgt.x + dx, y: L.tgt.y + dy }, b.img, b.view);
+    L.cur = clampCam({ ...L.cur, x: L.cur.x + dx, y: L.cur.y + dy }, b.img, b.view);
+    L.anchor = null;
+    kick();
+  }
+
+  function jump(which: Which, cam: Cam) {
+    const L = anim.current[which];
+    L.cur = cam;
+    L.tgt = cam;
+    L.anchor = null;
+    redraw();
+  }
+
+  function fitMain() {
+    const img = geoRef.current.mainImg;
+    if (img) flyTo("main", img.w / 2, img.h / 2, geoRef.current.fit);
+  }
+
+  /** Fit, or a scale: the dock's menu and the keys 0, 1 and 2. */
+  function preset(to: "fit" | number) {
+    const which = activeLens();
+    if (to === "fit") {
+      if (which === "main") fitMain();
+      else zoomAt("det", DETAIL_MIN);
+    } else zoomAt(which, to);
+  }
+
+  function nudge(dir: 1 | -1, by = 0.15) {
+    const which = activeLens();
+    const b = boundsOf(which);
+    if (b) zoomAt(which, nudgeZoom(anim.current[which].tgt.s, dir, b.min, b.max, by));
+  }
+
+  // Laid out anew (the stage resized, a way of comparing picked, a size known): the same part
+  // stays in view, and a picture that fitted still fits.
+  const mainKey = mainImg ? `${mainImg.w}x${mainImg.h}:${view.w}x${view.h}:${fit}` : "";
   useLayoutEffect(() => {
-    const el = stage.current;
-    if (!el) return;
-    const a = anchor.current;
-    const g = goTo.current;
-    anchor.current = null;
-    goTo.current = null;
-    if (ported) {
-      const port = el.querySelectorAll<HTMLElement>(".gl-port")[a?.index ?? 0];
-      const size = sizes[a?.index ?? 0];
-      if (a && port && size) {
-        const p = port.getBoundingClientRect();
-        const w = size.w * scale;
-        const h = size.h * scale;
-        const view = portOf(size);
-        setCentre({ fx: keepUnder(a.u, a.x - p.left - port.clientLeft, view.w, w), fy: keepUnder(a.v, a.y - p.top - port.clientTop, view.h, h) });
-      }
-    } else {
-      const pic = el.querySelector<HTMLElement>(".gl-center > .gl-pic");
-      if (pic && g) {
-        el.scrollLeft = pic.offsetLeft + g.fx * pic.offsetWidth - el.clientWidth / 2;
-        el.scrollTop = pic.offsetTop + g.fy * pic.offsetHeight - el.clientHeight / 2;
-      } else if (pic && a) {
-        const s = el.getBoundingClientRect();
-        el.scrollLeft = pic.offsetLeft + a.u * pic.offsetWidth - (a.x - s.left - el.clientLeft);
-        el.scrollTop = pic.offsetTop + a.v * pic.offsetHeight - (a.y - s.top - el.clientTop);
-      }
+    const a = anim.current;
+    if (!mainImg || !room.w) return;
+    const was = a.mainWas;
+    const atFit = !was || a.main.tgt.s <= was.fit * 1.002;
+    let cam: Cam;
+    if (atFit) cam = centreCam(mainImg.w / 2, mainImg.h / 2, fit, mainImg, view);
+    else {
+      const c = across(camCentre(a.main.tgt, was.view), was.img, mainImg);
+      cam = centreCam(c.x, c.y, clampS(a.main.tgt.s, fit, maxS), mainImg, view);
     }
-    measure();
-  });
+    a.main = { cur: cam, tgt: cam, anchor: null };
+    a.mainWas = { img: mainImg, view, fit };
+    redraw();
+    // The key holds everything the layout depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mainKey]);
 
-  /** Zooms to `level`, keeping the point under (x, y) where it is; without one, the middle of the view stays. */
-  function zoomAt(level: ZoomLevel, x?: number, y?: number) {
-    const el = stage.current;
-    if (!el) return;
-    if (level === "fit") {
-      setCentre({ fx: 0.5, fy: 0.5 });
-      return setZoom("fit");
+  const detKey = det && dImg ? `${dImg.w}x${dImg.h}:${dIdx}:${det.view.w}x${det.view.h}` : "";
+  useLayoutEffect(() => {
+    const a = anim.current;
+    if (!det || !dImg) return;
+    const was = a.detWas;
+    if (was) {
+      const c = across(camCentre(a.det.tgt, was.view), was.img, dImg);
+      const cam = centreCam(c.x, c.y, clampS(a.det.tgt.s, DETAIL_MIN, det.max), dImg, det.view);
+      a.det = { cur: cam, tgt: cam, anchor: null };
     }
-    if (x == null || y == null) {
-      // Side by side, the shared middle stays as it is.
-      if (mode === "split") return setZoom(level);
-      const s = el.getBoundingClientRect();
-      x = s.left + el.clientLeft + el.clientWidth / 2;
-      y = s.top + el.clientTop + el.clientHeight / 2;
+    a.detWas = { img: dImg, view: det.view };
+    redraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detKey]);
+
+  function pickTool(next: Tool) {
+    const g = geoRef.current;
+    const was = g.tool;
+    if (next === was) return;
+    setPop(false);
+    const a = anim.current;
+    if (next === "detail" && g.dImg && g.mainImg) {
+      // The detail starts where the main view was looking, at the same closeness, or close up on the middle.
+      const dg = detailGeo(g.room, g.bottom, g.dImg);
+      const zoomed = a.main.tgt.s > g.fit * 1.03;
+      const c = zoomed ? across(camCentre(a.main.tgt, g.view), g.mainImg, g.dImg) : { x: g.dImg.w / 2, y: g.dImg.h / 2 };
+      const s = clampS(zoomed ? a.main.tgt.s : Math.max(1, dg.fit * 2), DETAIL_MIN, dg.max);
+      const cam = centreCam(c.x, c.y, s, g.dImg, dg.view);
+      a.det = { cur: cam, tgt: cam, anchor: null };
+      a.detWas = { img: g.dImg, view: dg.view };
     }
-    const shots = [...el.querySelectorAll<HTMLElement>(".gl-pic")];
-    let index = 0;
-    let best = Infinity;
-    shots.forEach((shot, i) => {
-      const r = shot.getBoundingClientRect();
-      const off = Math.max(r.left - (x as number), 0, (x as number) - r.right);
-      if (off < best) {
-        best = off;
-        index = i;
-      }
-    });
-    const r = shots[index]?.getBoundingClientRect();
-    if (r && r.width && r.height) anchor.current = { u: (x - r.left) / r.width, v: (y - r.top) / r.height, x, y, index: mode === "split" ? index : 0 };
-    setZoom(level);
+    if (was === "detail" && g.det && g.dImg && g.mainImg) {
+      // Leaving the detail, the main view flies to the part it was showing.
+      const d = a.det.tgt;
+      const c = across(camCentre(d, g.det.view), g.dImg, g.mainImg);
+      const span = across({ x: g.det.view.w / d.s, y: g.det.view.h / d.s }, g.dImg, g.mainImg);
+      flyTo("main", c.x, c.y, Math.min(g.view.w / span.x, g.view.h / span.y));
+    }
+    setTool(next);
   }
 
-  useZoomGestures(stage, {
-    onPinch(factor, x, y, start) {
-      const now = latest.current;
-      if (start) pinchFrom.current = now.scale;
-      zoomAt(zoomTo((start ? now.scale : pinchFrom.current) * factor, now.fit), x, y);
-    },
-    onScroll(dx, dy) {
-      // The stage scrolls by itself; side by side, the views move together.
-      const now = latest.current;
-      if (!now.ported || !now.main) return false;
-      const w = now.main.w * now.scale;
-      const h = now.main.h * now.scale;
-      setCentre((was) => ({ fx: clampCentre(was.fx + dx / w, now.mainPort.w, w), fy: clampCentre(was.fy + dy / h, now.mainPort.h, h) }));
-      return true;
-    },
-  });
+  function pickMode(next: Mode) {
+    lastMode = next;
+    setPicked(next);
+  }
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const now = latest.current;
-      const level = zoomKey(event, now.scale, now.fit);
-      if (level == null) return;
-      event.preventDefault();
-      zoomAt(level);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  function hideHint() {
+    setHintOff(true);
+    try {
+      localStorage.setItem(HINT_KEY, "off");
+    } catch {
+      // Private windows may refuse; the tips stay hidden until the viewer opens again.
+    }
+  }
 
-  /** A drag moves around a picture bigger than its view. */
-  function startMove(event: ReactPointerEvent<HTMLDivElement>) {
+  /** A point in the stage's own pixels, inside its border. */
+  function local(e: { clientX: number; clientY: number }): Pt {
     const el = stage.current;
-    if (event.button !== 0 || !el || (event.target as Element).closest(".gl-handle, .gl-draft, .gl-note, .zoom-map")) return;
-    if (!ported && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight) return;
-    const from = { x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop, ...centre };
-    const size = whole(main);
+    if (!el) return { x: 0, y: 0 };
+    const r = el.getBoundingClientRect();
+    return { x: e.clientX - r.left - el.clientLeft, y: e.clientY - r.top - el.clientTop };
+  }
+
+  const portAt = (p: Pt) => {
+    const v = geoRef.current.views;
+    return v.length === 2 && p.x >= v[1].x - PORT_GAP / 2 ? 1 : 0;
+  };
+
+  /** Which view a stage point is over, and the point in that view's pixels. */
+  function lensAt(p: Pt): { which: Which; at: Pt } | null {
+    const g = geoRef.current;
+    if (g.tool !== "detail") {
+      const o = g.views[portAt(p)];
+      return { which: "main", at: { x: p.x - o.x, y: p.y - o.y } };
+    }
+    if (!g.det) return null;
+    if (inRect(p, g.det.dt)) return { which: "det", at: { x: p.x - g.det.dt.x, y: p.y - g.det.dt.y } };
+    // Over the overview, a zoom goes around the middle of the detail.
+    if (inRect(p, g.det.ov)) return { which: "det", at: { x: g.det.view.w / 2, y: g.det.view.h / 2 } };
+    return null;
+  }
+
+  /** Follows a drag from a press until it ends; the end gets whether it moved. */
+  function follow(e: ReactPointerEvent, onMove: (p: Pt, from: Pt) => void, onEnd?: (p: Pt, ev: PointerEvent, cancelled: boolean) => void) {
+    const from = local(e);
     dragged.current = false;
-    const move = (e: PointerEvent) => {
-      const dx = e.clientX - from.x;
-      const dy = e.clientY - from.y;
-      if (!dragged.current && Math.hypot(dx, dy) < 4) return;
-      if (!dragged.current) {
-        dragged.current = true;
-        setMoving(true);
-      }
-      if (ported) setCentre({ fx: clampCentre(from.fx - dx / size.w, mainPort.w, size.w), fy: clampCentre(from.fy - dy / size.h, mainPort.h, size.h) });
-      else {
-        el.scrollLeft = from.left - dx;
-        el.scrollTop = from.top - dy;
-      }
+    const move = (ev: PointerEvent) => {
+      const p = local(ev);
+      if (!dragged.current && Math.hypot(p.x - from.x, p.y - from.y) < 4) return;
+      dragged.current = true;
+      onMove(p, from);
     };
-    const up = () => {
-      setMoving(false);
+    const stop = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointercancel", cancel);
+      boxCancel.current = null;
+      setMoving(false);
       // The click that ends a drag comes before this.
       setTimeout(() => {
         dragged.current = false;
       }, 0);
     };
+    const up = (ev: PointerEvent) => {
+      stop();
+      onEnd?.(local(ev), ev, false);
+    };
+    const cancel = (ev: PointerEvent) => {
+      stop();
+      onEnd?.(local(ev), ev, true);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    window.addEventListener("pointercancel", cancel);
+    return stop;
   }
 
-  /** The little map: a press there puts that part in the middle. */
-  function go(fx: number, fy: number) {
-    const el = stage.current;
-    if (ported) {
-      const size = whole(main);
-      return setCentre({ fx: clampCentre(fx, mainPort.w, size.w), fy: clampCentre(fy, mainPort.h, size.h) });
+  function onStageDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    const target = e.target as Element;
+    if (target.closest(".gl-handle, .zoom-map, .gl-dock, .gl-hint, .gl-ptag")) return;
+    setPop(false);
+    const g = geoRef.current;
+    if (g.tool === "detail") return detailDown(e);
+    const p0 = local(e);
+    const port = portAt(p0);
+    const o = g.views[port];
+    const m = anim.current.main;
+    const start = { ...m.cur };
+    if (spaceRef.current || g.tool !== "box") {
+      follow(e, (p) => {
+        const b = boundsOf("main");
+        if (!b) return;
+        setMoving(true);
+        jump("main", clampCam({ s: start.s, x: start.x + p.x - p0.x, y: start.y + p.y - p0.y }, b.img, b.view));
+      });
+      return;
     }
-    const pic = el?.querySelector<HTMLElement>(".gl-center > .gl-pic");
-    if (!el || !pic) return;
-    el.scrollLeft = pic.offsetLeft + fx * pic.offsetWidth - el.clientWidth / 2;
-    el.scrollTop = pic.offsetTop + fy * pic.offsetHeight - el.clientHeight / 2;
+    const stop = follow(
+      e,
+      (p) => setMarq({ a: within(p0, o), b: within(p, o), port }),
+      (p, ev, cancelled) => {
+        setMarq(null);
+        if (cancelled) return;
+        const b = boundsOf("main");
+        if (!b) return;
+        const a = { x: within(p0, o).x - o.x, y: within(p0, o).y - o.y };
+        const z = { x: within(p, o).x - o.x, y: within(p, o).y - o.y };
+        const box = dragged.current ? boxZoom(m.cur, a, z, b.view, b.min, b.max) : null;
+        if (box) flyTo("main", box.cx, box.cy, box.s);
+        else if (!dragged.current) zoomAt("main", m.tgt.s * (ev.altKey ? 0.5 : 2), a);
+      },
+    );
+    boxCancel.current = () => {
+      stop();
+      setMarq(null);
+    };
   }
 
-  function pick(next: Mode) {
-    lastMode = next;
-    // Zoomed, the same part stays in view from one way of comparing to the next.
-    if (zoom !== "fit") {
-      if (next === "split" && shown) setCentre({ fx: shown.x + shown.w / 2, fy: shown.y + shown.h / 2 });
-      else if (next !== "split" && ported) goTo.current = centre;
+  function detailDown(e: ReactPointerEvent<HTMLDivElement>) {
+    const g = geoRef.current;
+    const dg = g.det;
+    const img = g.dImg;
+    if (!dg || !img) return;
+    const p0 = local(e);
+    const d = anim.current.det;
+    if (inRect(p0, dg.dt)) {
+      const start = { ...d.cur };
+      follow(e, (p) => {
+        setMoving(true);
+        jump("det", clampCam({ s: start.s, x: start.x + p.x - p0.x, y: start.y + p.y - p0.y }, img, dg.view));
+      });
+      return;
     }
-    setPicked(next);
+    if (!inRect(p0, dg.ov)) return;
+    const toImg = (q: Pt): Pt => ({ x: (q.x - dg.ov.x - dg.ovX) / dg.ovS, y: (q.y - dg.ov.y - dg.ovY) / dg.ovS });
+    const handle = (e.target as HTMLElement).dataset?.h;
+    if (handle) {
+      // A corner: the opposite one stays put.
+      const f = finderOf(d.cur, img, dg.view);
+      const fixed = { x: handle.includes("w") ? f.x + f.w : f.x, y: handle.includes("n") ? f.y + f.h : f.y };
+      follow(e, (p) => {
+        const z = resizeFinder(fixed, toImg(p), img, dg.view, DETAIL_MIN, dg.max);
+        jump("det", centreCam(z.cx, z.cy, z.s, img, dg.view));
+      });
+    } else if ((e.target as Element).closest(".gl-finder")) {
+      const c = camCentre(d.cur, dg.view);
+      const q0 = toImg(p0);
+      const off = { x: q0.x - c.x, y: q0.y - c.y };
+      follow(e, (p) => {
+        const q = toImg(p);
+        jump("det", centreCam(q.x - off.x, q.y - off.y, d.cur.s, img, dg.view));
+      });
+    } else {
+      // Elsewhere on the overview: the finder glides there, and follows a drag from there.
+      const q0 = toImg(p0);
+      flyTo("det", q0.x, q0.y, d.tgt.s);
+      follow(e, (p) => {
+        const q = toImg(p);
+        const L = anim.current.det;
+        L.tgt = centreCam(q.x, q.y, L.tgt.s, img, dg.view);
+        L.anchor = null;
+        kick();
+      });
+    }
   }
 
-  /** A press on the picture starts a comment there, on the version under the pointer. */
+  function onStageDouble(e: React.MouseEvent<HTMLDivElement>) {
+    const g = geoRef.current;
+    if (g.tool !== "view" || spaceRef.current || (e.target as Element).closest(".zoom-map, .gl-dock, .gl-hint, .gl-handle")) return;
+    const hit = lensAt(local(e));
+    if (!hit) return;
+    if (anim.current.main.tgt.s > g.fit * 1.01) fitMain();
+    else zoomAt("main", Math.max(closerThanFit(g.fit), g.fit * 2), hit.at);
+  }
+
+  /** In Comment, a press on the picture starts a comment there, on the version under the pointer. */
   function place(event: React.MouseEvent<HTMLDivElement>, index: number, sized: Size | null | undefined) {
-    if (dragged.current || !sized || (event.target as Element).closest(".gl-handle")) return;
+    if (geoRef.current.tool !== "comment" || spaceRef.current || dragged.current || !sized || (event.target as Element).closest(".gl-handle")) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const fx = (event.clientX - rect.left) / rect.width;
     const fy = (event.clientY - rect.top) / rect.height;
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
     let side = sides[index];
     if (mode === "swipe") side = fx < swipeAt ? sides[0] : sides[1];
     actions.startSpot(file, {
@@ -856,6 +1226,207 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
       height: sized.h,
       before: side.before,
     });
+  }
+
+  /* Wheel, pinch and keys, read through a ref so the listeners are added once. */
+  const live = useRef({ zoomAt, panBy, nudge, preset, pickTool, lensAt, local, boundsOf, jump });
+  live.current = { zoomAt, panBy, nudge, preset, pickTool, lensAt, local, boundsOf, jump };
+
+  useEffect(() => {
+    const el = stage.current?.parentElement;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      // The dock's menu lets a wheel be; over the dock and the tips it does nothing, and the app
+      // never zooms as a whole here.
+      if (!event.ctrlKey && !event.metaKey && target?.closest(".gl-zpop")) return;
+      event.preventDefault();
+      if (target?.closest(".gl-dock, .gl-hint")) return;
+      const f = live.current;
+      if (pinch.current.on) return;
+      const hit = f.lensAt(f.local(event));
+      if (!hit) return;
+      const L = anim.current[hit.which];
+      const b = f.boundsOf(hit.which);
+      if (!b) return;
+      // A trackpad sends a stream of events: the first decides what all of it does.
+      const now = performance.now();
+      let kind: WheelKind;
+      if (now - wheelLock.current.at < 180) kind = wheelLock.current.kind;
+      else {
+        kind = wheelKind({
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          wheelDeltaY: (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY,
+        });
+        if (kind === "pan" && L.tgt.s <= b.min * 1.01) kind = "zoom";
+      }
+      wheelLock.current = { kind, at: now };
+      if (kind === "pan") {
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+        f.panBy(hit.which, -event.deltaX * unit, -event.deltaY * unit);
+      } else f.zoomAt(hit.which, L.tgt.s * wheelFactor(event.deltaY, event.deltaMode, kind === "pinch"), hit.at);
+    };
+    // WebKit reports a trackpad pinch as gesture events, with a scale from where it started.
+    type Gesture = Event & { scale: number; clientX: number; clientY: number };
+    const onStart = (event: Event) => {
+      event.preventDefault();
+      const g = event as Gesture;
+      const hit = live.current.lensAt(live.current.local(g));
+      pinch.current = { on: true, which: hit?.which ?? "main", from: anim.current[hit?.which ?? "main"].tgt.s };
+    };
+    const onChange = (event: Event) => {
+      event.preventDefault();
+      const g = event as Gesture;
+      const f = live.current;
+      const hit = f.lensAt(f.local(g));
+      const which = pinch.current.which;
+      const b = f.boundsOf(which);
+      if (!b || !hit || hit.which !== which) return;
+      f.jump(which, zoomAround(anim.current[which].cur, clampS(pinch.current.from * g.scale, b.min, b.max), hit.at, b.img, b.view));
+    };
+    const onEnd = (event: Event) => {
+      event.preventDefault();
+      pinch.current.on = false;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("gesturestart", onStart);
+    el.addEventListener("gesturechange", onChange);
+    el.addEventListener("gestureend", onEnd);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", onStart);
+      el.removeEventListener("gesturechange", onChange);
+      el.removeEventListener("gestureend", onEnd);
+    };
+  }, []);
+
+  // Added once, on mount and so before the viewer's own: Escape here closes the menu, a box being
+  // dragged or the detail before it can go back to the gallery.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || typing(event)) return;
+      const f = live.current;
+      const g = geoRef.current;
+      const key = event.key;
+      if (key === "Escape") {
+        if (g.pop) setPop(false);
+        else if (boxCancel.current) boxCancel.current();
+        else if (g.tool === "detail") f.pickTool("view");
+        else return;
+        event.preventDefault();
+        return;
+      }
+      if (event.altKey) return;
+      if (key === "+" || key === "=") f.nudge(1, 0.25);
+      else if (key === "-" || key === "_") f.nudge(-1, 0.25);
+      else if (key === "0") f.preset("fit");
+      else if (event.metaKey || event.ctrlKey) return;
+      else if (key === " ") {
+        spaceRef.current = true;
+        if (!event.repeat) setSpaceDown(true);
+      } else if (key === "1") f.preset(1);
+      else if (key === "2") f.preset(2);
+      else {
+        const tool = TOOLS.find((t) => t.key.toLowerCase() === key.toLowerCase());
+        if (!tool) return;
+        f.pickTool(tool.tool);
+      }
+      event.preventDefault();
+    };
+    const onUp = (event: KeyboardEvent) => {
+      if (event.key !== " " || !spaceRef.current) return;
+      event.preventDefault();
+      spaceRef.current = false;
+      setSpaceDown(false);
+    };
+    const onBlur = () => {
+      spaceRef.current = false;
+      setSpaceDown(false);
+      anim.current.held = 0;
+      setHeld(0);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onUp, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onUp, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pop) return;
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest(".gl-pctwrap"))) setPop(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [pop]);
+
+  /* The dock's − and +: a tap nudges, a hold glides until let go. */
+  function holdStart(dir: 1 | -1, e: ReactPointerEvent<HTMLButtonElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setPop(false);
+    nudge(dir);
+    window.clearTimeout(holdTimer.current);
+    holdTimer.current = window.setTimeout(() => {
+      anim.current.held = dir;
+      setHeld(dir);
+      kick();
+    }, 220);
+  }
+
+  function holdEnd() {
+    window.clearTimeout(holdTimer.current);
+    if (!anim.current.held) return;
+    anim.current.held = 0;
+    setHeld(0);
+  }
+
+  function slideTo(e: { clientX: number }, rail: Element) {
+    const which = activeLens();
+    const b = boundsOf(which);
+    if (!b) return;
+    const r = rail.getBoundingClientRect();
+    zoomAt(which, scaleAt((e.clientX - r.left) / Math.max(1, r.width), b.min, b.max));
+  }
+
+  function slideStart(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    const rail = e.currentTarget.querySelector(".gl-zrail");
+    if (!rail) return;
+    e.preventDefault();
+    e.currentTarget.focus();
+    setPop(false);
+    setSlid(true);
+    slideTo(e, rail);
+    const move = (ev: PointerEvent) => slideTo(ev, rail);
+    const up = () => {
+      setSlid(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  function choose(to: "fit" | number) {
+    preset(to);
+    setPop(false);
+  }
+
+  function goCustom() {
+    const s = parsePercent(custom);
+    if (s != null) choose(s);
   }
 
   const onLoad = (index: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -894,48 +1465,38 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
     window.addEventListener("pointerup", up);
   }
 
-  let body;
-  if (ported) {
-    body = (
-      <div className="gl-split ported">
-        {sides.map((side, index) => {
-          const size = whole(sizes[index]);
-          const view = portOf(sizes[index]);
-          return (
-            <figure key={side.label}>
-              <div className="gl-port" style={{ width: view.w + 4, height: view.h + 4 }}>
-                <div
-                  className={crisp ? "gl-pic crisp" : "gl-pic"}
-                  style={{ ...box(sizes[index]), left: offsetFor(centre.fx, view.w, size.w), top: offsetFor(centre.fy, view.h, size.h) }}
-                  onClick={(e) => place(e, index, sizes[index])}
-                >
-                  {img(index)}
-                  {sizes[index] && <Pins list={list} draft={draft} before={side.before} size={sizes[index] as Size} />}
-                </div>
-              </div>
-              <figcaption>{side.label}</figcaption>
-            </figure>
-          );
-        })}
-      </div>
-    );
-  } else if (mode === "split") {
-    body = (
-      <div className="gl-split">
-        {sides.map((side, index) => (
-          <figure key={side.label}>
-            <div className={crisp ? "gl-pic crisp" : "gl-pic"} style={box(sizes[index])} onClick={(e) => place(e, index, sizes[index])}>
-              {img(index)}
-              {sizes[index] && <Pins list={list} draft={draft} before={side.before} size={sizes[index] as Size} />}
-            </div>
-            <figcaption>{side.label}</figcaption>
-          </figure>
-        ))}
-      </div>
-    );
+  /* Drawing it */
+  const cur = anim.current.main.cur;
+  const crisp = cur.s > 1;
+  const picClass = (more = "") => `gl-pic${crisp ? " crisp" : ""}${more}`;
+  /** Side by side, each version shows the same part, the same share across and down. */
+  const camFor = (index: number): Cam => {
+    const s = sizes[index];
+    if (index === mainIdx || !s || !mainImg) return cur;
+    const c = across(camCentre(cur, view), mainImg, s);
+    return centreCam(c.x, c.y, cur.s, s, view);
+  };
+
+  let body: ReactNode;
+  if (tool === "detail") {
+    body = null;
+  } else if (split) {
+    body = sides.map((side, index) => (
+      <Fragment key={side.label}>
+        <div className="gl-port" style={rectStyle(views[index])}>
+          <div className={picClass()} style={camStyle(camFor(index), sizes[index])} onClick={(e) => place(e, index, sizes[index])}>
+            {img(index)}
+            {sizes[index] && <Pins list={list} draft={draft} before={side.before} size={sizes[index] as Size} />}
+          </div>
+        </div>
+        <span className="gl-portcap" style={{ left: views[index].x, top: views[index].y + views[index].h + 6, width: views[index].w }}>
+          <span>{side.label}</span>
+        </span>
+      </Fragment>
+    ));
   } else if (mode === "swipe" || mode === "fade") {
     body = (
-      <div className={crisp ? "gl-pic crisp gl-over" : "gl-pic gl-over"} style={box(main)} onClick={(e) => place(e, 1, main)}>
+      <div className={picClass(" gl-over")} style={camStyle(cur, mainImg)} onClick={(e) => place(e, 1, mainImg)}>
         {img(0)}
         {img(1, mode === "swipe" ? { clipPath: `inset(0 0 0 ${swipeAt * 100}%)` } : { opacity: fadeAt }, "gl-top")}
         {mode === "swipe" && (
@@ -948,28 +1509,272 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
         )}
         <span className="gl-side l">Before</span>
         <span className="gl-side r">After</span>
-        {main && <Pins list={list} draft={draft} before size={main} />}
-        {main && <Pins list={list} draft={draft} before={false} size={main} />}
+        {mainImg && <Pins list={list} draft={draft} before size={mainImg} />}
+        {mainImg && <Pins list={list} draft={draft} before={false} size={mainImg} />}
       </div>
     );
   } else {
     body = (
-      <div className={crisp ? "gl-pic crisp" : "gl-pic"} style={box(sizes[0])} onClick={(e) => place(e, 0, sizes[0])}>
+      <div className={picClass()} style={camStyle(cur, sizes[0])} onClick={(e) => place(e, 0, sizes[0])}>
         {img(0)}
         {sizes[0] && <Pins list={list} draft={draft} before={sides[0].before} size={sizes[0]} />}
       </div>
     );
   }
 
-  const mapView = ported && main ? inView(centre.fx, centre.fy, mainPort, whole(main)) : shown;
-  const mapUrl = pics[pair ? 1 : 0]?.url ?? pics[0].url;
+  let detail: ReactNode = null;
+  if (det && dImg) {
+    const dc = anim.current.det.cur;
+    const f = finderOf(dc, dImg, det.view);
+    const fw = f.w * det.ovS;
+    const fh = f.h * det.ovS;
+    const fy = det.ovY + f.y * det.ovS;
+    const side = sides[dIdx];
+    detail = (
+      <>
+        <div className="gl-pane gl-ov" style={rectStyle(det.ov)}>
+          <span className="gl-ptag">
+            Overview
+            {pair && (
+              <span className="gl-ptag-pick" role="group" aria-label="Version">
+                {sides.map((s, i) => (
+                  <button key={s.label} type="button" aria-pressed={i === dIdx} onClick={() => setDetailSide(i)}>
+                    {s.label}
+                  </button>
+                ))}
+              </span>
+            )}
+          </span>
+          <div
+            className={`gl-pic gl-ovpic${det.ovS > 1 ? " crisp" : ""}`}
+            style={{ left: det.ovX, top: det.ovY, width: dImg.w * det.ovS, height: dImg.h * det.ovS }}
+          >
+            {img(dIdx)}
+            <Pins list={list} draft={draft} before={side.before} size={dImg} />
+          </div>
+          <div
+            className={`gl-finder${fw < 36 || fh < 36 ? " tiny" : ""}${moving ? " drag" : ""}`}
+            style={{ left: det.ovX + f.x * det.ovS, top: fy, width: fw, height: fh }}
+          >
+            <i className="gl-fh nw" data-h="nw" />
+            <i className="gl-fh ne" data-h="ne" />
+            <i className="gl-fh sw" data-h="sw" />
+            <i className="gl-fh se" data-h="se" />
+            <span className={fy + fh + 24 > det.ov.h ? "gl-fl up" : "gl-fl"}>
+              {Math.round(f.w)}×{Math.round(f.h)} px
+            </span>
+          </div>
+        </div>
+        <div className="gl-pane gl-dt" style={rectStyle(det.dt)}>
+          <span className="gl-ptag">
+            Detail <b>{pctOf(dc.s)}</b>
+          </span>
+          <div className={`gl-pic${dc.s > 1 ? " crisp" : ""}`} style={camStyle(dc, dImg)}>
+            {img(dIdx)}
+            <Pins list={list} draft={draft} before={side.before} size={dImg} />
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  /* The dock's readout */
+  const which: Which = det ? "det" : "main";
+  const nowS = anim.current[which].cur.s;
+  const min = det ? DETAIL_MIN : fit;
+  const max = det ? det.max : maxS;
+  const atFit = !det && nowS <= fit * 1.004;
+  const canPan = !det && anim.current.main.tgt.s > fit * 1.01;
+  const knob = sliderAt(nowS, min, max);
+  const tick100 = sliderAt(1, min, max);
+  const mapView = !det && mainImg ? camPart(cur, mainImg, view) : null;
+  const mapUrl = pics[mainIdx]?.url ?? pics[0].url;
+  let marqTo = "";
+  if (marq && mainImg) {
+    const o = views[marq.port];
+    const z = boxZoom(cur, { x: marq.a.x - o.x, y: marq.a.y - o.y }, { x: marq.b.x - o.x, y: marq.b.y - o.y }, view, fit, maxS);
+    if (z) marqTo = `→ ${pctOf(z.s)}`;
+  }
+
   return (
     <>
-      <div className={`gl-stagewrap${mapView ? " movable" : ""}${moving ? " moving" : ""}${ported ? " ported" : ""}`}>
-        <div className={zoom === "fit" ? "gl-stage check" : "gl-stage check zoomed"} ref={stage} onPointerDown={startMove} onScroll={measure}>
-          <div className="gl-center">{body}</div>
+      <div
+        className={`gl-stagewrap gl-cv t-${tool}${canPan ? " can-pan" : ""}${atFit ? " at-fit" : ""}${moving ? " moving" : ""}${spaceDown ? " spacing" : ""}`}
+      >
+        <div
+          className={`gl-stage check${det ? " detail" : ""}`}
+          ref={stage}
+          onPointerDown={onStageDown}
+          onDoubleClick={onStageDouble}
+        >
+          {body}
+          {detail}
+          {marq && (
+            <div
+              className="gl-marq"
+              style={{
+                left: Math.min(marq.a.x, marq.b.x),
+                top: Math.min(marq.a.y, marq.b.y),
+                width: Math.abs(marq.b.x - marq.a.x),
+                height: Math.abs(marq.b.y - marq.a.y),
+              }}
+            >
+              {marqTo && <span>{marqTo}</span>}
+            </div>
+          )}
         </div>
-        {mapView && mapUrl && main && <ZoomMap url={mapUrl} view={mapView} aspect={main.w / main.h} crisp={crisp || isSmall(main)} onGo={go} />}
+        {mapView && mapUrl && mainImg && (
+          <ZoomMap
+            url={mapUrl}
+            view={mapView}
+            aspect={mainImg.w / mainImg.h}
+            crisp={crisp || isSmall(mainImg)}
+            onGo={(fx, fy) => {
+              const L = anim.current.main;
+              L.tgt = centreCam(fx * mainImg.w, fy * mainImg.h, L.tgt.s, mainImg, view);
+              L.anchor = null;
+              kick();
+            }}
+          />
+        )}
+        {!hintOff && (
+          <div className="gl-hint">
+            <span>{HINTS[tool]}</span>
+            <button type="button" className="gl-hint-x" aria-label="Hide tips" title="Hide tips" onClick={hideHint}>
+              <Icon name="close" small />
+            </button>
+          </div>
+        )}
+        <div className="gl-dock" role="toolbar" aria-label="Zoom">
+          <span className="gl-tools" role="group" aria-label="Tool">
+            {TOOLS.map((t) => (
+              <button
+                key={t.tool}
+                type="button"
+                aria-pressed={tool === t.tool}
+                aria-label={t.label}
+                title={`${t.tip}  ${t.key}`}
+                onClick={() => pickTool(t.tool)}
+              >
+                {t.glyph}
+                <span className="gl-tlab">{t.label}</span>
+              </button>
+            ))}
+          </span>
+          <span className="gl-dsep" />
+          <button
+            type="button"
+            className={held === -1 ? "gl-zb held" : "gl-zb"}
+            aria-label="Zoom out"
+            title="Zoom out  −  Hold to keep going"
+            disabled={nowS <= min * 1.001 && held !== -1}
+            onPointerDown={(e) => holdStart(-1, e)}
+            onPointerUp={holdEnd}
+            onPointerCancel={holdEnd}
+            onLostPointerCapture={holdEnd}
+            onClick={(e) => e.detail === 0 && nudge(-1)}
+          >
+            <MinusGlyph />
+          </button>
+          <div
+            className={slid ? "gl-zslider on" : "gl-zslider"}
+            role="slider"
+            tabIndex={0}
+            aria-label="Zoom"
+            aria-valuemin={Math.round(min * 100)}
+            aria-valuemax={Math.round(max * 100)}
+            aria-valuenow={Math.round(nowS * 100)}
+            aria-valuetext={pctOf(nowS)}
+            title="Drag to zoom"
+            onPointerDown={slideStart}
+            onKeyDown={(e) => {
+              const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+              if (!dir) return;
+              e.preventDefault();
+              e.stopPropagation();
+              nudge(dir);
+            }}
+          >
+            <span className="gl-zrail">
+              <span className="gl-ztrack" />
+              <span className="gl-zfill" style={{ width: `${knob * 100}%` }} />
+              {tick100 > 0.02 && tick100 < 0.98 && <span className="gl-ztick" style={{ left: `${tick100 * 100}%` }} title="100%" />}
+              <span className="gl-zknob" style={{ left: `${knob * 100}%` }} />
+            </span>
+          </div>
+          <button
+            type="button"
+            className={held === 1 ? "gl-zb held" : "gl-zb"}
+            aria-label="Zoom in"
+            title="Zoom in  +  Hold to keep going"
+            disabled={nowS >= max * 0.999 && held !== 1}
+            onPointerDown={(e) => holdStart(1, e)}
+            onPointerUp={holdEnd}
+            onPointerCancel={holdEnd}
+            onLostPointerCapture={holdEnd}
+            onClick={(e) => e.detail === 0 && nudge(1)}
+          >
+            <Icon name="plus" small />
+          </button>
+          <span className="gl-pctwrap">
+            <button
+              type="button"
+              className="gl-pct"
+              aria-haspopup="menu"
+              aria-expanded={pop}
+              title="Zoom to…"
+              onClick={() => {
+                setCustom("");
+                setPop(!pop);
+              }}
+            >
+              {det ? <small>Detail</small> : atFit ? <small>Fit</small> : null}
+              {pctOf(nowS)}
+            </button>
+            {pop && (
+              <div className="gl-zpop" role="menu" aria-label="Zoom to">
+                {!det && (
+                  <button type="button" role="menuitem" onClick={() => choose("fit")}>
+                    Fit <kbd>0</kbd>
+                  </button>
+                )}
+                <button type="button" role="menuitem" onClick={() => choose(1)}>
+                  100% <kbd>1</kbd>
+                </button>
+                <button type="button" role="menuitem" onClick={() => choose(2)}>
+                  200% <kbd>2</kbd>
+                </button>
+                <button type="button" role="menuitem" onClick={() => choose(4)}>
+                  400%
+                </button>
+                <form
+                  className="gl-zcustom"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    goCustom();
+                  }}
+                >
+                  <input
+                    value={custom}
+                    inputMode="decimal"
+                    placeholder="Custom %"
+                    aria-label="Custom zoom, in percent"
+                    onChange={(e) => setCustom(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Escape") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPop(false);
+                    }}
+                  />
+                  <button type="submit" disabled={parsePercent(custom) == null}>
+                    Go
+                  </button>
+                </form>
+              </div>
+            )}
+          </span>
+        </div>
       </div>
       <div className="gl-ctrl">
         {pair && (
@@ -980,7 +1785,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
               aria-pressed={mode === "split"}
               aria-label="Side by side"
               title="Side by side"
-              onClick={() => pick("split")}
+              onClick={() => pickMode("split")}
             >
               <Icon name="columns" small />
             </button>
@@ -991,7 +1796,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
               aria-label="Swipe"
               title={differ ? "Swipe needs the same size before and after" : "Swipe"}
               disabled={differ}
-              onClick={() => pick("swipe")}
+              onClick={() => pickMode("swipe")}
             >
               <Icon name="swipe" small />
             </button>
@@ -1002,7 +1807,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
               aria-label="Fade"
               title={differ ? "Fade needs the same size before and after" : "Fade"}
               disabled={differ}
-              onClick={() => pick("fade")}
+              onClick={() => pickMode("fade")}
             >
               <Icon name="fade" small />
             </button>
@@ -1020,9 +1825,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
             onChange={(e) => setFadeAt(Number(e.currentTarget.value))}
           />
         )}
-        <span className="gl-info">{differ ? `${sizeWords(sizes[0])} → ${sizeWords(sizes[1])}` : sizeWords(main)}</span>
-        <span className="rv-gap-fill" />
-        <ZoomPill scale={scale} fit={fit} fitted={zoom === "fit"} onZoom={(level) => zoomAt(level)} />
+        <span className="gl-info">{differ ? `${sizeWords(sizes[0])} → ${sizeWords(sizes[1])}` : sizeWords(mainImg)}</span>
       </div>
       <Notes list={list.filter((c) => c.spot)} draft={draft} pair={pair} actions={actions} />
     </>

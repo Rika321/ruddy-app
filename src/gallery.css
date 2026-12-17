@@ -7,6 +7,8 @@
   --gl-wave-dim: #e7d6ae;
   --gl-before: #b9a88a;
   --gl-pin: #d8523e;
+  --gl-dim: rgb(51 39 27 / 0.28);
+  --gl-gold: #c99a2e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -16,6 +18,8 @@
     --gl-wave-dim: #5a4a2c;
     --gl-before: #8b7b59;
     --gl-pin: #f4917f;
+    --gl-dim: rgb(0 0 0 / 0.42);
+    --gl-gold: #f0c860;
   }
 }
 
@@ -25,6 +29,8 @@
   --gl-wave-dim: #5a4a2c;
   --gl-before: #8b7b59;
   --gl-pin: #f4917f;
+  --gl-dim: rgb(0 0 0 / 0.42);
+  --gl-gold: #f0c860;
 }
 
 .gl-check,
@@ -890,20 +896,6 @@ button.gl-at:hover {
   border-radius: 18px;
 }
 
-.gl-center {
-  box-sizing: border-box;
-  display: flex;
-  width: max-content;
-  min-width: 100%;
-  min-height: 100%;
-  padding: 16px;
-}
-
-/* Centred while it fits; once zoomed past the stage, it scrolls from its top left corner. */
-.gl-center > * {
-  margin: auto;
-}
-
 .gl-pic {
   position: relative;
   flex: none;
@@ -993,30 +985,7 @@ button.gl-at:hover {
   right: 8px;
 }
 
-.gl-split {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.gl-split figure {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-}
-
-.gl-split figcaption {
-  padding: 2px 9px;
-  background: var(--surface);
-  border-radius: 999px;
-  color: var(--text-1);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-/* The controls under the stage */
+/* The controls under the stage: ways of comparing and the picture's size */
 .gl-ctrl {
   display: flex;
   flex: none;
@@ -1221,49 +1190,744 @@ div + div > .gl-run {
   margin: 8px 0;
 }
 
-/* ---------- Zooming a picture ---------- */
+/* ---------- Zooming a picture: a canvas with a floating dock ---------- */
 
 .gl-stagewrap {
   position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  min-height: 180px;
+  min-height: 240px;
+  container: gl-canvas / inline-size;
 }
 
 .gl-stagewrap > .gl-stage {
   flex: 1 1 auto;
 }
 
-/* Bigger than its view, a picture moves with a drag; a click that doesn't move still drops a comment. */
-.gl-stagewrap.movable .gl-pic {
+/* The picture is drawn where the view puts it; nothing scrolls. */
+.gl-cv > .gl-stage {
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gl-cv .gl-stage > .gl-pic,
+.gl-port > .gl-pic,
+.gl-pane > .gl-pic {
+  position: absolute;
+}
+
+.gl-cv .gl-pic {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--line) 30%, transparent);
+}
+
+/* What a press does, by tool */
+.gl-cv.t-view .gl-pic,
+.gl-cv.t-detail .gl-pic {
+  cursor: default;
+}
+
+.gl-cv.t-view.at-fit .gl-pic {
+  cursor: zoom-in;
+}
+
+.gl-cv.t-view.can-pan .gl-stage,
+.gl-cv.t-view.can-pan .gl-pic,
+.gl-cv.t-comment.can-pan .gl-stage {
   cursor: grab;
 }
 
-.gl-stagewrap.moving .gl-pic {
-  cursor: grabbing;
+.gl-cv.t-box .gl-stage,
+.gl-cv.t-box .gl-pic {
+  cursor: crosshair;
 }
 
-.gl-stagewrap .zoom-map {
-  right: 22px;
-  bottom: 10px;
+.gl-cv.spacing .gl-stage,
+.gl-cv.spacing .gl-pic {
+  cursor: grab;
 }
 
-/* Side by side, the map keeps clear of the Before and After labels. */
-.gl-stagewrap.ported .zoom-map {
-  bottom: 44px;
+.gl-cv.moving .gl-stage,
+.gl-cv.moving .gl-stage * {
+  cursor: grabbing !important;
 }
 
+/* Side by side: a view each, the same part of both */
 .gl-port {
-  position: relative;
+  position: absolute;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px var(--line-soft);
+}
+
+.gl-portcap {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.gl-portcap > span {
+  padding: 2px 9px;
+  background: var(--surface);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* Box zoom: the box being dragged, the rest dimmed, and where it will zoom to */
+.gl-marq {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  border: 2.5px solid var(--gl-gold);
+  border-radius: 6px;
+  box-shadow: 0 0 0 9999px var(--gl-dim);
+  pointer-events: none;
+}
+
+.gl-marq > span {
+  position: absolute;
+  right: -2px;
+  bottom: calc(100% + 6px);
+  padding: 1px 8px;
+  background: var(--text);
+  border-radius: 999px;
+  color: var(--page);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The little map, top right: the dock owns the bottom. */
+.gl-cv .zoom-map {
+  top: 12px;
+  right: 24px;
+  bottom: auto;
+  z-index: 5;
+  animation: gl-map-in 0.2s ease-out;
+}
+
+@keyframes gl-map-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+}
+
+/* ---------- Detail: the whole picture beside a close-up ---------- */
+
+.gl-stage.detail {
+  cursor: default;
+}
+
+.gl-pane {
+  position: absolute;
   overflow: hidden;
   background: repeating-conic-gradient(var(--gl-check) 0 25%, transparent 0 50%) 0 0 / 16px 16px, var(--gl-stage);
-  border: 2px solid var(--line-soft);
-  border-radius: 12px;
+  border-radius: 14px;
+  animation: gl-pane-in 0.22s ease-out;
 }
 
-.gl-port > .gl-pic {
+@keyframes gl-pane-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+.gl-pane::after {
+  content: "";
   position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 2px solid var(--line-soft);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.gl-ov {
+  cursor: pointer;
+}
+
+.gl-dt {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent);
+  cursor: grab;
+}
+
+.gl-dt::after {
+  border-color: var(--gl-gold);
+}
+
+.gl-pane > .gl-pic {
+  pointer-events: none;
+}
+
+.gl-ptag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  height: 24px;
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.gl-dt .gl-ptag {
+  border-color: var(--gl-gold);
+  color: var(--text);
+}
+
+.gl-ptag b {
+  font-family: var(--display);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.gl-ptag:has(.gl-ptag-pick) {
+  padding-right: 2px;
+}
+
+.gl-ptag-pick {
+  display: inline-flex;
+  gap: 1px;
+  padding: 1px;
+  background: var(--active);
+  border-radius: 999px;
+  pointer-events: auto;
+}
+
+.gl-ptag-pick button {
+  height: 16px;
+  padding: 0 7px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 10.5px;
+}
+
+.gl-ptag-pick button:hover {
+  color: var(--text);
+}
+
+.gl-ptag-pick button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* Smaller pins on the overview */
+.gl-ovpic .gl-pin {
+  width: 16px;
+  height: 16px;
+  border-width: 1.5px;
+  font-size: 9px;
+}
+
+/* The gold viewfinder: drag to move, a corner to resize */
+.gl-finder {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  min-width: 6px;
+  min-height: 6px;
+  border: 3px solid var(--primary);
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 9999px var(--gl-dim),
+    0 0 0 1.5px var(--surface),
+    inset 0 0 0 1.5px var(--surface);
+  cursor: move;
+  touch-action: none;
+}
+
+.gl-finder.drag {
+  border-color: var(--gl-gold);
+}
+
+.gl-fh {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 2.5px solid var(--gl-gold);
+  border-radius: 999px;
+}
+
+.gl-fh::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.gl-fh.nw {
+  top: -8px;
+  left: -8px;
+  cursor: nwse-resize;
+}
+
+.gl-fh.se {
+  right: -8px;
+  bottom: -8px;
+  cursor: nwse-resize;
+}
+
+.gl-fh.ne {
+  top: -8px;
+  right: -8px;
+  cursor: nesw-resize;
+}
+
+.gl-fh.sw {
+  bottom: -8px;
+  left: -8px;
+  cursor: nesw-resize;
+}
+
+.gl-finder.tiny .gl-fh.nw,
+.gl-finder.tiny .gl-fh.ne,
+.gl-finder.tiny .gl-fh.sw {
+  display: none;
+}
+
+.gl-fl {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: -3px;
+  padding: 0 7px;
+  background: var(--primary);
+  border-radius: 999px;
+  color: var(--on-primary);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.gl-fl.up {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+
+/* ---------- Tips, just above the dock ---------- */
+
+.gl-hint {
+  position: absolute;
+  right: 24px;
+  bottom: 64px;
+  left: 24px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 48px);
+  margin: 0 auto;
+  padding: 3px 4px 3px 12px;
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gl-hint > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gl-hint-x {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+.gl-hint-x:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* ---------- The dock ---------- */
+
+.gl-dock {
+  position: absolute;
+  right: 20px;
+  bottom: 10px;
+  left: 20px;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - 40px);
+  margin: 0 auto;
+  padding: 4px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  box-shadow:
+    0 4px 0 color-mix(in srgb, var(--text) 13%, transparent),
+    0 10px 24px color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.gl-tools {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  background: var(--active);
+  border-radius: 999px;
+}
+
+.gl-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gl-tools button:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.gl-tools button[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 0 0 2px var(--gl-gold);
+}
+
+.gl-dsep {
+  flex: none;
+  width: 2px;
+  height: 24px;
+  background: var(--line-soft);
+  border-radius: 2px;
+}
+
+.gl-zb {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  touch-action: none;
+}
+
+.gl-zb:hover:not(:disabled) {
+  background: var(--active);
+  color: var(--text);
+}
+
+.gl-zb:disabled {
+  opacity: 0.4;
+}
+
+.gl-zb.held {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* The slider: Fit to the closest, the same ratio for every step along it */
+.gl-zslider {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  box-sizing: border-box;
+  width: 150px;
+  min-width: 48px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.gl-zslider:focus-visible {
+  outline: 2px solid var(--gl-gold);
+  outline-offset: 0;
+}
+
+.gl-zrail {
+  position: relative;
+  display: block;
+  flex: 1;
+  height: 8px;
+}
+
+.gl-ztrack,
+.gl-zfill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.gl-ztrack {
+  right: 0;
+  background: var(--active);
+  box-shadow: inset 0 0 0 2px var(--line-soft);
+}
+
+.gl-zfill {
+  background: var(--primary);
+}
+
+.gl-ztick {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 12px;
+  margin: -6px 0 0 -1px;
+  background: var(--line);
+  border-radius: 2px;
+  opacity: 0.55;
+}
+
+.gl-zknob {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  margin: -9px 0 0 -9px;
+  background: var(--surface);
+  border: 3px solid var(--gl-gold);
+  border-radius: 999px;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--text) 15%, transparent);
+  transition: transform 0.12s;
+}
+
+.gl-zslider:hover .gl-zknob,
+.gl-zslider.on .gl-zknob {
+  transform: scale(1.12);
+}
+
+.gl-pctwrap {
+  position: relative;
+  flex: none;
+}
+
+.gl-pct {
+  min-width: 60px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--active);
+  border: 0;
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.gl-pct:hover,
+.gl-pct[aria-expanded="true"] {
+  box-shadow: 0 0 0 2px var(--line-soft);
+}
+
+.gl-pct small {
+  margin-right: 4px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.gl-zpop {
+  position: absolute;
+  right: -6px;
+  bottom: 42px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 168px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--text) 12%, transparent);
+  animation: gl-pop-in 0.15s ease-out;
+}
+
+@keyframes gl-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.gl-zpop > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.gl-zpop > button:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+.gl-zpop kbd {
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.gl-zcustom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 2px 0;
+  border-top: 2px solid var(--line-soft);
+}
+
+.gl-zcustom input {
+  flex: 1;
+  width: 0;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--page);
+  border: 2px solid var(--line-soft);
+  border-radius: 9px;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  user-select: text;
+}
+
+.gl-zcustom input:focus {
+  border-color: var(--gl-gold);
+}
+
+.gl-zcustom button {
+  height: 28px;
+  padding: 0 10px;
+  background: var(--primary);
+  border: 0;
+  border-radius: 9px;
+  color: var(--on-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.gl-zcustom button:disabled {
+  opacity: 0.5;
+}
+
+/* A narrow pane: the tools keep their pictures and lose their words; the slider gives way first. */
+@container gl-canvas (max-width: 519px) {
+  .gl-tlab {
+    display: none;
+  }
+
+  .gl-tools button {
+    padding: 0 8px;
+  }
+
+  .gl-dock {
+    right: 14px;
+    left: 14px;
+    gap: 4px;
+    max-width: calc(100% - 28px);
+  }
+
+  .gl-zslider {
+    width: 110px;
+    padding: 0 8px;
+  }
+}
+
+@container gl-canvas (max-width: 360px) {
+  .gl-dsep {
+    display: none;
+  }
+
+  .gl-tools button {
+    padding: 0 6px;
+  }
+
+  .gl-zslider {
+    min-width: 32px;
+    padding: 0 6px;
+  }
+
+  .gl-pct {
+    min-width: 0;
+    padding: 0 8px;
+  }
+
+  .gl-pct small {
+    display: none;
+  }
+
+  .gl-cv .zoom-map {
+    right: 18px;
+  }
 }
 
 /* ---------- Finding and sorting media (ReviewPanel.tsx) ---------- */
