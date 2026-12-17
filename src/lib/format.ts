@@ -40,3 +40,26 @@ export function hash(text: string): number {
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
   return h;
 }
+
+/** Words that stay as they are written here when a folder name is turned into a project's label. */
+const KEPT_WORDS: Record<string, string> = Object.fromEntries(
+  ["API", "UI", "UX", "AI", "CLI", "SDK", "P2P", "iOS", "macOS", "URL", "HTTP", "JSON", "CSS", "HTML", "MCP", "LLM", "ID", "DB", "CI", "PR", "JS", "TS", "3D", "GPU"].map(
+    (word) => [word.toLowerCase(), word],
+  ),
+);
+
+/**
+ * A project folder's name as words for its label in the column: "dev-movie" is "Dev Movie",
+ * "api_gateway" "API Gateway", "myApp" "My App". Split on - _ . and spaces, and where camelCase
+ * turns; each word gets a capital, and the words in KEPT_WORDS keep their own spelling.
+ * Only the label: everywhere else the folder goes by its own name.
+ */
+export function projectLabel(folder: string): string {
+  const words = folder
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .split(/[-_.\s]+/)
+    .filter(Boolean)
+    .map((word) => KEPT_WORDS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1));
+  return words.length ? words.join(" ") : folder;
+}

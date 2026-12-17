@@ -5,6 +5,11 @@
   display: flex;
   flex: none;
   flex-direction: column;
+  margin-top: 12px;
+}
+
+/* The first section under a heading sits close to it; the rest have air between them. */
+.side-head + .side-sec {
   margin-top: 4px;
 }
 
@@ -58,6 +63,43 @@
 
 .side-sec-head[aria-expanded="false"] .caret {
   transform: none;
+}
+
+/* Beside the project's square the arrow is a little smaller. */
+.side-sec-head .caret {
+  width: 8px;
+  height: 8px;
+  margin-right: -2px;
+}
+
+/* A small square in a soft colour before each project's name, picked from its folder name. */
+.side-sq {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: var(--sq);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--line) 45%, transparent);
+}
+
+.side-sq.c0 {
+  --sq: var(--del-bg);
+}
+
+.side-sq.c1 {
+  --sq: var(--warn-bg);
+}
+
+.side-sq.c2 {
+  --sq: var(--tile-d);
+}
+
+.side-sq.c3 {
+  --sq: var(--tile-c);
+}
+
+.side-sq.c4 {
+  --sq: var(--tile-b);
 }
 
 .side-sec-head .name {
@@ -283,8 +325,31 @@
   font-weight: 600;
 }
 
+/* Quiet rows: a thread's time and small marks show under the pointer, with the focus in its row,
+   on the open thread, or while its menu is open. Faded, not taken out, so the title keeps its width
+   and screen readers still hear them. Red counts and the working dots always show. */
+.side-thread .when,
+.side-thread .row-phone,
+.side-thread .row-bg,
+.side-thread .row-side,
+.side-thread .side-fork-count:not(.bad) {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.side-thread:hover :is(.when, .row-phone, .row-bg, .row-side, .side-fork-count),
+.side-row:focus-within .side-thread :is(.when, .row-phone, .row-bg, .row-side, .side-fork-count),
+.side-row.menu-on .side-thread :is(.when, .row-phone, .row-bg, .row-side, .side-fork-count),
+.side-thread[aria-current="page"] :is(.when, .row-phone, .row-bg, .row-side, .side-fork-count) {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .side-sec-fold,
+  .side-thread .when,
+  .side-thread .row-phone,
+  .side-thread .row-bg,
+  .side-thread .row-side,
+  .side-thread .side-fork-count,
   .side-fold .caret,
   .side-sec-head .caret {
     transition: none;

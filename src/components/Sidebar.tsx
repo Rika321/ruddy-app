@@ -5,12 +5,11 @@ import { useBrowserStatus } from "../lib/browser";
 import { useDismiss } from "../lib/dismiss";
 import { draftWords, newDraft, threadDraft, useDrafts } from "../lib/drafts";
 import type { Draft } from "../lib/drafts";
-import { AGENT_NAMES } from "../lib/format";
+import { AGENT_NAMES, hash, projectLabel } from "../lib/format";
 import { SIDEBAR } from "../lib/panels";
 import { usePhone } from "../lib/phone";
 import { needsYou } from "../lib/team";
 import type { Theme } from "../lib/theme";
-import { brief } from "../lib/turns";
 import type { AgentStatus, Project, ThreadSummary } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
@@ -93,15 +92,29 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-/** A short "how long ago" for a thread's row: now, 5m, 3h, 2d, 3w. */
+/** A short "how long ago" for a thread's row: now, 5 min, 3 h, 2 days, 3 weeks. */
 function short(at: number, now = Date.now()): string {
   const gap = Math.max(0, now - at);
   if (gap < MIN) return "now";
-  if (gap < HOUR) return `${Math.floor(gap / MIN)}m`;
-  if (gap < DAY) return `${Math.floor(gap / HOUR)}h`;
-  if (gap < 14 * DAY) return `${Math.floor(gap / DAY)}d`;
-  return `${Math.floor(gap / (7 * DAY))}w`;
+  if (gap < HOUR) return `${Math.floor(gap / MIN)} min`;
+  if (gap < DAY) return `${Math.floor(gap / HOUR)} h`;
+  if (gap < 14 * DAY) {
+    const days = Math.floor(gap / DAY);
+    return days === 1 ? "1 day" : `${days} days`;
+  }
+  return `${Math.floor(gap / (7 * DAY))} weeks`;
 }
+
+/** How long a worker has been at it, or took, in the row's words: 45 s, 6 min, 2 h. */
+function span(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  return `${Math.floor(seconds / 3600)} h`;
+}
+
+/** How many soft colours a project's square picks from (.side-sq.c0 to .c4 in sections.css). */
+const TINTS = 5;
 
 function dotClass(thread: ThreadSummary): string {
   if (needsYou(thread)) return "dot bad live";
@@ -265,7 +278,7 @@ function ThreadRow({ thread, current, hidden, picked, menuOn, renaming, drafted,
   const counting = Boolean(asked && thread.status === "working" && thread.since);
   const now = useNow(counting, 15_000);
   // As on its card: how long it has been at it, or how long its last turn took.
-  const time = !asked ? short(thread.lastActiveAt) : counting ? brief(now - (thread.since ?? now)) : thread.took ? brief(thread.took) : short(thread.lastActiveAt);
+  const time = !asked ? short(thread.lastActiveAt) : counting ? span(now - (thread.since ?? now)) : thread.took ? span(thread.took) : short(thread.lastActiveAt);
   if (renaming !== null)
     return (
       <div className="side-rename">
@@ -499,14 +512,17 @@ function Status({ agents, off, onOpen }: { agents: AgentStatus[] | null; off: st
       aria-label={`${[words ?? names, first?.note].filter(Boolean).join(", ")}. Open Settings`}
       onClick={onOpen}
     >
-      <span className={first?.ready ? "dot good" : needsSignIn ? "dot bad" : "dot off"} aria-hidden="true" />
+      {/* The ready agents' faces say they are ready; the dot stays for checking, none on, or one that needs something. */}
+      {(words || !first?.ready) && (
+        <span className={first?.ready ? "dot good" : needsSignIn ? "dot bad" : "dot off"} aria-hidden="true" />
+      )}
       {words ? (
         <span className="name">{words}</span>
       ) : (
         <span className="marks">
           {shown.map((line) => (
-            <span key={line.id} className="mark" title={line.name}>
-              <AgentLogo agent={line.id} size={15} />
+            <span key={line.id} className={`mark ${line.id}`} title={line.name}>
+              <AgentLogo agent={line.id} size={12} />
             </span>
           ))}
         </span>
@@ -725,9 +741,11 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
           aria-current={home && !homeDraft ? "page" : undefined}
           onClick={empty ? props.onNew : props.onToggle}
           onContextMenu={openMenu}
+          title={project.name}
         >
           {empty ? <span className="caret" aria-hidden="true" /> : <Caret />}
-          <span className="name">{project.name}</span>
+          <span className={`side-sq c${hash(project.name) % TINTS}`} aria-hidden="true" />
+          <span className="name">{projectLabel(project.name)}</span>
           {draftsInside > 0 && (
             <DraftMark title={draftsInside === 1 ? "1 draft" : `${draftsInside} drafts`} said={draftsInside === 1 ? "1 draft" : `${draftsInside} drafts`} />
           )}

@@ -141,6 +141,59 @@
   box-sizing: border-box;
 }
 
+/* Scrollbars, everywhere (R1 "Ink", mockups/sidebar/round2/r1-scrollbar.html): a 6px
+   pill 2px in from the edge, no track and no arrows, shown only while the pointer is
+   over the box that scrolls, darker under the pointer. They are the engine's own
+   scrollbars, so they drag, and keys and the trackpad scroll as before. A styled
+   scrollbar is never an overlay one: it keeps a 10px strip whether macOS shows scroll
+   bars always or only while scrolling (Always used to keep about 15px). Setting
+   scrollbar-width or scrollbar-color on a box turns this style off for it, in WebKit
+   and WebView2 alike, so neither is used. The thumb's colour is a registered property
+   so it can fade; where a box sets its own transition it simply appears. */
+@property --sb-thumb {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+* {
+  --sb-thumb: transparent;
+  transition: --sb-thumb 0.2s;
+}
+
+*:hover {
+  --sb-thumb: var(--line-soft);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-thumb {
+  min-width: 24px;
+  min-height: 24px;
+  background-color: var(--sb-thumb);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--line);
+}
+
 html,
 body,
 #root {
@@ -1185,20 +1238,33 @@ button.title-btn[aria-expanded="true"] {
   white-space: nowrap;
 }
 
-/* The ready agents' marks, each named in its tooltip. One that doesn't fit wraps out of sight whole. */
+/* The ready agents' marks as small round faces, each named in its tooltip. One that doesn't fit wraps out of sight whole. */
 .side-agents .marks {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 7px;
+  gap: 0 4px;
   min-width: 0;
-  height: 15px;
+  height: 22px;
   overflow: hidden;
 }
 
 .side-agents .mark {
-  display: flex;
+  display: grid;
   flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 50%;
+}
+
+/* The marks drawn in squares fill their box edge to edge: a little smaller sits as large as the others. */
+.side-agents .mark.pi .agent-logo,
+.side-agents .mark.agy .agent-logo {
+  width: 10px;
+  height: 10px;
 }
 
 .side-agents .also {
@@ -1864,7 +1930,6 @@ button.title-btn[aria-expanded="true"] {
   font-size: 13px;
   line-height: 1.55;
   tab-size: 2;
-  scrollbar-width: thin;
 }
 
 .codeblock pre code {
