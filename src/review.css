@@ -130,6 +130,39 @@
   container-type: inline-size;
 }
 
+/* The tools hold the row's end however narrow the pane: a spacer before them would cost one
+   more gap. */
+.rv-sub > .rv-tools {
+  margin-left: auto;
+}
+
+/* However long the counts, the tools stay whole. The line totals and the packages link give
+   way first, each dropping out whole (the link before the totals): they wrap onto a hidden
+   second line. The empty first item lets even the first of them wrap. */
+.rv-extra {
+  display: flex;
+  flex: 0 100 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  overflow: hidden;
+}
+
+.rv-extra::before {
+  content: "";
+  height: 100%;
+  margin-right: -8px;
+}
+
+/* With counts longer still, the Media | Code switch gives way last, clipped inside its own pill. */
+.review .rv-sub > .gl-switch {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .rv-chip-word {
   margin-left: -6px;
   white-space: pre;
@@ -153,7 +186,12 @@
   }
 
   .rv-tools .mini {
-    width: 27px;
+    width: 26px;
+  }
+
+  /* Beside Media | Code the chip only goes to a file: its icon says enough. */
+  .rv-sub .gl-switch ~ .rv-chip > .i:last-child {
+    display: none;
   }
 }
 

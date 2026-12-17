@@ -1866,7 +1866,6 @@ export function ReviewPanel(props: Props) {
                   {plural(media.length, "file")}
                 </span>
               )}
-          {!finding && <span className="rv-gap-fill" />}
           <span className="rv-tools">
             {!finding && findButton}
             {wideButton}
@@ -1897,9 +1896,12 @@ export function ReviewPanel(props: Props) {
               <Icon name="down" small />
             </button>
           )}
-          {hasFiles && <Counts added={added} removed={removed} />}
-          {packagesLink}
-          <span className="rv-gap-fill" />
+          {(hasFiles || packagesLink) && (
+            <span className="rv-extra">
+              {hasFiles && <Counts added={added} removed={removed} />}
+              {packagesLink}
+            </span>
+          )}
           <span className="rv-tools" role="group" aria-label="Diff tools">
             {wrapButton}
             <button

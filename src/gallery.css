@@ -96,7 +96,7 @@
 }
 
 @container (max-width: 400px) {
-  .rv-sub.code:has(.gl-switch) > .rv-counts {
+  .rv-sub.code:has(.gl-switch) .rv-extra > .rv-counts {
     display: none;
   }
 }
