@@ -259,20 +259,29 @@ export function PagePane(props: Props) {
     void api.pageReload().catch(() => setState("failed"));
   }
 
+  // Beside an address the field already names the page: the picker is only its caret.
+  const bare = target?.kind === "address";
   const picker = (
     <div className="pg-pick-box" ref={pickBox}>
       <button
         type="button"
-        className="pg-pick"
+        className={bare ? "pg-pick bare" : "pg-pick"}
         aria-haspopup="menu"
         aria-expanded={menu}
         aria-label="Pages in this thread"
+        title={bare ? "Pages in this thread" : undefined}
         disabled={pages.length === 0}
         onClick={() => setMenu(!menu)}
       >
-        {target ? <Icon name={ICONS[target.kind]} small /> : null}
-        <span className={target?.kind === "file" ? "pg-name code" : "pg-name"}>{target ? name : "No page open"}</span>
-        {pages.length > 0 && <Icon name="down" small />}
+        {bare ? (
+          <Icon name="down" small />
+        ) : (
+          <>
+            {target ? <Icon name={ICONS[target.kind]} small /> : null}
+            <span className={target?.kind === "file" ? "pg-name code" : "pg-name"}>{target ? name : "No page open"}</span>
+            {pages.length > 0 && <Icon name="down" small />}
+          </>
+        )}
       </button>
       {menu && (
         <div className="pg-menu" role="menu" aria-label="Pages in this thread">
@@ -351,11 +360,11 @@ export function PagePane(props: Props) {
               onChange={(event) => setTyped(event.target.value)}
               onBlur={() => setTyped(null)}
             />
+            {pages.length > 1 && picker}
           </form>
         ) : (
           picker
         )}
-        {target?.kind === "address" && pages.length > 1 && picker}
         {version ? <span className="pg-ver">v{version}</span> : null}
         {target?.kind === "file" && <span className="pg-note">Reloads when the agent edits it</span>}
         {target?.kind === "doc" && <span className="pg-note code">{target.path.slice(target.path.lastIndexOf("/") + 1)}</span>}
