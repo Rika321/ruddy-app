@@ -42,6 +42,7 @@
   --syn-number: #8a5a00;
   --syn-fn: #1f5f86;
   --syn-type: #7a4a8c;
+  --icon-fill: #f8e9bf;
 
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --display: "Baloo 2", system-ui, sans-serif;
@@ -89,6 +90,7 @@
     --syn-number: #e9b949;
     --syn-fn: #8cc4e0;
     --syn-type: #c9a8dc;
+    --icon-fill: #5a4826;
   }
 }
 
@@ -132,6 +134,7 @@
   --syn-number: #e9b949;
   --syn-fn: #8cc4e0;
   --syn-type: #c9a8dc;
+  --icon-fill: #5a4826;
 }
 
 * {
@@ -187,7 +190,7 @@ p {
   flex: none;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
+  stroke-width: 2.45;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -195,6 +198,36 @@ p {
 .i.small {
   width: 14px;
   height: 14px;
+}
+
+/* Sticker icons (mockups/icons/c-sticker): the parts marked .f take a soft paper fill.
+   A yellow control keeps the light paper in the dark theme too; a solid icon (the stop
+   and play buttons) sets --icon-fill to currentColor. */
+.i .f {
+  fill: var(--icon-fill);
+}
+
+:where(
+    .primary,
+    .composer .send,
+    .composer .save-btn,
+    .sp-send,
+    .gl-add,
+    .rv-add,
+    .gl-fl,
+    .gl-knob,
+    .gl-zcustom button,
+    .gl-zb.held,
+    .gl-seg button[aria-pressed="true"],
+    .gl-tools button[aria-pressed="true"],
+    .reply-answer[aria-pressed="true"],
+    .open-page[aria-pressed="true"],
+    .tp-assemble[data-wants="true"],
+    .up-pill.ready,
+    .ctx-compact
+  )
+  .i {
+  --icon-fill: #f8e9bf;
 }
 
 .tap {

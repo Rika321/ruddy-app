@@ -937,6 +937,7 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
 
 .rv-play .i {
   fill: currentColor;
+  --icon-fill: currentColor;
 }
 
 /* A triangle sits a little left of where its box does. */

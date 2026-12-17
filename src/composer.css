@@ -18,6 +18,7 @@
 
 .composer .send.halt .i {
   fill: currentColor;
+  --icon-fill: currentColor;
 }
 
 .composer .add[aria-expanded="true"] {

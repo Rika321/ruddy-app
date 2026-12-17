@@ -258,6 +258,7 @@
 
 .team-stop .i {
   fill: currentColor;
+  --icon-fill: currentColor;
   stroke: none;
 }
 

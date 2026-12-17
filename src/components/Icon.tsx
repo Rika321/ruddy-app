@@ -1,461 +1,400 @@
 import type { ReactNode } from "react";
 
 const SHAPES = {
-  plus: (
-    <>
-      <path d="M5 12h14" />
-      <path d="M12 5v14" />
-    </>
-  ),
-  back: (
-    <>
-      <path d="M19 12H5" />
-      <path d="m11 6-6 6 6 6" />
-    </>
-  ),
-  forward: (
-    <>
-      <path d="M5 12h14" />
-      <path d="m13 6 6 6-6 6" />
-    </>
-  ),
+  plus: <path d="M4.5 12h15M12 4.5v15" strokeWidth="2.9" />,
+  back: <path d="M20 12H4.4M10.6 5.8l-5.4 5.1q-1.2 1.1 0 2.2l5.4 5.1" strokeWidth="2.9" />,
+  forward: <path d="M4 12h15.6M13.4 5.8l5.4 5.1q1.2 1.1 0 2.2l-5.4 5.1" strokeWidth="2.9" />,
   sidebar: (
     <>
-      <rect x="3" y="4" width="18" height="16" rx="4" />
-      <path d="M9 4v16" />
+      <path className="f" d="M9.2 4v16H8c-3.7 0-5.4-1.7-5.4-5.4V9.4C2.6 5.7 4.3 4 8 4Z" />
+      <path d="M9.2 4H16c3.7 0 5.4 1.7 5.4 5.4v5.2C21.4 18.3 19.7 20 16 20H9.2" />
     </>
   ),
   panel: (
     <>
-      <rect x="3" y="4" width="18" height="16" rx="4" />
-      <path d="M15 4v16" />
+      <path className="f" d="M14.8 4v16H16c3.7 0 5.4-1.7 5.4-5.4V9.4C21.4 5.7 19.7 4 16 4Z" />
+      <path d="M14.8 4H8C4.3 4 2.6 5.7 2.6 9.4v5.2C2.6 18.3 4.3 20 8 20h6.8" />
     </>
   ),
-  stop: <rect x="6" y="6" width="12" height="12" rx="3" />,
+  stop: <rect className="f" x="5" y="5" width="14" height="14" rx="4.2" stroke="currentColor" strokeWidth="2.8" />,
   phone: (
     <>
-      <rect x="7" y="3" width="10" height="18" rx="2.5" />
-      <path d="M11 17.5h2" />
+      <rect className="f" x="5.8" y="2.5" width="12.4" height="19" rx="4" />
+      <path d="M10.5 17.5h3" strokeWidth="2.2" />
     </>
   ),
   apps: (
     <>
-      <rect x="4" y="4" width="7" height="7" rx="2" />
-      <rect x="13" y="4" width="7" height="7" rx="2" />
-      <rect x="4" y="13" width="7" height="7" rx="2" />
-      <rect x="13" y="13" width="7" height="7" rx="2" />
+      <rect className="f" x="3" y="3.2" width="7" height="7" rx="2.5" strokeWidth="2.2" />
+      <rect className="f" x="14" y="3" width="7" height="7" rx="2.5" transform="rotate(12 17.5 6.5)" strokeWidth="2.2" />
+      <rect className="f" x="3" y="14" width="7" height="7" rx="2.5" strokeWidth="2.2" />
+      <rect className="f" x="14" y="14" width="7" height="7" rx="2.5" strokeWidth="2.2" />
     </>
   ),
-  send: (
-    <>
-      <path d="M12 19V5" />
-      <path d="m5 12 7-7 7 7" />
-    </>
-  ),
-  fork: (
-    <>
-      <path d="M3 12h4c3.5 0 4.5-6 8-6h5" />
-      <path d="M7 12c3.5 0 4.5 6 8 6h5" />
-      <path d="m17 3 3 3-3 3" />
-      <path d="m17 15 3 3-3 3" />
-    </>
-  ),
+  send: <path className="f" d="M9 18.6v-6.1H5.6c-1.7 0-2.5-1.7-1.3-3l5.8-6a2.6 2.6 0 0 1 3.8 0l5.8 6c1.2 1.3.4 3-1.3 3H15v6.1c0 1.7-1.2 2.6-3 2.6s-3-.9-3-2.6Z" />,
+  fork: <path d="M2.8 12h3.5C10.5 12 10 6 15 6h5M6.3 12C10.5 12 10 18 15 18h5M17.4 2.8 20.8 6l-3.4 3.2M17.4 14.8l3.4 3.2-3.4 3.2" strokeWidth="2.55" />,
   compose: (
     <>
-      <path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13" />
-      <path d="M17.6 3.6a2 2 0 0 1 2.8 2.8L12 14.8l-3.5.7.7-3.5z" />
+      <path d="M10.2 3.8H8.4C4.7 3.8 3 5.5 3 9.2v6.3C3 19.2 4.8 21 8.5 21h6.3c3.7 0 5.4-1.7 5.4-5.4v-1.8" />
+      <path className="f" d="m16.6 3.6-6.9 7a3 3 0 0 0-.8 1.5l-.6 3.6 3.6-.6a3 3 0 0 0 1.5-.8l7-6.9a2.69 2.69 0 0 0-3.8-3.8Z" strokeWidth="2.3" />
     </>
   ),
   branch: (
     <>
-      <path d="M6 3v12" />
-      <circle cx="18" cy="6" r="3" />
-      <circle cx="6" cy="18" r="3" />
-      <path d="M18 9a9 9 0 0 1-9 9" />
+      <path d="M6 3v12M9 18c5.5 0 9-3.5 9-9" />
+      <circle className="f" cx="18" cy="6" r="3.35" />
+      <circle className="f" cx="6" cy="18" r="3.35" />
     </>
   ),
-  check: <path d="M20 6 9 17l-5-5" />,
-  down: <path d="m6 9 6 6 6-6" />,
-  up: <path d="m6 15 6-6 6 6" />,
-  right: <path d="m9 6 6 6-6 6" />,
+  check: <path d="M3.9 12.4 8 16.6q1.1 1.1 2.2-.1L20 6.3" strokeWidth="2.9" />,
+  down: <path d="m5.8 9 4.9 5a1.8 1.8 0 0 0 2.6 0l4.9-5" strokeWidth="2.9" />,
+  up: <path d="m5.8 15 4.9-5a1.8 1.8 0 0 1 2.6 0l4.9 5" strokeWidth="2.9" />,
+  right: <path d="m9 5.8 5 4.9a1.8 1.8 0 0 1 0 2.6l-5 4.9" strokeWidth="2.9" />,
   copy: (
     <>
-      <rect x="9" y="9" width="12" height="12" rx="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+      <path d="M5 15.4c-1.6-.6-2.2-1.8-2.2-4.2V7.4c0-3.2 1.4-4.6 4.6-4.6h3.8c2.4 0 3.6.6 4.2 2.2" />
+      <rect className="f" x="8.3" y="8.3" width="13" height="13" rx="4.1" />
     </>
   ),
   wrap: (
     <>
-      <path d="M3 6h18" />
-      <path d="M3 12h15a3 3 0 1 1 0 6h-4" />
-      <path d="m16 16-2 2 2 2" />
-      <path d="M3 18h7" />
+      <path d="M3 4.5h18M3 10.4h14.2a3.9 3.9 0 0 1 0 7.8h-5.6M3 18.2h3.4" strokeWidth="2.3" />
+      <path d="m14.2 14.7-3 2.9q-.6.6 0 1.2l3 2.9" strokeWidth="2.25" />
     </>
   ),
   file: (
     <>
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-      <path d="M14 3v5h5" />
+      <path className="f" d="M4.8 7.2c0-3.2 1.5-4.7 4.7-4.7H13c1 0 1.8.3 2.5 1l3.2 3.2c.7.7 1 1.5 1 2.5v7.6c0 3.2-1.5 4.7-4.7 4.7H9.5c-3.2 0-4.7-1.5-4.7-4.7Z" />
+      <path d="M13 2.9v3.4c0 2 1 3 3 3h3.3" strokeWidth="2.05" />
     </>
   ),
-  /** A pen alone: words typed in a box and not sent. */
-  draft: <path d="M17.6 3.6a2 2 0 0 1 2.8 2.8L8 18.8 4 20l1.2-4z" />,
-  /** A seedling: something new, as on a new file in Review. */
+  draft: (
+    <>
+      <g transform="rotate(-10 12 12)">
+        <path className="f" d="m15.6 3.6-10 10c-.6.6-.9 1.2-1.1 2l-.8 4a.65.65 0 0 0 .8.8l4-.8a4 4 0 0 0 2-1.1l10-10a3.46 3.46 0 0 0-4.9-4.9Z" />
+        <path d="m6.8 12.6 4.7 4.7" strokeWidth="2.05" />
+      </g>
+    </>
+  ),
   sprout: (
     <>
-      <path d="M12 20v-8" />
-      <path d="M12 12c0-4 2.6-6.5 7-6.5 0 4.2-2.6 6.5-7 6.5Z" />
-      <path d="M12 13.5c0-3.2-2.2-5.2-6-5.2 0 3.3 2.2 5.2 6 5.2Z" />
+      <path d="M11.8 21.2v-6.3q0-2.4 1-3.6" />
+      <path className="f" d="M12.1 12.1C11.5 6.7 14.7 3.3 21 3c.5 5.9-3 9.6-8.9 9.1Z" />
+      <path className="f" d="M11.8 14.7C6 15.2 3 12.4 3 7.3c5.4-.4 8.8 2.3 8.8 7.4Z" />
     </>
   ),
   pencil: (
     <>
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+      <path className="f" d="m14.9 3.7-10.3 10a4 4 0 0 0-1.1 2l-.8 4a.7.7 0 0 0 .9.9l4-.9a4 4 0 0 0 2-1.1L19.7 8.3a3.33 3.33 0 0 0-4.8-4.6Z" />
+      <path d="m13.1 5.6 4.7 4.7" strokeWidth="2.05" />
+      <path d="M14 20.4h7" />
     </>
   ),
-  terminal: (
-    <>
-      <path d="m4 17 6-6-6-6" />
-      <path d="M12 19h8" />
-    </>
-  ),
+  terminal: <path d="m4 5.7 5.2 5a1.7 1.7 0 0 1 0 2.6l-5.2 5M13.2 18.6H21" strokeWidth="2.9" />,
   search: (
     <>
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" />
+      <path d="m15.7 15.7 5 5" strokeWidth="3.3" />
+      <circle className="f" cx="10.4" cy="10.4" r="7.45" strokeWidth="2.6" />
     </>
   ),
   globe: (
     <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3 12h18" />
-      <path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18" />
+      <circle className="f" cx="12" cy="12" r="9.45" />
+      <path d="M2.8 12h18.4M12 2.7c-5.2 4-5.2 14.6 0 18.6 5.2-4 5.2-14.6 0-18.6Z" strokeWidth="1.95" />
     </>
   ),
   helper: (
     <>
-      <rect x="4" y="8" width="16" height="12" rx="2" />
-      <path d="M12 8V4" />
-      <path d="M9 13v2" />
-      <path d="M15 13v2" />
+      <path d="M12 4v3" />
+      <circle cx="12" cy="3.4" r="2" fill="currentColor" stroke="none" />
+      <path className="f" d="M2.5 14.1c0-4.6 2.4-7 7-7h5c4.6 0 7 2.4 7 7s-2.4 6.9-7 6.9h-5c-4.6 0-7-2.3-7-6.9Z" />
+      <path d="M7.6 12.7v1.5m8.8-1.5v1.5" strokeWidth="2.65" />
+      <path d="M10.3 16.1q1.7 1.6 3.4 0" strokeWidth="1.8" />
     </>
   ),
-  tool: (
-    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-  ),
+  tool: <path className="f" d="M10 10.1a6.25 6.25 0 0 1 7.6-7.4l-3.2 3.2a1.5 1.5 0 0 0 0 2.1L16 9.6a1.5 1.5 0 0 0 2.1 0l3.2-3.2a6.25 6.25 0 0 1-7.4 7.6l-6.2 6.3a2.83 2.83 0 0 1-4-4Z" strokeWidth="2.35" />,
   list: (
     <>
-      <path d="M10 6h11" />
-      <path d="M10 12h11" />
-      <path d="M10 18h11" />
-      <path d="m3 6 1 1 2-2" />
-      <path d="m3 12 1 1 2-2" />
-      <path d="m3 18 1 1 2-2" />
+      <path d="M11 5.6h10M11 12h10M11 18.4h10" strokeWidth="2.55" />
+      <path d="m2.8 5.5 1.5 1.4L7 4.1m-4.2 7.8 1.5 1.4L7 10.5m-4.2 7.8 1.5 1.4L7 16.9" strokeWidth="2.15" />
     </>
   ),
   alert: (
     <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v4" />
-      <path d="M12 16h.01" />
+      <circle className="f" cx="12" cy="12" r="9.4" />
+      <path d="M12 7.3v5" strokeWidth="2.8" />
+      <circle cx="12" cy="16.6" r="1.45" fill="currentColor" stroke="none" />
     </>
   ),
-  close: (
-    <>
-      <path d="M18 6 6 18" />
-      <path d="m6 6 12 12" />
-    </>
-  ),
+  close: <path d="m6 6 12 12M18 6 6 18" strokeWidth="2.9" />,
   sun: (
     <>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2" />
-      <path d="M12 20v2" />
-      <path d="m4.93 4.93 1.41 1.41" />
-      <path d="m17.66 17.66 1.41 1.41" />
-      <path d="M2 12h2" />
-      <path d="M20 12h2" />
-      <path d="m6.34 17.66-1.41 1.41" />
-      <path d="m19.07 4.93-1.41 1.41" />
+      <circle className="f" cx="12" cy="12" r="4.7" strokeWidth="2.35" />
+      <path d="M12 1.9v1.5M12 20.6v1.5M1.9 12h1.5M20.6 12h1.5M4.85 4.85l1.1 1.1m12.1 12.1 1.1 1.1M4.85 19.15l1.1-1.1m12.1-12.1 1.1-1.1" strokeWidth="2.35" />
     </>
   ),
-  moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+  moon: (
+    <>
+      <path className="f" d="M10.6 2.8a9.3 9.3 0 1 0 10.6 10.6A7.8 7.8 0 0 1 10.6 2.8Z" />
+      <path d="M17.8 1.9c.7 3.2 1.3 3.8 4.2 4.4-2.9.7-3.5 1.3-4.2 4.3-.7-3-1.3-3.6-4.2-4.3 2.9-.6 3.5-1.2 4.2-4.4Z" fill="currentColor" strokeWidth=".65" />
+    </>
+  ),
   paperclip: (
-    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    <>
+      <g transform="rotate(42 12 12)" strokeWidth="2.15">
+        <path d="M18.2 6.5v10.4a6.2 6.2 0 0 1-12.4 0V5.6a4.15 4.15 0 0 1 8.3 0" />
+        <path className="f" d="M14.1 5.6v11.2a2.07 2.07 0 0 1-4.14 0V6.4" />
+      </g>
+    </>
   ),
   mic: (
     <>
-      <rect x="9" y="2" width="6" height="12" rx="3" />
-      <path d="M19 10v1a7 7 0 0 1-14 0v-1" />
-      <path d="M12 18v4" />
+      <rect className="f" x="8.3" y="2.3" width="7.4" height="11.3" rx="3.7" strokeWidth="2.3" />
+      <path d="M4.3 10.2a7.7 7.7 0 0 0 15.4 0M12 18v3.6" strokeWidth="2.35" />
     </>
   ),
   screenshot: (
     <>
-      <path d="M4 8V6a2 2 0 0 1 2-2h2" />
-      <path d="M16 4h2a2 2 0 0 1 2 2v2" />
-      <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
-      <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
-      <rect x="8" y="9" width="8" height="6" rx="1" />
+      <path d="M3 8V6.5Q3 3 6.5 3H8m8 0h1.5Q21 3 21 6.5V8m0 8v1.5q0 3.5-3.5 3.5H16m-8 0H6.5Q3 21 3 17.5V16" />
+      <rect className="f" x="7.4" y="8.3" width="9.2" height="7.4" rx="2.4" strokeWidth="2.15" />
     </>
   ),
   pointer: (
     <>
-      <path d="M4 4l6.5 16 2.4-6.9 6.9-2.4z" />
-      <path d="m13.5 13.5 5 5" />
+      <path className="f" d="M3.4 5.3c-.5-1.4.5-2.4 1.9-1.9l14.8 5.8c1.3.5 1.2 2.2-.1 2.6L13.8 14l-2.2 6.1c-.4 1.3-2.1 1.3-2.6.1Z" />
+      <path d="m14 14 5.7 5.7" strokeWidth="2.8" />
     </>
   ),
   mention: (
     <>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+      <circle className="f" cx="11.65" cy="12" r="3.9" strokeWidth="2.2" />
+      <path d="M15.55 8v5a2.9 2.9 0 0 0 5.8 0v-1a9.4 9.4 0 1 0-4.5 8" strokeWidth="2.25" />
     </>
   ),
   drop: (
     <>
-      <path d="M12 3v11" />
-      <path d="m7 9 5 5 5-5" />
-      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+      <path d="M12 2.8v11.6M6.6 9.6l4.2 4.2q1.2 1.2 2.4 0l4.2-4.2" strokeWidth="2.75" />
+      <path className="f" d="M3.3 16.4v.9q0 3.5 3.7 3.5h10q3.7 0 3.7-3.5v-.9" />
     </>
   ),
   remove: (
     <>
-      <path d="M3 6h18" />
-      <path d="M8 6V4h8v2" />
-      <path d="m19 6-1 14H6L5 6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
+      <path className="f" d="m5.1 6.5.8 11c.2 2.6 1.5 3.8 4.1 3.8h4c2.6 0 3.9-1.2 4.1-3.8l.8-11Z" />
+      <path d="M3 6.4h18M8.4 6.1c0-2.4 1.3-3.6 3.6-3.6s3.6 1.2 3.6 3.6" />
+      <path d="m9.7 11.1.3 5.3m4.3-5.3-.3 5.3" strokeWidth="2.05" />
     </>
   ),
   rows: (
     <>
-      <rect x="3" y="4" width="18" height="16" rx="4" />
-      <path d="M3 12h18" />
+      <rect className="f" x="2.8" y="3.3" width="18.4" height="6.8" rx="2.9" strokeWidth="2.25" />
+      <rect className="f" x="2.8" y="13.9" width="18.4" height="6.8" rx="2.9" strokeWidth="2.25" />
     </>
   ),
   columns: (
     <>
-      <rect x="3" y="4" width="18" height="16" rx="4" />
-      <path d="M12 4v16" />
+      <rect className="f" x="3.3" y="2.8" width="6.8" height="18.4" rx="2.9" strokeWidth="2.25" />
+      <rect className="f" x="13.9" y="2.8" width="6.8" height="18.4" rx="2.9" strokeWidth="2.25" />
     </>
   ),
   image: (
     <>
-      <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
-      <circle cx="9" cy="10" r="1.8" />
-      <path d="m4.5 18 5-5 3.5 3.5 2.5-2.5 4 4" />
+      <rect className="f" x="2.7" y="3.8" width="18.6" height="16.4" rx="4.9" />
+      <circle cx="8.1" cy="9.1" r="1.8" fill="currentColor" stroke="none" />
+      <path d="M4.4 18.6 8 15a2 2 0 0 1 2.9 0l.7.7 3.6-4a2.1 2.1 0 0 1 3-.1l3 3.1" strokeWidth="2.05" />
     </>
   ),
-  code: <path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5" />,
+  code: <path d="m8.9 6.5-5 4.4a1.45 1.45 0 0 0 0 2.2l5 4.4m6.2-11 5 4.4a1.45 1.45 0 0 1 0 2.2l-5 4.4" strokeWidth="2.8" />,
   swipe: (
     <>
-      <rect x="3.5" y="5" width="17" height="14" rx="3" />
-      <path d="M12 2.5v19" />
+      <path className="f" d="M12 5.6h4.7q4.8 0 4.8 4.8v3.2q0 4.8-4.8 4.8H12Z" strokeWidth="2.2" />
+      <path d="M12 5.6H7.3q-4.8 0-4.8 4.8v3.2q0 4.8 4.8 4.8H12" strokeWidth="2.2" />
+      <path d="M12 2.2v19.6" strokeWidth="2.6" />
     </>
   ),
   fade: (
     <>
-      <circle cx="9.5" cy="12" r="6" />
-      <circle cx="14.5" cy="12" r="6" />
+      <circle className="f" cx="8.8" cy="12" r="6.45" strokeWidth="2.25" />
+      <circle cx="15.2" cy="12" r="6.45" strokeWidth="2.25" />
     </>
   ),
-  expand: (
+  expand: <path d="M14.1 3.6h5q1.4 0 1.4 1.4v5M9.9 20.4h-5q-1.4 0-1.4-1.4v-5M20.1 3.9l-6.4 6.4m-3.4 3.4-6.4 6.4" strokeWidth="2.6" />,
+  shrink: <path d="M20.6 10h-5.2Q14 10 14 8.6V3.4M3.4 14h5.2q1.4 0 1.4 1.4v5.2M14.4 9.6l6.3-6.3M9.6 14.4l-6.3 6.3" strokeWidth="2.6" />,
+  folder: (
     <>
-      <path d="M15 3h6v6" />
-      <path d="M9 21H3v-6" />
-      <path d="m21 3-7 7" />
-      <path d="m3 21 7-7" />
+      <path className="f" d="M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z" />
+      <path d="M9 13.1q3 2.8 6 0" strokeWidth="2.05" />
     </>
   ),
-  shrink: (
+  play: <path className="f" d="M6.4 6.8c0-2.2 1.9-3.1 3.8-2l9 5.2c1.7 1 1.7 3 0 4l-9 5.2c-1.9 1.1-3.8.2-3.8-2Z" strokeWidth="2.6" />,
+  pause: (
     <>
-      <path d="M4 14h6v6" />
-      <path d="M20 10h-6V4" />
-      <path d="m14 10 7-7" />
-      <path d="m3 21 7-7" />
+      <rect className="f" x="5.2" y="4.7" width="4.6" height="14.6" rx="2.2" strokeWidth="2.2" />
+      <rect className="f" x="14.2" y="4.7" width="4.6" height="14.6" rx="2.2" strokeWidth="2.2" />
     </>
   ),
-  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
-  play: <path d="M8 5.5v13l10.5-6.5Z" />,
-  pause: <path d="M9 6.5v11M15 6.5v11" />,
   sound: (
     <>
-      <path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4Z" />
-      <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
-      <path d="M18.2 6.5a7.8 7.8 0 0 1 0 11" />
+      <path className="f" d="M2.7 10.6q0-2.3 2.2-2.3h1.9l3.7-3.5c.9-.8 2.1-.4 2.1.9v12.6c0 1.3-1.2 1.7-2.1.9l-3.7-3.5H4.9q-2.2 0-2.2-2.3Z" strokeWidth="2.3" />
+      <path d="M16.2 9.3q2.3 2.7 0 5.4m3-8.3q4.6 5.6 0 11.2" strokeWidth="2.05" />
     </>
   ),
-  comment: <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.4A8 8 0 1 1 21 12Z" />,
-  /** Two bubbles: the side chat beside a thread. */
+  comment: (
+    <>
+      <path className="f" d="M12.1 3.4c5.8 0 9.5 3.3 9.5 8.3 0 4.9-3.7 8.2-9.5 8.2-1.5 0-2.9-.2-4.1-.7l-4 1.6c-.6.2-1.1-.2-.9-.9l1.1-4a7.4 7.4 0 0 1-1.7-4.5c0-4.8 3.8-8 9.6-8Z" />
+      <circle cx="8.1" cy="11.8" r="1.23" fill="currentColor" stroke="none" />
+      <circle cx="12.1" cy="11.8" r="1.23" fill="currentColor" stroke="none" />
+      <circle cx="16.1" cy="11.8" r="1.23" fill="currentColor" stroke="none" />
+    </>
+  ),
   side: (
     <>
-      <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h7A2.5 2.5 0 0 1 16 6.5v4a2.5 2.5 0 0 1-2.5 2.5H9.5L6 16v-3h.5A2.5 2.5 0 0 1 4 10.5z" />
-      <path d="M19 9.2a2 2 0 0 1 1 1.8v3.5a2 2 0 0 1-2 2h-.2V19l-3-2.5H12" />
+      <path d="M19.2 9.7c1.4.9 2.3 2.4 2.3 4.2 0 1.4-.5 2.7-1.7 3.7l.5 3.1-3.6-1.6a11 11 0 0 1-6.2-1.1" strokeWidth="2.25" />
+      <path className="f" d="M2.5 9.1c0-3.6 2.5-5.8 7.1-5.8 4.5 0 7 2.2 7 5.8 0 3.4-2.5 5.7-7 5.7l-1.8-.1-4 2 .6-3.6a5.2 5.2 0 0 1-1.9-4Z" strokeWidth="2.3" />
     </>
   ),
   more: (
     <>
-      <circle cx="5" cy="12" r="1" />
-      <circle cx="12" cy="12" r="1" />
-      <circle cx="19" cy="12" r="1" />
+      <circle cx="4.7" cy="12" r="2.15" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="2.15" fill="currentColor" stroke="none" />
+      <circle cx="19.3" cy="12" r="2.15" fill="currentColor" stroke="none" />
     </>
   ),
-  unfold: (
-    <>
-      <path d="m7 15 5 5 5-5" />
-      <path d="m7 9 5-5 5 5" />
-    </>
-  ),
-  fold: (
-    <>
-      <path d="m7 20 5-5 5 5" />
-      <path d="m7 4 5 5 5-5" />
-    </>
-  ),
-  others: (
-    <>
-      <path d="M4 6h16" />
-      <path d="M9 12h11" />
-      <path d="M9 18h11" />
-    </>
-  ),
+  unfold: <path d="m6.9 8.7 4-4.1q1.1-1.1 2.2 0l4 4.1M6.9 15.3l4 4.1q1.1 1.1 2.2 0l4-4.1" strokeWidth="2.7" />,
+  fold: <path d="m6.9 4 4 4.1q1.1 1.1 2.2 0l4-4.1M6.9 20l4-4.1q1.1-1.1 2.2 0l4 4.1" strokeWidth="2.7" />,
+  others: <path d="M3.6 5.8h16.8M9.2 12h11.2M9.2 18.2h11.2" strokeWidth="2.75" />,
   window: (
     <>
-      <rect x="3" y="4" width="18" height="16" rx="3" />
-      <path d="M3 9h18" />
+      <path className="f" d="M2.7 10.3V9c0-3.6 1.6-5.2 5.2-5.2h8.2c3.6 0 5.2 1.6 5.2 5.2v1.3Z" strokeWidth="2.3" />
+      <path d="M2.7 10.3V15c0 3.6 1.6 5.2 5.2 5.2h8.2c3.6 0 5.2-1.6 5.2-5.2v-4.7" strokeWidth="2.3" />
+      <circle cx="7.2" cy="7.1" r="1.05" fill="currentColor" stroke="none" />
     </>
   ),
-  refresh: (
-    <>
-      <path d="M20 11a8 8 0 1 0-2.3 5.7" />
-      <path d="M20 4v7h-7" />
-    </>
-  ),
+  refresh: <path d="M20.5 10a8.6 8.6 0 1 0-1.2 6.7M20.7 4v6.4h-6.4" strokeWidth="2.65" />,
   link: (
     <>
-      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
-      <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+      <g transform="rotate(45 12 12)" strokeWidth="2.35">
+        <path className="f" d="M7.3 10.3A5 5 0 0 1 7 8.6V6.1a5 5 0 0 1 10 0v2.5a5 5 0 0 1-.3 1.7" />
+        <path className="f" d="M7.3 13.7a5 5 0 0 0-.3 1.7v2.5a5 5 0 0 0 10 0v-2.5a5 5 0 0 0-.3-1.7" />
+        <path d="M12 7.9v8.2" strokeWidth="2.55" />
+      </g>
     </>
   ),
   external: (
     <>
-      <path d="M14 4h6v6" />
-      <path d="m20 4-9 9" />
-      <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+      <rect className="f" x="3.4" y="5" width="15.6" height="15.6" rx="4.8" stroke="none" />
+      <path d="M10 5H8.2C4.9 5 3.4 6.5 3.4 9.8v6c0 3.3 1.5 4.8 4.8 4.8h6c3.3 0 4.8-1.5 4.8-4.8V14" />
+      <path d="M14.8 3.4h5.8v5.8m-.2-5.6-9.1 9.1" strokeWidth="2.55" />
     </>
   ),
   lock: (
     <>
-      <rect x="5" y="11" width="14" height="10" rx="2" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+      <path d="M7.4 10V7.3a4.6 4.6 0 0 1 9.2 0V10" />
+      <rect className="f" x="4.2" y="10" width="15.6" height="11.4" rx="3.8" />
+      <path d="M12 14.5v2.4" strokeWidth="2.7" />
     </>
   ),
   unlock: (
     <>
-      <rect x="5" y="11" width="14" height="10" rx="2" />
-      <path d="M8 11V8a4 4 0 0 1 7.6-1.7" />
+      <path d="M7.4 10V7.5c0-5.6 7-6.6 8.9-2.2" />
+      <rect className="f" x="4.2" y="10" width="15.6" height="11.4" rx="3.8" />
+      <path d="M12 14.5v2.4" strokeWidth="2.7" />
     </>
   ),
   ask: (
     <>
-      <path d="M4 5h16v11H9l-5 4Z" />
-      <path d="M10 9a2 2 0 1 1 2.6 1.9c-.4.1-.6.5-.6.9v.4" />
-      <path d="M12 14.2v.1" />
+      <path className="f" d="M2.5 10.6c0-5.2 3.4-8.2 9.5-8.2s9.5 3 9.5 8.2c0 5.3-3.4 8.9-9.5 8.9h-1.9L5 21.8l.6-4.4c-2-1.6-3.1-3.8-3.1-6.8Z" strokeWidth="2.3" />
+      <path d="M9.3 8.5c.2-1.4 1.5-2.2 3.1-2.2 1.7 0 2.8.9 2.8 2.3 0 2.1-3.2 2-3.2 3.6" strokeWidth="2.15" />
+      <circle cx="12" cy="15.9" r="1.21" fill="currentColor" stroke="none" />
     </>
   ),
   plan: (
     <>
-      <path d="M9 4h6v3H9Z" />
-      <path d="M7 5.5H5V21h14V5.5h-2" />
-      <path d="M8.5 12h7" />
-      <path d="M8.5 16H13" />
+      <path className="f" d="M8 5c-2.9 0-4.2 1.5-4.2 4.4V17c0 3 1.4 4.4 4.4 4.4h7.6c3 0 4.4-1.4 4.4-4.4V9.4C20.2 6.5 18.9 5 16 5Z" strokeWidth="2.3" />
+      <rect className="f" x="8" y="2.5" width="8" height="4.8" rx="2" strokeWidth="2.15" />
+      <path d="M8.5 12h7m-7 4.4h4.4" strokeWidth="2.05" />
     </>
   ),
-  shield: <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6Z" />,
+  shield: <path className="f" d="M12 2.5c1.6 0 3.8 1.9 7 2.7 1 .2 1.5.9 1.5 1.9v3.5c0 5.3-3.4 8.9-7.4 10.7a2.7 2.7 0 0 1-2.2 0c-4-1.8-7.4-5.4-7.4-10.7V7.1c0-1 .5-1.7 1.5-1.9 3.2-.8 5.4-2.7 7-2.7Z" />,
   shieldCheck: (
     <>
-      <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6Z" />
-      <path d="m9 12 2 2 4-4" />
+      <path className="f" d="M12 2.5c1.6 0 3.8 1.9 7 2.7 1 .2 1.5.9 1.5 1.9v3.5c0 5.3-3.4 8.9-7.4 10.7a2.7 2.7 0 0 1-2.2 0c-4-1.8-7.4-5.4-7.4-10.7V7.1c0-1 .5-1.7 1.5-1.9 3.2-.8 5.4-2.7 7-2.7Z" />
+      <path d="m8.2 11.8 2.6 2.7 5.2-5.4" strokeWidth="2.35" />
     </>
   ),
   sliders: (
     <>
-      <path d="M4 7h9" />
-      <path d="M19 7h1" />
-      <path d="M4 17h3" />
-      <path d="M13 17h7" />
-      <circle cx="16" cy="7" r="2.6" />
-      <circle cx="10" cy="17" r="2.6" />
+      <path d="M2.8 7h18.4M2.8 17h18.4" />
+      <circle className="f" cx="15.9" cy="7" r="3.4" strokeWidth="2.3" />
+      <circle className="f" cx="8.1" cy="17" r="3.4" strokeWidth="2.3" />
     </>
   ),
   eye: (
     <>
-      <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
-      <circle cx="12" cy="12" r="2.8" />
+      <path className="f" d="M2.3 12c0-1.1 3.6-6.8 9.7-6.8s9.7 5.7 9.7 6.8-3.6 6.8-9.7 6.8S2.3 13.1 2.3 12Z" />
+      <circle cx="12" cy="12" r="3.15" fill="currentColor" stroke="none" />
     </>
   ),
   eyeOff: (
     <>
-      <path d="M6.2 6.9C3.8 8.7 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.2-.5 4.5-1.2" />
-      <path d="M9.9 5.7c.7-.1 1.4-.2 2.1-.2 6 0 9.5 6.5 9.5 6.5s-.8 1.5-2.3 3.1" />
-      <path d="m4 4 16 16" />
+      <path className="f" d="M6.6 6.6C3.8 8.5 2.3 11.2 2.3 12c0 1.1 3.6 6.8 9.7 6.8 2.1 0 3.9-.7 5.3-1.5" strokeWidth="2.35" />
+      <path className="f" d="M11.2 5.2h.8c6.1 0 9.7 5.7 9.7 6.8 0 .4-.5 1.4-1.5 2.6" strokeWidth="2.35" />
+      <path d="M3.8 3.8 20.2 20.2" strokeWidth="2.6" />
     </>
   ),
   box: (
     <>
-      <path d="M12 3.5 4.5 7.3v9.4l7.5 3.8 7.5-3.8V7.3Z" />
-      <path d="m4.5 7.3 7.5 3.8 7.5-3.8" />
-      <path d="M12 11.1v9.4" />
+      <path className="f" d="M10.3 3.1a4 4 0 0 1 3.4 0l5.7 2.8c1.1.5 1.6 1.4 1.6 2.6v7c0 1.2-.5 2.1-1.6 2.6l-5.7 2.8a4 4 0 0 1-3.4 0l-5.7-2.8A2.7 2.7 0 0 1 3 15.5v-7c0-1.2.5-2.1 1.6-2.6Z" strokeWidth="2.3" />
+      <path d="m3.7 7.1 8.3 4.1 8.3-4.1M12 11.2v9.9" strokeWidth="2.05" />
     </>
   ),
   pin: (
     <>
-      <path d="M9 3h6" />
-      <path d="M10 3v5.5L7 13h10l-3-4.5V3" />
-      <path d="M12 13v8" />
+      <path className="f" d="M8.5 3.2h7v4.1c0 2.6 3.2 3.9 3.2 6 0 .8-.5 1.2-1.4 1.2H6.7c-.9 0-1.4-.4-1.4-1.2 0-2.1 3.2-3.4 3.2-6Z" strokeWidth="2.3" />
+      <path d="M6.7 3.2h10.6M12 14.6v6.8" />
     </>
   ),
   unpin: (
     <>
-      <path d="M9 3h6" />
-      <path d="M10 3v5.5L7 13h10l-3-4.5V3" />
-      <path d="M12 13v8" />
-      <path d="m4 4 16 16" />
+      <path className="f" d="M8.6 3.2h6.9v4.1c0 2.4 2.9 3.7 3.2 5.7" strokeWidth="2.3" />
+      <path d="M15 3.2h2.3" />
+      <path className="f" d="M8 9c-.9 1.6-2.7 2.7-2.7 4.3 0 .8.5 1.2 1.4 1.2h7.8" strokeWidth="2.3" />
+      <path d="M12 14.5v6.9M3.2 3.2l17.6 17.6" strokeWidth="2.5" />
     </>
   ),
   unread: (
     <>
-      <circle cx="12" cy="12" r="8" />
-      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+      <circle className="f" cx="12" cy="12" r="8.9" strokeWidth="2.5" />
+      <circle cx="12" cy="12" r="3.7" fill="currentColor" stroke="none" />
     </>
   ),
   archive: (
     <>
-      <rect x="3" y="4" width="18" height="5" rx="1.5" />
-      <path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9" />
-      <path d="M10 13h4" />
+      <path className="f" d="M4.4 8.6v7.7q0 4.5 4.5 4.5h6.2q4.5 0 4.5-4.5V8.6Z" strokeWidth="2.3" />
+      <rect className="f" x="2.5" y="3.4" width="19" height="5.3" rx="2.2" strokeWidth="2.3" />
+      <path d="M9.8 13.6h4.4" strokeWidth="2.25" />
     </>
   ),
   unarchive: (
     <>
-      <rect x="3" y="4" width="18" height="5" rx="1.5" />
-      <path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9" />
-      <path d="m9.5 15.5 2.5-2.5 2.5 2.5" />
+      <path className="f" d="M4.4 8.6v7.7q0 4.5 4.5 4.5h6.2q4.5 0 4.5-4.5V8.6Z" strokeWidth="2.3" />
+      <rect className="f" x="2.5" y="3.4" width="19" height="5.3" rx="2.2" strokeWidth="2.3" />
+      <path d="M8.9 15.8 12 12.7l3.1 3.1" strokeWidth="2.3" />
     </>
   ),
   export: (
     <>
-      <path d="M12 3v12" />
-      <path d="m7 8 5-5 5 5" />
-      <path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
+      <path className="f" d="M3.6 14.3v2.3q0 4.2 4.3 4.2h8.2q4.3 0 4.3-4.2v-2.3" />
+      <path d="M12 14.3V3.2M6.6 8.1l4.2-4.2q1.2-1.2 2.4 0l4.2 4.2" strokeWidth="2.75" />
     </>
   ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof SHAPES;
 
-/** Decorative stroke icon. Give the button around it an `aria-label`. */
+/**
+ * Decorative sticker icon: an ink outline, and parts with className "f" filled with --icon-fill.
+ * Give the button around it an `aria-label`.
+ */
 export function Icon({ name, small }: { name: IconName; small?: boolean }) {
   return (
     <svg className={small ? "i small" : "i"} viewBox="0 0 24 24" aria-hidden="true">

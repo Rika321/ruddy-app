@@ -129,6 +129,7 @@
   width: 10px;
   height: 10px;
   fill: currentColor;
+  --icon-fill: currentColor;
   stroke: none;
 }
 
