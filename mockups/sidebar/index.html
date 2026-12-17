@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy sidebar · cuter directions</title>
+<style>
+@font-face{font-family:"Baloo 2";font-weight:600;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-600-normal.woff2") format("woff2");}
+@font-face{font-family:"Baloo 2";font-weight:700;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-700-normal.woff2") format("woff2");}
+@font-face{font-family:"Baloo 2";font-weight:800;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-800-normal.woff2") format("woff2");}
+:root{--page:#fff8e8;--surface:#fffdf7;--line:#9a825f;--line-soft:#decfaf;--text:#33271b;--text-2:#725f48;--display:"Baloo 2","Arial Rounded MT Bold",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:28px 32px 48px}
+h1{font-family:var(--display);font-weight:800;font-size:28px;margin:0 0 20px;display:flex;align-items:center;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:26px}
+figure{margin:0}
+.frame{position:relative;width:100%;aspect-ratio:1000/625;border:2px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.frame iframe{position:absolute;left:0;top:0;width:1000px;height:625px;border:0;transform-origin:0 0}
+.frame img{width:100%;height:100%;object-fit:cover;display:block}
+figcaption{margin-top:9px;font-size:13.5px;line-height:1.45;color:var(--text-2)}
+figcaption b{font-family:var(--display);font-weight:800;font-size:17px;color:var(--text);margin-right:6px}
+figcaption a{color:inherit;font-size:12px;margin-left:6px}
+.today .frame{border-style:dashed}
+</style>
+</head>
+<body>
+<h1><svg class="duck" viewBox="0 0 20 16" width="40" height="32" shape-rendering="crispEdges" aria-hidden="true"><path fill="#4d3a2e" d="M5 0h2v1h-2zM4 1h2v1h-2zM3 2h1v1h-1z"/><path fill="#2e211a" d="M7 0h3v1h-3zM6 1h6v1h-6zM4 2h8v1h-8zM3 3h9v1h-9zM9 4h3v1h-3zM10 5h2v1h-2zM11 6h1v1h-1zM11 7h1v1h-1z"/><path fill="#3a261d" d="M18 1h2v1h-2zM17 2h2v1h-2zM17 3h1v1h-1zM19 3h1v1h-1zM16 4h2v1h-2zM16 5h1v1h-1zM18 5h1v1h-1zM15 6h2v1h-2zM15 7h1v1h-1zM17 7h1v1h-1z"/><path fill="#4c2d21" d="M19 2h1v1h-1zM18 3h1v1h-1zM18 4h1v1h-1zM17 5h1v1h-1zM17 6h1v1h-1zM16 7h1v1h-1zM16 8h2v1h-2zM11 9h9v1h-9zM11 10h1v1h-1zM15 10h4v1h-4z"/><path fill="#b9d7f0" d="M1 4h3v1h-3z"/><path fill="#fdf5e8" d="M4 4h1v1h-1zM6 4h3v1h-3zM4 5h6v1h-6zM4 6h6v1h-6zM5 7h5v1h-5z"/><path fill="#120c09" d="M5 4h1v1h-1z"/><path fill="#8db9df" d="M0 5h4v1h-4z"/><path fill="#3d3d42" d="M0 6h1v1h-1z"/><path fill="#6b98c4" d="M1 6h3v1h-3z"/><path fill="#e6d7c1" d="M10 6h1v1h-1zM4 7h1v1h-1zM10 7h1v1h-1z"/><path fill="#c9542f" d="M3 8h2v1h-2zM2 9h2v1h-2zM1 10h2v1h-2zM1 11h1v1h-1z"/><path fill="#ad3b1f" d="M5 8h6v1h-6zM4 9h7v1h-7zM3 10h8v1h-8zM2 11h17v1h-17zM1 12h17v1h-17zM2 13h14v1h-14zM5 14h9v1h-9z"/><path fill="#6a4433" d="M11 8h5v1h-5z"/><path fill="#a57a57" d="M12 10h3v1h-3z"/><path fill="#86301a" d="M18 12h1v1h-1zM16 13h2v1h-2zM3 14h2v1h-2zM14 14h3v1h-3zM5 15h10v1h-10z"/></svg> Ruddy sidebar · 更可爱的四个方向</h1>
+<div class="grid">
+  <figure class="today"><div class="frame"><img src="../../docs/images/home.png" alt="Ruddy today"></div>
+    <figcaption><b>现在 · Today</b>今天的侧栏：项目名、圆点、终端图标、“2m”时间。 · Today’s sidebar: folder names, dots, terminal icons, “2m” times.</figcaption></figure>
+  <figure><div class="frame"><iframe src="a-sticker.html" title="A · 贴纸 Sticker" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption><b>A · 贴纸 Sticker</b>每个项目一个粉彩色和表情贴纸，线程变成圆角药丸，状态是小表情。 · Pastel sticker tiles, pill-chip threads, tiny faces for status.<a href="a-sticker.html" target="_blank">open ↗</a></figcaption></figure>
+  <figure><div class="frame"><iframe src="b-moodboard.html" title="B · 画板 Moodboard" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption><b>B · 画板 Moodboard</b>每个项目显示最近产出的缩略图，线程带预览小方块。 · Each project shows a strip of its latest outputs; threads get preview squares.<a href="b-moodboard.html" target="_blank">open ↗</a></figcaption></figure>
+  <figure><div class="frame"><iframe src="c-journal.html" title="C · 手账 Journal" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption><b>C · 手账 Journal</b>项目名是和纸胶带，时间写成“2 min ago”，底部是助手头像。 · Washi-tape project labels, friendly time chips, agent avatars in the footer.<a href="c-journal.html" target="_blank">open ↗</a></figcaption></figure>
+  <figure><div class="frame"><iframe src="d-spaces.html" title="D · 空间 Spaces" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption><b>D · 空间 Spaces</b>一次只看一个项目，底部圆点切换，侧栏跟着项目变色。 · One project at a time, dots at the bottom switch, the sidebar tints to match.<a href="d-spaces.html" target="_blank">open ↗</a></figcaption></figure>
+</div>
+<script>
+// Scale each 1000×625 window to its frame.
+const fit = () => document.querySelectorAll(".frame iframe").forEach((f) => {
+  f.style.transform = "scale(" + f.parentElement.clientWidth / 1000 + ")";
+});
+addEventListener("resize", fit); fit();
+</script>
+</body>
+</html>

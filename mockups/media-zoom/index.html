@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy Media Tab · 图片放大交互方案 Mockups</title>
+<style>
+@font-face{font-family:"Baloo 2";font-weight:600;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-600-normal.woff2") format("woff2");}
+@font-face{font-family:"Baloo 2";font-weight:700;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-700-normal.woff2") format("woff2");}
+@font-face{font-family:"Baloo 2";font-weight:800;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-800-normal.woff2") format("woff2");}
+:root{--page:#fff8e8;--surface:#fffdf7;--active:#f8e9bf;--line:#9a825f;--line-soft:#decfaf;--primary:#e9b949;--primary-deep:#d9a82e;--text:#33271b;--text-1:#4c3d2c;--text-2:#725f48;--bad:#d8523e;--display:"Baloo 2","Arial Rounded MT Bold",system-ui,sans-serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:24px 32px 48px;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+h1{font-family:var(--display);font-weight:800;font-size:28px;margin:0 0 16px;display:flex;align-items:center;gap:10px;line-height:1.1}
+h1 small{font-family:inherit;font-weight:700;font-size:16px;color:var(--text-2)}
+
+/* pain points */
+.pains{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:18px}
+.pain{display:flex;gap:10px;align-items:flex-start;padding:10px 14px 11px 10px;background:var(--surface);border:2px solid var(--line-soft);border-radius:14px}
+.pain i{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;margin-top:1px;border-radius:999px 999px 999px 5px;background:var(--bad);color:#fff;font-style:normal;font-weight:800;font-size:13px;border:2px solid var(--surface);box-shadow:0 0 0 2px #e9a596}
+.pain b{display:block;font-family:var(--display);font-weight:800;font-size:16px;line-height:1.2}
+.pain span{display:block;font-size:12.5px;color:var(--text-2);line-height:1.45;margin-top:2px}
+.pain code{font-size:11.5px;background:var(--active);padding:0 4px;border-radius:5px}
+
+/* tabs */
+.tabs{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;margin:0 -32px 18px;padding:10px 32px;background:color-mix(in srgb,var(--page) 92%,transparent);backdrop-filter:blur(6px)}
+.seg{display:inline-flex;gap:2px;padding:3px;background:var(--active);border-radius:999px;flex-wrap:wrap}
+.seg button{height:30px;padding:0 13px;border-radius:999px;color:var(--text-1);font-size:13px;font-weight:700;white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button[aria-pressed="true"]{background:var(--primary);color:var(--text);box-shadow:0 0 0 2px var(--primary-deep)}
+.tabs .note{font-size:12px;color:var(--text-2);font-weight:600}
+
+/* grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr));gap:26px}
+figure{margin:0;scroll-margin-top:66px;min-width:0}
+.frame{position:relative;width:100%;aspect-ratio:960/640;border:2px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.frame iframe{position:absolute;left:0;top:0;width:960px;height:640px;border:0;transform-origin:0 0;background:var(--page)}
+figure.big{grid-column:1/-1}
+figure.big .frame{aspect-ratio:auto;height:min(82vh,760px);border-color:var(--primary-deep);box-shadow:0 0 0 4px rgba(233,185,73,.25)}
+figure.big .frame iframe{width:100%;height:100%;transform:none!important}
+figure.flash .frame{animation:flash .9s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 8px rgba(233,185,73,.55)}100%{box-shadow:0 0 0 4px rgba(233,185,73,0)}}
+figcaption{margin-top:10px;font-size:13.5px;line-height:1.5;color:var(--text-2)}
+.cap-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cap-top b{font-family:var(--display);font-weight:800;font-size:18px;color:var(--text);margin-right:auto}
+.cap-top b em{font-style:normal;display:inline-grid;place-items:center;width:26px;height:26px;margin-right:6px;border-radius:9px;background:var(--primary);border:2px solid var(--primary-deep);font-size:14px;vertical-align:1px}
+.btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px;border:2px solid var(--line-soft);border-radius:999px;background:var(--surface);font-size:12px;font-weight:700;color:var(--text-1);text-decoration:none;white-space:nowrap}
+.btn:hover{border-color:var(--line);color:var(--text)}
+.btn.on{background:var(--primary);border-color:var(--primary-deep);color:var(--text)}
+.idea{margin:6px 0 4px;color:var(--text-1)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.tag{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:var(--active);color:var(--text-1)}
+.tag.good::before{content:"＋";color:#48905d}
+.tag.best{background:transparent;border:2px dashed var(--line-soft)}
+.tag.best::before{content:"适合";color:var(--text-2);font-weight:600}
+
+/* today */
+.today .frame{border-style:dashed;background:#efe5cf}
+.today .frame img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;filter:saturate(.85)}
+.today .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(51,39,27,0) 40%,rgba(51,39,27,.35))}
+.callouts{position:absolute;left:14px;right:14px;bottom:14px;display:flex;flex-wrap:wrap;gap:8px}
+.callout{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px 0 5px;border-radius:999px;background:var(--surface);border:2px solid var(--line);font-size:12.5px;font-weight:700;color:var(--text);box-shadow:0 3px 0 rgba(51,39,27,.15)}
+.callout i{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:999px;background:var(--bad);color:#fff;font-style:normal;font-size:11px;font-weight:800}
+.bar-now{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--active);border:2px dashed var(--bad)}
+.bar-now span{display:inline-grid;place-items:center;min-width:28px;height:26px;padding:0 6px;border-radius:999px;font-size:12px;font-weight:800;color:var(--text-1)}
+.bar-now span.l{background:var(--surface);min-width:52px}
+.steps{position:absolute;left:50%;top:52px;transform:translateX(-50%);padding:2px 10px;border-radius:999px;background:var(--text);color:var(--page);font-size:11px;font-weight:700;white-space:nowrap}
+</style>
+</head>
+<body>
+<h1><svg class="duck" viewBox="0 0 20 16" width="40" height="32" shape-rendering="crispEdges" aria-hidden="true"><path fill="#4d3a2e" d="M5 0h2v1h-2zM4 1h2v1h-2zM3 2h1v1h-1z"/><path fill="#2e211a" d="M7 0h3v1h-3zM6 1h6v1h-6zM4 2h8v1h-8zM3 3h9v1h-9zM9 4h3v1h-3zM10 5h2v1h-2zM11 6h1v1h-1zM11 7h1v1h-1z"/><path fill="#3a261d" d="M18 1h2v1h-2zM17 2h2v1h-2zM17 3h1v1h-1zM19 3h1v1h-1zM16 4h2v1h-2zM16 5h1v1h-1zM18 5h1v1h-1zM15 6h2v1h-2zM15 7h1v1h-1zM17 7h1v1h-1z"/><path fill="#4c2d21" d="M19 2h1v1h-1zM18 3h1v1h-1zM18 4h1v1h-1zM17 5h1v1h-1zM17 6h1v1h-1zM16 7h1v1h-1zM16 8h2v1h-2zM11 9h9v1h-9zM11 10h1v1h-1zM15 10h4v1h-4z"/><path fill="#b9d7f0" d="M1 4h3v1h-3z"/><path fill="#fdf5e8" d="M4 4h1v1h-1zM6 4h3v1h-3zM4 5h6v1h-6zM4 6h6v1h-6zM5 7h5v1h-5z"/><path fill="#120c09" d="M5 4h1v1h-1z"/><path fill="#8db9df" d="M0 5h4v1h-4z"/><path fill="#3d3d42" d="M0 6h1v1h-1z"/><path fill="#6b98c4" d="M1 6h3v1h-3z"/><path fill="#e6d7c1" d="M10 6h1v1h-1zM4 7h1v1h-1zM10 7h1v1h-1z"/><path fill="#c9542f" d="M3 8h2v1h-2zM2 9h2v1h-2zM1 10h2v1h-2zM1 11h1v1h-1z"/><path fill="#ad3b1f" d="M5 8h6v1h-6zM4 9h7v1h-7zM3 10h8v1h-8zM2 11h17v1h-17zM1 12h17v1h-17zM2 13h14v1h-14zM5 14h9v1h-9z"/><path fill="#6a4433" d="M11 8h5v1h-5z"/><path fill="#a57a57" d="M12 10h3v1h-3z"/><path fill="#86301a" d="M18 12h1v1h-1zM16 13h2v1h-2zM3 14h2v1h-2zM14 14h3v1h-3zM5 15h10v1h-10z"/></svg> Ruddy Media Tab · 图片放大交互方案 <small>Mockups</small></h1>
+
+<div class="pains">
+  <div class="pain"><i>1</i><div><b>单击是加批注，没有引导</b><span>在图上单击就放一个批注点，双击不放大，也没有提示告诉你怎么放大。</span></div></div>
+  <div class="pain"><i>2</i><div><b>不能选一块地方放大</b><span>只能看整张，想看某个角落得先放大再一点点拖过去。</span></div></div>
+  <div class="pain"><i>3</i><div><b>固定档位，一跳一大截</b><span><code>ZOOM_STEPS</code> 100% → 150% → 200% → 300%…，＋/− 只围绕画面中心跳；滚轮要按住 ⌘ 才缩放。</span></div></div>
+</div>
+
+<div class="tabs">
+  <div class="seg" role="tablist" id="tabs">
+    <button data-go="all" aria-pressed="true">全部对比</button>
+    <button data-go="today" aria-pressed="false">现在</button>
+    <button data-go="a" aria-pressed="false">A 框选+滑杆</button>
+    <button data-go="b" aria-pressed="false">B 放大镜</button>
+    <button data-go="c" aria-pressed="false">C 焦点推拉</button>
+    <button data-go="d" aria-pressed="false">D 工具坞</button>
+  </div>
+  <span class="note">每张都能直接玩 · 点「展开」在这里放大试</span>
+</div>
+
+<div class="grid" id="grid">
+  <figure class="today" id="today">
+    <div class="frame">
+      <img src="../../docs/images/review.png" alt="Ruddy Review today">
+      <div class="shade"></div>
+      <div class="bar-now"><span>−</span><span class="l">100%</span><span>+</span></div>
+      <div class="steps">100 → 150 → 200 → 300 → 400 …</div>
+      <div class="callouts">
+        <span class="callout"><i>1</i>单击 = 批注</span>
+        <span class="callout"><i>1</i>没有双击放大</span>
+        <span class="callout"><i>3</i>固定档位跳跃</span>
+        <span class="callout"><i>3</i>＋/− 只围绕中心</span><span class="callout"><i>3</i>滚轮要按 ⌘</span>
+      </div>
+    </div>
+    <figcaption>
+      <div class="cap-top"><b>现在 · Today</b></div>
+      <div class="idea">Gallery 里的图：− % + 小药丸按档位跳，单击放批注；⌘ + 滚轮或双指捏合才围绕鼠标缩放。</div>
+      <div class="tags"><span class="tag">Gallery.tsx</span><span class="tag">zoom.ts</span><span class="tag">ZoomPicture.tsx</span></div>
+    </figcaption>
+  </figure>
+
+  <figure id="a">
+    <div class="frame"><iframe src="a-box-slider.html" title="A · 框选放大 + 无级滑杆" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption>
+      <div class="cap-top"><b><em>A</em>框选放大 + 无级滑杆</b><button class="btn" data-big="a">展开</button><a class="btn" href="a-box-slider.html" target="_blank">全屏试用 ↗</a></div>
+      <div class="idea">拖出一个框就放大那块；底部滑杆和按住 ＋/− 平滑缩放，滚轮也是连续的。</div>
+      <div class="tags"><span class="tag good">最好上手</span><span class="tag good">改动最小</span><span class="tag best">截图、界面图</span></div>
+    </figcaption>
+  </figure>
+
+  <figure id="b">
+    <div class="frame"><iframe src="b-loupe-scroll.html" title="B · 放大镜 + 滚轮" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption>
+      <div class="cap-top"><b><em>B</em>放大镜 + 滚轮</b><button class="btn" data-big="b">展开</button><a class="btn" href="b-loupe-scroll.html" target="_blank">全屏试用 ↗</a></div>
+      <div class="idea">鼠标下出现一个圆形放大镜，不改变整张图就能看细节；滚轮直接平滑缩放。</div>
+      <div class="tags"><span class="tag good">不丢全局</span><span class="tag good">看细节最快</span><span class="tag best">像素检查、对比</span></div>
+    </figcaption>
+  </figure>
+
+  <figure id="c">
+    <div class="frame"><iframe src="c-focus-scrub.html" title="C · 焦点点击 + 推拉缩放" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption>
+      <div class="cap-top"><b><em>C</em>焦点点击 + 左右推拉缩放</b><button class="btn" data-big="c">展开</button><a class="btn" href="c-focus-scrub.html" target="_blank">全屏试用 ↗</a></div>
+      <div class="idea">按住某点左右轻拖：右放大、左缩小，那一点不动。单击钉一个焦点，之后 ＋/−、滑杆、滚轮都围绕它。</div>
+      <div class="tags"><span class="tag good">最细腻的慢放</span><span class="tag good">指哪放哪</span><span class="tag best">设计师、Photoshop 用户</span></div>
+    </figcaption>
+  </figure>
+
+  <figure id="d">
+    <div class="frame"><iframe src="d-canvas-dock.html" title="D · 悬浮工具坞 + 局部放大窗" loading="lazy" scrolling="no"></iframe></div>
+    <figcaption>
+      <div class="cap-top"><b><em>D</em>悬浮工具坞 + 局部放大窗</b><button class="btn" data-big="d">展开</button><a class="btn" href="d-canvas-dock.html" target="_blank">全屏试用 ↗</a></div>
+      <div class="idea">底部悬浮工具坞放全部控件；「局部窗」把画面分成全图和局部两栏，拖金框看哪里都不丢全局。</div>
+      <div class="tags"><span class="tag good">功能最全</span><span class="tag good">全图 + 局部同时看</span><span class="tag best">大图、分镜、长截图</span></div>
+    </figcaption>
+  </figure>
+</div>
+
+<script>
+// Scale each 960×640 window to its frame; an expanded one is shown at real size.
+const fit = () => document.querySelectorAll("figure:not(.big) .frame iframe").forEach((f) => {
+  f.style.transform = "scale(" + f.parentElement.clientWidth / 960 + ")";
+});
+new ResizeObserver(fit).observe(document.getElementById("grid"));
+addEventListener("resize", fit); fit();
+
+const tabs = document.querySelectorAll("#tabs button");
+function press(go) { tabs.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.go === go))); }
+function expand(id, scroll = true) {
+  document.querySelectorAll("figure").forEach((f) => {
+    const on = f.id === id && !f.classList.contains("today");
+    f.classList.toggle("big", on);
+    const b = f.querySelector("[data-big]");
+    if (b) { b.textContent = on ? "收起" : "展开"; b.classList.toggle("on", on); }
+  });
+  fit(); press(id || "all");
+  const f = id && document.getElementById(id);
+  if (f && scroll) {
+    requestAnimationFrame(() => f.scrollIntoView({ behavior: "smooth", block: "start" }));
+    f.classList.remove("flash"); void f.offsetWidth; f.classList.add("flash");
+  }
+}
+document.querySelectorAll("[data-big]").forEach((b) => b.addEventListener("click", () => {
+  const f = b.closest("figure");
+  expand(f.classList.contains("big") ? null : f.id, !f.classList.contains("big"));
+}));
+tabs.forEach((b) => b.addEventListener("click", () => {
+  const go = b.dataset.go;
+  if (go === "all") { expand(null, false); scrollTo({ top: 0, behavior: "smooth" }); }
+  else if (go === "today") { expand(null, false); press("today"); document.getElementById("today").scrollIntoView({ behavior: "smooth", block: "start" }); }
+  else expand(go);
+}));
+</script>
+</body>
+</html>

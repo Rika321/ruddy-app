@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy Media · D 悬浮工具坞 + 局部放大窗 Canvas Dock</title>
+<!-- Mockup only. Self-contained: inline CSS and JS. Baloo 2 loads from the repo's node_modules. -->
+<style>
+@font-face{font-family:"Baloo 2";font-weight:600;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-600-normal.woff2") format("woff2");}
+@font-face{font-family:"Baloo 2";font-weight:700;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-700-normal.woff2") format("woff2");}
+@font-face{font-family:"Baloo 2";font-weight:800;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-800-normal.woff2") format("woff2");}
+:root{
+  --page:#fff8e8;--surface:#fffdf7;--active:#f8e9bf;--band3:#faf1dc;
+  --line:#9a825f;--line-soft:#decfaf;--primary:#e9b949;--primary-deep:#d9a82e;
+  --text:#33271b;--text-1:#4c3d2c;--text-2:#725f48;--bad:#d8523e;
+  --gl-check:#f1e6cc;--gl-stage:#fbf3df;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --display:"Baloo 2","Arial Rounded MT Bold",system-ui,sans-serif;
+  --check:repeating-conic-gradient(var(--gl-check) 0 25%,transparent 0 50%) 0 0/16px 16px,var(--gl-stage);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;min-height:420px;background:var(--page);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden;user-select:none;-webkit-user-select:none}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+
+/* ---------- top viewer bar ---------- */
+.vbar{display:flex;align-items:center;gap:8px;flex:none;height:50px;margin:0 10px;padding:0 2px}
+.round{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;background:var(--surface);border:2px solid var(--line-soft);border-radius:999px;color:var(--text-1)}
+.round:hover{border-color:var(--line);color:var(--text)}
+.vname{font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dims{font-size:12px;font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fill{flex:1}
+.seg{display:inline-flex;flex:none;gap:2px;padding:3px;background:var(--active);border-radius:999px}
+.seg button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;color:var(--text-1);font-size:12.5px;font-weight:700;white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:0 0 0 2px var(--line-soft)}
+.seg img{width:22px;height:15px;object-fit:cover;border-radius:4px;border:1.5px solid var(--line-soft)}
+.count{font-size:12px;font-weight:700;color:var(--text-2);white-space:nowrap}
+.count i{font-style:normal;display:inline-grid;place-items:center;min-width:18px;height:18px;margin-right:4px;padding:0 4px;border-radius:999px;background:var(--bad);color:#fff;font-size:10.5px}
+
+/* ---------- stage ---------- */
+.stage{position:relative;flex:1 1 auto;min-height:0;margin:0 12px 12px;border:2px solid var(--line-soft);border-radius:18px;overflow:hidden;background:var(--check);touch-action:none}
+.view{position:absolute;inset:0;overflow:hidden}
+.view.t-view{cursor:default}
+.view.t-view.can-pan{cursor:grab}
+.view.panning{cursor:grabbing!important}
+.view.t-box{cursor:crosshair}
+.view.t-pin{cursor:crosshair}
+.pic{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;max-height:none;pointer-events:none;box-shadow:0 2px 0 rgba(51,39,27,.12),0 0 0 2px rgba(154,130,95,.35);border-radius:2px;will-change:transform}
+.layer{position:absolute;inset:0;pointer-events:none}
+.marq{position:absolute;border:2.5px solid var(--primary-deep);border-radius:6px;background:rgba(233,185,73,.16);box-shadow:0 0 0 9999px rgba(51,39,27,.16);display:none}
+.marq.on{display:block}
+.marq span{position:absolute;right:-2px;bottom:calc(100% + 6px);padding:1px 8px;border-radius:999px;background:var(--text);color:var(--page);font-size:11px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.pin{position:absolute;display:inline-grid;place-items:center;width:24px;height:24px;background:var(--bad);border:2px solid var(--surface);border-radius:999px 999px 999px 4px;color:#fff;font-size:11.5px;font-weight:800;font-style:normal;transform:translate(-2px,calc(-100% + 2px));box-shadow:0 2px 0 rgba(51,39,27,.2)}
+.pin.sm{width:16px;height:16px;font-size:9px;border-width:1.5px}
+.pin.new{animation:pdrop .25s ease-out}
+@keyframes pdrop{from{transform:translate(-2px,calc(-100% - 10px));opacity:0}to{transform:translate(-2px,calc(-100% + 2px));opacity:1}}
+
+/* minimap, top right (the dock owns the bottom) */
+.map{position:absolute;right:10px;top:10px;z-index:5;padding:4px;background:var(--surface);border:2px solid var(--line);border-radius:12px;box-shadow:0 3px 0 rgba(51,39,27,.14);cursor:pointer;opacity:0;transform:translateY(-6px) scale(.96);transition:opacity .2s,transform .2s;pointer-events:none}
+.map.on{opacity:1;transform:none;pointer-events:auto}
+.map-in{position:relative;display:block;overflow:hidden;border-radius:7px}
+.map img{display:block;width:140px;height:auto}
+.map .vw{position:absolute;border:2px solid var(--primary);border-radius:4px;box-shadow:0 0 0 999px rgba(51,39,27,.22);min-width:6px;min-height:6px}
+
+/* ---------- split: overview + detail ---------- */
+.split{position:absolute;inset:0;display:none;gap:12px;padding:12px 12px 74px}
+.split.on{display:grid;grid-template-columns:1fr 1fr;animation:fadein .22s ease-out}
+.split.on.stack{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
+@keyframes fadein{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
+.pane{position:relative;min-width:0;min-height:0;overflow:hidden;border:2px solid var(--line-soft);border-radius:14px;background:var(--check)}
+.pane.dt{border-color:var(--primary-deep);box-shadow:0 0 0 3px rgba(233,185,73,.25);cursor:grab}
+.pane.dt.panning{cursor:grabbing}
+.ptag{position:absolute;left:8px;top:8px;z-index:4;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;background:color-mix(in srgb,var(--surface) 94%,transparent);border:2px solid var(--line-soft);border-radius:999px;font-size:11.5px;font-weight:700;color:var(--text-1);white-space:nowrap;pointer-events:none}
+.dt .ptag{border-color:var(--primary-deep);color:var(--text)}
+.ptag b{font-family:var(--display);font-weight:800;font-size:14px;font-variant-numeric:tabular-nums;line-height:1}
+.opic{position:absolute;pointer-events:none;box-shadow:0 0 0 2px rgba(154,130,95,.35);border-radius:2px}
+.ov{cursor:pointer}
+.finder{position:absolute;border:3px solid var(--primary);border-radius:5px;box-shadow:0 0 0 9999px rgba(51,39,27,.28),0 0 0 1.5px var(--surface),inset 0 0 0 1.5px var(--surface);cursor:move;touch-action:none}
+.finder.drag{border-color:var(--primary-deep)}
+.finder .h{position:absolute;width:12px;height:12px;background:var(--surface);border:2.5px solid var(--primary-deep);border-radius:999px}
+.finder .h::after{content:"";position:absolute;inset:-6px}
+.finder.tiny .h.nw,.finder.tiny .h.ne,.finder.tiny .h.sw{display:none}
+.finder.right .fl{left:auto;right:-3px}
+.finder .h.nw{left:-8px;top:-8px;cursor:nwse-resize}.finder .h.se{right:-8px;bottom:-8px;cursor:nwse-resize}
+.finder .h.ne{right:-8px;top:-8px;cursor:nesw-resize}.finder .h.sw{left:-8px;bottom:-8px;cursor:nesw-resize}
+.finder .fl{position:absolute;left:-3px;top:calc(100% + 5px);padding:0 7px;border-radius:999px;background:var(--primary);color:var(--text);font-size:10.5px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ov .pin,.dt .pin{pointer-events:none}
+
+/* ---------- hint (just above the dock) ---------- */
+.hint{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:4px 5px 4px 12px;background:color-mix(in srgb,var(--surface) 95%,transparent);border:2px solid var(--line-soft);border-radius:999px;font-size:12px;font-weight:600;color:var(--text-1);white-space:nowrap;box-shadow:0 3px 0 rgba(51,39,27,.08);transition:opacity .25s,transform .25s}
+.hint b{color:var(--text)}
+.hint .t{overflow:hidden;text-overflow:ellipsis}
+.hint .x{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:999px;color:var(--text-2);flex:none}
+.hint .x:hover{background:var(--active)}
+.hint.gone{opacity:0;transform:translate(-50%,6px);pointer-events:none}
+
+/* ---------- the dock ---------- */
+.dock{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:8px;max-width:calc(100% - 20px);padding:5px;background:var(--surface);border:2px solid var(--line);border-radius:999px;box-shadow:0 4px 0 rgba(51,39,27,.13),0 10px 24px rgba(51,39,27,.12)}
+.tools{display:inline-flex;gap:2px;padding:3px;background:var(--active);border-radius:999px;flex:none}
+.tools button{position:relative;display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 11px 0 8px;border-radius:999px;color:var(--text-1);font-size:12.5px;font-weight:700;white-space:nowrap}
+.tools button:hover{color:var(--text);background:color-mix(in srgb,var(--text) 6%,transparent)}
+.tools button[aria-pressed="true"]{background:var(--primary);color:var(--text);box-shadow:0 0 0 2px var(--primary-deep)}
+.tools svg{flex:none}
+.sep{width:2px;height:24px;border-radius:2px;background:var(--line-soft);flex:none}
+.zb{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:999px;color:var(--text-1);font-size:17px;font-weight:800;flex:none}
+.zb:hover{background:var(--active);color:var(--text)}
+.zb.held{background:var(--primary);color:var(--text)}
+.slider{position:relative;width:150px;height:32px;display:flex;align-items:center;cursor:pointer;touch-action:none;flex:0 1 150px;min-width:60px}
+.slider .track{position:absolute;left:0;right:0;height:8px;border-radius:999px;background:var(--active);box-shadow:inset 0 0 0 2px var(--line-soft)}
+.slider .fb{position:absolute;left:0;height:8px;border-radius:999px;background:var(--primary)}
+.slider .tick{position:absolute;top:50%;width:2px;height:12px;margin:-6px 0 0 -1px;background:var(--line);border-radius:2px;opacity:.5}
+.slider .knob{position:absolute;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:999px;background:var(--surface);border:3px solid var(--primary-deep);box-shadow:0 2px 0 rgba(51,39,27,.15);transition:transform .12s}
+.slider:hover .knob,.slider.drag .knob{transform:scale(1.12)}
+.pctwrap{position:relative;flex:none}
+.pct{min-width:64px;height:32px;padding:0 10px;border-radius:999px;background:var(--active);font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--text)}
+.pct:hover{box-shadow:0 0 0 2px var(--line-soft)}
+.pct small{font-size:10px;font-weight:700;color:var(--text-2);margin-right:3px}
+.pop{position:absolute;bottom:44px;right:-6px;z-index:20;display:flex;flex-direction:column;gap:2px;width:170px;padding:6px;background:var(--surface);border:2px solid var(--line);border-radius:14px;box-shadow:0 5px 0 rgba(51,39,27,.12);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .15s,transform .15s}
+.pop.on{opacity:1;pointer-events:auto;transform:none}
+.pop button{display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 9px;border-radius:9px;font-size:12.5px;font-weight:700;color:var(--text-1)}
+.pop button:hover{background:var(--active);color:var(--text)}
+.pop button small{font-weight:600;color:var(--text-2);font-size:11px}
+.pop .cust{display:flex;align-items:center;gap:4px;margin-top:4px;padding:4px 4px 0;border-top:2px solid var(--line-soft)}
+.pop input{width:0;flex:1;height:28px;padding:0 8px;border:2px solid var(--line-soft);border-radius:9px;background:var(--page);font-size:12.5px;font-weight:700;outline:none;user-select:text}
+.pop input:focus{border-color:var(--primary-deep)}
+.pop .go{height:28px;padding:0 10px;border-radius:9px;background:var(--primary);font-weight:800;font-size:12px}
+
+@media (max-width:820px){ .tools .lab{display:none} .tools button{padding:0 8px} .dims{display:none} }
+@media (max-width:620px){ .seg.imgs button span{display:none} .count .lab{display:none} .slider{flex-basis:90px} }
+</style>
+</head>
+<body>
+
+<div class="vbar">
+  <button class="round" title="返回全部 Back · Esc" aria-label="Back">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <span class="vname" id="vname">storyboard.png</span>
+  <span class="dims" id="dims">2880 × 1304</span>
+  <span class="fill"></span>
+  <span class="count" id="count"><i>0</i><span class="lab">条批注</span></span>
+  <div class="seg imgs" role="group" aria-label="图片 Picture">
+    <button data-img="0" aria-pressed="true" title="storyboard.png"><img src="../../docs/images/storyboard.png" alt=""><span>分镜</span></button>
+    <button data-img="1" aria-pressed="false" title="review.png"><img src="../../docs/images/review.png" alt=""><span>审阅</span></button>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="view t-view" id="view">
+    <img class="pic" id="pic" alt="" draggable="false">
+    <div class="layer" id="pins"></div>
+    <div class="marq" id="marq"><span id="marqT"></span></div>
+    <div class="map" id="map" title="点按或拖动跳到别处"><div class="map-in" id="mapIn"><img id="mapImg" alt="" draggable="false"><div class="vw" id="mapView"></div></div></div>
+  </div>
+
+  <div class="split" id="split">
+    <div class="pane ov" id="ov">
+      <span class="ptag">全图 · 拖金框 / 拖角改大小</span>
+      <img class="opic" id="opic" alt="" draggable="false">
+      <div class="layer" id="opins"></div>
+      <div class="finder" id="finder"><i class="h nw" data-h="nw"></i><i class="h ne" data-h="ne"></i><i class="h sw" data-h="sw"></i><i class="h se" data-h="se"></i><span class="fl" id="finderT"></span></div>
+    </div>
+    <div class="pane dt" id="dt">
+      <span class="ptag">局部 <b id="dtPct">300%</b></span>
+      <img class="pic" id="dpic" alt="" draggable="false">
+      <div class="layer" id="dpins"></div>
+    </div>
+  </div>
+
+  <div class="hint" id="hint"><span class="t" id="hintText"></span><button class="x" id="hintX" title="收起提示">✕</button></div>
+
+  <div class="dock" id="dock">
+    <div class="tools" role="group" aria-label="工具 Tool">
+      <button data-tool="view" aria-pressed="true" title="查看/拖动 · V"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-5.5a1.5 1.5 0 0 1 3 0V12m0-4.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-5-2.7L4.3 14.6a1.6 1.6 0 0 1 2.6-1.9L8 14"/></svg><span class="lab">查看</span></button>
+      <button data-tool="box" aria-pressed="false" title="框选放大 · Z"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="11.5" cy="11.5" r="3.5"/><path d="M14 14l3 3"/></svg><span class="lab">框选</span></button>
+      <button data-tool="split" aria-pressed="false" title="局部放大窗 · S"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="8.5" height="14" rx="2"/><rect x="13" y="5" width="8.5" height="14" rx="2"/><rect x="4.5" y="9" width="3.5" height="3.5" rx=".8"/></svg><span class="lab">局部窗</span></button>
+      <button data-tool="pin" aria-pressed="false" title="标点批注 · C"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V8a4 4 0 0 1 4-4h7a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H9z"/></svg><span class="lab">批注</span></button>
+    </div>
+    <span class="sep"></span>
+    <button class="zb" id="zout" title="缩小 · 按住连续 · −">−</button>
+    <div class="slider" id="slider" title="拖动，平滑缩放"><div class="track"></div><div class="fb" id="sfill"></div><div class="tick" id="t100" title="100%"></div><div class="knob" id="knob"></div></div>
+    <button class="zb" id="zin" title="放大 · 按住连续 · +">+</button>
+    <div class="pctwrap">
+      <button class="pct" id="pct" title="档位 / 自定义">100%</button>
+      <div class="pop" id="pop" role="menu">
+        <button data-p="fit" id="pfit">适合窗口 Fit <small>0</small></button>
+        <button data-p="1">100% <small>1</small></button>
+        <button data-p="2">200% <small>2</small></button>
+        <button data-p="4">400%</button>
+        <div class="cust"><input id="custom" inputmode="numeric" placeholder="自定义 %" aria-label="自定义百分比"><button class="go" id="customGo">去</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+const IMGS = [
+  { src: "../../docs/images/storyboard.png", name: "storyboard.png" },
+  { src: "../../docs/images/review.png", name: "review.png" },
+];
+const $ = (id) => document.getElementById(id);
+const DOCK = 66; // room the floating dock takes at the bottom of the stage
+let iw = 1, ih = 1, imgIndex = 0, tool = "view";
+const pins = [[], []];
+
+// One zoomable view: s = scale, x/y = image top-left in the view's own pixels.
+class View {
+  constructor(maxS) { this.maxS = maxS; this.minS = 1; this.W = 1; this.H = 1; this.bottom = 0;
+    this.cur = { s: 1, x: 0, y: 0 }; this.tgt = { s: 1, x: 0, y: 0 }; this.anchor = null; }
+  clampS(s) { return Math.min(this.maxS, Math.max(this.minS, s)); }
+  clamp(v) {
+    const w = iw * v.s, h = ih * v.s, vh = this.H - this.bottom;
+    v.x = w <= this.W ? (this.W - w) / 2 : Math.min(0, Math.max(this.W - w, v.x));
+    v.y = h <= vh ? (vh - h) / 2 : Math.min(0, Math.max(vh - h, v.y));
+  }
+  img(px, py, v = this.cur) { return { x: (px - v.x) / v.s, y: (py - v.y) / v.s }; }
+  scr(ix, iy, v = this.cur) { return { x: v.x + ix * v.s, y: v.y + iy * v.s }; }
+  zoomAt(s, p) { const t = this.tgt, i = this.img(p.x, p.y, t); s = this.clampS(s);
+    t.s = s; t.x = p.x - i.x * s; t.y = p.y - i.y * s; this.clamp(t); this.anchor = p; kick(); }
+  // Fly to an exact target: ease around the transform's own fixed point, so the path is straight.
+  flyTo(s, x, y) { const c = this.cur, t = this.tgt; s = this.clampS(s);
+    t.s = s; t.x = x; t.y = y; this.clamp(t);
+    const d = 1 / c.s - 1 / t.s;
+    this.anchor = Math.abs(d) < 1e-9 ? null : { x: (c.x / c.s - t.x / t.s) / d, y: (c.y / c.s - t.y / t.s) / d };
+    kick(); }
+  centreOn(ix, iy, s) { s = this.clampS(s ?? this.tgt.s); this.flyTo(s, this.W / 2 - ix * s, (this.H - this.bottom) / 2 - iy * s); }
+  jump() { Object.assign(this.cur, this.tgt); }
+  step(k) {
+    const c = this.cur, t = this.tgt, p = this.anchor || { x: this.W / 2, y: this.H / 2 };
+    const ic = this.img(p.x, p.y, c), it = this.img(p.x, p.y, t);
+    const s = Math.exp(Math.log(c.s) + (Math.log(t.s) - Math.log(c.s)) * k);
+    c.s = s; c.x = p.x - (ic.x + (it.x - ic.x) * k) * s; c.y = p.y - (ic.y + (it.y - ic.y) * k) * s;
+    const done = Math.abs(Math.log(t.s / c.s)) < 0.0008 && Math.abs(t.x - c.x) < 0.3 && Math.abs(t.y - c.y) < 0.3;
+    if (done) this.jump();
+    return done;
+  }
+}
+const main = new View(12);   // Fit … 1200%
+const det = new View(10);    // 100% … 1000%
+const active = () => (tool === "split" ? det : main);
+
+// ---------- animation ----------
+let raf = 0, lastT = 0, held = 0;
+function kick() { if (!raf) { lastT = performance.now(); raf = requestAnimationFrame(tick); } }
+function tick(t) {
+  // raf stays set while this runs, so a kick() from inside schedules nothing extra
+  const dt = Math.max(0, Math.min(64, t - lastT)) / 1000; lastT = t;
+  if (held) { const v = active(); v.zoomAt(v.tgt.s * Math.exp(held * 1.6 * dt), holdAnchor()); }
+  const k = 1 - Math.exp(-dt * 13);
+  const a = main.step(k), b = det.step(k);
+  render();
+  raf = !(a && b) || held ? requestAnimationFrame(tick) : 0;
+}
+function holdAnchor() { const v = active(); return { x: v.W / 2, y: (v.H - v.bottom) / 2 }; }
+
+// ---------- rendering ----------
+const pct = (s) => Math.round(s * 100) + "%";
+function placePins(layer, v, small) {
+  const list = pins[imgIndex];
+  while (layer.children.length > list.length) layer.lastChild.remove();
+  list.forEach((p, n) => {
+    let el = layer.children[n];
+    if (!el) { el = document.createElement("i"); el.className = "pin" + (small ? " sm" : "") + (p.fresh ? " new" : ""); layer.appendChild(el); }
+    el.textContent = n + 1;
+    const q = v.scr(p.x, p.y); el.style.left = q.x + "px"; el.style.top = q.y + "px";
+  });
+}
+let ovS = 1, ovX = 0, ovY = 0; // overview's fitted placement
+function render() {
+  const v = active();
+  if (tool !== "split") {
+    $("pic").style.transform = `translate(${main.cur.x}px,${main.cur.y}px) scale(${main.cur.s})`;
+    placePins($("pins"), main);
+    renderMap();
+  } else {
+    const c = det.cur;
+    $("dpic").style.transform = `translate(${c.x}px,${c.y}px) scale(${c.s})`;
+    $("dtPct").textContent = pct(c.s);
+    const a = det.img(0, 0), b = det.img(det.W, det.H);
+    const x0 = Math.max(0, a.x), y0 = Math.max(0, a.y), x1 = Math.min(iw, b.x), y1 = Math.min(ih, b.y);
+    const f = $("finder").style;
+    f.left = ovX + x0 * ovS + "px"; f.top = ovY + y0 * ovS + "px";
+    f.width = (x1 - x0) * ovS + "px"; f.height = (y1 - y0) * ovS + "px";
+    $("finderT").textContent = `${Math.round(x1 - x0)}×${Math.round(y1 - y0)} px`;
+    $("finder").classList.toggle("tiny", (x1 - x0) * ovS < 36);
+    $("finder").classList.toggle("right", ovX + x1 * ovS > $("ov").clientWidth - 80);
+    placePins($("dpins"), det);
+    placePins($("opins"), { scr: (x, y) => ({ x: ovX + x * ovS, y: ovY + y * ovS }) }, true);
+  }
+  // dock
+  const s = v.cur.s;
+  $("pct").innerHTML = (tool === "split" ? "<small>局部</small>" : Math.abs(s - main.minS) < main.minS * 0.004 ? "<small>适合</small>" : "") + pct(s);
+  const sl = $("slider"), w = sl.clientWidth, span = Math.log(v.maxS / v.minS) || 1;
+  const t = Math.max(0, Math.min(1, Math.log(s / v.minS) / span));
+  $("knob").style.left = t * w + "px"; $("sfill").style.width = t * w + "px";
+  const t1 = Math.log(1 / v.minS) / span; $("t100").style.left = t1 * w + "px"; $("t100").hidden = t1 <= 0.02 || t1 >= 0.98;
+  $("view").classList.toggle("can-pan", main.cur.s > main.minS * 1.01);
+}
+function renderMap() {
+  const on = main.cur.s > main.minS * 1.03;
+  $("map").classList.toggle("on", on);
+  if (!on) return;
+  const ms = ($("mapImg").clientWidth || 140) / iw;
+  const a = main.img(0, 0), b = main.img(main.W, main.H);
+  const x0 = Math.max(0, a.x), y0 = Math.max(0, a.y), x1 = Math.min(iw, b.x), y1 = Math.min(ih, b.y);
+  const s = $("mapView").style;
+  s.left = x0 * ms + "px"; s.top = y0 * ms + "px"; s.width = (x1 - x0) * ms + "px"; s.height = (y1 - y0) * ms + "px";
+}
+
+// ---------- layout ----------
+function measure(keep) {
+  const r = $("stage").getBoundingClientRect();
+  const W = r.width - 4, H = r.height - 4;
+  // main
+  const wasFit = Math.abs(main.tgt.s - main.minS) < 1e-6, mid = main.img(main.W / 2, (main.H - main.bottom) / 2, main.tgt);
+  main.W = W; main.H = H; main.bottom = DOCK;
+  main.minS = Math.min((W - 28) / iw, (H - DOCK - 22) / ih);
+  if (!keep || wasFit) { main.tgt.s = main.minS; main.clamp(main.tgt); }
+  else { const s = main.clampS(main.tgt.s); main.tgt = { s, x: W / 2 - mid.x * s, y: (H - DOCK) / 2 - mid.y * s }; main.clamp(main.tgt); }
+  main.jump();
+  // split
+  // side by side or stacked: whichever shows the whole picture bigger
+  const side = Math.min(((W - 36) / 2 - 24) / iw, (H - 130) / ih), stack = Math.min((W - 48) / iw, ((H - 98) / 2 - 44) / ih);
+  $("split").classList.toggle("stack", stack > side * 1.1);
+  if (tool === "split") layoutSplit(keep);
+  render();
+}
+function layoutSplit(keep) {
+  const o = $("ov").getBoundingClientRect(), d = $("dt").getBoundingClientRect();
+  const OW = o.width - 4, OH = o.height - 4;
+  ovS = Math.min((OW - 20) / iw, (OH - 44) / ih); ovX = (OW - iw * ovS) / 2; ovY = 34 + (OH - 44 - ih * ovS) / 2;
+  const im = $("opic").style; im.width = iw * ovS + "px"; im.height = ih * ovS + "px"; im.left = ovX + "px"; im.top = ovY + "px";
+  const centre = keep ? det.img(det.W / 2, det.H / 2, det.tgt) : null;
+  det.W = d.width - 4; det.H = d.height - 4; det.bottom = 0;
+  det.minS = 1;
+  const s = keep ? det.clampS(det.tgt.s) : det.clampS(1);
+  const c = centre || seedCentre();
+  det.tgt = { s, x: det.W / 2 - c.x * s, y: det.H / 2 - c.y * s }; det.clamp(det.tgt); det.jump();
+}
+// When the split opens, start where the main view was looking (or the middle).
+function seedCentre() { return main.cur.s > main.minS * 1.03 ? main.img(main.W / 2, (main.H - DOCK) / 2) : { x: iw * 0.3, y: ih * 0.35 }; }
+
+function loadImage(i) {
+  imgIndex = i;
+  document.querySelectorAll(".imgs button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.img === i)));
+  $("vname").textContent = IMGS[i].name;
+  const pic = $("pic");
+  const go = () => {
+    iw = pic.naturalWidth || 1; ih = pic.naturalHeight || 1;
+    for (const el of [pic, $("dpic")]) { el.style.width = iw + "px"; el.style.height = ih + "px"; }
+    $("dims").textContent = `${iw} × ${ih}`;
+    countPins(); measure(false);
+    if (tool === "split") { layoutSplit(false); render(); }
+  };
+  pic.onload = go; pic.src = IMGS[i].src; $("dpic").src = IMGS[i].src; $("opic").src = IMGS[i].src; $("mapImg").src = IMGS[i].src;
+  if (pic.complete && pic.naturalWidth) go();
+}
+function countPins() { $("count").querySelector("i").textContent = pins[imgIndex].length; }
+
+// ---------- tools & hint ----------
+const HINTS = {
+  view: "<b>滚轮</b>围绕鼠标缩放 · 放大后<b>拖动</b>移动 · <b>双击</b>放大这里 / 再双击回到适合",
+  box: "<b>拖出金框</b>，松手就飞进这块 · 单击 ×2 · ⌥单击缩小 · 滚轮照常",
+  split: "左边<b>拖金框</b>选位置、拖角改大小 · 右边看局部：<b>滚轮</b>或滑杆 100%–1000% · 右边也能拖",
+  pin: "<b>单击</b>放红色批注点 · 滚轮缩放 · 按住空格拖动",
+};
+let hintClosed = false;
+function setHint() { $("hintText").innerHTML = HINTS[tool]; $("hint").classList.toggle("gone", hintClosed); }
+function setTool(t) {
+  const was = tool; tool = t;
+  document.querySelectorAll(".tools button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === t)));
+  const v = $("view"); v.classList.remove("t-view", "t-box", "t-pin"); v.classList.add("t-" + (t === "split" ? "view" : t));
+  $("split").classList.toggle("on", t === "split");
+  $("view").style.visibility = t === "split" ? "hidden" : "";
+  $("map").classList.remove("on");
+  $("pfit").innerHTML = t === "split" ? "最小 100% <small>0</small>" : "适合窗口 Fit <small>0</small>";
+  if (t === "split" && was !== "split") { layoutSplit(false); }
+  if (was === "split" && t !== "split") {
+    // leave split: the main view flies to what the detail pane was showing
+    const a = det.img(det.W / 2, det.H / 2);
+    const s = main.clampS(Math.min(main.W / (det.W / det.cur.s), (main.H - DOCK) / (det.H / det.cur.s)));
+    main.centreOn(a.x, a.y, s);
+  }
+  setHint(); render();
+}
+
+// ---------- main view pointer ----------
+const view = $("view"), stage = $("stage");
+const localPt = (e, el) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left - (el === view ? 0 : 2), y: e.clientY - r.top - (el === view ? 0 : 2) }; };
+let down = null, lastClick = { t: 0, x: 0, y: 0 }, space = false;
+view.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.target.closest(".map")) return;
+  closePop();
+  const p = localPt(e, view);
+  down = { start: p, x0: main.tgt.x, y0: main.tgt.y, moved: false, pan: tool === "view" || space };
+  view.setPointerCapture(e.pointerId);
+});
+view.addEventListener("pointermove", (e) => {
+  if (!down) return;
+  const p = localPt(e, view), dx = p.x - down.start.x, dy = p.y - down.start.y;
+  if (!down.moved && Math.hypot(dx, dy) > 4) { down.moved = true; if (down.pan) view.classList.add("panning"); }
+  if (!down.moved) return;
+  if (down.pan) {
+    main.tgt.x = down.x0 + dx; main.tgt.y = down.y0 + dy; main.clamp(main.tgt); main.jump(); main.anchor = null; render();
+  } else if (tool === "box") {
+    const m = $("marq"), x = Math.min(p.x, down.start.x), y = Math.min(p.y, down.start.y);
+    m.classList.add("on"); m.style.left = x + "px"; m.style.top = y + "px"; m.style.width = Math.abs(dx) + "px"; m.style.height = Math.abs(dy) + "px";
+    const fac = Math.min(main.W / Math.abs(dx || 1), (main.H - DOCK) / Math.abs(dy || 1));
+    $("marqT").textContent = "→ " + pct(main.clampS(main.tgt.s * fac));
+  }
+});
+function upMain(e) {
+  if (!down) return;
+  const d = down; down = null; view.classList.remove("panning");
+  const p = localPt(e, view);
+  if (d.moved) {
+    if (!d.pan && tool === "box") {
+      $("marq").classList.remove("on");
+      const a = main.img(Math.min(p.x, d.start.x), Math.min(p.y, d.start.y), main.tgt);
+      const b = main.img(Math.max(p.x, d.start.x), Math.max(p.y, d.start.y), main.tgt);
+      const rw = Math.max(4, b.x - a.x), rh = Math.max(4, b.y - a.y);
+      const s = Math.min(main.W / rw, (main.H - DOCK) / rh) * 0.94;
+      main.centreOn((a.x + b.x) / 2, (a.y + b.y) / 2, s);
+    }
+    return;
+  }
+  const now = performance.now();
+  const dbl = now - lastClick.t < 320 && Math.hypot(d.start.x - lastClick.x, d.start.y - lastClick.y) < 8;
+  lastClick = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: d.start.x, y: d.start.y };
+  const ip = main.img(d.start.x, d.start.y, main.tgt);
+  if (tool === "view" && dbl) {
+    if (main.tgt.s > main.minS * 1.3) main.centreOn(iw / 2, ih / 2, main.minS);
+    else { const s = 1 > main.minS * 1.8 ? 1 : main.minS * 2.5; main.zoomAt(s, d.start); }
+  } else if (tool === "box" && !d.pan) {
+    main.zoomAt(main.tgt.s * (e.altKey ? 0.5 : 2), d.start);
+  } else if (tool === "pin" && !d.pan) {
+    if (ip.x < 0 || ip.y < 0 || ip.x > iw || ip.y > ih) return;
+    pins[imgIndex].forEach((q) => (q.fresh = false));
+    pins[imgIndex].push({ x: ip.x, y: ip.y, fresh: true }); countPins(); render();
+  }
+}
+view.addEventListener("pointerup", upMain);
+view.addEventListener("pointercancel", () => { down = null; view.classList.remove("panning"); $("marq").classList.remove("on"); });
+
+// wheel: smooth, around the cursor, any tool, no ⌘ needed
+function wheelFactor(e) {
+  let d = e.deltaY; if (e.deltaMode === 1) d *= 16; else if (e.deltaMode === 2) d *= 400;
+  return Math.exp(-d * (e.ctrlKey ? 0.012 : 0.0022));
+}
+view.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) && main.tgt.s > main.minS * 1.01) { main.tgt.x -= e.deltaX; main.clamp(main.tgt); main.anchor = null; kick(); return; }
+  main.zoomAt(main.tgt.s * wheelFactor(e), localPt(e, view));
+}, { passive: false });
+
+// minimap
+(() => {
+  const m = $("mapIn"); let on = false;
+  const go = (e, smooth) => { const r = m.getBoundingClientRect(), ms = r.width / iw;
+    const ix = (e.clientX - r.left) / ms, iy = (e.clientY - r.top) / ms;
+    if (smooth) main.centreOn(ix, iy); else { main.tgt.x = main.W / 2 - ix * main.tgt.s; main.tgt.y = (main.H - DOCK) / 2 - iy * main.tgt.s; main.clamp(main.tgt); main.jump(); render(); } };
+  m.addEventListener("pointerdown", (e) => { e.stopPropagation(); on = true; m.setPointerCapture(e.pointerId); go(e, true); });
+  m.addEventListener("pointermove", (e) => { if (on) go(e, false); });
+  m.addEventListener("pointerup", () => (on = false));
+})();
+
+// ---------- split: overview finder ----------
+(() => {
+  const ov = $("ov"), finder = $("finder");
+  let drag = null;
+  const ovImg = (e) => { const p = localPt(e, ov); return { x: (p.x - ovX) / ovS, y: (p.y - ovY) / ovS }; };
+  const boxNow = () => { const a = det.img(0, 0, det.tgt), b = det.img(det.W, det.H, det.tgt); return { a, b }; };
+  const setCentre = (cx, cy) => { const s = det.tgt.s; det.tgt.x = det.W / 2 - cx * s; det.tgt.y = det.H / 2 - cy * s; det.clamp(det.tgt); };
+  ov.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    closePop();
+    const p = ovImg(e), h = e.target.dataset && e.target.dataset.h;
+    const { a, b } = boxNow();
+    ov.setPointerCapture(e.pointerId);
+    if (h) { // resize from a corner; the opposite corner stays put
+      const ox = h.includes("w") ? b.x : a.x, oy = h.includes("n") ? b.y : a.y;
+      drag = { kind: "size", ox, oy, sx: h.includes("w") ? -1 : 1, sy: h.includes("n") ? -1 : 1 };
+    } else if (e.target.closest(".finder")) {
+      drag = { kind: "move", dx: p.x - (a.x + b.x) / 2, dy: p.y - (a.y + b.y) / 2 };
+    } else { // click outside the box: glide the box there, then keep dragging it
+      const s = det.tgt.s; det.flyTo(s, det.W / 2 - p.x * s, det.H / 2 - p.y * s);
+      drag = { kind: "move", dx: 0, dy: 0, glide: true };
+    }
+    finder.classList.add("drag");
+  });
+  ov.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const p = ovImg(e);
+    if (drag.kind === "move") {
+      setCentre(p.x - drag.dx, p.y - drag.dy);
+      if (drag.glide) { det.anchor = null; kick(); } else { det.jump(); render(); }
+    } else {
+      const aspect = det.W / det.H;
+      let w = Math.max(Math.abs(p.x - drag.ox), Math.abs(p.y - drag.oy) * aspect);
+      const s = det.clampS(det.W / Math.max(1, w)); w = det.W / s; const h = det.H / s;
+      det.tgt.s = s; setCentre(drag.ox + drag.sx * w / 2, drag.oy + drag.sy * h / 2); det.jump(); render();
+    }
+  });
+  const up = () => { drag = null; finder.classList.remove("drag"); };
+  ov.addEventListener("pointerup", up); ov.addEventListener("pointercancel", up);
+  ov.addEventListener("wheel", (e) => { // over the overview: zoom the detail around the box centre
+    e.preventDefault(); det.zoomAt(det.tgt.s * wheelFactor(e), { x: det.W / 2, y: det.H / 2 });
+  }, { passive: false });
+})();
+
+// ---------- split: detail pane ----------
+(() => {
+  const dt = $("dt"); let d = null;
+  dt.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; closePop(); const p = localPt(e, dt); d = { p, x0: det.tgt.x, y0: det.tgt.y }; dt.setPointerCapture(e.pointerId); dt.classList.add("panning"); });
+  dt.addEventListener("pointermove", (e) => { if (!d) return; const p = localPt(e, dt);
+    det.tgt.x = d.x0 + p.x - d.p.x; det.tgt.y = d.y0 + p.y - d.p.y; det.clamp(det.tgt); det.jump(); det.anchor = null; render(); });
+  const up = () => { d = null; dt.classList.remove("panning"); };
+  dt.addEventListener("pointerup", up); dt.addEventListener("pointercancel", up);
+  dt.addEventListener("wheel", (e) => { e.preventDefault(); det.zoomAt(det.tgt.s * wheelFactor(e), localPt(e, dt)); }, { passive: false });
+})();
+
+// ---------- the dock ----------
+function hold(btn, dir) {
+  let t0 = 0;
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); btn.setPointerCapture(e.pointerId); t0 = performance.now();
+    const v = active(); v.zoomAt(v.tgt.s * Math.exp(dir * 0.18), holdAnchor());
+    setTimeout(() => { if (t0 && performance.now() - t0 >= 170) { held = dir; btn.classList.add("held"); kick(); } }, 180);
+  });
+  const up = () => { t0 = 0; if (held === dir) held = 0; btn.classList.remove("held"); };
+  btn.addEventListener("pointerup", up); btn.addEventListener("pointercancel", up); btn.addEventListener("lostpointercapture", up);
+}
+hold($("zin"), 1); hold($("zout"), -1);
+(() => {
+  const sl = $("slider"); let on = false;
+  const set = (e) => { const r = sl.getBoundingClientRect(), t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), v = active();
+    v.zoomAt(v.minS * Math.pow(v.maxS / v.minS, t), holdAnchor()); };
+  sl.addEventListener("pointerdown", (e) => { on = true; sl.classList.add("drag"); sl.setPointerCapture(e.pointerId); set(e); });
+  sl.addEventListener("pointermove", (e) => { if (on) set(e); });
+  const up = () => { on = false; sl.classList.remove("drag"); };
+  sl.addEventListener("pointerup", up); sl.addEventListener("pointercancel", up);
+})();
+function preset(v) {
+  const vw = active();
+  if (v === "fit") { if (vw === main) main.centreOn(iw / 2, ih / 2, main.minS); else det.zoomAt(det.minS, holdAnchor()); }
+  else vw.zoomAt(+v, holdAnchor());
+}
+function closePop() { $("pop").classList.remove("on"); }
+$("pct").addEventListener("click", (e) => { e.stopPropagation(); $("pop").classList.toggle("on"); if ($("pop").classList.contains("on")) $("custom").value = ""; });
+$("pop").addEventListener("click", (e) => { const b = e.target.closest("button[data-p]"); if (!b) return; preset(b.dataset.p); closePop(); });
+const goCustom = () => { const n = parseFloat($("custom").value); if (n > 0) { preset(n / 100); closePop(); } };
+$("customGo").addEventListener("click", goCustom);
+$("custom").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") goCustom(); if (e.key === "Escape") closePop(); });
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".pctwrap")) closePop(); });
+document.querySelectorAll(".tools button").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
+document.querySelectorAll(".imgs button").forEach((b) => b.addEventListener("click", () => loadImage(+b.dataset.img)));
+$("hintX").addEventListener("click", () => { hintClosed = true; setHint(); });
+$("dock").addEventListener("pointerdown", (e) => e.stopPropagation());
+
+// ---------- keys ----------
+addEventListener("keydown", (e) => {
+  if (e.metaKey || e.altKey || e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { space = true; view.classList.add("can-pan"); e.preventDefault(); return; }
+  if (k === "v") setTool("view"); else if (k === "z") setTool("box"); else if (k === "s") setTool("split"); else if (k === "c") setTool("pin");
+  else if (k === "0") preset("fit"); else if (k === "1") preset(1); else if (k === "2") preset(2);
+  else if (k === "=" || k === "+") { const v = active(); v.zoomAt(v.tgt.s * 1.25, holdAnchor()); }
+  else if (k === "-" || k === "_") { const v = active(); v.zoomAt(v.tgt.s / 1.25, holdAnchor()); }
+  else if (k === "escape") { if ($("pop").classList.contains("on")) closePop(); else if (tool === "split") setTool("view"); }
+});
+addEventListener("keyup", (e) => { if (e.key === " ") { space = false; render(); } });
+addEventListener("blur", () => { space = false; held = 0; });
+
+new ResizeObserver(() => { if (iw > 1) measure(true); }).observe(stage);
+setTool("view");
+loadImage(0);
+})();
+</script>
+</body>
+</html>
