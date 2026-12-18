@@ -1,0 +1,50 @@
+/* Ruddy • Sticker gestures. Set --icon-fill on any container to retint the paper. */
+:root,
+.light,
+[data-theme="light"] {
+  --icon-fill: #f8e9bf;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not([data-theme="light"]) {
+    --icon-fill: #5a4826;
+  }
+}
+
+.dark,
+[data-theme="dark"] {
+  --icon-fill: #5a4826;
+}
+
+/* Yellow controls keep their dark ink in both themes. */
+:where(.primary, .send:not(.halt), .sp-send, .gl-play, .gl-bigplay, .rv-play) .i {
+  --icon-fill: #f8e9bf;
+}
+
+.i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.i.small {
+  width: 14px;
+  height: 14px;
+}
+
+.i .f {
+  fill: var(--icon-fill);
+}
+
+.i .area {
+  color: var(--gesture-area, #e0705a);
+}
+
+.i .right-click {
+  color: var(--gesture-click, #7aa7c7);
+}

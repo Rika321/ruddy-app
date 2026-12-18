@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gesture hints · Ruddy picture viewer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #fbf4e4;
+      color: #33271b;
+      font: 14px/1.35 system-ui, sans-serif;
+      --rounded: ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif;
+    }
+    main { width: min(100%, 1032px); margin: auto; padding: 32px; }
+    header, h2, .brand, .title, .hint, .action, .shortcut, .measure {
+      display: flex;
+      align-items: center;
+    }
+    header, .title { justify-content: space-between; }
+    header { margin: 0 4px 24px; }
+    h1, h2, .brand { margin: 0; font: 900 22px/1.1 var(--rounded); }
+    h1 { display: flex; align-items: center; gap: 14px; font-size: 38px; letter-spacing: -1px; }
+    header small {
+      margin-right: auto;
+      margin-left: 20px;
+      padding: 3px 0 3px 20px;
+      border-left: 1px solid #c4ae87;
+      font: 700 15px/1.3 var(--rounded);
+      color: #756149;
+    }
+    .brand { gap: 10px; font-size: 23px; }
+    .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .light {
+      --panel: #fffdf7; --view: #fbf4e4; --line: #e0cfad; --rule: #eee4cf;
+      --muted: #796448; --dot: #eaddc2; --pill: #fffcf3; --edge: #94754e;
+    }
+    .dark {
+      color: #fff5dc;
+      --panel: #2c251b; --view: #211c15; --line: #675638; --rule: #473b29;
+      --muted: #cebd99; --dot: #392f21; --pill: #372e21; --edge: #ae9770;
+    }
+    section {
+      min-width: 0;
+      padding: 22px 22px 10px;
+      border-radius: 24px;
+      border: 2px solid #33271b;
+      background: var(--panel);
+    }
+    h2 { gap: 8px; }
+    .title { margin: 0 2px 17px; }
+    .title svg { width: 22px; height: 22px; }
+    .spec, .measure, th {
+      color: var(--muted);
+      font: 700 13px/1.2 var(--rounded);
+      font-variant-numeric: tabular-nums;
+    }
+    .viewer {
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 24px 0 15px;
+      background: radial-gradient(var(--dot) .85px, transparent 1px) center / 12px 12px var(--view);
+    }
+    .pane { max-width: 324px; margin: auto; }
+    .hint {
+      width: max-content;
+      margin: auto;
+      padding: 7px 12px;
+      gap: 10px;
+      border: 1px solid var(--edge);
+      border-radius: 30px;
+      background: var(--pill);
+      box-shadow: 0 2px 4px #1f170c18;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 700;
+    }
+    .hint .i { width: 16px; height: 16px; }
+    .action { gap: 5px; }
+    .shortcut { gap: 2px; }
+    .divider { height: 13px; border-left: 1px solid var(--line); }
+    .measure { gap: 10px; margin-top: 12px; font-size: 11px; }
+    .measure::before, .measure::after {
+      content: "";
+      flex: 1;
+      height: 9px;
+      background: linear-gradient(var(--edge),var(--edge)) center / 100% 1px no-repeat;
+      border-left: 1px solid var(--edge);
+    }
+    .measure::after { transform: rotate(180deg); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin-top: 10px;
+      text-align: center;
+    }
+    tr { height: 56px; }
+    thead tr { height: 40px; }
+    th, td { width: 16%; padding: 0; }
+    th:first-child, td:first-child { width: 24%; text-align: left; padding-left: 6px; }
+    th:nth-child(2), td:nth-child(2) { width: 28%; text-align: left; }
+    thead { border-bottom: 1px solid var(--line); }
+    tbody tr + tr { border-top: 1px solid var(--rule); }
+    td:first-child { font: 800 16px/1 var(--rounded); }
+    td:nth-child(2) { font-size: 13px; color: var(--muted); font-weight: 550; }
+    td .i { display: block; margin: auto; width: var(--size); height: var(--size); }
+    @media (max-width: 900px) {
+      main { max-width: 530px; padding: 20px; }
+      .panels { grid-template-columns: 1fr; }
+      header small { display: none; }
+      h1 { font-size: 29px; gap: 10px; }
+      h1 svg { width: 42px; height: 42px; }
+      .brand { font-size: 18px; gap: 6px; }
+    }
+    @media (max-width: 445px) {
+      main { padding: 10px; }
+      section { padding: 16px 10px 8px; }
+      header { margin: 6px 0 16px; }
+      .brand { font-size: 0; gap: 0; }
+      th, td { width: 14%; }
+      th:first-child, td:first-child { width: 28%; font-size: 13px; padding-left: 2px; }
+      th:nth-child(2), td:nth-child(2) { width: 30%; }
+      td:nth-child(2), th { font-size: 12px; }
+    }
+    @media (max-width: 369px) {
+      .hint { gap: 7px; padding-inline: 8px; }
+      .measure { visibility: hidden; height: 0; margin: 0; }
+      .viewer { padding-block: 18px; }
+      td:nth-child(2), th { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>
+      <svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true">
+        <path id="seal" fill="#e9b949" stroke="currentColor" stroke-width="2.2"/>
+        <g transform="translate(11 11) scale(1.34)" class="i">
+          <path d="M4 9H1.8M9 4V1.8M5.1 5.1 3.4 3.4"/>
+          <path fill="#fff8e7" d="M7.6 9c-.4-1.1.3-1.8 1.4-1.4l12 4.6c1 .4 1 1.6 0 2l-5 1.8-1.8 5c-.4 1-1.6 1-2 0Z"/>
+          <path d="m16 16 5.2 5.2"/>
+        </g>
+      </svg>
+      Gesture hints
+    </h1>
+    <small>Picture viewer</small>
+    <div class="brand">
+      <svg width="40" height="32" viewBox="0 0 20 16" aria-hidden="true" shape-rendering="crispEdges">
+        <path fill="#33271b" d="M4 0h3v1h1v3h1v5h3v1h2V8h1V6h1V4h1V2h1V1h2v2h-1v2h-1v3h-1v3h-2v1H7V5H2V3h1V1h1z"/>
+        <path fill="#fffdf7" d="M3 4h3v1h1v3H3z"/>
+        <path fill="#7aa7c7" d="M1 4h2v1h1v2H0V5h1z"/>
+        <path fill="#416281" d="M0 6h4v1H0z"/>
+        <path fill="#a54020" d="M3 7h4v1h1v2h3v1h5v2h-1v1h-2v1H5v-1H3v-1H2V9h1z"/>
+        <path fill="#db6940" d="M3 8h2v1H4v1H3v2H1v-2h1V9h1z"/>
+        <path fill="#75351d" d="M3 13h2v1h9v-1h2v1h-1v1h-2v1H5v-1H3z"/>
+      </svg>
+      Ruddy
+    </div>
+  </header>
+  <div class="panels"></div>
+</main>
+<script>
+  // Embedded copy of icons.json for previewing with file://.
+  const embedded = {
+  "viewBox": "0 0 24 24",
+  "icons": {
+    "comment": "<path class=\"area\" d=\"M7.3 17H6.1q-3.5 0-3.5-3.5V6.1q0-3.5 3.5-3.5h7.4q3.5 0 3.5 3.5v1.2\"/><path class=\"f\" d=\"M8.6 10c-.4-1.1.3-1.8 1.4-1.4l11 4.2c1 .4 1 1.6 0 2l-4.6 1.6-1.6 4.6c-.4 1-1.6 1-2 0Z\"/><path d=\"m16.4 16.4 4.8 4.8\"/>",
+    "pin": "<path d=\"M5 16A8 8 0 1 1 16 5M6.5 10.5a4 4 0 0 1 4-4\" stroke-width=\"2.2\"/><path class=\"f\" d=\"M10 11.3c-.4-1 .3-1.7 1.3-1.3l9.7 3.7c1 .4 1 1.5 0 1.9L16.9 17l-1.4 4.1c-.4 1-1.5 1-1.9 0Z\"/><path d=\"m17 17 4.2 4.2\"/>",
+    "move": "<path d=\"M8.2 1.6v13.2M1.6 8.2h13.2M6 3.4l2.2-1.8 2.2 1.8M6 13l2.2 1.8 2.2-1.8M3.4 6 1.6 8.2l1.8 2.2M13 6l1.8 2.2-1.8 2.2\" stroke-width=\"1.95\"/><circle class=\"right-click\" cx=\"20.3\" cy=\"5.5\" r=\"2.5\" fill=\"currentColor\" stroke=\"none\"/><path class=\"f\" d=\"M12.3 13.2q-.5-1.4.9-.9l8.3 3.1c.8.3.8 1.1 0 1.4l-3.5 1.2-1.2 3.5c-.3.8-1.1.8-1.4 0Z\" stroke-width=\"2.15\"/><path d=\"m18 18 3.7 3.7\"/>",
+    "zoom": "<rect class=\"f\" x=\"2.7\" y=\"3\" width=\"9.2\" height=\"18\" rx=\"4.6\"/><path d=\"M3 10h8.6M3 14h8.6\" stroke-width=\"2.05\"/><path d=\"m15.5 8 2.3-2.6q.7-.8 1.4 0L21.5 8m-6 8 2.3 2.6q.7.8 1.4 0l2.3-2.6\"/>",
+    "cmd": "<rect class=\"f\" x=\"1.65\" y=\"2.1\" width=\"20.7\" height=\"19.8\" rx=\"5.2\" stroke-width=\"2.2\"/><path d=\"M9.9 7.9a2 2 0 1 0-2 2h8.2a2 2 0 1 0-2-2v8.2a2 2 0 1 0 2-2H7.9a2 2 0 1 0 2 2Z\" stroke-width=\"1.7\"/>",
+    "pinch": "<path d=\"M2 5h6.6m-3-3 3 3-3 3M22 5h-6.6m3-3-3 3 3 3\"/><path class=\"f\" d=\"m2.1 20.5 2.4-7a3 3 0 0 1 5.8 1.5l-1.6 6.5m13.2-1-2.4-7a3 3 0 0 0-5.8 1.5l1.6 6.5\"/>"
+  }
+};
+  const themeIcons = {"sun": "<circle class=\"f\" cx=\"12\" cy=\"12\" r=\"4.7\" stroke-width=\"2.35\"/><path d=\"M12 1.9v1.5M12 20.6v1.5M1.9 12h1.5M20.6 12h1.5M4.85 4.85l1.1 1.1m12.1 12.1 1.1 1.1M4.85 19.15l1.1-1.1m12.1-12.1 1.1-1.1\" stroke-width=\"2.35\"/>", "moon": "<path class=\"f\" d=\"M10.6 2.8a9.3 9.3 0 1 0 10.6 10.6A7.8 7.8 0 0 1 10.6 2.8Z\"/><path d=\"M17.8 1.9c.7 3.2 1.3 3.8 4.2 4.4-2.9.7-3.5 1.3-4.2 4.3-.7-3-1.3-3.6-4.2-4.3 2.9-.6 3.5-1.2 4.2-4.4Z\" fill=\"currentColor\" stroke-width=\".65\"/>"};
+  const gestures = {
+    comment: "Left-drag", pin: "Click", move: "Right-drag",
+    zoom: "⌘ + scroll", cmd: "Command key", pinch: "Pinch to zoom"
+  };
+
+  // Scalloped Sticker badge.
+  const point = (i, r) => [27 + r * Math.cos(i * Math.PI / 12), 27 + r * Math.sin(i * Math.PI / 12)];
+  document.querySelector("#seal").setAttribute("d", "M" + point(0, 23) +
+    Array.from({length: 12}, (_, n) => "Q" + point(n*2+1, 29) + " " + point(n*2+2, 23)).join("") + "Z");
+
+  function draw({viewBox, icons}) {
+    const glyph = (name, size = 16) =>
+      `<svg class="i" style="--size:${size}px" viewBox="${viewBox}" aria-hidden="true">${icons[name] || themeIcons[name]}</svg>`;
+    const rows = Object.entries(gestures).map(([name, action]) => `
+      <tr>
+        <td>${name}</td><td>${action}</td>
+        ${[16, 20, 32].map(size => `<td>${glyph(name, size)}</td>`).join("")}
+      </tr>`).join("");
+    document.querySelector(".panels").innerHTML = ["Light", "Dark"].map(theme => `
+      <section class="${theme.toLowerCase()}">
+        <div class="title">
+          <h2>${glyph(theme === "Light" ? "sun" : "moon")}${theme}</h2>
+          <span class="spec">12 px type &nbsp;·&nbsp; 16 px icons</span>
+        </div>
+        <div class="viewer">
+          <div class="pane">
+            <div class="hint">
+              <span class="action">${glyph("comment")}Comment</span>
+              <span class="divider"></span>
+              <span class="action">${glyph("move")}Move</span>
+              <span class="divider"></span>
+              <span class="action"><span class="shortcut">${glyph("cmd")}${glyph("zoom")}</span>Zoom</span>
+            </div>
+            <div class="measure">324 px</div>
+          </div>
+        </div>
+        <table aria-label="${theme} gesture icons">
+          <thead><tr><th>Icon</th><th>Gesture</th><th>16 px</th><th>20 px</th><th>32 px</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </section>`).join("");
+  }
+
+  if (location.protocol === "file:") draw(embedded);
+  else fetch("icons.json").then(response => response.json()).then(draw).catch(() => draw(embedded));
+</script>
+</body>
+</html>
