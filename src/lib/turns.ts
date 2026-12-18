@@ -242,6 +242,26 @@ export function groupWork(items: Item[]): WorkRow[] {
   return rows;
 }
 
+/**
+ * A turn's work as the thread draws it: each note the agent wrote along the way, with the steps it
+ * took after it, or steps with no note before them. Anything else keeps a place of its own, in order.
+ */
+export type WorkPart =
+  | { kind: "note"; key: string; note: TextItem | null; tools: ToolItem[] }
+  | { kind: "item"; key: string; item: Exclude<Item, ToolItem | TextItem> };
+
+export function partsOf(items: Item[]): WorkPart[] {
+  const parts: WorkPart[] = [];
+  for (const item of items) {
+    const last = parts[parts.length - 1];
+    if (item.kind === "text") parts.push({ kind: "note", key: item.id, note: item, tools: [] });
+    else if (item.kind !== "tool") parts.push({ kind: "item", key: item.id, item });
+    else if (last?.kind === "note") last.tools.push(item);
+    else parts.push({ kind: "note", key: item.id, note: null, tools: [item] });
+  }
+  return parts;
+}
+
 type Kind = "read" | "change" | "run" | "search" | "web" | "helper" | "shot" | "browser" | "page" | "app" | "lookup" | "other";
 
 const KINDS: Record<string, Kind> = {

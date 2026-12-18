@@ -2,11 +2,13 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../lib/pages";
 import { shotsOf } from "../lib/pictures";
-import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, stepLabel, summarize, takesScreenshots } from "../lib/turns";
-import type { ApprovalItem, AskedItem, BackgroundItem, NoticeItem, TextItem, ToolItem, Turn, UserItem } from "../lib/turns";
+import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
+import type { ApprovalItem, AskedItem, BackgroundItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
 import type { Answer, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
+import "../notes.css";
+import { LOADING_ICONS, LOADING_VIEWBOX, loadingIconFor } from "../lib/loadingIcons";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
 import { musingFor } from "../lib/musings";
 import { copiedMessage, keptOf } from "../lib/kept";
@@ -593,46 +595,55 @@ function PageCards({ work }: { work: Turn["work"] }) {
   );
 }
 
-/** A run of steps: one row that opens into the list. While the agent is on it, the row shows the newest step. */
-function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
-  const [open, setOpen] = useState(false);
-  // While the agent works the row shows its newest step. If the row cuts that step short,
-  // opening the run shows it whole in the list.
-  const [whole, setWhole] = useState<string | null>(null);
-  const head = useRef<HTMLSpanElement>(null);
-  const showsNewest = live && tools.length > 1;
-  const headCut = useCutShort(head, showsNewest ? tools[tools.length - 1].summary : "");
-  if (tools.length === 1) return <Step tool={tools[0]} />;
+/** A note shows the last few of its steps; the count opens the rest. */
+const NOTE_STEPS = 3;
 
-  const failed = tools.filter((tool) => tool.state === "error").length;
-  const newest = tools[tools.length - 1];
-  const toggle = () => {
-    if (!open) setWhole(showsNewest && headCut ? newest.id : null);
-    setOpen(!open);
-  };
-  const shots = shotsOf(tools);
+/**
+ * Something the agent said along the way, with its time, and the steps it took after it, each one
+ * a line that opens to its command and what it printed. `now`: the note the agent is working under.
+ */
+function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: boolean }) {
+  const [all, setAll] = useState(false);
+  const { note, tools } = part;
+  const many = tools.length > NOTE_STEPS;
+  const folded = many && !all;
+  const shown = folded ? tools.slice(-NOTE_STEPS) : tools;
+  const hidden = folded ? tools.slice(0, -NOTE_STEPS) : [];
+  const failed = hidden.filter((tool) => tool.state === "error").length;
+  const words = `${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
   return (
-    <div className="steps">
-      {/* A press anywhere on the row opens the steps. Their pictures sit above it and open themselves. */}
-      <div className={shots.length > 0 ? "step group seen" : "step group"}>
-        <button type="button" className="toggle" aria-expanded={open} onClick={toggle}>
-          {live ? <StepIcon tool={newest} /> : <Icon name="list" small />}
-          {live ? (
-            <StepWords tool={newest} shine={newest.state === "running"} at={{ open: false, opens: false, onToggle: () => {}, wordsRef: head }} />
-          ) : (
-            <span className="what">{summarize(tools)}</span>
-          )}
-          {failed > 0 && <span className="minus">{failed} did not finish</span>}
-        </button>
-        <Tiles shots={shots} />
-        <span className="count">{tools.length} steps</span>
-        <Icon name={open ? "down" : "right"} small />
-      </div>
-      {open && (
-        <div className="steps-list">
-          {tools.map((tool) => (
-            <Step key={tool.id} tool={tool} startOpen={tool.id === whole} />
-          ))}
+    <div className={now ? "note now" : "note"}>
+      {note && (
+        <div className="note-head">
+          {/* Its links work as a reply's do, without a strip of tiles. */}
+          <div className="note-text">
+            <WithMedia text={note.text} quiet>
+              <Markdown text={note.text} />
+            </WithMedia>
+          </div>
+          <Stamp at={note.at} />
+        </div>
+      )}
+      {tools.length > 0 && (
+        <div className="note-steps">
+          <div className={all ? "note-list all" : "note-list"}>
+            {shown.map((tool) => (
+              <Step key={tool.id} tool={tool} />
+            ))}
+          </div>
+          <div className="note-count">
+            {/* Folded away, the hidden steps' pictures and failures stay in sight here. */}
+            <Tiles shots={shotsOf(hidden)} />
+            {failed > 0 && <span className="minus">{failed} did not finish</span>}
+            {many ? (
+              <button type="button" className="step-count" aria-expanded={all} onClick={() => setAll(!all)}>
+                {words}
+                <Icon name={all ? "down" : "right"} small />
+              </button>
+            ) : (
+              <span className="step-count">{words}</span>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -834,8 +845,19 @@ function Working({ since, compacting }: { since: number; compacting?: number | n
   return (
     // The count is not read out each second; the reply is announced when it lands.
     <div className="working" aria-live="off">
+      <LoadingIcon since={since} />
       <span className="shine">{compacting ? `Compacting for ${elapsed(now - compacting)}` : `${musingFor(since)} for ${elapsed(now - since)}`}</span>
     </div>
+  );
+}
+
+/** A little picture beside the live line, drawn at random for the turn. */
+function LoadingIcon({ since }: { since: number }) {
+  const name = loadingIconFor(since);
+  return (
+    <span className="load-icon" aria-hidden="true">
+      <svg viewBox={LOADING_VIEWBOX} dangerouslySetInnerHTML={{ __html: LOADING_ICONS[name] }} />
+    </span>
   );
 }
 
@@ -843,6 +865,8 @@ function Working({ since, compacting }: { since: number; compacting?: number | n
 export function TurnView(props: Props) {
   const { turn, project, working, open } = props;
   const rows = groupWork(turn.work);
+  const parts = partsOf(turn.work);
+  const lastNote = parts.map((part) => part.kind).lastIndexOf("note");
   const closing = groupClosing(turn.closing);
   const replyIndex = closing.findIndex((row) => row.kind === "text");
   const sentPaths = turn.work.flatMap((item) => item.kind === "tool" ? (item.sentFiles ?? []) : []);
@@ -872,22 +896,13 @@ export function TurnView(props: Props) {
         </div>
       )}
 
-      {shown && rows.length > 0 && (
+      {shown && parts.length > 0 && (
         // Opening a finished turn's steps should not read all of them aloud.
         <div className="work" aria-live={turn.live ? undefined : "off"}>
-          {rows.map((row, index) => {
-            if (row.kind === "tools") {
-              return <Steps key={row.key} tools={row.tools} live={working && index === rows.length - 1} />;
-            }
-            const item = row.item;
-            if (item.kind === "text") {
-              // What it says between steps: its links work as a reply's do, without a strip of tiles.
-              return (
-                <WithMedia key={row.key} text={item.text} quiet>
-                  <Markdown text={item.text} />
-                </WithMedia>
-              );
-            }
+          {parts.map((part, index) => {
+            if (part.kind === "note") return <Note key={part.key} part={part} now={working && index === lastNote} />;
+            const item = part.item;
+            const row = part;
             if (item.kind === "approval") {
               return (
                 <Approval
