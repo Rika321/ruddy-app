@@ -53,6 +53,15 @@ export type AttachmentRef = Pick<Attachment, "kind" | "name" | "detail" | "thumb
  */
 export type FollowUp = "queued" | "held" | "notSent";
 
+/** A step's counts, shown at the end of its line (details.rs). Only what the step has is set. */
+export interface Marks {
+  added?: number;
+  removed?: number;
+  lines?: number;
+  found?: number;
+  steps?: number;
+}
+
 /** A command a step ran (outputs.rs). What it printed is kept apart: `api.stepOutput`. */
 export interface Ran {
   /** The whole command, as the agent ran it. */
@@ -130,6 +139,8 @@ export type Item =
       teamShown?: TeamShown[];
     }
   | { kind: "text"; id: string; at: number; text: string }
+  /** What the agent thought, when it came with words; `ms`: about how long. */
+  | { kind: "thought"; id: string; at: number; text: string; ms?: number }
   | {
       kind: "tool";
       id: string;
@@ -147,6 +158,8 @@ export type Item =
       app?: string;
       /** A command: what it was, and how it ended. What it printed is read when its card opens. */
       run?: Ran;
+      /** What opening the step shows, counted (details.rs). */
+      marks?: Marks;
     }
   | {
       kind: "approval";

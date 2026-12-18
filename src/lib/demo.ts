@@ -9,10 +9,12 @@ import { agyCarryOut, agyOffered, agyPlanThreads, demoAgyAgent, demoAgyApi } fro
 import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
 import type { PageEvent } from "./pages";
+import type { Detail, HelperItem } from "./details";
 import { demoAssemble } from "./demoAssemble";
 import { demoBrowsersApi } from "./demoBrowsers";
 import { canAnswerAside, type SideChat, type SideExchange } from "./side";
 import type {
+  Marks,
   AgentOptions,
   AgentStatus,
   Attachment,
@@ -170,6 +172,23 @@ function ran(at: number, command: string, output: string, run: Omit<Ran, "comman
   if (output) printed.set(step, output);
   const state = run.code === 0 ? "ok" : "error";
   return { kind: "tool", id: step, at, name: "Bash", summary: `Ran ${command}`, state, run: { command, bytes: output.length, ...run } };
+}
+
+// What the tour's Claude Code steps read, changed and returned, by step (details.rs reads Claude Code's record).
+const detailed = new Map<string, Detail>();
+
+/** A step of the tour with what opening it shows. */
+function seen(at: number, name: string, summary: string, detail: Detail, marks?: Marks): Extract<Item, { kind: "tool" }> {
+  const step = id();
+  detailed.set(step, detail);
+  return { kind: "tool", id: step, at, name, summary, state: "ok", ...(marks && { marks }) };
+}
+
+/** A helper's own step, with what opening it shows. */
+function inner(name: string, summary: string, detail: Detail, marks?: Marks): HelperItem {
+  const step = id();
+  detailed.set(step, detail);
+  return { kind: "step", id: step, name, summary, state: "ok", ...(marks && { marks }) };
 }
 
 const projects: Project[] = [
@@ -340,6 +359,63 @@ const CODEX_PLAN_NOTE =
   "Approved, Codex carries the plan out in Auto: it works inside this project and asks before going outside it or online.";
 
 const threads: Thread[] = [
+  // Claude Code's thinking, a helper's own steps, and what each step read or changed (details.rs).
+  thread({
+    id: "t-see",
+    projectId: "p-ruddy",
+    title: "Equipment engine",
+    createdAt: now - 7 * MIN,
+    status: "working",
+    lastActiveAt: now,
+    items: [
+      { kind: "user", id: id(), at: now - 7 * MIN, text: "Make one engine for weapons and armour, and keep the shop prices the same." },
+      { kind: "thought", id: id(), at: now - 7 * MIN + 6_000, ms: 6_000, text: "The shop has its own copy of the armour numbers, so moving the maths could change prices without anyone noticing. Before writing anything I need every place that adds damage or armour. combat.ts is big; a helper can sweep it while I read the shop." },
+      { kind: "text", id: id(), at: now - 7 * MIN + 8_000, text: "Reading the shop and the equipment engine before moving anything into one place." },
+      seen(now - 7 * MIN + 10_000, "Read", "Read src/game/shop.ts", { type: "read", path: "src/game/shop.ts", from: 12, total: 86, cut: false, lines: [
+        "export const ARMOUR_PRICES = {",
+        "  leather: { defence: 2, price: 40 },",
+        "  chain:   { defence: 5, price: 120 },",
+        "  plate:   { defence: 9, price: 300 },",
+        "};",
+        "",
+        "export function priceOf(item: Item) {",
+        "  return ARMOUR_PRICES[item.kind]?.price ?? item.base;",
+        "}",
+      ] }, { lines: 9 }),
+      seen(now - 7 * MIN + 12_000, "Agent", "Started a helper: Find every place damage or armour is added", { type: "helper", running: false,
+        task: "Find every place in src/game that adds weapon damage or armour defence. List file:line and the expression.",
+        items: [
+          inner("Bash", "Ran grep -n \"damage +=\" -r src/game", { type: "text", cut: false, text: "src/game/combat.ts:88:    damage += weapon.power * 1.5;\nsrc/game/combat.ts:141:    damage += crit ? weapon.power : 0;\nsrc/game/enemy.ts:37:    damage += this.level * 2;" }),
+          inner("Read", "Read src/game/combat.ts", { type: "read", path: "src/game/combat.ts", from: 84, total: 212, cut: false, lines: [
+            "function hit(attacker: Unit, target: Unit, weapon: Weapon) {",
+            "  let damage = attacker.strength;",
+            "  if (weapon) {",
+            "    damage += weapon.power * 1.5;",
+            "  }",
+          ] }, { lines: 5 }),
+          { kind: "note", text: "combat.ts reads armour in one place too." },
+          inner("Read", "Read src/game/enemy.ts", { type: "read", path: "src/game/enemy.ts", from: 30, total: 64, cut: false, lines: ["  attack(target: Unit) {", "    let damage = this.base;", "    damage += this.level * 2;"] }, { lines: 3 }),
+        ],
+        said: "Damage is added in 3 places (combat.ts:88, combat.ts:141, enemy.ts:37). Armour defence is read in combat.ts:96 and copied as numbers in shop.ts:13–15.",
+      }, { steps: 3 }),
+      { kind: "text", id: id(), at: now - 4 * MIN, text: "The helper found damage added in three places and the armour numbers copied in the shop. Moving them into `bonus.ts`." },
+      seen(now - 3 * MIN, "Write", "Wrote src/game/bonus.ts", { type: "diff", path: "src/game/bonus.ts", added: 9, removed: 0, cut: false, hunks: [{ oldStart: 0, newStart: 1, lines: [
+        "+export const ARMOUR = {", "+  leather: 2,", "+  chain: 5,", "+  plate: 9,", "+};", "+",
+        "+export function applyBonus(base: number, weapon?: Weapon) {", "+  return weapon ? base + weapon.power * 1.5 : base;", "+}",
+      ] }] }, { added: 9, removed: 0 }),
+      seen(now - 3 * MIN + 4_000, "Edit", "Edited src/game/combat.ts", { type: "diff", path: "src/game/combat.ts", added: 1, removed: 4, cut: false, hunks: [{ oldStart: 85, newStart: 85, lines: [
+        " function hit(attacker: Unit, target: Unit, weapon: Weapon) {",
+        "-  let damage = attacker.strength;", "-  if (weapon) {", "-    damage += weapon.power * 1.5;", "-  }",
+        "+  let damage = applyBonus(attacker.strength, weapon);",
+      ] }] }, { added: 1, removed: 4 }),
+      seen(now - 2 * MIN, "Edit", "Edited src/game/shop.ts", { type: "diff", path: "src/game/shop.ts", added: 3, removed: 3, cut: false, hunks: [{ oldStart: 13, newStart: 13, lines: [
+        "-  leather: { defence: 2, price: 40 },", "-  chain:   { defence: 5, price: 120 },", "-  plate:   { defence: 9, price: 300 },",
+        "+  leather: { defence: ARMOUR.leather, price: 40 },", "+  chain:   { defence: ARMOUR.chain, price: 120 },", "+  plate:   { defence: ARMOUR.plate, price: 300 },",
+      ] }] }, { added: 3, removed: 3 }),
+      { kind: "text", id: id(), at: now - 1 * MIN, text: "Now running the tests on all three." },
+      { kind: "tool", id: id(), at: now - 30_000, name: "Bash", summary: "Ran npm test", state: "running", run: { command: "npm test" } },
+    ],
+  }),
   // A thread with pages: a file the agent wrote, an artifact it published, and a link to a local server.
   thread({
     id: "t-page",
@@ -2582,6 +2658,7 @@ export const demoApi: Api = {
   revealFile: async () => {},
   pictureUrl: (_threadId, picture) => sampleUrl(picture),
   stepOutput: async (_threadId, stepId) => printed.get(stepId) ?? null,
+  stepDetail: async (_threadId, stepId) => detailed.get(stepId) ?? null,
   // The preview has no files: a name counts as a picture of the project if there is a drawing for it.
   async mediaFind(_projectId, names) {
     return names

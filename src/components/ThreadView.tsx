@@ -9,6 +9,7 @@ import { phoneAsks, usePhone } from "../lib/phone";
 import type { MediaScope } from "../lib/media";
 import { PictureAccessContext, threadShots } from "../lib/pictures";
 import { StepOutputContext } from "../lib/outputs";
+import { StepDetailContext } from "../lib/details";
 import type { PictureAccess } from "../lib/pictures";
 import { useStickToEnd } from "../lib/stickToEnd";
 import { isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
@@ -198,6 +199,8 @@ export function ThreadView(props: Props) {
     [thread.id],
   );
   const readOutput = useMemo(() => (stepId: string) => api.stepOutput(thread.id, stepId), [thread.id]);
+  // Claude Code's steps open to what they did, from its own record (details.rs).
+  const readDetail = useMemo(() => (thread.agent === "claude" ? (stepId: string) => api.stepDetail(thread.id, stepId) : null), [thread.id, thread.agent]);
 
   // The files a reply names are looked for again with each turn and when one ends: the agent may have made them since.
   const media = useMemo<MediaScope>(
@@ -249,6 +252,7 @@ export function ThreadView(props: Props) {
   return (
     <PictureAccessContext.Provider value={pictures}>
      <StepOutputContext.Provider value={readOutput}>
+     <StepDetailContext.Provider value={readDetail}>
      <MediaScopeContext.Provider value={media}>
       <CommandWords.Provider value={props.commandWords ?? NO_WORDS}>
       <TeamContext.Provider value={team}>
@@ -366,6 +370,7 @@ export function ThreadView(props: Props) {
       </TeamContext.Provider>
       </CommandWords.Provider>
      </MediaScopeContext.Provider>
+     </StepDetailContext.Provider>
      </StepOutputContext.Provider>
       {at >= 0 && (
         <PictureViewer

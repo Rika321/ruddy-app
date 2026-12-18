@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { liveChecklist, toTurns } from "../src/lib/turns.ts";
+import { liveChecklist, partsOf, toTurns } from "../src/lib/turns.ts";
 
 const prompt = { kind: "user", id: "prompt", at: 1, text: "Keep checking" };
 const step = { kind: "tool", id: "check", at: 2, name: "Bash", summary: "Ran the check", state: "ok" };
@@ -70,4 +70,29 @@ test("a finished turn's checklist is not over the box", () => {
   const checklist = { kind: "checklist", id: "steps", at: 2, steps: [] };
   const turns = toTurns({ id: "chat", agent: "agy", createdAt: 1, lastActiveAt: 4, status: "idle", items: [prompt, checklist, update] });
   assert.equal(liveChecklist(turns), undefined);
+});
+
+test("each note keeps the steps after it, and other items keep their place", () => {
+  const read = { kind: "tool", id: "read", at: 1, name: "Read", summary: "Read a.ts", state: "ok" };
+  const note = { kind: "text", id: "note", at: 2, text: "Now the tests." };
+  const run = { kind: "tool", id: "run", at: 3, name: "Bash", summary: "Ran npm test", state: "ok" };
+  const ask = { kind: "approval", id: "ask", at: 4, tool: "Bash", title: "Run?", detail: "rm x", canAlways: false, plan: false, state: "allowed" };
+  const after = { kind: "tool", id: "after", at: 5, name: "Bash", summary: "Ran rm x", state: "ok" };
+  const parts = partsOf([read, note, run, ask, after]);
+  assert.deepEqual(
+    parts.map((part) => (part.kind === "note" ? [part.note?.id ?? null, part.tools.map((tool) => tool.id)] : part.item.id)),
+    [[null, ["read"]], ["note", ["run"]], "ask", [null, ["after"]]],
+  );
+});
+
+test("what the agent thought sits among a note's lines, and is not one of its steps", () => {
+  const thought = { kind: "thought", id: "first", at: 1, text: "Read the shop first.", ms: 6000 };
+  const note = { kind: "text", id: "note", at: 2, text: "Reading the shop." };
+  const read = { kind: "tool", id: "read", at: 3, name: "Read", summary: "Read shop.ts", state: "ok" };
+  const again = { kind: "thought", id: "again", at: 4, text: "Now the engine." };
+  const parts = partsOf([thought, note, read, again]);
+  assert.deepEqual(
+    parts.map((part) => [part.note?.id ?? null, part.lines.map((line) => line.id), part.tools.map((tool) => tool.id)]),
+    [[null, ["first"], []], ["note", ["read", "again"], ["read"]]],
+  );
 });

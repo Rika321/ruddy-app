@@ -221,6 +221,26 @@ pub enum TodoState {
     Done,
 }
 
+/// A step's counts, shown at the end of its line. Only what the step has is set.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Marks {
+    /// Lines a change added and removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<u32>,
+    /// Lines a step read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u32>,
+    /// What a search found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<u32>,
+    /// Steps a helper agent took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<u32>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Item {
@@ -271,6 +291,15 @@ pub enum Item {
         at: u64,
         text: String,
     },
+    /// What the agent thought before a step or a note, when it says it (most thinking comes without words).
+    Thought {
+        id: String,
+        at: u64,
+        text: String,
+        /// About how long it thought: from the item before it to this.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ms: Option<u64>,
+    },
     Tool {
         id: String,
         at: u64,
@@ -292,6 +321,9 @@ pub enum Item {
         /// A command: what it was, and how it ended. What it printed is kept in a file (`outputs.rs`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<Ran>,
+        /// What opening the step shows, counted (`details.rs`): "+1 −4", "9 lines", "4 steps".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        marks: Option<Marks>,
     },
     Approval {
         id: String,
@@ -1136,6 +1168,7 @@ mod tests {
             page: None,
             app: None,
             run: None,
+            marks: None,
         });
         t.status = Status::Working;
         let whole = t.cut(None, true).unwrap();
@@ -1203,6 +1236,7 @@ mod tests {
                 Item::User { id, follow_up: Some(FollowUp::NotSent), .. } => format!("{id}!"),
                 Item::User { id, .. }
                 | Item::Text { id, .. }
+                | Item::Thought { id, .. }
                 | Item::Tool { id, .. }
                 | Item::Approval { id, .. }
                 | Item::Notice { id, .. }
@@ -1233,6 +1267,7 @@ mod tests {
             page: Some(Page::Artifact { url: "https://claude.ai/artifact/x".into(), title: Some("Notes".into()), version: Some(3) }),
             app: None,
             run: None,
+            marks: None,
         };
         let text = serde_json::to_string(&step).unwrap();
         assert!(text.contains(r#""page":{"kind":"artifact","url":"https://claude.ai/artifact/x","title":"Notes","version":3}"#), "{text}");

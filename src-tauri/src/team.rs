@@ -2960,7 +2960,7 @@ mod tests {
         assert_eq!(current(&app, &second).asked.unwrap().left, None);
 
         // Allowed, the step runs. The step that allowed it says what was allowed.
-        let step = |summary: &str| Item::Tool { id: new_id(), at: now_ms(), name: "Bash".into(), summary: summary.into(), state: ToolState::Running, pictures: Vec::new(), sent_files: None, page: None, app: None, run: None };
+        let step = |summary: &str| Item::Tool { id: new_id(), at: now_ms(), name: "Bash".into(), summary: summary.into(), state: ToolState::Running, pictures: Vec::new(), sent_files: None, page: None, app: None, run: None, marks: None };
         update_thread(&app, &lead_id, true, |lead| lead.items.extend([step("Ran ruddy allow seconds"), step("Ran ruddy allow second")]));
         assert_eq!(run(&["allow", "second"]).unwrap(), "Allowed: Codex wants to run a command. second goes on.");
         let steps: Vec<String> = current(&app, &lead_id).items.iter().filter_map(|item| match item { Item::Tool { summary, .. } => Some(summary.clone()), _ => None }).collect();
@@ -3392,6 +3392,7 @@ mod tests {
             .map(|item| match item {
                 Item::User { text, by, follow_up, .. } => format!("  {} said: {} {follow_up:?}", by.as_deref().unwrap_or("user"), text.replace('\n', " / ")),
                 Item::Text { text, .. } => format!("  it said: {}", text.replace('\n', " / ")),
+                Item::Thought { text, .. } => format!("  it thought: {text}"),
                 Item::Tool { summary, state, .. } => format!("  step: {summary} ({state:?})"),
                 Item::Approval { title, detail, state, .. } => format!("  asked: {title}: {detail} ({state:?})"),
                 Item::Notice { text, .. } => format!("  note: {text}"),

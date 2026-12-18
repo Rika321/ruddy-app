@@ -57,6 +57,8 @@ pub fn markdown(thread: &Thread) -> String {
                 }
                 (agents_turn, fresh, listing) = (false, false, false);
             }
+            // What the agent thought is not part of what it said or did.
+            Item::Thought { .. } => {}
             Item::Text { text, .. } | Item::Tool { summary: text, .. } => {
                 if !agents_turn {
                     out.push_str(&format!("\n## {agent}\n\n"));

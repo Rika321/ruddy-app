@@ -196,6 +196,7 @@ fn told(thread: &Thread) -> Vec<String> {
             Item::User { id, follow_up: Some(FollowUp::NotSent), .. } => format!("you! {id}"),
             Item::User { id, .. } => format!("you {id}"),
             Item::Text { text, .. } => format!("says {text}"),
+            Item::Thought { text, .. } => format!("thought {text}"),
             Item::Tool { name, summary, state, .. } => format!("{name} {state:?}: {summary}"),
             Item::Approval { title, state, .. } => format!("asks {state:?}: {title}"),
             Item::Notice { text, .. } => format!("note {text}"),
