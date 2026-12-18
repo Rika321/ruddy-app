@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commentsMessage, hasWords, markParts, momentOf, peaks, resample, shelfOf, shelvesOf, sideFor, sortMedia, splitMedia, wordsOf } from "../src/lib/gallery.ts";
+import { areaBetween, cardAt, commentsMessage, hasWords, markParts, momentOf, peaks, resample, shelfOf, shelvesOf, sideFor, sortMedia, splitMedia, spotKey, wordsOf } from "../src/lib/gallery.ts";
 import {
   ZOOM_MAX,
   boxZoom,
@@ -145,6 +145,58 @@ test("the message says where each comment is: a line, a spot or a moment", () =>
       "Too high",
     ].join("\n"),
   );
+});
+
+test("an area says where it starts and ends, and the picture's size; points and areas go together", () => {
+  const spot = (kind, more) => ({ path: "art/storyboard.png", line: 0, removed: false, quote: "", ...more, spot: { kind, width: 1600, height: 900, before: false, ...more.spot } });
+  const text = commentsMessage([
+    spot("area", { text: "Make the sky warmer", spot: { x: 120.4, y: 40, w: 300.2, h: 99.6 } }),
+    spot("point", { text: "A frog here", spot: { x: 800, y: 450 } }),
+    spot("area", { text: " Bigger title ", spot: { x: 0, y: 700, w: 1600, h: 200, before: true } }),
+  ]);
+  assert.equal(
+    text,
+    [
+      "Comments on the changes in Review:",
+      "",
+      "art/storyboard.png, area x 120, y 40 to x 421, y 140 of 1600×900 px",
+      "Make the sky warmer",
+      "",
+      "art/storyboard.png, at x 800, y 450 of 1600×900 px",
+      "A frog here",
+      "",
+      "art/storyboard.png, before the change, area x 0, y 700 to x 1600, y 900 of 1600×900 px",
+      "Bigger title",
+    ].join("\n"),
+  );
+});
+
+test("an area dragged any way round is the same box, in whole pixels, kept on the picture", () => {
+  const size = { w: 640, h: 480 };
+  assert.deepEqual(areaBetween({ x: 10.4, y: 20.6 }, { x: 110.2, y: 70.5 }, size), { x: 10, y: 21, w: 100, h: 50 });
+  assert.deepEqual(areaBetween({ x: 110.2, y: 70.5 }, { x: 10.4, y: 20.6 }, size), { x: 10, y: 21, w: 100, h: 50 });
+  assert.deepEqual(areaBetween({ x: -40, y: 400 }, { x: 50, y: 900 }, size), { x: 0, y: 400, w: 50, h: 80 });
+  assert.deepEqual(areaBetween({ x: 700, y: -5 }, { x: 800, y: -1 }, size), { x: 640, y: 0, w: 0, h: 0 });
+});
+
+test("a spot's key tells points, areas and moments apart", () => {
+  assert.equal(spotKey({ kind: "point", x: 3, y: 4, width: 9, height: 9, before: false }), "p3,4");
+  assert.equal(spotKey({ kind: "area", x: 3, y: 4, w: 5, h: 6, width: 9, height: 9, before: false }), "a3,4,5,6");
+  assert.equal(spotKey({ kind: "time", at: 1.234, length: 9, before: false }), "t1.23");
+});
+
+test("a comment card hangs under its mark, above it near the floor, and stays inside the stage", () => {
+  const room = { w: 800, h: 600 };
+  const card = { w: 300, h: 120 };
+  // Room below: under the mark, from its left edge.
+  assert.deepEqual(cardAt({ left: 100, above: 80, below: 200 }, card, room, 520), { x: 100, y: 210 });
+  // Not enough room down to the floor: above.
+  assert.deepEqual(cardAt({ left: 100, above: 300, below: 450 }, card, room, 520), { x: 100, y: 170 });
+  // No room either way: as low as the stage allows.
+  assert.deepEqual(cardAt({ left: 100, above: 60, below: 560 }, card, room, 520), { x: 100, y: 472 });
+  // Near the right edge, it moves in; off the left, it starts 8 px in.
+  assert.deepEqual(cardAt({ left: 700, above: 80, below: 200 }, card, room, 520), { x: 492, y: 210 });
+  assert.deepEqual(cardAt({ left: -50, above: 80, below: 200 }, card, room, 520), { x: 8, y: 210 });
 });
 
 test("sorting a shelf by name counts numbers up and keeps ties in Review's order", () => {
@@ -399,4 +451,31 @@ test("a typed zoom reads as a percent, or as times with x", () => {
   assert.equal(parsePercent("0"), null);
   assert.equal(parsePercent("-50"), null);
   assert.equal(parsePercent("big"), null);
+});
+
+import { countBefore, nthIndex, rowOfQuote, splitBlocks, squeeze } from "../src/lib/docBlocks.ts";
+
+test("writing splits into blocks at blank lines, fences whole", () => {
+  const rows = ["# Title", "", "One line", "two line", "", "```", "a", "", "b", "```", "", "", "- x", "- y"].map((text) => ({ text }));
+  const blocks = splitBlocks(rows).map((b) => b.map((r) => r.text).join("|"));
+  assert.deepEqual(blocks, ["# Title|", "One line|two line|", "```|a||b|```|", "|- x|- y"]);
+  assert.deepEqual(splitBlocks([{ text: "" }, { text: "" }]).length, 1);
+  assert.deepEqual(splitBlocks([{ text: "a" }, { text: "" }, { text: "" }]).map((b) => b.length), [3]);
+});
+
+test("picked words are found again by their letters and which repeat they are", () => {
+  const page = squeeze("the duck and the pond and the duck");
+  const needle = squeeze("the duck");
+  assert.equal(nthIndex(page, needle, 0), 0);
+  assert.equal(nthIndex(page, needle, 1), page.lastIndexOf(needle));
+  assert.equal(nthIndex(page, needle, 2), -1);
+  assert.equal(countBefore(page, needle, page.lastIndexOf(needle)), 1);
+  assert.equal(countBefore(page, needle, 0), 0);
+});
+
+test("the line picked words start on, through Markdown marks", () => {
+  const rows = [{ text: "Pip is the **youngest** of five." }, { text: "She [hums](x) when she is nervous." }];
+  assert.equal(rowOfQuote(rows, "hums when she is").text, rows[1].text);
+  assert.equal(rowOfQuote(rows, "youngest of five").text, rows[0].text);
+  assert.equal(rowOfQuote(rows, "nothing here at all").text, rows[0].text);
 });

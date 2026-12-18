@@ -1240,6 +1240,11 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   min-width: 0;
 }
 
+.rv-tray strong {
+  font-family: var(--display);
+  font-size: 15px;
+}
+
 .rv-toast {
   position: absolute;
   bottom: 18px;

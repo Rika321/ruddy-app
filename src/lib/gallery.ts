@@ -99,7 +99,56 @@ export function momentOf(seconds: number, length: number): string {
 /** Where on a picture, or when in a sound or video, a comment is. */
 export type Spot =
   | { kind: "point"; x: number; y: number; width: number; height: number; before: boolean }
+  /** An area of a picture: its top left corner and size, in the picture's pixels. */
+  | { kind: "area"; x: number; y: number; w: number; h: number; width: number; height: number; before: boolean }
   | { kind: "time"; at: number; length: number; before: boolean };
+
+/** What tells one spot from another on the same file, so starting on the same one again keeps its draft. */
+export function spotKey(spot: Spot): string {
+  if (spot.kind === "point") return `p${spot.x},${spot.y}`;
+  if (spot.kind === "area") return `a${spot.x},${spot.y},${spot.w},${spot.h}`;
+  return `t${spot.at.toFixed(2)}`;
+}
+
+/**
+ * The area between two points on a picture of `size`, in whole pixels and kept on the picture,
+ * whichever way it was dragged.
+ */
+export function areaBetween(a: { x: number; y: number }, b: { x: number; y: number }, size: { w: number; h: number }) {
+  const cx = (v: number) => Math.round(Math.min(size.w, Math.max(0, v)));
+  const cy = (v: number) => Math.round(Math.min(size.h, Math.max(0, v)));
+  const x0 = cx(Math.min(a.x, b.x));
+  const x1 = cx(Math.max(a.x, b.x));
+  const y0 = cy(Math.min(a.y, b.y));
+  const y1 = cy(Math.max(a.y, b.y));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Where a card hangs from a mark: under it (`below` is the mark's bottom edge), or above it
+ * (`above` its top) when there is no room down to `floor`; always inside a stage of `room`, 8
+ * pixels from its sides, and starting at the mark's left edge `left` when it fits.
+ */
+export function cardAt(
+  mark: { left: number; above: number; below: number },
+  card: { w: number; h: number },
+  room: { w: number; h: number },
+  floor: number,
+  gap = 10,
+): { x: number; y: number } {
+  let y = mark.below + gap;
+  if (y + card.h > floor) {
+    const up = mark.above - gap - card.h;
+    y = up >= 8 ? up : Math.min(y, room.h - card.h - 8);
+  }
+  return { x: Math.max(8, Math.min(mark.left, room.w - card.w - 8)), y: Math.max(8, y) };
+}
+
+/** Words picked in a piece of writing: the block they are in (its first line's key) and which of their repeats there. */
+export interface WordPick {
+  block: string;
+  nth: number;
+}
 
 /** Just what the message needs of a comment. */
 export interface MessageComment {
@@ -116,6 +165,11 @@ function whereOf(c: MessageComment): string {
   if (!spot) return c.removed ? `${c.path}, line ${c.line} before the change` : `${c.path}, line ${c.line}`;
   const side = spot.before ? ", before the change" : "";
   if (spot.kind === "time") return `${c.path}${side}, at ${momentOf(spot.at, spot.length)}`;
+  if (spot.kind === "area") {
+    const [x, y] = [Math.round(spot.x), Math.round(spot.y)];
+    const [x2, y2] = [Math.round(spot.x + spot.w), Math.round(spot.y + spot.h)];
+    return `${c.path}${side}, area x ${x}, y ${y} to x ${x2}, y ${y2} of ${spot.width}×${spot.height} px`;
+  }
   return `${c.path}${side}, at x ${Math.round(spot.x)}, y ${Math.round(spot.y)} of ${spot.width}×${spot.height} px`;
 }
 

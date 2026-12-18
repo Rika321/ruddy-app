@@ -695,6 +695,127 @@
   border-radius: 999px;
 }
 
+/* Comments on a picture: saved pins and areas open on a click. */
+.gl-pin.pt {
+  z-index: 3;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--text) 20%, transparent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.gl-pin.pt:hover,
+.gl-area.on > .gl-pin,
+.gl-pin.on {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--gl-pin) 26%, transparent);
+}
+
+.gl-area {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--gl-pin) 10%, transparent);
+  border: 2.5px solid var(--gl-pin);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.gl-area[data-cid] {
+  pointer-events: auto;
+}
+
+.gl-area.on {
+  background: color-mix(in srgb, var(--gl-pin) 16%, transparent);
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--surface) 70%, transparent),
+    0 0 0 6px color-mix(in srgb, var(--gl-pin) 22%, transparent);
+}
+
+.gl-area.new {
+  animation: gl-fade-in 0.2s ease-out;
+}
+
+@keyframes gl-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The pin sits on the area's top left corner. */
+.gl-area > .gl-pin {
+  top: -14px;
+  left: -14px;
+  transform: none;
+}
+
+/* An area being dragged out, and its size in the picture's pixels */
+.gl-sel {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--gl-gold) 14%, transparent);
+  border: 2.5px solid var(--gl-gold);
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.gl-sel > span {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: -2px;
+  padding: 2px 7px;
+  background: var(--gl-gold);
+  border-radius: 999px;
+  color: #2a2014;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A card on the stage, hanging from its mark: the comment being written, or one opened. */
+.gl-float {
+  position: absolute;
+  z-index: 6;
+  width: 300px;
+  max-width: calc(100% - 16px);
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.gl-float > .gl-note,
+.gl-float > .gl-draft {
+  border-color: var(--line);
+  box-shadow:
+    0 4px 0 color-mix(in srgb, var(--text) 13%, transparent),
+    0 10px 24px color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.gl-float > .gl-note p {
+  max-height: 8.7em;
+  overflow: auto;
+}
+
+.gl-float .gl-draft textarea {
+  resize: none;
+}
+
+.gl-float.nudge > * {
+  animation: gl-nudge 0.3s;
+}
+
+@keyframes gl-nudge {
+  20% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+  80% {
+    transform: translateX(-2px);
+  }
+}
+
 .gl-notes {
   display: flex;
   flex: none;
@@ -1122,34 +1243,59 @@ button.gl-at:hover {
   line-height: 1.6;
 }
 
-.gl-run {
+/* Each block of the page, with a thin rail on its right for its comments' dots. */
+.gl-doc {
   position: relative;
+}
+
+.gl-unit + .gl-unit {
+  margin-top: 10px;
+}
+
+.gl-unit:has(> .gl-blk :is(h1, h2, h3)):not(:first-child) {
+  margin-top: 18px;
+}
+
+.gl-blk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px;
+  gap: 6px;
   margin: 0 -8px;
-  padding: 2px 36px 2px 8px;
+  padding: 2px 2px 2px 8px;
   border-radius: 10px;
 }
 
-.gl-run.add {
+.gl-blk.add {
   background: var(--add-bg);
 }
 
-.gl-run.del {
+.gl-blk.del {
   background: var(--del-bg);
+}
+
+.gl-blk.del .gl-blk-text {
   color: var(--text-2);
   text-decoration: line-through;
   text-decoration-color: var(--bad);
 }
 
-.gl-doc.new .gl-run.add,
-.gl-doc.gone .gl-run.del {
+.gl-doc.new .gl-blk.add,
+.gl-doc.gone .gl-blk.del {
   background: none;
+}
+
+.gl-doc.gone .gl-blk.del .gl-blk-text {
   color: inherit;
   text-decoration: none;
 }
 
-.gl-run + div,
-div + div > .gl-run {
-  margin-top: 4px;
+/* A comment on the whole block: a yellow edge. */
+.gl-blk.noted {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.gl-blk-text {
+  min-width: 0;
 }
 
 .gl-plain {
@@ -1164,15 +1310,46 @@ div + div > .gl-run {
   font-size: 13px;
 }
 
-.gl-add {
-  position: absolute;
-  top: 4px;
-  right: 4px;
+.gl-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: start;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.gl-dot,
+.gl-rail .gl-add {
   display: inline-grid;
+  flex: none;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
+  border-radius: 999px 999px 999px 5px;
+}
+
+.gl-dot {
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  color: var(--text-1);
+}
+
+button.gl-dot:hover,
+.gl-dot.on {
+  background: var(--primary);
+  border-color: var(--line);
+  color: var(--on-primary);
+}
+
+/* Out of the flow, under the dots, so it takes no room until it shows. */
+.gl-rail .gl-add {
+  position: absolute;
+  top: 0;
+  left: 1px;
+  z-index: 1;
   background: var(--primary);
   border: 0;
   border-radius: 999px;
@@ -1180,9 +1357,66 @@ div + div > .gl-run {
   opacity: 0;
 }
 
-.gl-run:hover .gl-add,
+.gl-blk:hover .gl-add,
 .gl-add:focus-visible {
   opacity: 1;
+}
+
+.gl-dot + .gl-add,
+.gl-dot ~ .gl-add {
+  top: calc(100% + 4px);
+}
+
+/* Commented words; stronger for the one open or being written. */
+::highlight(gl-said) {
+  background-color: color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+::highlight(gl-said-on) {
+  background-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.gl-pickchip {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: var(--text);
+  border: 0;
+  border-radius: 999px;
+  color: var(--page);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 8px));
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.15);
+}
+
+.gl-pickchip::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: 6px solid transparent;
+  border-top-color: var(--text);
+  content: "";
+  transform: translateX(-50%);
+}
+
+.gl-card .mini {
+  margin-left: -6px;
+}
+
+.gl-quote {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gl-doc .rv-fold {
@@ -1223,25 +1457,15 @@ div + div > .gl-run {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--line) 30%, transparent);
 }
 
-/* What a press does, by tool */
-.gl-cv.t-view .gl-pic,
+/* What a press does: on the picture a drag draws an area; with Z held, a box to zoom into. */
 .gl-cv.t-detail .gl-pic {
   cursor: default;
 }
 
-.gl-cv.t-view.at-fit .gl-pic {
+.gl-cv.zooming .gl-stage,
+.gl-cv.zooming .gl-pic,
+.gl-cv.zooming .gl-pic * {
   cursor: zoom-in;
-}
-
-.gl-cv.t-view.can-pan .gl-stage,
-.gl-cv.t-view.can-pan .gl-pic,
-.gl-cv.t-comment.can-pan .gl-stage {
-  cursor: grab;
-}
-
-.gl-cv.t-box .gl-stage,
-.gl-cv.t-box .gl-pic {
-  cursor: crosshair;
 }
 
 .gl-cv.spacing .gl-stage,
@@ -1443,6 +1667,16 @@ div + div > .gl-run {
   font-size: 9px;
 }
 
+.gl-ovpic .gl-area {
+  border-width: 1.5px;
+  border-radius: 4px;
+}
+
+.gl-ovpic .gl-area > .gl-pin {
+  top: -9px;
+  left: -9px;
+}
+
 /* The gold viewfinder: drag to move, a corner to resize */
 .gl-finder {
   position: absolute;
@@ -1530,51 +1764,72 @@ div + div > .gl-run {
   bottom: calc(100% + 5px);
 }
 
-/* ---------- Tips, just above the dock ---------- */
+/* ---------- The legend, top left: what a press does on the picture ---------- */
 
-.gl-hint {
+.gl-legend {
   position: absolute;
-  right: 24px;
-  bottom: 64px;
-  left: 24px;
+  /* 12 px inside the stage's 2 px border, below its 2 px top margin and beside its 12 px side margin */
+  top: 16px;
+  left: 26px;
   z-index: 6;
-  display: flex;
+  display: grid;
+  grid-template-columns: 17px auto auto;
   align-items: center;
-  gap: 6px;
-  width: fit-content;
-  max-width: calc(100% - 48px);
-  margin: 0 auto;
-  padding: 3px 4px 3px 12px;
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  gap: 7px 9px;
+  padding: 9px 12px 9px 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: 16px;
   box-shadow: 0 3px 0 color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text-1);
+  color: var(--text);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.gl-hint > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.gl-legend > .i {
+  width: 17px;
+  height: 17px;
 }
 
-.gl-hint-x {
+.gl-legend > kbd {
+  justify-self: end;
+  margin-left: 10px;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* Close, shown on hover or focus: a small sticker on the corner */
+.gl-legend-x {
+  position: absolute;
+  top: -8px;
+  right: -8px;
   display: inline-grid;
-  flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  background: transparent;
-  border: 0;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
   border-radius: 999px;
   color: var(--text-2);
+  opacity: 0;
+  transition: opacity 0.15s;
 }
 
-.gl-hint-x:hover {
+.gl-legend:hover > .gl-legend-x,
+.gl-legend:focus-within > .gl-legend-x {
+  opacity: 1;
+}
+
+.gl-legend-x:hover {
   background: var(--active);
   color: var(--text);
 }
