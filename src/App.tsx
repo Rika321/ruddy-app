@@ -13,6 +13,8 @@ import { ReviewPanel } from "./components/ReviewPanel";
 import type { CommitTo } from "./components/ReviewPanel";
 import type { RowAction } from "./components/RowMenu";
 import { NEW_FILES_AT_ONCE } from "./lib/diff";
+import { spanCounts, spanPicked, spanShown } from "./lib/gallery";
+import { toTurns } from "./lib/turns";
 import { ReportCard } from "./components/RunStrip";
 import { ContextCard, ContextNote, ContextRing, autoWindowOf } from "./components/ContextMeter";
 import type { ReportAsked } from "./components/RunStrip";
@@ -1128,6 +1130,15 @@ export default function App() {
   const draft = forkDraft && forkDraft.parentId === threadId && openLoaded ? forkDraft : null;
   /** The agent the open thread runs on. */
   const threadAgent = threadId ? (openSummary?.agent ?? openLoaded?.agent ?? null) : null;
+  /** When the open thread's latest turn began: Review's "This turn" in a folder without git. */
+  const turnAt = useMemo(() => {
+    if (!openLoaded) return null;
+    const turns = toTurns(openLoaded);
+    for (let i = turns.length - 1; i >= 0; i--) if (turns[i].user) return turns[i].since;
+    return null;
+  }, [openLoaded]);
+  /** Another span was picked in Review in a folder without git: the tab's count follows it. */
+  const [, setSpanAgain] = useState(0);
   const threadAsked = openSummary?.asked ?? openLoaded?.asked;
 
   /** Whether a message can go to this agent now. Until the agents have answered it is taken to be there; the backend says so if not. */
@@ -1729,7 +1740,10 @@ export default function App() {
 
   // Every changed file of the project's own, the new ones Review has not listed yet too (it lists
   // them 500 at a time). Installed packages are counted on their own rows in Review, not here.
-  const changed = review ? review.files.length + (review.more?.count ?? 0) : 0;
+  // In a folder without git, the count the Review chip shows for the span picked.
+  const folderCount =
+    review && !review.isRepo && project ? spanCounts(review.files, Date.now(), turnAt)[spanShown(spanPicked.get(project.id), turnAt)] : undefined;
+  const changed = review ? (folderCount ?? review.files.length + (review.more?.count ?? 0)) : 0;
   const tabs = (
     <div className="pane-tabs" role="tablist" aria-label="Right pane">
       <button
@@ -1933,6 +1947,8 @@ export default function App() {
               onSendComments={sendComments}
               commit={commitTo}
               onRefresh={refreshReview}
+              turnAt={turnAt}
+              onSpan={() => setSpanAgain((n) => n + 1)}
             />
           )}
         </div>

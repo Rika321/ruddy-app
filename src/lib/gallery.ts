@@ -17,7 +17,7 @@ export const SHELVES: { kind: ShelfKind; name: string }[] = [
 const WRITING = /\.(md|mdx|markdown|txt|fountain|srt|vtt)$/i;
 
 /** The shelf a file goes on, or null for code and everything else. */
-export function shelfOf(file: { path: string; binary: boolean }): ShelfKind | null {
+export function shelfOf(file: { path: string; binary?: boolean }): ShelfKind | null {
   if (isPicture(file.path)) return "picture";
   const play = playableKind(file.path);
   if (play === "audio") return "sound";
@@ -140,10 +140,13 @@ export const MEDIA_SORTS: { by: MediaSort; name: string }[] = [
 const NEW_FIRST: Record<string, number> = { added: 0, renamed: 1, modified: 1, deleted: 2 };
 const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-/** Files in the order picked; numbers in names count up (shot-2 before shot-10). Ties keep Review's order. */
-export function sortMedia<T extends { path: string; status?: string }>(files: T[], by: MediaSort): T[] {
+/**
+ * Files in the order picked; numbers in names count up (shot-2 before shot-10). Ties keep Review's order.
+ * New first goes by when each file changed, where that is known (a folder without git), else new files first.
+ */
+export function sortMedia<T extends { path: string; status?: string; modified?: number | null }>(files: T[], by: MediaSort): T[] {
   if (by === "folder") return files;
-  const rank = (file: T) => NEW_FIRST[file.status ?? ""] ?? 1;
+  const rank = (file: T) => (file.modified != null ? -file.modified : (NEW_FIRST[file.status ?? ""] ?? 1));
   return files
     .map((file, index) => ({ file, index }))
     .sort((a, b) => {
@@ -185,9 +188,107 @@ export function markParts(text: string, words: string[]): { text: string; hit: b
 }
 
 /** The gallery's shelves for a search and an order: the files each one shows, and how many it has in all. */
-export function shelvesOf<T extends { path: string; binary: boolean; status?: string }>(files: T[], words: string[], by: MediaSort) {
+export function shelvesOf<T extends { path: string; binary: boolean; status?: string; modified?: number | null }>(files: T[], words: string[], by: MediaSort) {
   return SHELVES.map((shelf) => {
     const all = files.filter((file) => shelfOf(file) === shelf.kind);
     return { ...shelf, total: all.length, files: sortMedia(all.filter((file) => hasWords(file.path, words)), by) };
   }).filter((shelf) => shelf.files.length > 0);
 }
+
+/* ---------- A folder without git: its media by time ---------- */
+
+/** How far back Review looks in a folder without git. */
+export type SpanId = "turn" | "today" | "week" | "all";
+
+export const SPANS: { id: SpanId; name: string }[] = [
+  { id: "turn", name: "This turn" },
+  { id: "today", name: "Today" },
+  { id: "week", name: "Last 7 days" },
+  { id: "all", name: "Everything" },
+];
+
+type Dated = { path: string; binary?: boolean; modified?: number | null };
+
+/** Midnight before `at`, `days` days on (or back), in local time. */
+function midnight(at: number, days = 0): number {
+  const day = new Date(at);
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() + days);
+  return day.getTime();
+}
+
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const LONG_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+/** When a file changed, as its tile says it: `03:08` today, `Dec 6` on another day, with the year in another year. */
+export function whenWords(at: number | null | undefined, now: number): string {
+  if (at == null || !Number.isFinite(at) || at <= 0) return "";
+  const then = new Date(at);
+  if (at >= midnight(now) && at < midnight(now, 1)) {
+    return `${String(then.getHours()).padStart(2, "0")}:${String(then.getMinutes()).padStart(2, "0")}`;
+  }
+  return (then.getFullYear() === new Date(now).getFullYear() ? SHORT_DATE : LONG_DATE).format(then);
+}
+
+/**
+ * The day Review opens on: today, or when nothing on a shelf changed today, the latest day
+ * something did, named by its date. `from` and `to` bound it, `to` excluded.
+ */
+export function dayOf(files: Dated[], now: number): { from: number; to: number; name: string } {
+  const today = midnight(now);
+  let latest = 0;
+  for (const file of files) {
+    if (shelfOf(file) && (file.modified ?? 0) > latest) latest = file.modified ?? 0;
+  }
+  if (latest === 0 || latest >= today) return { from: today, to: Infinity, name: "Today" };
+  return { from: midnight(latest), to: midnight(latest, 1), name: SHORT_DATE.format(new Date(latest)) };
+}
+
+/** Whether a file is in a span. `turnAt` is when the open thread's latest turn began. */
+function inSpan(file: Dated, span: SpanId, now: number, turnAt: number | null, day: { from: number; to: number }): boolean {
+  const at = file.modified ?? 0;
+  switch (span) {
+    case "turn":
+      return turnAt != null && at >= turnAt;
+    case "today":
+      return at >= day.from && at < day.to;
+    case "week":
+      return at >= midnight(now, -6);
+    default:
+      return true;
+  }
+}
+
+/** A folder's media in a span, the newest first. Files on no shelf are left out. */
+export function filesSince<T extends Dated>(files: T[], span: SpanId, now: number, turnAt: number | null): T[] {
+  const day = dayOf(files, now);
+  return files
+    .filter((file) => shelfOf(file) && inSpan(file, span, now, turnAt, day))
+    .sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
+}
+
+/** How many of a folder's media files each span holds. "This turn" is left out with no turn. */
+export function spanCounts(files: Dated[], now: number, turnAt: number | null): Partial<Record<SpanId, number>> {
+  const day = dayOf(files, now);
+  const counts: Partial<Record<SpanId, number>> = { today: 0, week: 0, all: 0 };
+  if (turnAt != null) counts.turn = 0;
+  for (const file of files) {
+    if (!shelfOf(file)) continue;
+    for (const { id } of SPANS) {
+      if (counts[id] != null && inSpan(file, id, now, turnAt, day)) counts[id] = (counts[id] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/** The span picked in each project while Ruddy runs, like Review's side and sort. */
+export const spanPicked = new Map<string, SpanId>();
+
+/** The span shown: the one picked, but not "This turn" when there is no turn. */
+export function spanShown(picked: SpanId | undefined, turnAt: number | null): SpanId {
+  if (!picked || (picked === "turn" && turnAt == null)) return "today";
+  return picked;
+}
+
+/** How many tiles a shelf shows at first, and how many more each "Show more" adds. */
+export const SHELF_PAGE = 200;

@@ -12,8 +12,22 @@ import type { Showing } from "./ResizeHandle";
 import "../review.css";
 import { FILES, isMac, keys } from "../lib/platform";
 import { forgetLink, linkAppOf, linkFile } from "../lib/links";
-import { MEDIA_SORTS, commentsMessage, shelfOf, shelvesOf, sideFor, splitMedia, wordsOf } from "../lib/gallery";
-import type { MediaSort, Spot } from "../lib/gallery";
+import {
+  MEDIA_SORTS,
+  SPANS,
+  commentsMessage,
+  dayOf,
+  filesSince,
+  shelfOf,
+  shelvesOf,
+  sideFor,
+  spanCounts,
+  spanPicked,
+  spanShown,
+  splitMedia,
+  wordsOf,
+} from "../lib/gallery";
+import type { MediaSort, SpanId, Spot } from "../lib/gallery";
 import { Gallery } from "./Gallery";
 import type { GalleryActions } from "./Gallery";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
@@ -47,6 +61,10 @@ interface Props {
   commit?: CommitTo;
   /** Reads the review again, after git changed what it shows. */
   onRefresh?(): void;
+  /** When the open thread's latest turn began, for "This turn" in a folder without git; null with no turn. */
+  turnAt?: number | null;
+  /** Another span was picked in a folder without git (kept in `spanPicked`), so the tab's count follows. */
+  onSpan?(span: SpanId): void;
 }
 
 /** What the commit card needs from the app (CommitFoot). */
@@ -884,14 +902,35 @@ export function ReviewPanel(props: Props) {
   const { review, onClose } = props;
   const projectId = props.projectId ?? "";
   const wide = props.wide ?? false;
-  const files = useMemo(() => (review?.files ?? []).map(normalize).sort(byFolder), [review]);
-  const { media, code } = useMemo(() => splitMedia(files), [files]);
+  const everyFile = useMemo(() => (review?.files ?? []).map(normalize), [review]);
+  /** A folder without git that holds media: Review shows it by when it changed, since a span picked from the chip. */
+  const folderMode = !!review && !review.isRepo && everyFile.some((f) => shelfOf(f));
+  const turnAt = props.turnAt ?? null;
+  const [, setSpanAgain] = useState(0);
+  const span = spanShown(spanPicked.get(projectId), turnAt);
+  const [spanOpen, setSpanOpen] = useState(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read again with each review, so a new day is seen.
+  const now = useMemo(() => Date.now(), [review, span, turnAt]);
+  const files = useMemo(
+    () =>
+      folderMode
+        ? // Kept by folder, so Folder sorts the shelves by folder; New first, the opening order, goes by time.
+          filesSince(everyFile, span, now, turnAt).sort(byFolder)
+        : [...everyFile].sort(byFolder),
+    [everyFile, folderMode, span, now, turnAt],
+  );
+  const spanCount = useMemo(() => (folderMode ? spanCounts(everyFile, now, turnAt) : {}), [everyFile, folderMode, now, turnAt]);
+  const dayName = useMemo(() => (folderMode ? dayOf(everyFile, now).name : "Today"), [everyFile, folderMode, now]);
+  const { media, code } = useMemo(
+    () => (folderMode ? { media: files, code: [] as ChangedFile[] } : splitMedia(files)),
+    [files, folderMode],
+  );
   const [, setPickedAgain] = useState(0);
   /** Media and code each have a side when a turn changed both; the switch picks one. */
   const both = media.length > 0 && code.length > 0;
   // Writing goes with the media, but only pictures, sound and video decide where Review opens.
   const shown = useMemo(() => media.filter((f) => shelfOf(f) !== "writing").length, [media]);
-  let side: "media" | "code" = media.length === 0 ? "code" : "media";
+  let side: "media" | "code" = media.length === 0 && !folderMode ? "code" : "media";
   if (both) side = sidePicked.get(projectId) ?? sideFor(shown, code.length);
   /** The files the code side shows: all of them, or what is not media. */
   const deck = side === "code" ? code : media;
@@ -902,7 +941,9 @@ export function ReviewPanel(props: Props) {
   const [finding, setFinding] = useState(false);
   const [mediaQuery, setMediaQuery] = useState("");
   const [sorting, setSorting] = useState<{ projectId: string; by: MediaSort } | null>(null);
-  const mediaSort = sorting?.projectId === projectId ? sorting.by : (sortedIn.get(projectId) ?? "folder");
+  /** How the shelves open: by folder after a turn, the newest first in a folder without git. */
+  const firstSort: MediaSort = folderMode ? "new" : "folder";
+  const mediaSort = sorting?.projectId === projectId ? sorting.by : (sortedIn.get(projectId) ?? firstSort);
   const findField = useRef<HTMLInputElement>(null);
 
   function stopFinding() {
@@ -919,7 +960,36 @@ export function ReviewPanel(props: Props) {
   useEffect(() => {
     setFinding(false);
     setMediaQuery("");
+    setSpanOpen(false);
   }, [projectId]);
+
+  function pickSpan(next: SpanId) {
+    spanPicked.set(projectId, next);
+    setSpanAgain((n) => n + 1);
+    setSpanOpen(false);
+    props.onSpan?.(next);
+  }
+
+  // The span menu closes on a click anywhere else, or on Escape, before Escape leaves the wide review.
+  useEffect(() => {
+    if (!spanOpen) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest(".rv-span")) setSpanOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSpanOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [spanOpen]);
 
   const [wrap, setWrap] = useState(() => stored(WRAP, "on") === "on");
   const [layout, setLayout] = useState<"unified" | "split">(() =>
@@ -1433,7 +1503,7 @@ export function ReviewPanel(props: Props) {
   const hasFiles = files.length > 0;
   const hasChanges = hasFiles || packages.length > 0;
   /** The gallery's shelves are in view, not one file opened from them. */
-  const shelvesShown = hasChanges && side === "media" && !viewed;
+  const shelvesShown = (hasChanges || folderMode) && side === "media" && !viewed;
   const shelvesLatest = useRef(shelvesShown);
   shelvesLatest.current = shelvesShown;
 
@@ -1453,7 +1523,7 @@ export function ReviewPanel(props: Props) {
   }, []);
   let notice = null;
   if (review === null) notice = "Checking for changes…";
-  else if (!review.isRepo) notice = "This folder is not a git repository, so there are no changes to review.";
+  else if (!review.isRepo && !folderMode) notice = "This folder is not a git repository, so there are no changes to review.";
   else if (!hasChanges) notice = "No changes since the last commit.";
 
   function cardFor(file: ChangedFile, open: boolean) {
@@ -1637,7 +1707,11 @@ export function ReviewPanel(props: Props) {
   );
 
   const cards =
-    side === "media" ? (
+    folderMode && media.length === 0 ? (
+      <div className="gl-scroll">
+        <p className="gl-none">No files</p>
+      </div>
+    ) : side === "media" ? (
       <Gallery
         files={media}
         projectId={projectId}
@@ -1650,6 +1724,7 @@ export function ReviewPanel(props: Props) {
         actions={galleryActions}
         query={mediaQuery}
         sortBy={mediaSort}
+        noGit={folderMode}
       />
     ) : (
       <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scroller}>
@@ -1659,6 +1734,48 @@ export function ReviewPanel(props: Props) {
         {groups}
       </div>
     );
+
+  /** A folder without git: how far back the gallery looks, with each span's count. */
+  const spanName = (id: SpanId) => (id === "today" ? dayName : (SPANS.find((s) => s.id === id)?.name ?? ""));
+  const older = review?.more?.count ?? 0;
+  const spanChip = folderMode && (
+    <span className="rv-span">
+      <button
+        type="button"
+        className="rv-chip"
+        aria-haspopup="menu"
+        aria-expanded={spanOpen}
+        title={`This folder has no git: its pictures, sound, video and writing by when each changed${
+          older > 0 ? `. ${count(older)} older ${older === 1 ? "file isn’t" : "files aren’t"} listed` : ""
+        }`}
+        onClick={() => setSpanOpen(!spanOpen)}
+      >
+        <Icon name="clock" small />
+        <span className="rv-span-name">{spanName(span)}</span>
+        <span className="gl-n">{(spanCount[span] ?? 0).toLocaleString()}</span>
+        <Icon name="down" small />
+      </button>
+      {spanOpen && (
+        <div className="rv-pop rv-menu rv-span-menu" role="menu" aria-label="Since">
+          {SPANS.filter((each) => spanCount[each.id] != null).map((each) => (
+            <button
+              key={each.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={each.id === span}
+              className="rv-item"
+              title={each.id === "turn" ? "Changed since this thread’s latest turn began" : undefined}
+              onClick={() => pickSpan(each.id)}
+            >
+              <span className="rv-span-tick">{each.id === span && <Icon name="check" small />}</span>
+              {spanName(each.id)}
+              <span className="rv-span-n">{(spanCount[each.id] ?? 0).toLocaleString()}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
 
   /** Media | Code, when a turn changed both: each with its count. */
   const sideSwitch = both && (
@@ -1728,7 +1845,7 @@ export function ReviewPanel(props: Props) {
   const findButton = (
     <button
       type="button"
-      className={mediaSort === "folder" ? "mini" : "mini gl-sorted"}
+      className={mediaSort === firstSort ? "mini" : "mini gl-sorted"}
       aria-label="Find and sort"
       title={`Find and sort  ${keys("⌘F")}`}
       onClick={() => setFinding(true)}
@@ -1830,7 +1947,8 @@ export function ReviewPanel(props: Props) {
           </button>
           <h2>Review</h2>
           {sideSwitch}
-          {hasFiles && (side === "code" || !both) && (
+          {spanChip}
+          {hasFiles && !folderMode && (side === "code" || !both) && (
             <span className="rv-totals">
               {plural(deck.length, "file")}
               {side === "code" && (
@@ -1896,7 +2014,7 @@ export function ReviewPanel(props: Props) {
         <div className="rv-sub">
           {finding
             ? mediaFind
-            : sideSwitch || (
+            : sideSwitch || spanChip || (
                 <span className="gl-total" title={plural(media.length, "file")}>
                   <Icon name="image" small />
                   {plural(media.length, "file")}

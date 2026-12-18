@@ -25,6 +25,16 @@ const MAX_PACKAGE_FILES: usize = 5_000;
 const MAX_PACKAGE_READ: u64 = 16_000_000;
 /// Files of one package listed when its row is opened.
 const PACKAGE_FILES_AT_ONCE: usize = 500;
+/// Media files listed from a folder without git, the newest first. Older ones are counted in `more`.
+const MAX_FOLDER_FILES: usize = 10_000;
+/// Entries looked at in a folder without git before the walk stops, so a project opened on a
+/// whole drive or home folder stays quick.
+const MAX_FOLDER_VISITS: usize = 300_000;
+/// How long the walk of a folder without git may take before it stops where it is.
+const MAX_FOLDER_WALK: std::time::Duration = std::time::Duration::from_secs(3);
+/// Lines of each piece of writing sent from a folder without git: enough for its tile. Each
+/// refresh while an agent works sends them all again; the viewer reads the rest when opened.
+const FOLDER_HEAD_LINES: usize = 40;
 
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +125,10 @@ pub struct FileDiff {
     /// change can be offered. None when it is gone, binary or too large.
     pub lines_now: Option<u32>,
     pub lines: Vec<DiffLine>,
+    /// When the file last changed, in milliseconds since the epoch. Only in a folder without
+    /// git, where Review lists the folder's media by time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified: Option<u64>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -178,6 +192,10 @@ struct Limits {
     package_files: usize,
     /// Bytes of package files read to count their lines.
     package_read: u64,
+    /// Media files listed from a folder without git.
+    folder_files: usize,
+    /// Entries looked at in a folder without git.
+    folder_visits: usize,
 }
 
 /// What has changed since the last commit: every edited file, and up to `own` new
@@ -191,6 +209,8 @@ pub fn review(dir: &str, own: usize) -> Review {
             new_read: MAX_NEW_READ,
             package_files: MAX_PACKAGE_FILES,
             package_read: MAX_PACKAGE_READ,
+            folder_files: MAX_FOLDER_FILES,
+            folder_visits: MAX_FOLDER_VISITS,
         },
     )
 }
@@ -198,7 +218,7 @@ pub fn review(dir: &str, own: usize) -> Review {
 fn review_with(dir: &str, limits: &Limits) -> Review {
     let inside = git(dir, &["rev-parse", "--is-inside-work-tree"]);
     if inside.as_deref().map(str::trim) != Some("true") {
-        return Review::default();
+        return folder_review(dir, limits);
     }
     // A repository with no commits has no HEAD to compare against.
     let has_head = git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).is_some();
@@ -264,6 +284,110 @@ fn review_with(dir: &str, limits: &Limits) -> Review {
         packages,
         state: None,
         owners: BTreeMap::new(),
+    }
+}
+
+/// What a file on a gallery shelf is, by its ending, as `src/lib/gallery.ts` shelves it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shelf {
+    Media,
+    Writing,
+}
+
+fn shelf_of(name: &str) -> Option<Shelf> {
+    let ending = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ending.as_str() {
+        // Pictures (diff.ts isPicture), sound and video (playable.ts playableKind).
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp" | "ico" => Shelf::Media,
+        "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "oga" | "opus" | "aif" | "aiff" | "caf" => Shelf::Media,
+        "mp4" | "m4v" | "mov" | "webm" => Shelf::Media,
+        "md" | "mdx" | "markdown" | "txt" | "fountain" | "srt" | "vtt" => Shelf::Writing,
+        _ => return None,
+    })
+}
+
+/// A folder without git: there is no diff, so Review shows the folder's own pictures, sound,
+/// video and writing, each with when it last changed, the newest first. Hidden files and
+/// folders, folders of installed packages and symlinks are passed over; media is only looked
+/// at, not read. Past `folder_files` the oldest are left out and counted in `more`.
+fn folder_review(dir: &str, limits: &Limits) -> Review {
+    let root = Path::new(dir);
+    let started = std::time::Instant::now();
+    let mut found: Vec<(String, Shelf, u64)> = Vec::new();
+    let mut folders: Vec<PathBuf> = vec![PathBuf::new()];
+    let mut visits = 0usize;
+    'walk: while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(root.join(&folder)) else { continue };
+        for entry in entries.flatten() {
+            visits += 1;
+            if visits > limits.folder_visits || started.elapsed() > MAX_FOLDER_WALK {
+                break 'walk;
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with('.') {
+                continue;
+            }
+            // Not followed: a symlink's type is a symlink, neither a folder nor a file.
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = folder.join(name);
+            if kind.is_dir() {
+                let packages = matches!(name, "node_modules" | "__pycache__" | "site-packages")
+                    || root.join(&path).join("pyvenv.cfg").is_file();
+                if !packages {
+                    folders.push(path);
+                }
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let Some(shelf) = shelf_of(name) else { continue };
+            let Ok(meta) = entry.metadata() else { continue };
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |since| since.as_millis() as u64);
+            let Some(relative) = path.to_str() else { continue };
+            found.push((relative.replace('\\', "/"), shelf, modified));
+        }
+    }
+    // The newest first; of two as new, by path, so the list doesn't shuffle between refreshes.
+    found.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    let listed = found.len().min(limits.folder_files);
+    let left: Vec<&str> = found[listed..].iter().map(|(path, _, _)| path.as_str()).collect();
+    let more = left_out(&left);
+    let mut budget = limits.new_read;
+    let files = found[..listed]
+        .iter()
+        .map(|(path, shelf, modified)| {
+            let mut file = match shelf {
+                Shelf::Writing => {
+                    // Read whole, to count its lines, but only its first lines go to the window.
+                    let mut file = new_file(dir, path, &mut budget);
+                    if file.lines.len() > FOLDER_HEAD_LINES {
+                        file.lines.truncate(FOLDER_HEAD_LINES);
+                        file.truncated = false;
+                    }
+                    file
+                }
+                Shelf::Media => FileDiff {
+                    path: path.clone(),
+                    status: FileStatus::Added,
+                    binary: true,
+                    ..Default::default()
+                },
+            };
+            file.modified = Some(*modified);
+            file
+        })
+        .collect();
+    Review {
+        is_repo: false,
+        files,
+        more,
+        ..Default::default()
     }
 }
 
@@ -1040,6 +1164,8 @@ index 7777777..8888888 100644
             new_read: 2,
             package_files: 3,
             package_read: MAX_PACKAGE_READ,
+            folder_files: MAX_FOLDER_FILES,
+            folder_visits: MAX_FOLDER_VISITS,
         };
         let review = review_with(root, &limits);
         let own: Vec<&str> = review.files.iter().map(|f| f.path.as_str()).collect();
@@ -1058,6 +1184,106 @@ index 7777777..8888888 100644
         assert_eq!((node.files, node.capped, node.added), (3, true, None));
         assert!(node.packages.is_empty());
         assert_eq!(left_out(&["a/1", "b/2"]).unwrap().folder, None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Sets when a file last changed: `minutes` after a fixed moment.
+    fn touch(dir: &Path, path: &str, minutes: u64) {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000 + minutes * 60);
+        fs::File::options().write(true).open(dir.join(path)).unwrap().set_modified(at).unwrap();
+    }
+
+    #[test]
+    fn lists_the_media_of_a_folder_without_git() {
+        let dir = std::env::temp_dir().join(format!("ruddy-no-git-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        put(&dir, "shots/j01.png", [0x89, b'P', b'N', b'G', 0, 1]);
+        put(&dir, "shots/j02.JPG", [0xff, 0xd8, 0]);
+        put(&dir, "sound/rain.wav", b"RIFF\0\0");
+        put(&dir, "cut.mp4", [0, 0, 0, 0x18]);
+        let story: Vec<String> = (1..=50).map(|n| format!("line {n}")).collect();
+        put(&dir, "story.md", story.join("\n"));
+        put(&dir, "make.py", "print(1)\n");
+        put(&dir, "notes.json", "{}\n");
+        put(&dir, ".hidden.png", [0x89]);
+        put(&dir, ".cache/frame.png", [0x89]);
+        put(&dir, "node_modules/pkg/logo.png", [0x89]);
+        put(&dir, "env/pyvenv.cfg", "home = /usr/bin\n");
+        put(&dir, "env/lib/icon.png", [0x89]);
+        for (path, minutes) in [("shots/j01.png", 3), ("shots/j02.JPG", 5), ("sound/rain.wav", 1), ("cut.mp4", 4), ("story.md", 2)] {
+            touch(&dir, path, minutes);
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("shots"), dir.join("linked")).unwrap();
+        let root = dir.to_str().unwrap();
+
+        let review = review(root, NEW_FILES_AT_ONCE);
+        assert!(!review.is_repo);
+        let listed: Vec<(&str, Option<u64>)> = review.files.iter().map(|f| (f.path.as_str(), f.modified)).collect();
+        let at = |minutes: u64| Some((1_800_000_000 + minutes * 60) * 1000);
+        assert_eq!(
+            listed,
+            vec![
+                ("shots/j02.JPG", at(5)),
+                ("cut.mp4", at(4)),
+                ("shots/j01.png", at(3)),
+                ("story.md", at(2)),
+                ("sound/rain.wav", at(1)),
+            ]
+        );
+        assert!(review.files.iter().all(|f| f.status == FileStatus::Added));
+        assert!(review.files.iter().filter(|f| f.path != "story.md").all(|f| f.binary && f.lines.is_empty()));
+        // Only the first lines of writing are sent, with how many it has; the rest is read when opened.
+        let story = &review.files[3];
+        assert_eq!((story.binary, story.lines_now, story.truncated), (false, Some(50), false));
+        assert_eq!(story.lines.len(), FOLDER_HEAD_LINES);
+        assert_eq!((story.lines[0].text.as_str(), story.lines[39].new), ("line 1", Some(40)));
+        assert!(review.more.is_none() && review.packages.is_empty() && review.branch.is_none());
+
+        // The files of such a folder are read as in a repository, never from before.
+        assert_eq!(lines(root, "story.md", 41, 200).unwrap().len(), 10);
+        assert_eq!(lines(root, "story.md", 50, 50).unwrap(), vec!["line 50"]);
+        assert!(image(root, "shots/j01.png", false).unwrap().starts_with("data:image/png;base64,"));
+        assert!(image(root, "shots/j01.png", true).is_err());
+
+        // The when goes out with the file, and is left out where there is none.
+        let json = serde_json::to_string(&review.files[0]).unwrap();
+        assert!(json.contains(&format!("\"modified\":{}", at(5).unwrap())), "{json}");
+        assert!(!serde_json::to_string(&FileDiff::default()).unwrap().contains("\"modified\":"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_the_newest_media_of_a_large_folder_without_git() {
+        let dir = std::env::temp_dir().join(format!("ruddy-no-git-cap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for n in 1..=5 {
+            put(&dir, &format!("frames/f{n}.png"), [0x89]);
+            touch(&dir, &format!("frames/f{n}.png"), n);
+        }
+        put(&dir, "a.png", [0x89]);
+        touch(&dir, "a.png", 0);
+        let limits = Limits {
+            own: NEW_FILES_AT_ONCE,
+            new_read: MAX_NEW_READ,
+            package_files: MAX_PACKAGE_FILES,
+            package_read: MAX_PACKAGE_READ,
+            folder_files: 2,
+            folder_visits: MAX_FOLDER_VISITS,
+        };
+        let review = review_with(dir.to_str().unwrap(), &limits);
+        let listed: Vec<&str> = review.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(listed, vec!["frames/f5.png", "frames/f4.png"]);
+        assert_eq!(
+            review.more,
+            Some(LeftOut {
+                count: 4,
+                folder: Some("frames".into())
+            })
+        );
+        // The walk stops after so many entries, and gives what it found.
+        let few = Limits { folder_visits: 1, ..limits };
+        assert!(review_with(dir.to_str().unwrap(), &few).files.len() <= 1);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

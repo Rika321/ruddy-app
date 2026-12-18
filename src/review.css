@@ -1521,3 +1521,37 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
     width: 220px;
   }
 }
+
+/* A folder without git: the span chip and its menu, how far back the gallery looks */
+.rv-span {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.rv-span .rv-chip {
+  font-weight: 700;
+}
+
+.rv-span-menu {
+  top: 38px;
+  right: auto;
+  left: 0;
+  width: 216px;
+  z-index: 30;
+}
+
+.rv-span-tick {
+  display: inline-grid;
+  flex: none;
+  width: 18px;
+  place-items: center;
+}
+
+.rv-span-n {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

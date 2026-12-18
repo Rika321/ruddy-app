@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commentsMessage, hasWords, markParts, momentOf, peaks, resample, shelfOf, shelvesOf, sideFor, sortMedia, splitMedia, wordsOf } from "../src/lib/gallery.ts";
+import {
+  SHELF_PAGE,
+  commentsMessage,
+  dayOf,
+  filesSince,
+  hasWords,
+  markParts,
+  momentOf,
+  peaks,
+  resample,
+  shelfOf,
+  shelvesOf,
+  sideFor,
+  sortMedia,
+  spanCounts,
+  spanShown,
+  splitMedia,
+  whenWords,
+  wordsOf,
+} from "../src/lib/gallery.ts";
+import { buildRows, lineKey, normalize } from "../src/lib/diff.ts";
 import {
   ZOOM_MAX,
   boxZoom,
@@ -399,4 +419,116 @@ test("a typed zoom reads as a percent, or as times with x", () => {
   assert.equal(parsePercent("0"), null);
   assert.equal(parsePercent("-50"), null);
   assert.equal(parsePercent("big"), null);
+});
+
+// A folder without git: its media by when each file changed.
+const NOW = new Date(2026, 11, 18, 3, 21).getTime();
+const at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+const dated = (path, modified, binary = true) => ({ path, binary, modified });
+const FOLDER = [
+  dated("shots/j06b.png", at(18, 3, 8)),
+  dated("cuts/j06.mp4", at(18, 3, 20)),
+  dated("sound/rain.wav", at(18, 1, 5)),
+  dated("script/s6.fountain", at(18, 0, 30), false),
+  dated("shots/j04a.png", at(16, 22)),
+  dated("shots/j03a.png", at(12, 9)),
+  dated("shots/j01.png", at(1, 9)),
+  dated("make.py", at(18, 3, 15), false),
+  dated("notes.txt", at(18, 3, 16)),
+];
+
+test("a folder's spans count only what goes on a shelf; This turn only with a turn", () => {
+  const turnAt = at(18, 3, 0);
+  assert.deepEqual(spanCounts(FOLDER, NOW, turnAt), { turn: 2, today: 4, week: 6, all: 7 });
+  assert.deepEqual(spanCounts(FOLDER, NOW, null), { today: 4, week: 6, all: 7 });
+  assert.deepEqual(spanCounts([], NOW, null), { today: 0, week: 0, all: 0 });
+});
+
+test("a span's files come the newest first", () => {
+  const paths = (files) => files.map((f) => f.path);
+  assert.deepEqual(paths(filesSince(FOLDER, "turn", NOW, at(18, 3, 0))), ["cuts/j06.mp4", "shots/j06b.png"]);
+  assert.deepEqual(paths(filesSince(FOLDER, "today", NOW, null)), ["cuts/j06.mp4", "shots/j06b.png", "sound/rain.wav", "script/s6.fountain"]);
+  assert.deepEqual(paths(filesSince(FOLDER, "week", NOW, null)).slice(4), ["shots/j04a.png", "shots/j03a.png"]);
+  assert.equal(filesSince(FOLDER, "all", NOW, null).at(-1).path, "shots/j01.png");
+  assert.deepEqual(filesSince(FOLDER, "turn", NOW, null), []);
+});
+
+test("with nothing today, Review opens on the latest day that has files, named by its date", () => {
+  assert.equal(dayOf(FOLDER, NOW).name, "Today");
+  const older = FOLDER.filter((f) => f.modified < at(18, 0));
+  const day = dayOf(older, NOW);
+  assert.equal(day.name, "Dec 16");
+  assert.deepEqual([day.from, day.to], [at(16, 0), at(17, 0)]);
+  assert.deepEqual(filesSince(older, "today", NOW, null).map((f) => f.path), ["shots/j04a.png"]);
+  assert.equal(spanCounts(older, NOW, null).today, 1);
+  // Code changed today does not make it today's.
+  assert.equal(dayOf([...older, dated("make.py", at(18, 3), false)], NOW).name, "Dec 16");
+  assert.equal(dayOf([], NOW).name, "Today");
+});
+
+test("the span shown is the one picked, or Today when This turn has no turn", () => {
+  assert.equal(spanShown(undefined, null), "today");
+  assert.equal(spanShown("turn", null), "today");
+  assert.equal(spanShown("turn", 5), "turn");
+  assert.equal(spanShown("all", null), "all");
+});
+
+test("a tile says when its file changed: the time today, a short date before", () => {
+  assert.equal(whenWords(at(18, 3, 8), NOW), "03:08");
+  assert.equal(whenWords(at(18, 0, 0), NOW), "00:00");
+  assert.equal(whenWords(at(17, 23, 59), NOW), "Dec 17");
+  assert.equal(whenWords(at(6, 12), NOW), "Dec 6");
+  assert.equal(whenWords(new Date(2025, 11, 6).getTime(), NOW), "Dec 6, 2025");
+  assert.equal(whenWords(undefined, NOW), "");
+  assert.equal(whenWords(0, NOW), "");
+});
+
+test("New first goes by when files changed where that is known", () => {
+  const files = [dated("a/x.png", 10), dated("b/y.png", 30), dated("c/z.png", 20)];
+  assert.deepEqual(sortMedia(files, "new").map((f) => f.path), ["b/y.png", "c/z.png", "a/x.png"]);
+  assert.deepEqual(sortMedia(files, "folder").map((f) => f.path), ["a/x.png", "b/y.png", "c/z.png"]);
+  assert.ok(SHELF_PAGE >= 100);
+});
+
+// Writing from a folder without git comes with its first lines only; the viewer reads the rest.
+const headOf = (total, head, more = {}) =>
+  normalize({
+    path: "script/shooting.md",
+    status: "added",
+    binary: false,
+    added: total,
+    removed: 0,
+    note: null,
+    truncated: false,
+    linesNow: total,
+    lines: Array.from({ length: head }, (_, i) => ({ kind: "add", old: null, new: i + 1, text: `line ${i + 1}` })),
+    ...more,
+  });
+
+test("a folder's writing ends on the lines still to read, which come in numbered as in the file", () => {
+  const file = headOf(258, 40, { modified: NOW });
+  const rows = buildRows(file, new Map());
+  assert.equal(rows.length, 41);
+  assert.deepEqual(rows.at(-1), { type: "gap", from: 41, to: 258, shift: 40, known: true });
+
+  // The first part read: lines 41 to 240, then what is still missing.
+  const read = new Map(Array.from({ length: 200 }, (_, i) => [41 + i, `line ${41 + i}`]));
+  const more = buildRows(file, read);
+  const line = more.find((row) => row.type === "line" && row.new === 120);
+  assert.equal(line.text, "line 120");
+  // A comment on it is kept on line 120, and goes to the agent as that line.
+  assert.equal(lineKey(line), "n120");
+  assert.match(commentsMessage([{ path: file.path, line: line.new, removed: false, quote: line.text, text: "Shorter" }]), /shooting\.md, line 120\n> line 120/);
+  assert.deepEqual(more.at(-1), { type: "gap", from: 241, to: 258, shift: 40, known: true });
+
+  const all = new Map(Array.from({ length: 218 }, (_, i) => [41 + i, `line ${41 + i}`]));
+  const whole = buildRows(file, all);
+  assert.equal(whole.filter((row) => row.type === "gap").length, 0);
+  assert.equal(whole.at(-1).new, 258);
+});
+
+test("a new file in a repository is shown whole as it came, with nothing more to read", () => {
+  const rows = buildRows(headOf(258, 40), new Map());
+  assert.equal(rows.filter((row) => row.type === "gap").length, 0);
+  assert.equal(buildRows(headOf(40, 40, { modified: NOW }), new Map()).filter((row) => row.type === "gap").length, 0);
 });
