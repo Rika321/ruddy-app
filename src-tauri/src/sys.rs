@@ -231,6 +231,19 @@ pub fn copy(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Puts the PNG file at `path` on the clipboard, where any app can paste it. Best effort: a
+/// failure leaves the clipboard as it was.
+#[cfg(target_os = "macos")]
+pub fn copy_png(path: &Path) {
+    let _ = Command::new("/usr/bin/osascript")
+        .args(["-e", "on run argv", "-e", "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)", "-e", "end run"])
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
 /// The clipboard's text on Windows, if it holds text.
 #[cfg(windows)]
 pub fn paste_text() -> Option<String> {

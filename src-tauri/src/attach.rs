@@ -300,8 +300,8 @@ pub fn forget(dir: &Path, message_id: &str) {
     let _ = fs::remove_file(dir.join(format!("{message_id}.json")));
 }
 
-/// Lets the user drag over an area or pick a window, and returns the picture.
-/// `None` if they pressed Escape.
+/// Lets the user drag over an area or pick a window, and returns the picture, which is also left
+/// on the clipboard. `None` if they pressed Escape.
 #[cfg(target_os = "macos")]
 pub fn screenshot() -> Result<Option<Attachment>, String> {
     let file = std::env::temp_dir().join(format!("ruddy-screenshot-{}.png", crate::model::new_id()));
@@ -318,6 +318,10 @@ pub fn screenshot() -> Result<Option<Attachment>, String> {
         };
     }
     let picture = read(&file);
+    // On the clipboard too, as the Mac's own ⌃⇧⌘4 leaves it, to paste into other apps.
+    if picture.is_ok() {
+        crate::sys::copy_png(&file);
+    }
     let _ = fs::remove_file(&file);
     picture.map(Some)
 }
