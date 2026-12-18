@@ -1,11 +1,12 @@
 // Review for creators: a turn's pictures, sound, video and writing as a gallery, and one file at a time.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, ReactNode, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../lib/api";
 import { buildRows, lineKey, signature } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow } from "../lib/diff";
 import { markParts, momentOf, peaks, resample, shelfOf, shelvesOf, wordsOf } from "../lib/gallery";
-import type { MediaSort, ShelfKind, Spot } from "../lib/gallery";
+import type { MediaSort, ShelfKind, Spot, WordPick } from "../lib/gallery";
+import { countBefore, nthIndex, rowOfQuote, splitBlocks, squeeze } from "../lib/docBlocks";
 import { FILES, isMac, keys } from "../lib/platform";
 import {
   ZOOM_MAX,
@@ -48,9 +49,11 @@ export interface GalleryComment {
   quote: string;
   text: string;
   spot?: Spot;
+  pick?: WordPick;
 }
 
-export type GalleryDraft = Omit<GalleryComment, "id">;
+/** A comment being written, or `editing` one already added. */
+export type GalleryDraft = Omit<GalleryComment, "id"> & { editing?: number };
 
 export interface GalleryActions {
   open(file: ChangedFile): void;
@@ -60,6 +63,9 @@ export interface GalleryActions {
   ask(path: string): void;
   openGap(file: ChangedFile, gap: GapRow): void | Promise<void>;
   startComment(file: ChangedFile, row: LineRow): void;
+  /** Starts a comment on words picked in a piece of writing; `row` is the line they start on. */
+  startQuote(file: ChangedFile, row: LineRow, quote: string, pick: WordPick): void;
+  editComment(id: number): void;
   startSpot(file: ChangedFile, spot: Spot): void;
   editDraft(text: string): void;
   saveDraft(): void;
@@ -507,10 +513,12 @@ function WritingTile({ file, count, words, onOpen }: TileProps) {
 /* ---------- Comments in the viewer ---------- */
 
 function DraftBox({ n, draft, actions }: { n?: number; draft: GalleryDraft; actions: GalleryActions }) {
+  const editing = draft.editing != null;
   return (
     <div className="gl-draft">
       {n != null && <b className="gl-pin still">{n}</b>}
       <div className="gl-draft-body">
+        {draft.pick && <q className="gl-quote">{draft.quote}</q>}
         <textarea
           autoFocus
           value={draft.text}
@@ -536,10 +544,10 @@ function DraftBox({ n, draft, actions }: { n?: number; draft: GalleryDraft; acti
             type="button"
             className="pill primary"
             disabled={!draft.text.trim()}
-            title={`Add comment  ${keys("⌘↩")}`}
+            title={`${editing ? "Save" : "Add comment"}  ${keys("⌘↩")}`}
             onClick={actions.saveDraft}
           >
-            Add comment
+            {editing ? "Save" : "Add comment"}
           </button>
         </div>
       </div>
@@ -2080,30 +2088,247 @@ function VideoView({ file, projectId, list, draft, actions }: ViewProps) {
 
 /* ---------- One piece of writing ---------- */
 
+// Writing reads as a page of blocks. Words picked on it, or a whole block, take a comment:
+// the words stay marked, a dot in the rail beside the block opens the comment, and every
+// comment waits in the tray to go to the agent together (as Antigravity's artifact review).
+
 const EMPTY: ReadonlyMap<number, string> = new Map();
 const MARKDOWN = /\.(md|mdx|markdown)$/i;
 
-type Piece = { type: "gap"; gap: GapRow } | { type: "run"; kind: LineRow["kind"]; rows: LineRow[] };
+interface Block {
+  kind: LineRow["kind"];
+  rows: LineRow[];
+  /** Its first line's key, which names it. */
+  id: string;
+  keys: Set<string>;
+  text: string;
+}
+
+type Piece = { type: "gap"; gap: GapRow } | { type: "block"; block: Block };
+
+/** Words picked on the page, waiting for Comment, and where the Comment button goes. */
+interface Picked {
+  block: Block;
+  quote: string;
+  nth: number;
+  x: number;
+  y: number;
+}
+
+/** Names of the two marks on commented words: all of them, and the one open or being written. */
+const MARK = "gl-said";
+const MARK_ON = "gl-said-on";
+const canMark = typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined";
+
+/** The letters under `el`, spacing left out, with where each one is. */
+function lettersOf(el: Element): { text: string; at: [Text, number][] } {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let text = "";
+  const at: [Text, number][] = [];
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const data = node.data;
+    for (let i = 0; i < data.length; i++) {
+      if (/\s/.test(data[i])) continue;
+      text += data[i];
+      at.push([node, i]);
+    }
+  }
+  return { text, at };
+}
+
+/** The nth place `quote` is shown in `el`, as a range, or null when the page no longer has it. */
+function rangeOf(el: Element, quote: string, nth: number): Range | null {
+  const { text, at } = lettersOf(el);
+  const needle = squeeze(quote);
+  const from = nthIndex(text, needle, nth);
+  if (from < 0) return null;
+  const range = document.createRange();
+  const [startNode, startAt] = at[from];
+  const [endNode, endAt] = at[from + needle.length - 1];
+  range.setStart(startNode, startAt);
+  range.setEnd(endNode, endAt + 1);
+  return range;
+}
+
+/** The words picked in one block of `doc`, cut at the block's end, or null. */
+function pickedIn(doc: HTMLElement, blocks: Map<string, Block>): Picked | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  const start = range.startContainer;
+  const textEl = (start instanceof Element ? start : start.parentElement)?.closest(".gl-blk-text");
+  const blockEl = textEl?.closest<HTMLElement>("[data-blk]");
+  const block = blockEl && blocks.get(blockEl.dataset.blk ?? "");
+  if (!textEl || !block || !doc.contains(textEl)) return null;
+  const clip = range.cloneRange();
+  if (!textEl.contains(range.endContainer)) clip.setEnd(textEl, textEl.childNodes.length);
+  const quote = clip.toString().replace(/\s+/g, " ").trim();
+  const needle = squeeze(quote);
+  if (!needle) return null;
+  const before = document.createRange();
+  before.setStart(textEl, 0);
+  before.setEnd(clip.startContainer, clip.startOffset);
+  const nth = countBefore(lettersOf(textEl).text, needle, squeeze(before.toString()).length);
+  const box = clip.getBoundingClientRect();
+  const frame = doc.getBoundingClientRect();
+  const x = Math.min(Math.max(box.left + box.width / 2 - frame.left, 56), frame.width - 56);
+  return { block, quote, nth, x, y: box.top - frame.top };
+}
+
+/** The text place under a point, for a click on marked words. */
+function caretAt(x: number, y: number): { node: Node; offset: number } | null {
+  const doc = document as Document & { caretRangeFromPoint?(x: number, y: number): Range | null };
+  if (typeof doc.caretPositionFromPoint === "function") {
+    const at = doc.caretPositionFromPoint(x, y);
+    return at && { node: at.offsetNode, offset: at.offset };
+  }
+  const range = doc.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+function blocksOf(rows: ReturnType<typeof buildRows>): Piece[] {
+  const runs: ({ type: "gap"; gap: GapRow } | { type: "run"; kind: LineRow["kind"]; rows: LineRow[] })[] = [];
+  for (const row of rows) {
+    if (row.type === "gap") runs.push({ type: "gap", gap: row });
+    else if (row.type === "line") {
+      const last = runs[runs.length - 1];
+      if (last?.type === "run" && last.kind === row.kind) last.rows.push(row);
+      else runs.push({ type: "run", kind: row.kind, rows: [row] });
+    }
+  }
+  return runs.flatMap((run): Piece[] =>
+    run.type === "gap"
+      ? [run]
+      : splitBlocks(run.rows).map((part) => ({
+          type: "block",
+          block: {
+            kind: run.kind,
+            rows: part,
+            id: lineKey(part[0]),
+            keys: new Set(part.map(lineKey)),
+            text: part.map((r) => r.text).join("\n"),
+          },
+        })),
+  );
+}
+
+/** Which block a comment on this file belongs to. */
+const inBlock = (c: GalleryDraft, block: Block) => !c.spot && (c.pick ? c.pick.block === block.id : block.keys.has(c.key));
 
 function WritingView({ file, list, draft, actions, revealed }: ViewProps) {
   const rows = useMemo(() => buildRows(file, revealed ?? EMPTY), [file, revealed]);
-  const pieces = useMemo(() => {
-    const out: Piece[] = [];
-    for (const row of rows) {
-      if (row.type === "gap") out.push({ type: "gap", gap: row });
-      else if (row.type === "line") {
-        const last = out[out.length - 1];
-        if (last?.type === "run" && last.kind === row.kind) last.rows.push(row);
-        else out.push({ type: "run", kind: row.kind, rows: [row] });
-      }
-    }
-    return out;
-  }, [rows]);
+  const pieces = useMemo(() => blocksOf(rows), [rows]);
+  const blocks = useMemo(() => {
+    const map = new Map<string, Block>();
+    for (const piece of pieces) if (piece.type === "block") map.set(piece.block.id, piece.block);
+    return map;
+  }, [pieces]);
   const markdown = MARKDOWN.test(file.path);
   const whole = file.status === "added" ? " new" : file.status === "deleted" ? " gone" : "";
+  const doc = useRef<HTMLDivElement>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  /** Where each comment's words are on the page, for a click on them. */
+  const marks = useRef(new Map<number, Range>());
+  const writing = draft && !draft.spot ? draft : null;
+
+  const readPick = () => {
+    if (doc.current) setPicked(pickedIn(doc.current, blocks));
+  };
+
+  const comment = (on: Picked) => {
+    const lines = on.block.rows.filter((r) => r.text.trim());
+    const row = rowOfQuote(lines.length > 0 ? lines : on.block.rows, on.quote);
+    actions.startQuote(file, row, on.quote, { block: on.block.id, nth: on.nth });
+    window.getSelection()?.removeAllRanges();
+    setPicked(null);
+    setOpenId(null);
+  };
+
+  // Picked words lose their button when the pick goes.
+  useEffect(() => {
+    const onChange = () => {
+      if (window.getSelection()?.isCollapsed) setPicked(null);
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => document.removeEventListener("selectionchange", onChange);
+  }, []);
+
+  // C or ⌘⌥M comments on the picked words; Escape lets go of them, or closes an open comment.
+  // Listened for once, from the start, so it comes before the viewer's Escape (back to all).
+  const keyState = useRef({ picked, openId, comment });
+  keyState.current = { picked, openId, comment };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const { picked, openId, comment } = keyState.current;
+      if ((!picked && openId == null) || typing(event) || event.defaultPrevented) return;
+      const plainC = event.key.toLowerCase() === "c" && !event.metaKey && !event.ctrlKey && !event.altKey;
+      const chord = event.code === "KeyM" && event.altKey && (event.metaKey || event.ctrlKey);
+      if (picked && (plainC || chord)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        comment(picked);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (picked) {
+          window.getSelection()?.removeAllRanges();
+          setPicked(null);
+        } else setOpenId(null);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // Mark the commented words, and more strongly the open one and the one being written.
+  useLayoutEffect(() => {
+    const root = doc.current;
+    if (!canMark || !root) return;
+    const found = new Map<number, Range>();
+    const find = (c: GalleryDraft) => {
+      if (!c.pick) return null;
+      const el = root.querySelector(`[data-blk="${CSS.escape(c.pick.block)}"] .gl-blk-text`);
+      return el ? rangeOf(el, c.quote, c.pick.nth) : null;
+    };
+    for (const c of list) {
+      const range = find(c);
+      if (range) found.set(c.id, range);
+    }
+    marks.current = found;
+    const loud = (id: number) => id === openId || id === writing?.editing;
+    const on = [...found].filter(([id]) => loud(id)).map(([, r]) => r);
+    const off = [...found].filter(([id]) => !loud(id)).map(([, r]) => r);
+    const live = writing && writing.editing == null ? find(writing) : null;
+    if (live) on.push(live);
+    CSS.highlights.set(MARK, new Highlight(...off));
+    CSS.highlights.set(MARK_ON, new Highlight(...on));
+  });
+  useEffect(
+    () => () => {
+      if (!canMark) return;
+      CSS.highlights.delete(MARK);
+      CSS.highlights.delete(MARK_ON);
+    },
+    [],
+  );
+
+  const onClick = (event: ReactMouseEvent) => {
+    if (!window.getSelection()?.isCollapsed) return;
+    if ((event.target as Element).closest("button, a, textarea, .gl-note, .gl-draft")) return;
+    const at = caretAt(event.clientX, event.clientY);
+    if (!at) return;
+    for (const [id, range] of marks.current) {
+      if (range.isPointInRange(at.node, at.offset)) {
+        setOpenId((was) => (was === id ? null : id));
+        return;
+      }
+    }
+  };
+
   return (
     <div className="gl-stage doc">
-      <div className={`gl-doc${markdown ? "" : " plain"}${whole}`}>
+      <div ref={doc} className={`gl-doc${markdown ? "" : " plain"}${whole}`} onMouseUp={readPick} onKeyUp={readPick} onClick={onClick}>
         {pieces.map((piece, i) => {
           if (piece.type === "gap") {
             const count = piece.gap.to - piece.gap.from + 1;
@@ -2123,32 +2348,96 @@ function WritingView({ file, list, draft, actions, revealed }: ViewProps) {
               </button>
             );
           }
-          const keysHere = new Set(piece.rows.map(lineKey));
-          const here = list.filter((c) => !c.spot && keysHere.has(c.key));
-          const writing = draft && !draft.spot && keysHere.has(draft.key) ? draft : null;
-          const text = piece.rows.map((r) => r.text).join("\n");
+          const block = piece.block;
+          const here = list.filter((c) => inBlock(c, block));
+          const draftHere = writing && inBlock(writing, block) ? writing : null;
+          const open = here.find((c) => c.id === openId && c.id !== writing?.editing);
+          const noted = here.some((c) => !c.pick) || (draftHere && !draftHere.pick);
+          const first = block.rows.find((r) => r.text.trim()) ?? block.rows[0];
           return (
-            <div key={`r${i}`}>
-              <div className={`gl-run ${piece.kind}`}>
-                {markdown ? <Markdown text={text} /> : <p className="gl-plain">{text}</p>}
-                <button
-                  type="button"
-                  className="gl-add"
-                  aria-label="Comment on this"
-                  title="Comment on this"
-                  onClick={() => actions.startComment(file, piece.rows[0])}
-                >
-                  <Icon name="comment" small />
-                </button>
+            <div key={block.id} className="gl-unit">
+              <div className={`gl-blk ${block.kind}${noted ? " noted" : ""}`} data-blk={block.id}>
+                <div className="gl-blk-text">{markdown ? <Markdown text={block.text} /> : <p className="gl-plain">{block.text}</p>}</div>
+                <div className="gl-rail">
+                  {here.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`gl-dot${c.id === openId || c.id === writing?.editing ? " on" : ""}`}
+                      aria-label="Open this comment"
+                      aria-expanded={c.id === openId}
+                      title={c.text}
+                      onClick={() => setOpenId((was) => (was === c.id ? null : c.id))}
+                    >
+                      <Icon name="comment" small />
+                    </button>
+                  ))}
+                  {draftHere && draftHere.editing == null && (
+                    <span className="gl-dot on" aria-hidden>
+                      <Icon name="comment" small />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="gl-add"
+                    aria-label="Comment on this"
+                    title={`Comment on this · or pick words, then ${keys("C")}`}
+                    onClick={() => {
+                      setOpenId(null);
+                      actions.startComment(file, first);
+                    }}
+                  >
+                    <Icon name="plus" small />
+                  </button>
+                </div>
               </div>
-              {here.map((c) => (
-                <NoteItem key={c.id} comment={c} pair={false} actions={actions} />
-              ))}
-              {writing && <DraftBox draft={writing} actions={actions} />}
+              {open && (
+                <div className="gl-note gl-card" role="note">
+                  <p>{open.text}</p>
+                  <button
+                    type="button"
+                    className="mini"
+                    aria-label="Edit this comment"
+                    title="Edit"
+                    onClick={() => {
+                      setOpenId(null);
+                      actions.editComment(open.id);
+                    }}
+                  >
+                    <Icon name="pencil" small />
+                  </button>
+                  <button
+                    type="button"
+                    className="mini"
+                    aria-label="Delete this comment"
+                    title="Delete"
+                    onClick={() => {
+                      setOpenId(null);
+                      actions.removeComment(open.id);
+                    }}
+                  >
+                    <Icon name="remove" small />
+                  </button>
+                </div>
+              )}
+              {draftHere && <DraftBox draft={draftHere} actions={actions} />}
             </div>
           );
         })}
         {file.truncated && <p className="rv-caption">The rest of this change is too long to show here.</p>}
+        {picked && (
+          <button
+            type="button"
+            className="gl-pickchip"
+            style={{ left: picked.x, top: picked.y }}
+            title={`Comment  ${keys("C")}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => comment(picked)}
+          >
+            <Icon name="comment" small />
+            Comment
+          </button>
+        )}
       </div>
     </div>
   );

@@ -101,6 +101,12 @@ export type Spot =
   | { kind: "point"; x: number; y: number; width: number; height: number; before: boolean }
   | { kind: "time"; at: number; length: number; before: boolean };
 
+/** Words picked in a piece of writing: the block they are in (its first line's key) and which of their repeats there. */
+export interface WordPick {
+  block: string;
+  nth: number;
+}
+
 /** Just what the message needs of a comment. */
 export interface MessageComment {
   path: string;

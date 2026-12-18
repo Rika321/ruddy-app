@@ -1122,34 +1122,59 @@ button.gl-at:hover {
   line-height: 1.6;
 }
 
-.gl-run {
+/* Each block of the page, with a thin rail on its right for its comments' dots. */
+.gl-doc {
   position: relative;
+}
+
+.gl-unit + .gl-unit {
+  margin-top: 10px;
+}
+
+.gl-unit:has(> .gl-blk :is(h1, h2, h3)):not(:first-child) {
+  margin-top: 18px;
+}
+
+.gl-blk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px;
+  gap: 6px;
   margin: 0 -8px;
-  padding: 2px 36px 2px 8px;
+  padding: 2px 2px 2px 8px;
   border-radius: 10px;
 }
 
-.gl-run.add {
+.gl-blk.add {
   background: var(--add-bg);
 }
 
-.gl-run.del {
+.gl-blk.del {
   background: var(--del-bg);
+}
+
+.gl-blk.del .gl-blk-text {
   color: var(--text-2);
   text-decoration: line-through;
   text-decoration-color: var(--bad);
 }
 
-.gl-doc.new .gl-run.add,
-.gl-doc.gone .gl-run.del {
+.gl-doc.new .gl-blk.add,
+.gl-doc.gone .gl-blk.del {
   background: none;
+}
+
+.gl-doc.gone .gl-blk.del .gl-blk-text {
   color: inherit;
   text-decoration: none;
 }
 
-.gl-run + div,
-div + div > .gl-run {
-  margin-top: 4px;
+/* A comment on the whole block: a yellow edge. */
+.gl-blk.noted {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.gl-blk-text {
+  min-width: 0;
 }
 
 .gl-plain {
@@ -1164,15 +1189,46 @@ div + div > .gl-run {
   font-size: 13px;
 }
 
-.gl-add {
-  position: absolute;
-  top: 4px;
-  right: 4px;
+.gl-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: start;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.gl-dot,
+.gl-rail .gl-add {
   display: inline-grid;
+  flex: none;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
+  border-radius: 999px 999px 999px 5px;
+}
+
+.gl-dot {
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  color: var(--text-1);
+}
+
+button.gl-dot:hover,
+.gl-dot.on {
+  background: var(--primary);
+  border-color: var(--line);
+  color: var(--on-primary);
+}
+
+/* Out of the flow, under the dots, so it takes no room until it shows. */
+.gl-rail .gl-add {
+  position: absolute;
+  top: 0;
+  left: 1px;
+  z-index: 1;
   background: var(--primary);
   border: 0;
   border-radius: 999px;
@@ -1180,9 +1236,66 @@ div + div > .gl-run {
   opacity: 0;
 }
 
-.gl-run:hover .gl-add,
+.gl-blk:hover .gl-add,
 .gl-add:focus-visible {
   opacity: 1;
+}
+
+.gl-dot + .gl-add,
+.gl-dot ~ .gl-add {
+  top: calc(100% + 4px);
+}
+
+/* Commented words; stronger for the one open or being written. */
+::highlight(gl-said) {
+  background-color: color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+::highlight(gl-said-on) {
+  background-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.gl-pickchip {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: var(--text);
+  border: 0;
+  border-radius: 999px;
+  color: var(--page);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 8px));
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.15);
+}
+
+.gl-pickchip::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: 6px solid transparent;
+  border-top-color: var(--text);
+  content: "";
+  transform: translateX(-50%);
+}
+
+.gl-card .mini {
+  margin-left: -6px;
+}
+
+.gl-quote {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gl-doc .rv-fold {

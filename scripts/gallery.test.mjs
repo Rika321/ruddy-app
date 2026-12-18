@@ -400,3 +400,30 @@ test("a typed zoom reads as a percent, or as times with x", () => {
   assert.equal(parsePercent("-50"), null);
   assert.equal(parsePercent("big"), null);
 });
+
+import { countBefore, nthIndex, rowOfQuote, splitBlocks, squeeze } from "../src/lib/docBlocks.ts";
+
+test("writing splits into blocks at blank lines, fences whole", () => {
+  const rows = ["# Title", "", "One line", "two line", "", "```", "a", "", "b", "```", "", "", "- x", "- y"].map((text) => ({ text }));
+  const blocks = splitBlocks(rows).map((b) => b.map((r) => r.text).join("|"));
+  assert.deepEqual(blocks, ["# Title|", "One line|two line|", "```|a||b|```|", "|- x|- y"]);
+  assert.deepEqual(splitBlocks([{ text: "" }, { text: "" }]).length, 1);
+  assert.deepEqual(splitBlocks([{ text: "a" }, { text: "" }, { text: "" }]).map((b) => b.length), [3]);
+});
+
+test("picked words are found again by their letters and which repeat they are", () => {
+  const page = squeeze("the duck and the pond and the duck");
+  const needle = squeeze("the duck");
+  assert.equal(nthIndex(page, needle, 0), 0);
+  assert.equal(nthIndex(page, needle, 1), page.lastIndexOf(needle));
+  assert.equal(nthIndex(page, needle, 2), -1);
+  assert.equal(countBefore(page, needle, page.lastIndexOf(needle)), 1);
+  assert.equal(countBefore(page, needle, 0), 0);
+});
+
+test("the line picked words start on, through Markdown marks", () => {
+  const rows = [{ text: "Pip is the **youngest** of five." }, { text: "She [hums](x) when she is nervous." }];
+  assert.equal(rowOfQuote(rows, "hums when she is").text, rows[1].text);
+  assert.equal(rowOfQuote(rows, "youngest of five").text, rows[0].text);
+  assert.equal(rowOfQuote(rows, "nothing here at all").text, rows[0].text);
+});

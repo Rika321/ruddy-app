@@ -13,7 +13,7 @@ import "../review.css";
 import { FILES, isMac, keys } from "../lib/platform";
 import { forgetLink, linkAppOf, linkFile } from "../lib/links";
 import { MEDIA_SORTS, commentsMessage, shelfOf, shelvesOf, sideFor, splitMedia, wordsOf } from "../lib/gallery";
-import type { MediaSort, Spot } from "../lib/gallery";
+import type { MediaSort, Spot, WordPick } from "../lib/gallery";
 import { Gallery } from "./Gallery";
 import type { GalleryActions } from "./Gallery";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
@@ -72,9 +72,12 @@ interface Comment {
   text: string;
   /** A spot on a picture or a moment in a sound or video, in place of a line. */
   spot?: Spot;
+  /** Words picked in a piece of writing: which time they come in their block, and the block. */
+  pick?: WordPick;
 }
 
-type Draft = Omit<Comment, "id">;
+/** A comment being written, or `editing` one already added. */
+type Draft = Omit<Comment, "id"> & { editing?: number };
 
 const WRAP = "ruddy:review-wrap";
 const LAYOUT = "ruddy:review-layout";
@@ -971,8 +974,8 @@ export function ReviewPanel(props: Props) {
   const isOpen = useCallback((file: ChangedFile) => toggled[file.path] ?? file.lines.length <= FOLD_OVER, [toggled]);
 
   // The latest values, for handlers that stay the same between renders.
-  const latest = useRef({ props, files, draft, jumpOpen, packages, pkgs });
-  latest.current = { props, files, draft, jumpOpen, packages, pkgs };
+  const latest = useRef({ props, files, draft, comments, jumpOpen, packages, pkgs });
+  latest.current = { props, files, draft, comments, jumpOpen, packages, pkgs };
 
   function pickSide(next: "media" | "code") {
     sidePicked.set(projectId, next);
@@ -1083,7 +1086,10 @@ export function ReviewPanel(props: Props) {
       saveDraft() {
         const writing = latest.current.draft;
         if (!writing || !writing.text.trim()) return;
-        setComments((was) => [...was, { ...writing, text: writing.text.trim(), id: nextId.current++ }]);
+        const { editing, ...comment } = writing;
+        const text = comment.text.trim();
+        if (editing != null) setComments((was) => was.map((c) => (c.id === editing ? { ...c, text } : c)));
+        else setComments((was) => [...was, { ...comment, text, id: nextId.current++ }]);
         setDraft(null);
       },
       cancelDraft: () => setDraft(null),
@@ -1101,6 +1107,23 @@ export function ReviewPanel(props: Props) {
       ask: actions.ask,
       openGap: actions.openGap,
       startComment: actions.startComment,
+      startQuote(file, row, quote, pick) {
+        const removed = row.new == null;
+        const key = `${pick.block}~${pick.nth}~${quote.slice(0, 40)}`;
+        setDraft((was) =>
+          was && was.path === file.path && was.key === key
+            ? was
+            : { path: file.path, key, line: (removed ? row.old : row.new) ?? 0, removed, quote, text: "", pick },
+        );
+        setToast(null);
+      },
+      editComment(id) {
+        const comment = latest.current.comments.find((c) => c.id === id);
+        if (!comment) return;
+        const { id: editing, ...rest } = comment;
+        setDraft({ ...rest, editing });
+        setToast(null);
+      },
       startSpot(file, spot) {
         const key = spot.kind === "point" ? `p${spot.x},${spot.y}` : `t${spot.at.toFixed(2)}`;
         // A comment half written on this file stays; otherwise the new spot starts one.
@@ -1771,9 +1794,8 @@ export function ReviewPanel(props: Props) {
   const tray = comments.length > 0 && (
     <div className="rv-tray" role="region" aria-label="Comments to send">
       <Icon name="comment" />
-      <span>
-        <strong>{plural(comments.length, "comment")}</strong> will go to {props.target ?? "the thread Ruddy picks"} as
-        one message, with where each one is.
+      <span title={`Sent to ${props.target ?? "the thread Ruddy picks"} as one message, with where each one is`}>
+        <strong>{plural(comments.length, "comment")}</strong>
       </span>
       <button type="button" className="pill" onClick={() => setComments([])} disabled={sending}>
         Discard
