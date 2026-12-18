@@ -739,8 +739,6 @@ interface Lens {
 
 /** Room kept at the bottom of the stage for the dock, so a fitted picture is not under it. */
 const DOCK_ROOM = 64;
-/** And for the tips above it, while they show. */
-const HINT_ROOM = 32;
 const FIT_PAD = 16;
 const PORT_GAP = 16;
 const CAPTION = 30;
@@ -750,8 +748,8 @@ const DETAIL_MIN = 1;
 const DETAIL_MAX = 10;
 /** How fast a held − or + glides: the scale's ratio per second is e to this. */
 const HOLD_RATE = 1.6;
-/** New with comments on areas: people who closed the tips before see these once. */
-const HINT_KEY = "ruddy.gallery.areaHint";
+/** The legend in the corner, once closed, stays closed. */
+const LEGEND_KEY = "ruddy.gallery.legend";
 
 function Glyph({ children }: { children: ReactNode }) {
   return (
@@ -769,17 +767,18 @@ const DETAIL_GLYPH = (
   </Glyph>
 );
 
-const HINTS: Record<Tool, { text: string; tip?: string }> = {
-  view: {
-    text: `Drag: comment · Right-drag: move · ${isMac ? "⌘" : "Ctrl"} scroll: zoom`,
-    tip: "Click for a pin · Hold Z and drag to zoom into a box · Double-click to zoom · Space-drag, middle-drag or two fingers also move",
-  },
-  detail: { text: "Drag the gold frame · Corners resize · Scroll the detail to zoom" },
-};
+/** What a press does on the picture: an icon, a word and its keys. */
+const LEGEND: { icon: IconName; word: string; keys: string }[] = [
+  { icon: "areaComment", word: "Comment", keys: "Left-drag" },
+  { icon: "pinNumber", word: "Pin", keys: "Click" },
+  { icon: "grab", word: "Move", keys: "Right-drag" },
+  { icon: "zoomIn", word: "Zoom", keys: `${isMac ? "⌘" : "Ctrl"} Scroll` },
+];
+const LEGEND_TIP = "Hold Z and drag to zoom into a box · Double-click to zoom · S for the detail split · Space-drag, middle-drag or two fingers also move";
 
-function hintHidden(): boolean {
+function legendHidden(): boolean {
   try {
-    return prefs.getItem(HINT_KEY) === "off";
+    return prefs.getItem(LEGEND_KEY) === "off";
   } catch {
     return false;
   }
@@ -864,7 +863,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   const [held, setHeld] = useState<0 | 1 | -1>(0);
   const [pop, setPop] = useState(false);
   const [custom, setCustom] = useState("");
-  const [hintOff, setHintOff] = useState(hintHidden);
+  const [legendOff, setLegendOff] = useState(legendHidden);
   const [slid, setSlid] = useState(false);
   /** The box being dragged in Box zoom, in stage pixels, and the view it is in. */
   const [marq, setMarq] = useState<{ a: Pt; b: Pt; port: number } | null>(null);
@@ -915,7 +914,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   }, [openGone]);
 
   /* The layout: one view, or two side by side; the detail's panes. */
-  const bottom = DOCK_ROOM + (hintOff ? 0 : HINT_ROOM);
+  const bottom = DOCK_ROOM;
   const mainIdx = pair ? 1 : 0;
   const mainImg = sizes[mainIdx] ?? sizes[0];
   const split = mode === "split";
@@ -1107,12 +1106,12 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
     setPicked(next);
   }
 
-  function hideHint() {
-    setHintOff(true);
+  function hideLegend() {
+    setLegendOff(true);
     try {
-      prefs.setItem(HINT_KEY, "off");
+      prefs.setItem(LEGEND_KEY, "off");
     } catch {
-      // Private windows may refuse; the tips stay hidden until the viewer opens again.
+      // Private windows may refuse; the legend stays hidden until the viewer opens again.
     }
   }
 
@@ -1205,7 +1204,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
 
   function onStageDown(e: ReactPointerEvent<HTMLDivElement>) {
     const target = e.target as Element;
-    if (target.closest(".gl-handle, .zoom-map, .gl-dock, .gl-hint, .gl-ptag, .gl-float")) return;
+    if (target.closest(".gl-handle, .zoom-map, .gl-dock, .gl-legend, .gl-ptag, .gl-float")) return;
     // The right and middle buttons move the picture, and so does the left one with Space held.
     const pan = e.button === 1 || e.button === 2 || (e.button === 0 && spaceRef.current);
     if (e.button !== 0 && !pan) return;
@@ -1344,7 +1343,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   function onStageDouble(e: React.MouseEvent<HTMLDivElement>) {
     const g = geoRef.current;
     if (g.tool !== "view" || spaceRef.current || zRef.current) return;
-    if ((e.target as Element).closest(".zoom-map, .gl-dock, .gl-hint, .gl-handle, .gl-float")) return;
+    if ((e.target as Element).closest(".zoom-map, .gl-dock, .gl-legend, .gl-handle, .gl-float")) return;
     const hit = lensAt(local(e));
     if (!hit) return;
     // The click before it dropped a pin: a pin with nothing written goes.
@@ -1368,7 +1367,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
       // never zooms as a whole here.
       if (!event.ctrlKey && !event.metaKey && target?.closest(".gl-zpop, .gl-float")) return;
       event.preventDefault();
-      if (target?.closest(".gl-dock, .gl-hint, .gl-float")) return;
+      if (target?.closest(".gl-dock, .gl-legend, .gl-float")) return;
       const f = fns.current;
       if (pinch.current.on) return;
       const hit = f.lensAt(f.local(event));
@@ -1639,7 +1638,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
     return { left: x, above: y - 14, below: y + spot.h * c.s };
   };
   /** Cards keep clear of the dock and the tips. */
-  const floor = room.h - DOCK_ROOM - (hintOff ? 6 : 40);
+  const floor = room.h - DOCK_ROOM - 6;
   const draftMark = draft && onPicture(draft.spot) ? markOnStage(draft.spot) : null;
   const opened = openId != null && openId !== draft?.editing ? spots.find((c) => c.id === openId) : undefined;
   const openedMark = opened ? markOnStage(opened.spot) : null;
@@ -1848,10 +1847,16 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
             }}
           />
         )}
-        {!hintOff && (
-          <div className="gl-hint" title={HINTS[tool].tip}>
-            <span>{HINTS[tool].text}</span>
-            <button type="button" className="gl-hint-x" aria-label="Hide tips" title="Hide tips" onClick={hideHint}>
+        {!legendOff && tool !== "detail" && (
+          <div className="gl-legend" title={LEGEND_TIP}>
+            {LEGEND.map((row) => (
+              <Fragment key={row.word}>
+                <Icon name={row.icon} small />
+                <span>{row.word}</span>
+                <kbd>{row.keys}</kbd>
+              </Fragment>
+            ))}
+            <button type="button" className="gl-legend-x" aria-label="Hide" title="Hide" onClick={hideLegend}>
               <Icon name="close" small />
             </button>
           </div>

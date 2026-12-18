@@ -387,6 +387,34 @@ const SHAPES = {
       <path d="M12 14.3V3.2M6.6 8.1l4.2-4.2q1.2-1.2 2.4 0l4.2 4.2" strokeWidth="2.75" />
     </>
   ),
+  // The picture viewer's legend (Codex's Action set): coral marks an area, blue marks motion.
+  areaComment: (
+    <>
+      <path stroke="var(--area-color, #e0705a)" d="M2.4 6.1q0-3.3 3.3-3.3m4 0h2.1m4 0q3.3 0 3.3 3.3M2.4 10v1.2m0 3.9q0 3.3 3.3 3.3" />
+      <path className="f" d="M14.8 8.3c4.4 0 7.1 2.3 7.1 5.9 0 1.6-.6 3-1.8 4.1l.7 3.5-4.1-1.8-1.9.1c-4.5 0-7.3-2.3-7.3-5.9s2.8-5.9 7.3-5.9Z" strokeWidth="2.3" />
+      <path d="M11.4 14.2h.1m3.1 0h.1m3.1 0h.1" strokeWidth="2" />
+    </>
+  ),
+  pinNumber: (
+    <>
+      <path className="f" d="M12 2.3a8.2 8.2 0 0 1 2.7 15.95l-2 3.1a.83.83 0 0 1-1.4 0l-2-3.1A8.2 8.2 0 0 1 12 2.3Z" />
+      <path d="m10.1 8.5 2.3-1.7v7.1m-2.3 0h4.5" strokeWidth="2.25" />
+    </>
+  ),
+  grab: (
+    <>
+      <path d="M4.6 2 1.8 4.5l2.8 2.6M19.4 2l2.8 2.5-2.8 2.6" stroke="var(--motion-color, #7aa7c7)" />
+      <path className="f" d="M7 14.3V9.8a1.8 1.8 0 0 1 3.6 0V8.3a1.8 1.8 0 0 1 3.6 0v1.4a1.8 1.8 0 0 1 3.6 0v2.5a1.8 1.8 0 0 1 3.6 0v1.6c0 5.4-3.1 8-8 8-3.2 0-5.1-.8-7.2-3.2L3 15c-1.6-2 .9-4.1 2.6-2.4Z" strokeWidth="2.15" />
+      <path d="M10.6 9.8v2.8m3.6-2.9v2.6m3.6-.1v1.4" strokeWidth="2.05" />
+    </>
+  ),
+  zoomIn: (
+    <>
+      <path d="m15.7 15.7 5 5" strokeWidth="3.3" />
+      <circle className="f" cx="10.4" cy="10.4" r="7.45" strokeWidth="2.6" />
+      <path d="M7.3 10.4h6.2m-3.1-3.1v6.2" strokeWidth="2.25" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof SHAPES;

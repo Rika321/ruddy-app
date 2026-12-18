@@ -1764,51 +1764,72 @@ button.gl-dot:hover,
   bottom: calc(100% + 5px);
 }
 
-/* ---------- Tips, just above the dock ---------- */
+/* ---------- The legend, top left: what a press does on the picture ---------- */
 
-.gl-hint {
+.gl-legend {
   position: absolute;
-  right: 24px;
-  bottom: 64px;
-  left: 24px;
+  /* 12 px inside the stage's 2 px border, below its 2 px top margin and beside its 12 px side margin */
+  top: 16px;
+  left: 26px;
   z-index: 6;
-  display: flex;
+  display: grid;
+  grid-template-columns: 17px auto auto;
   align-items: center;
-  gap: 6px;
-  width: fit-content;
-  max-width: calc(100% - 48px);
-  margin: 0 auto;
-  padding: 3px 4px 3px 12px;
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  gap: 7px 9px;
+  padding: 9px 12px 9px 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: 16px;
   box-shadow: 0 3px 0 color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text-1);
+  color: var(--text);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.gl-hint > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.gl-legend > .i {
+  width: 17px;
+  height: 17px;
 }
 
-.gl-hint-x {
+.gl-legend > kbd {
+  justify-self: end;
+  margin-left: 10px;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* Close, shown on hover or focus: a small sticker on the corner */
+.gl-legend-x {
+  position: absolute;
+  top: -8px;
+  right: -8px;
   display: inline-grid;
-  flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  background: transparent;
-  border: 0;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
   border-radius: 999px;
   color: var(--text-2);
+  opacity: 0;
+  transition: opacity 0.15s;
 }
 
-.gl-hint-x:hover {
+.gl-legend:hover > .gl-legend-x,
+.gl-legend:focus-within > .gl-legend-x {
+  opacity: 1;
+}
+
+.gl-legend-x:hover {
   background: var(--active);
   color: var(--text);
 }
