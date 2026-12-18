@@ -2276,3 +2276,9 @@ button.gl-dot:hover,
 .gl-findbar .gl-sorts {
   padding: 0;
 }
+
+/* A folder without git: a shelf of thousands shows a page at a time */
+.gl-more {
+  display: flex;
+  margin: 14px auto 0;
+}

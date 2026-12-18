@@ -755,6 +755,8 @@ export interface FileDiff {
   /** How many lines the file has now, for the unchanged lines after the last change. */
   linesNow?: number | null;
   lines: DiffLine[];
+  /** When it last changed, in milliseconds since the epoch: only in a folder without git (git.rs folder_review). */
+  modified?: number | null;
 }
 
 export interface Review {

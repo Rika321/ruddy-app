@@ -1,10 +1,10 @@
 // Review for creators: a turn's pictures, sound, video and writing as a gallery, and one file at a time.
-import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../lib/api";
 import { buildRows, lineKey, signature } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow } from "../lib/diff";
-import { areaBetween, cardAt, markParts, momentOf, peaks, resample, shelfOf, shelvesOf, wordsOf } from "../lib/gallery";
+import { SHELF_PAGE, areaBetween, cardAt, markParts, momentOf, peaks, resample, shelfOf, shelvesOf, whenWords, wordsOf } from "../lib/gallery";
 import type { MediaSort, ShelfKind, Spot, WordPick } from "../lib/gallery";
 import { countBefore, nthIndex, rowOfQuote, splitBlocks, squeeze } from "../lib/docBlocks";
 import { FILES, isMac, keys } from "../lib/platform";
@@ -90,6 +90,8 @@ interface Props {
   /** What the gallery is searched for, and how its shelves are sorted. */
   query?: string;
   sortBy?: MediaSort;
+  /** A folder without git: its own media by time, with no status marks, each saying when it changed. */
+  noGit?: boolean;
 }
 
 /** One version of a file to show: as it is now, or as it was at the last commit. */
@@ -269,7 +271,21 @@ function Bars(props: {
 
 /* ---------- The gallery ---------- */
 
+/** In a folder without git, the moment the gallery was drawn, to say when each file changed; else null. */
+const FolderNow = createContext<number | null>(null);
+
+/** When a file changed, in a folder without git; empty elsewhere. */
+function useWhen(file: ChangedFile): string {
+  const now = useContext(FolderNow);
+  return now == null ? "" : whenWords(file.modified, now);
+}
+
+/** What a tile's info line says, then when the file changed. */
+const withWhen = (info: string, when: string) => (when && info ? `${info} · ${when}` : info || when);
+
 function Badge({ file, className }: { file: ChangedFile; className?: string }) {
+  // Everything in a folder without git would be marked new.
+  if (useContext(FolderNow) != null) return null;
   return (
     <span
       className={`rv-badge ${file.status}${className ? ` ${className}` : ""}`}
@@ -323,6 +339,7 @@ function PictureTile({ file, projectId, count, words, onOpen }: TileProps & { pr
   const [size, setSize] = useState<Size | null>(null);
   const [oldSize, setOldSize] = useState<Size | null>(null);
   const changedSize = size && oldSize && (size.w !== oldSize.w || size.h !== oldSize.h);
+  const when = useWhen(file);
   return (
     <button type="button" className={file.status === "deleted" ? "gl-tile gone" : "gl-tile"} title={file.path} onClick={onOpen}>
       <span className="gl-thumb" ref={box}>
@@ -351,7 +368,7 @@ function PictureTile({ file, projectId, count, words, onOpen }: TileProps & { pr
       </span>
       <span className="gl-cap">
         <Name path={file.path} words={words} />
-        <span className="gl-info">{changedSize ? `${sizeWords(oldSize)} → ${sizeWords(size)}` : sizeWords(size)}</span>
+        <span className="gl-info">{changedSize ? `${sizeWords(oldSize)} → ${sizeWords(size)}` : withWhen(sizeWords(size), when)}</span>
       </span>
     </button>
   );
@@ -374,6 +391,7 @@ function SoundRow({ file, projectId, count, words, onOpen }: TileProps & { proje
   const [failed, setFailed] = useState(false);
   useFrames(playing, () => audio.current && setAt(audio.current.currentTime));
   const duration = wave?.duration || length;
+  const when = useWhen(file);
   const info =
     oldWave && wave && Math.abs(oldWave.duration - wave.duration) > 0.05
       ? `${momentOf(oldWave.duration, oldWave.duration)} → ${momentOf(wave.duration, wave.duration)}`
@@ -400,7 +418,7 @@ function SoundRow({ file, projectId, count, words, onOpen }: TileProps & { proje
       </button>
       <button type="button" className="gl-sname" title={file.path} onClick={onOpen}>
         <Name path={file.path} words={words} />
-        <span className="gl-info">{failed ? "Can't play" : info}</span>
+        <span className="gl-info">{failed ? "Can't play" : withWhen(info, when)}</span>
       </button>
       <Bars
         values={wave?.peaks ?? null}
@@ -447,6 +465,7 @@ function VideoTile({ file, projectId, count, words, onOpen }: TileProps & { proj
   const url = api.reviewMediaUrl(projectId, main.path, main.before, signature(file));
   const [length, setLength] = useState(0);
   const [failed, setFailed] = useState(false);
+  const when = useWhen(file);
   return (
     <button type="button" className={file.status === "deleted" ? "gl-tile wide gone" : "gl-tile wide"} title={file.path} onClick={onOpen}>
       <span className="gl-thumb video" ref={box}>
@@ -470,7 +489,7 @@ function VideoTile({ file, projectId, count, words, onOpen }: TileProps & { proj
       </span>
       <span className="gl-cap">
         <Name path={file.path} words={words} />
-        <span className="gl-info">{length ? momentOf(length, length) : ""}</span>
+        <span className="gl-info">{withWhen(length ? momentOf(length, length) : "", when)}</span>
       </span>
     </button>
   );
@@ -488,6 +507,7 @@ function WritingTile({ file, count, words, onOpen }: TileProps) {
   const first = file.lines.findIndex((l) => l.kind === "add" || l.kind === "del");
   const shown = file.lines.slice(first < 0 ? 0 : first).filter((l) => l.kind !== "gap" && l.text.trim()).slice(0, 4);
   const whole = file.status === "added" || file.status === "deleted";
+  const when = useWhen(file);
   return (
     <button type="button" className="gl-page" title={file.path} onClick={onOpen}>
       <span className="gl-peek">
@@ -505,7 +525,7 @@ function WritingTile({ file, count, words, onOpen }: TileProps) {
       <span className="gl-cap row">
         <Name path={file.path} words={words} />
         <CommentCount count={count} />
-        <Counts added={file.added} removed={file.removed} />
+        {when ? <span className="gl-info">{when}</span> : <Counts added={file.added} removed={file.removed} />}
       </span>
     </button>
   );
@@ -2390,14 +2410,16 @@ function caretAt(x: number, y: number): { node: Node; offset: number } | null {
   return range ? { node: range.startContainer, offset: range.startOffset } : null;
 }
 
-function blocksOf(rows: ReturnType<typeof buildRows>): Piece[] {
+/** `folder`: a folder without git, where every line read is the file's own, as new as its first ones. */
+function blocksOf(rows: ReturnType<typeof buildRows>, folder: boolean): Piece[] {
   const runs: ({ type: "gap"; gap: GapRow } | { type: "run"; kind: LineRow["kind"]; rows: LineRow[] })[] = [];
   for (const row of rows) {
     if (row.type === "gap") runs.push({ type: "gap", gap: row });
     else if (row.type === "line") {
+      const kind = folder ? "add" : row.kind;
       const last = runs[runs.length - 1];
-      if (last?.type === "run" && last.kind === row.kind) last.rows.push(row);
-      else runs.push({ type: "run", kind: row.kind, rows: [row] });
+      if (last?.type === "run" && last.kind === kind) last.rows.push(row);
+      else runs.push({ type: "run", kind, rows: [row] });
     }
   }
   return runs.flatMap((run): Piece[] =>
@@ -2420,13 +2442,25 @@ function blocksOf(rows: ReturnType<typeof buildRows>): Piece[] {
 const inBlock = (c: GalleryDraft, block: Block) => !c.spot && (c.pick ? c.pick.block === block.id : block.keys.has(c.key));
 
 function WritingView({ file, list, draft, actions, revealed }: ViewProps) {
+  /** In a folder without git only the first lines come with the file; the rest is read here, a part at a time. */
+  const folder = useContext(FolderNow) != null;
   const rows = useMemo(() => buildRows(file, revealed ?? EMPTY), [file, revealed]);
-  const pieces = useMemo(() => blocksOf(rows), [rows]);
+  const pieces = useMemo(() => blocksOf(rows, folder), [rows, folder]);
   const blocks = useMemo(() => {
     const map = new Map<string, Block>();
     for (const piece of pieces) if (piece.type === "block") map.set(piece.block.id, piece.block);
     return map;
   }, [pieces]);
+  const missing = folder ? rows.find((row): row is GapRow => row.type === "gap" && row.known) : undefined;
+  const asked = useRef(new Set<string>());
+  const missingKey = missing ? `${signature(file)}:${missing.from}` : null;
+  useEffect(() => {
+    // Each part asked once: one that could not be read is not asked again and again.
+    if (!missing || !missingKey || asked.current.has(missingKey)) return;
+    asked.current.add(missingKey);
+    void actions.openGap(file, missing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only for another part.
+  }, [missingKey]);
   const markdown = MARKDOWN.test(file.path);
   const whole = file.status === "added" ? " new" : file.status === "deleted" ? " gone" : "";
   const doc = useRef<HTMLDivElement>(null);
@@ -2535,6 +2569,13 @@ function WritingView({ file, list, draft, actions, revealed }: ViewProps) {
       <div ref={doc} className={`gl-doc${markdown ? "" : " plain"}${whole}`} onMouseUp={readPick} onKeyUp={readPick} onClick={onClick}>
         {pieces.map((piece, i) => {
           if (piece.type === "gap") {
+            if (folder) {
+              return piece.gap === missing ? (
+                <p key={`g${i}`} className="rv-caption gl-reading" role="status">
+                  Reading…
+                </p>
+              ) : null;
+            }
             const count = piece.gap.to - piece.gap.from + 1;
             return (
               <button
@@ -2887,6 +2928,11 @@ export function Gallery(props: Props) {
   const shelves = useMemo(() => shelvesOf(files, words, sortBy), [files, words, sortBy]);
   const [folds, setFolds] = useState<{ projectId: string; shut: ReadonlySet<ShelfKind> } | null>(null);
   const folded = folds?.projectId === projectId ? folds.shut : (foldedIn.get(projectId) ?? NONE);
+  /** In a folder without git a shelf can hold thousands: how many each one shows, past the first page. */
+  const [pages, setPages] = useState<{ projectId: string; shown: Partial<Record<ShelfKind, number>> }>({ projectId, shown: {} });
+  const shownOf = (kind: ShelfKind) =>
+    props.noGit ? ((pages.projectId === projectId ? pages.shown[kind] : undefined) ?? SHELF_PAGE) : Infinity;
+  const now = props.noGit ? Date.now() : null;
 
   /** Folds a shelf or opens it; with ⌥, every shelf follows it. */
   function fold(kind: ShelfKind, all: boolean) {
@@ -2907,11 +2953,14 @@ export function Gallery(props: Props) {
   const open = index >= 0 ? steps[index] : null;
   const tile = (file: ChangedFile) => ({ file, count: counts[file.path] ?? 0, words, onOpen: () => onView(file.path) });
   return (
-    <>
+    <FolderNow.Provider value={now}>
       {/* Kept while a file is open, so the scroll and what has loaded are there on the way back. */}
       <div className="gl-scroll" hidden={Boolean(open)}>
         {shelves.map((shelf) => {
           const shut = folded.has(shelf.kind);
+          const limit = shownOf(shelf.kind);
+          const here = shelf.files.length > limit ? shelf.files.slice(0, limit) : shelf.files;
+          const rest = shelf.files.length - here.length;
           return (
             <section key={shelf.kind} className={shut ? "gl-shelf shut" : "gl-shelf"} aria-label={shelf.name}>
               <h3 className="gl-shead">
@@ -2924,19 +2973,21 @@ export function Gallery(props: Props) {
                 >
                   <Caret />
                   {shelf.name}
-                  <span className="gl-n">{words.length > 0 ? `${shelf.files.length} of ${shelf.total}` : shelf.total}</span>
+                  <span className="gl-n">
+                    {words.length > 0 ? `${shelf.files.length} of ${shelf.total}` : props.noGit ? shelf.total.toLocaleString() : shelf.total}
+                  </span>
                   {shut && <Peek files={shelf.files} kind={shelf.kind} projectId={projectId} />}
                 </button>
               </h3>
               {shut ? null : shelf.kind === "sound" ? (
                 <div className="gl-slist">
-                  {shelf.files.map((file) => (
+                  {here.map((file) => (
                     <SoundRow key={file.path} projectId={projectId} {...tile(file)} />
                   ))}
                 </div>
               ) : (
                 <div className={`gl-grid ${shelf.kind}`}>
-                  {shelf.files.map((file) =>
+                  {here.map((file) =>
                     shelf.kind === "picture" ? (
                       <PictureTile key={file.path} projectId={projectId} {...tile(file)} />
                     ) : shelf.kind === "video" ? (
@@ -2946,6 +2997,21 @@ export function Gallery(props: Props) {
                     ),
                   )}
                 </div>
+              )}
+              {!shut && rest > 0 && (
+                <button
+                  type="button"
+                  className="pill gl-more"
+                  title={`${rest.toLocaleString()} more in ${shelf.name}`}
+                  onClick={() =>
+                    setPages((was) => ({
+                      projectId,
+                      shown: { ...(was.projectId === projectId ? was.shown : {}), [shelf.kind]: limit + SHELF_PAGE },
+                    }))
+                  }
+                >
+                  Show {Math.min(rest, SHELF_PAGE).toLocaleString()} more
+                </button>
               )}
             </section>
           );
@@ -2968,6 +3034,6 @@ export function Gallery(props: Props) {
           actions={props.actions}
         />
       )}
-    </>
+    </FolderNow.Provider>
   );
 }

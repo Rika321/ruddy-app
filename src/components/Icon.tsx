@@ -91,6 +91,12 @@ const SHAPES = {
     </>
   ),
   terminal: <path d="m4 5.7 5.2 5a1.7 1.7 0 0 1 0 2.6l-5.2 5M13.2 18.6H21" strokeWidth="2.9" />,
+  clock: (
+    <>
+      <circle className="f" cx="12" cy="12" r="8.7" strokeWidth="2.6" />
+      <path d="M12 7.6v4.2q0 .6.5 1l2.8 2" strokeWidth="2.6" />
+    </>
+  ),
   search: (
     <>
       <path d="m15.7 15.7 5 5" strokeWidth="3.3" />

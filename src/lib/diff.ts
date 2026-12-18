@@ -341,8 +341,10 @@ export function buildRows(file: ChangedFile, revealed: Revealed): Row[] {
       advance(line);
     });
   }
-  // The unchanged lines after the last change.
-  if (file.numbered && !file.truncated && file.status !== "added" && file.linesNow != null && file.linesNow > lastNew) {
+  // The unchanged lines after the last change. A new file's lines are all there, but for a piece of
+  // writing in a folder without git (it says when it changed), which comes with only its first lines.
+  const head = file.status === "added" && file.modified != null;
+  if (file.numbered && !file.truncated && (file.status !== "added" || head) && file.linesNow != null && file.linesNow > lastNew) {
     fillGap({ type: "gap", from: lastNew + 1, to: file.linesNow, shift: lastNew - lastOld, known: true }, revealed, language, rows);
   }
   return rows;

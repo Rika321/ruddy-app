@@ -1128,6 +1128,27 @@ threads.push(...duckThreads(now, id).map(thread));
 // Antigravity's plans, checklists and walkthroughs, in the same project (demoAgy.ts).
 threads.push(...agyPlanThreads(now, id).map(thread));
 
+// A film folder with no git: Review shows its media by when each file changed (git.rs folder_review).
+// `?nogit=old` moves every file two days back, so Review opens on the latest day that has files.
+const FILM_SHIFT =
+  typeof location !== "undefined" && new URLSearchParams(location.search).get("nogit") === "old" ? 2 * 24 * 60 * MIN : 0;
+const FILM_TURN = now - 25 * MIN;
+projects.push({ id: "p-film", name: "moon-film", path: "/Users/you/Movies/moon-film", addedAt: now });
+threads.push(
+  thread({
+    id: "t-film",
+    projectId: "p-film",
+    title: "Night sky shots for scene 6",
+    agent: "codex",
+    model: "gpt-6.2-astra",
+    lastActiveAt: now - 2 * MIN,
+    items: [
+      { kind: "user", id: id(), at: FILM_TURN, text: "Draw the night sky shots for scene 6, then cut the rain under them." },
+      { kind: "text", id: id(), at: now - 2 * MIN, text: "Scene 6 has four new sky shots, two cuts and the rain under them." },
+    ],
+  }),
+);
+
 // The Review panel's sample: a few kinds of change, with the files as they are
 // now so "⋯ unmodified lines" can open, and stand-in pictures for the previews.
 
@@ -1452,6 +1473,108 @@ function demoReview(): Review {
     // Router rules changed these; the rest came from elsewhere.
     owners: { "router/rules.rs": ["t-rules"], "router/config.rs": ["t-rules"], "docs/routing.md": ["t-rules"] },
   };
+}
+
+/** A night sky, 1920×1080, with a moon or a sun of the given colour. */
+function sky(moon: string, x: number, r: number, label: string): string {
+  return svgUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1026"/><stop offset="1" stop-color="#1d2a55"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><g fill="#fff" opacity=".8"><circle cx="210" cy="160" r="4"/><circle cx="520" cy="90" r="3"/><circle cx="830" cy="260" r="5"/><circle cx="1190" cy="140" r="3"/><circle cx="1480" cy="320" r="4"/><circle cx="1710" cy="110" r="3"/><circle cx="360" cy="420" r="3"/><circle cx="1010" cy="460" r="4"/></g><circle cx="${x}" cy="520" r="${r}" fill="${moon}"/><text x="80" y="1000" font-family="-apple-system, sans-serif" font-size="64" fill="#c9d3f2">${label}</text></svg>`,
+  );
+}
+
+/** A long shooting script, so the viewer is seen reading the rest after the first lines. */
+const SHOOTING_SCRIPT = [
+  "# Shooting script",
+  "",
+  ...Array.from({ length: 64 }, (_, n) => [
+    `## Shot ${n + 1}`,
+    `Sky ${["clear", "hazy", "with thin cloud", "full of stars"][n % 4]}; the moon at ${10 + ((n * 7) % 80)}% of the frame.`,
+    `Hold for ${2 + (n % 5)} seconds, then cut.`,
+    "",
+  ]).flat(),
+];
+
+const FILM_LINES: Record<string, string[]> = {
+  "script/shooting.md": SHOOTING_SCRIPT,
+  "script/scene-06.fountain": ["EXT. RIVER BANK - NIGHT", "", "THE POET raises his cup to the moon.", "", "THE POET", "Three of us now: the moon, my shadow and I."],
+  "notes/shots.md": ["# Scene 6 shots", "", "- j06a: wide sky, no moon yet", "- j06b: the moon rises over the river", "- j06c: close on the cup"],
+  "subs/scene-05.srt": ["1", "00:00:01,000 --> 00:00:03,500", "Among the flowers, a jug of wine.", "", "2", "00:00:04,000 --> 00:00:06,000", "I drink alone."],
+  "notes/palette.txt": ["Night: #0b1026 to #1d2a55", "Moon: #f4ecd0", "Lantern: #e9a23b"],
+};
+
+/** The film folder's files, and when each one last changed, in minutes before now. */
+const FILM_FILES: { path: string; ago: number; picture?: string; notes?: number[]; clip?: string }[] = [
+  { path: "shots/j06c.png", ago: 3, picture: sky("#f4ecd0", 1300, 150, "j06c") },
+  { path: "cuts/j06.mp4", ago: 5, clip: "#f4ecd0" },
+  { path: "sound/rain.wav", ago: 7, notes: [392, 349.23, 329.63, 293.66] },
+  { path: "shots/j06b.png", ago: 9, picture: sky("#f4ecd0", 960, 120, "j06b") },
+  { path: "shots/j06a.png", ago: 14, picture: sky("#0b1026", 960, 1, "j06a") },
+  { path: "notes/shots.md", ago: 18 },
+  { path: "shots/j06b_4.5.png", ago: 21, picture: sky("#e98a3b", 1100, 140, "j06b 4.5") },
+  { path: "shots/j05b.png", ago: 40, picture: sky("#fff6e0", 700, 170, "j05b") },
+  { path: "script/scene-06.fountain", ago: 55 },
+  { path: "script/shooting.md", ago: 60 },
+  { path: "cuts/j05.mp4", ago: 70, clip: "#e98a3b" },
+  { path: "sound/theme.mp3", ago: 95, notes: [523.25, 659.25, 783.99, 1046.5] },
+  { path: "shots/j04a.png", ago: 2 * 24 * 60 + 30, picture: sky("#c0392b", 900, 160, "j04a") },
+  { path: "shots/j04b.png", ago: 2 * 24 * 60 + 35, picture: sky("#c0392b", 1200, 90, "j04b") },
+  { path: "subs/scene-05.srt", ago: 3 * 24 * 60 },
+  { path: "sound/wind.wav", ago: 4 * 24 * 60, notes: [220, 246.94, 220] },
+  { path: "shots/j03a.png", ago: 5 * 24 * 60, picture: sky("#9b59b6", 600, 130, "j03a") },
+  { path: "shots/j01.png", ago: 20 * 24 * 60, picture: sky("#f4ecd0", 400, 60, "j01") },
+  { path: "shots/j02.png", ago: 20 * 24 * 60 + 5, picture: sky("#f4ecd0", 500, 80, "j02") },
+  { path: "notes/palette.txt", ago: 21 * 24 * 60 },
+  { path: "cuts/j01.mp4", ago: 22 * 24 * 60, clip: "#9b59b6" },
+];
+const filmFile = (path: string) => FILM_FILES.find((f) => f.path === path);
+
+/** Short clips of a moon rising, drawn on a canvas and recorded once, by moon colour. */
+const clips = new Map<string, string>();
+async function recordClip(moon: string): Promise<void> {
+  if (clips.has(moon) || typeof MediaRecorder === "undefined") return;
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 180;
+  const draw = canvas.getContext("2d");
+  if (!draw || !canvas.captureStream) return;
+  const recorder = new MediaRecorder(canvas.captureStream(24), { mimeType: "video/webm" });
+  const parts: Blob[] = [];
+  recorder.ondataavailable = (event) => parts.push(event.data);
+  const done = new Promise((finish) => (recorder.onstop = finish));
+  recorder.start();
+  const start = performance.now();
+  await new Promise<void>((finish) => {
+    const frame = () => {
+      const t = Math.min(1, (performance.now() - start) / 1500);
+      draw.fillStyle = "#0b1026";
+      draw.fillRect(0, 0, 320, 180);
+      draw.fillStyle = moon;
+      draw.beginPath();
+      draw.arc(160, 150 - t * 90, 26, 0, Math.PI * 2);
+      draw.fill();
+      if (t < 1) requestAnimationFrame(frame);
+      else finish();
+    };
+    frame();
+  });
+  recorder.stop();
+  await done;
+  clips.set(moon, URL.createObjectURL(new Blob(parts, { type: "video/webm" })));
+}
+
+async function filmReview(): Promise<Review> {
+  await Promise.all(FILM_FILES.filter((f) => f.clip).map((f) => recordClip(f.clip ?? "").catch(() => {})));
+  const files = FILM_FILES.map((f) => {
+    const lines = FILM_LINES[f.path];
+    // As git.rs sends writing from a folder without git: its first 40 lines, and how many it has.
+    const added = lines ? hunks([{ old: 0, new: 1, lines: allAdded(lines.slice(0, 40)) }]) : [];
+    return reviewFile(f.path, "added", added, {
+      binary: !lines,
+      linesNow: lines?.length ?? null,
+      modified: now - FILM_SHIFT - f.ago * MIN,
+    });
+  });
+  return { isRepo: false, files };
 }
 
 /** Duck Dash: only pictures changed, two of them by the team's art worker. */
@@ -2711,7 +2834,13 @@ export const demoApi: Api = {
     askedSample.stopped(target);
   },
   review: async (projectId) =>
-    projectId === "p-ruddy" ? demoReview() : projectId === "p-duck" ? duckReview() : { isRepo: true, branch: "main", files: [] },
+    projectId === "p-ruddy"
+      ? demoReview()
+      : projectId === "p-duck"
+        ? duckReview()
+        : projectId === "p-film"
+          ? filmReview()
+          : { isRepo: true, branch: "main", files: [] },
   // The commit card's git, played out on the sample: nothing is written anywhere.
   async gitCommit(_projectId, paths, message, branch) {
     await pause(700);
@@ -2748,13 +2877,23 @@ export const demoApi: Api = {
     return last.message;
   },
   reviewPackage: async (_projectId, _folder, name) => ({ files: packageFiles(name), more: 0 }),
-  reviewLines: async (_projectId, path, start, end) => (DEMO_NOW[path] ?? []).slice(Math.max(start, 1) - 1, end),
-  async reviewImage(_projectId, path, before) {
+  reviewLines: async (_projectId, path, start, end) => (DEMO_NOW[path] ?? FILM_LINES[path] ?? []).slice(Math.max(start, 1) - 1, end),
+  async reviewImage(projectId, path, before) {
+    if (projectId === "p-film") {
+      const sample = filmFile(path)?.picture;
+      if (!sample || before) throw new Error("This picture is not in the sample.");
+      return sample;
+    }
     const picture = DEMO_PICTURES[path]?.[before ? "before" : "after"];
     if (!picture) throw new Error("This picture is not in the sample.");
     return picture;
   },
-  reviewMediaUrl(_projectId, path, before) {
+  reviewMediaUrl(projectId, path, before) {
+    if (projectId === "p-film") {
+      const sample = filmFile(path);
+      if (sample?.clip) return clips.get(sample.clip) ?? "";
+      return sample?.notes && !before ? tune(sample.notes) : "";
+    }
     const notes = DEMO_SOUNDS[path]?.[before ? "before" : "after"];
     return notes ? tune(notes) : "";
   },
