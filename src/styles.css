@@ -33,6 +33,8 @@
   --mark: #fffdf7;
   --mark-line: #33271b;
   --bubble: #f8e9bf;
+  /* The colour an agent's new words settle from (Said.tsx). */
+  --settle: #b07d0e;
   --bub: #f6e4b8;
   --duck-edge: transparent;
   --code-bg: #fff8e8;
@@ -81,6 +83,7 @@
     --mark: #e9b949;
     --mark-line: #e9b949;
     --bubble: #4b3c20;
+    --settle: #f2c75c;
     --bub: #3b3223;
     --duck-edge: #e3d6b9;
     --code-bg: #211c14;
@@ -125,6 +128,7 @@
   --mark: #e9b949;
   --mark-line: #e9b949;
   --bubble: #4b3c20;
+  --settle: #f2c75c;
   --bub: #3b3223;
   --duck-edge: #e3d6b9;
   --code-bg: #211c14;
@@ -1317,6 +1321,11 @@ button.title-btn[aria-expanded="true"] {
   overflow-y: auto;
 }
 
+/* What is in a thread is placed from its top (follow.ts). */
+.conversation .scroll {
+  position: relative;
+}
+
 /* Thread: one centred lane, about as wide as a comfortable line of text. */
 
 .items {
@@ -1354,8 +1363,32 @@ button.title-btn[aria-expanded="true"] {
 
 .mine,
 .reply,
-.work > * {
+.work > *,
+.fold.arrive {
   animation: arrive 0.25s ease-out;
+}
+
+/* While the agent works, what it adds rises into place with a little give. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.turn.live .work > * {
+  animation: rise 0.42s cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
+}
+
+/* A turn's last words were in sight among its steps: as its reply they stay as they were. */
+.reply.moved {
+  animation: none;
+}
+
+/* A finished turn's steps ease shut (Turn.tsx). */
+.work.folding {
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .sr-only {
@@ -1678,6 +1711,62 @@ button.title-btn[aria-expanded="true"] {
 
 .step.group:hover .what {
   color: var(--text);
+}
+
+/* A working run's row: the step before rolls up and out as the next rolls in. */
+.step.group .roll {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  overflow: hidden;
+}
+
+.roll-now,
+.roll-out {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.roll-out {
+  position: absolute;
+  inset: 0;
+  animation: roll-out 0.22s ease-in forwards;
+}
+
+.roll-in {
+  animation: roll-in 0.3s cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
+}
+
+@keyframes roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(70%);
+  }
+}
+
+@keyframes roll-out {
+  to {
+    opacity: 0;
+    transform: translateY(-70%);
+  }
+}
+
+/* Its count pops with each new step. */
+.step .count.pop,
+.step-count.pop {
+  animation: pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pop {
+  40% {
+    transform: scale(1.25);
+    color: var(--settle);
+  }
 }
 
 .steps-list {
@@ -2209,6 +2298,64 @@ button.title-btn[aria-expanded="true"] {
 .foot {
   flex: none;
   padding: 0 24px 18px;
+}
+
+/* Scrolled back while a thread follows its agent: back to the newest words (follow.ts). */
+.conversation .foot {
+  position: relative;
+}
+
+.conversation .foot > .latest {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  max-width: none;
+  margin: 0;
+  padding: 0 14px 0 11px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+  color: var(--text-1);
+  font: 600 13px var(--sans);
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  pointer-events: none;
+  transition:
+    opacity 0.2s,
+    transform 0.25s cubic-bezier(0.34, 1.4, 0.64, 1),
+    border-color 0.15s;
+}
+
+.conversation .foot > .latest.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+
+.conversation .foot > .latest:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.latest-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--primary);
+  border-radius: 50%;
+  animation: latest-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes latest-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
 }
 
 .composer {

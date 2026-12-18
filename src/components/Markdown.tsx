@@ -1,4 +1,4 @@
-import { memo, useContext } from "react";
+import { memo, useContext, useMemo } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import type { Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
@@ -10,6 +10,8 @@ import { CodeBlock } from "./CodeBlock";
 import { FileLink } from "./FileLink";
 import { isFileLink } from "../lib/links";
 import { pathLook, rehypeFilePaths } from "../lib/paths";
+import type { Fresh } from "../lib/pace";
+import { rehypeSettle } from "../lib/settle";
 
 function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
   const media = useContext(MediaLinksContext);
@@ -85,14 +87,18 @@ const REMARK = [remarkGfm, remarkBreaks];
 const urlTransform = (url: string) => (/^file:/i.test(url.trim()) ? url : defaultUrlTransform(url));
 const REHYPE = [rehypeHighlight, rehypeFilePaths];
 
+const NOTHING_FRESH: readonly Fresh[] = [];
+
 /**
  * An agent's text, drawn as Markdown. Raw HTML in the text is shown as text, never run.
  * Memoised because every thread update hands the view a fresh copy of every item.
+ * `fresh`: words just shown, still settling (Said.tsx). `said`: the item the text is, for the view to find it by.
  */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, fresh = NOTHING_FRESH, said }: { text: string; fresh?: readonly Fresh[]; said?: string }) {
+  const rehype = useMemo(() => (fresh.length ? [...REHYPE, [rehypeSettle, { fresh }] as const] : REHYPE), [fresh]);
   return (
-    <div className="md">
-      <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE} components={COMPONENTS} urlTransform={urlTransform}>
+    <div className="md" data-said={said}>
+      <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={rehype as typeof REHYPE} components={COMPONENTS} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>

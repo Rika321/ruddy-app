@@ -24,6 +24,8 @@ import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
 import { Markdown } from "./Markdown";
 import { WithMedia } from "./Media";
+import { Said, shownBefore } from "./Said";
+import { FollowContext } from "../lib/follow";
 import { Tiles } from "./Pictures";
 import { AskedCard, AskedCards, ByRuddy, TeamChange, TeamReport, TurnNotes, WithRuddy } from "./TeamCards";
 import { BackgroundCard, BackgroundCards } from "./BackgroundCard";
@@ -192,7 +194,7 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
   // The reports of agents Ruddy asked are for Ruddy to read: a line says which came, and when.
   if (item.by === "team") return <TeamReport item={item} />;
   return (
-    <div className="mine">
+    <div className="mine" data-msg={item.id}>
       {/* The brief Ruddy wrote the agent it asked: on your side of the thread, under its name. */}
       {item.by === "ruddy" && <ByRuddy />}
       {attached.length > 0 && (
@@ -607,6 +609,9 @@ function PageCards({ work }: { work: Turn["work"] }) {
 /** A note shows the last few of its steps; the count opens the rest. */
 const NOTE_STEPS = 3;
 
+const still = typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)");
+const calm = () => Boolean(still?.matches);
+
 /**
  * Something the agent said along the way, with its time, and the steps it took after it, each one
  * a line that opens to its command and what it printed. `now`: the note the agent is working under.
@@ -627,7 +632,7 @@ function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: b
           {/* Its links work as a reply's do, without a strip of tiles. */}
           <div className="note-text">
             <WithMedia text={note.text} quiet>
-              <Markdown text={note.text} />
+              <Said id={note.id} text={note.text} />
             </WithMedia>
           </div>
           <Stamp at={note.at} />
@@ -651,7 +656,8 @@ function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: b
                 <Icon name={all ? "down" : "right"} small />
               </button>
             ) : (
-              <span className="step-count">{words}</span>
+              // While the agent works under this note, each new step makes the count pop.
+              <span key={now ? tools.length : "count"} className={now ? "step-count pop" : "step-count"}>{words}</span>
             )}
           </div>}
         </div>
@@ -828,11 +834,13 @@ function Notice({ item, bad }: { item: NoticeItem; bad?: boolean }) {
 
 function Reply({ items, sentPaths }: { items: TextItem[]; sentPaths?: string[] }) {
   const text = items.map((item) => item.text).join("\n\n");
+  // Words that were already in sight among the turn's steps stay as they are: they do not appear again.
+  const [moved] = useState(() => items.every((item) => shownBefore(item.id)));
   return (
-    <div className="reply">
+    <div className={moved ? "reply moved" : "reply"}>
       <WithMedia text={text} sentPaths={sentPaths}>
         {items.map((item) => (
-          <Markdown key={item.id} text={item.text} />
+          <Said key={item.id} id={item.id} text={item.text} />
         ))}
       </WithMedia>
       <div className="meta">
@@ -886,6 +894,35 @@ export function TurnView(props: Props) {
   const left = turn.work.filter((item): item is BackgroundItem => item.kind === "background");
   const folds = rows.length > asked.length + left.length;
   const shown = turn.live || open;
+  // A turn that ends in sight folds its steps away, easing shut, under the line that says how long it took.
+  const [folding, setFolding] = useState(false);
+  const wasLive = useRef(turn.live);
+  useLayoutEffect(() => {
+    if (wasLive.current && !turn.live && !open && !calm()) setFolding(true);
+    wasLive.current = turn.live;
+  }, [turn.live, open]);
+  const work = useRef<HTMLDivElement>(null);
+  const follow = useContext(FollowContext);
+  useLayoutEffect(() => {
+    const el = work.current;
+    if (!folding || shown || !el) {
+      if (folding && shown) setFolding(false);
+      return;
+    }
+    const shut = el.animate(
+      [
+        { height: `${el.offsetHeight}px`, opacity: 1 },
+        { height: "0px", opacity: 0, marginTop: "-8px" },
+      ],
+      { duration: 380, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" },
+    );
+    follow?.kick();
+    shut.finished.then(
+      () => setFolding(false),
+      () => {},
+    );
+    return () => shut.cancel();
+  }, [folding, shown, follow]);
   const chromeRunning = turn.live && turn.work.some((item) =>
     item.kind === "tool" && item.state === "running" && /^mcp__claude-in-chrome__(navigate|browser_batch)$/.test(item.name)
   );
@@ -896,7 +933,7 @@ export function TurnView(props: Props) {
       {turn.user && <UserMessage item={turn.user} forks={props.forks} onFork={props.onFork} onOpenFork={props.onOpenFork} />}
 
       {!turn.live && folds && (
-        <div className="fold">
+        <div className="fold arrive">
           <button type="button" className="toggle" aria-expanded={open} onClick={props.onToggle}>
             <span>{took >= 1000 ? `Worked for ${elapsed(took)}` : "Worked"}</span>
             <Icon name={open ? "down" : "right"} small />
@@ -906,9 +943,9 @@ export function TurnView(props: Props) {
         </div>
       )}
 
-      {shown && parts.length > 0 && (
+      {(shown || folding) && parts.length > 0 && (
         // Opening a finished turn's steps should not read all of them aloud.
-        <div className="work" aria-live={turn.live ? undefined : "off"}>
+        <div className={shown ? "work" : "work folding"} ref={work} aria-live={turn.live ? undefined : "off"} aria-hidden={shown ? undefined : true}>
           {parts.map((part, index) => {
             if (part.kind === "note") return <Note key={part.key} part={part} now={working && index === lastNote} />;
             const item = part.item;

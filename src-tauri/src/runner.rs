@@ -122,6 +122,86 @@ pub struct Run {
     reached: bool,
     /// Since when the process has waited between turns for the phone.
     idle_since: Option<Instant>,
+    /// The reply as Claude Code is writing it.
+    writing: Writing,
+}
+
+/// The words of a message Claude Code is writing, shown as they come. Its whole message
+/// follows, one event per block, and takes the place of what was shown.
+#[derive(Default)]
+struct Writing {
+    /// The message being written, by Claude's id for it.
+    message: String,
+    /// Its text blocks that are being written: the block's index, the item it is shown as, and
+    /// the words so far.
+    blocks: Vec<(u64, String, String)>,
+    /// When the thread was last told of new words.
+    told: Option<Instant>,
+}
+
+/// How often at most the thread is told of new words: the window paces them out itself.
+const WRITING_EVERY: Duration = Duration::from_millis(80);
+
+impl Writing {
+    /// One event of the message being written. Returns the item to show and its words, when it is time to.
+    fn on(&mut self, event: &Value, now: Instant) -> Option<(String, String)> {
+        let index = event["index"].as_u64();
+        match event["type"].as_str()? {
+            "message_start" => {
+                self.message = event["message"]["id"].as_str().unwrap_or_default().to_string();
+                self.blocks.clear();
+                None
+            }
+            "content_block_start" if event["content_block"]["type"] == "text" => {
+                self.blocks.push((index?, new_id(), String::new()));
+                None
+            }
+            "content_block_delta" if event["delta"]["type"] == "text_delta" => {
+                let more = event["delta"]["text"].as_str()?;
+                let (_, item, words) = self.blocks.iter_mut().find(|(at, ..)| Some(*at) == index)?;
+                words.push_str(more);
+                let due = self.told.is_none_or(|told| now.duration_since(told) >= WRITING_EVERY);
+                let said = words.trim();
+                if !due || said.is_empty() {
+                    return None;
+                }
+                self.told = Some(now);
+                Some((item.clone(), said.to_string()))
+            }
+            // The last words of a block are shown at once.
+            "content_block_stop" => {
+                let (_, item, words) = self.blocks.iter().find(|(at, ..)| Some(*at) == index)?;
+                let said = words.trim();
+                if said.is_empty() {
+                    return None;
+                }
+                self.told = Some(now);
+                Some((item.clone(), said.to_string()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The item a text block of the whole message was shown as, while it was written. Each
+    /// whole block comes in the order it was written.
+    fn written(&mut self, message: &str) -> Option<String> {
+        if message.is_empty() || message != self.message || self.blocks.is_empty() {
+            return None;
+        }
+        Some(self.blocks.remove(0).1)
+    }
+}
+
+/// Puts a reply's words in the thread: in the item that shows it, or a new one.
+fn show_words(thread: &mut Thread, id: String, words: String) {
+    let known = thread.items.iter_mut().find_map(|item| match item {
+        Item::Text { id: mine, text, .. } if *mine == id => Some(text),
+        _ => None,
+    });
+    match known {
+        Some(text) => *text = words,
+        None => thread.items.push(Item::Text { id, at: now_ms(), text: words }),
+    }
 }
 
 /// A command or helper the agent left running in the background.
@@ -202,6 +282,8 @@ fn cli_args(args: &StartArgs, fallback_model: Option<String>) -> Result<Vec<Stri
         "--output-format",
         "stream-json",
         "--verbose",
+        // The reply's words as they are written, not only each whole message (`Writing`).
+        "--include-partial-messages",
         // Ask Ruddy, over stdin/stdout, before using a tool that needs approval.
         "--permission-prompt-tool",
         "stdio",
@@ -369,6 +451,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
             phone,
             reached: false,
             idle_since: None,
+            writing: Writing::default(),
         },
     );
     // The thread's last process is still there. Two would write the same session at once, and
@@ -582,6 +665,7 @@ pub(crate) fn stand_in_run<R: Runtime>(app: &AppHandle<R>, thread_id: &str, mut 
             phone: false,
             reached: false,
             idle_since: None,
+            writing: Writing::default(),
         },
     );
 }
@@ -828,11 +912,32 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 });
             }
         }
+        // The reply's words as they are written.
+        "stream_event" if !from_helper => {
+            let shown = app.state::<AppState>().runs.lock().unwrap().get_mut(thread_id).and_then(|run| run.writing.on(&event["event"], Instant::now()));
+            if let Some((id, words)) = shown {
+                update_thread(app, thread_id, false, |thread| {
+                    show_words(thread, id, words);
+                    thread.last_active_at = now_ms();
+                });
+            }
+        }
         "assistant" if !from_helper => {
             let Some(blocks) = event["message"]["content"].as_array() else {
                 return false;
             };
             let said = summaries(app, thread_id, cwd, blocks);
+            // The items its text was shown as while it was written, block by block.
+            let message = event["message"]["id"].as_str().unwrap_or_default();
+            let written: Vec<Option<String>> = {
+                let state = app.state::<AppState>();
+                let mut runs = state.runs.lock().unwrap();
+                let mut writing = runs.get_mut(thread_id).map(|run| &mut run.writing);
+                blocks
+                    .iter()
+                    .map(|block| if block["type"] == "text" { writing.as_mut().and_then(|w| w.written(message)) } else { None })
+                    .collect()
+            };
             // How full the context is: all that this reply's request read.
             let used = context::claude_used(&event["message"]["usage"]);
             // What each step runs, should it be left running in the background.
@@ -856,7 +961,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 if let Some(used) = used {
                     thread.tokens.get_or_insert_with(Tokens::default).context = used;
                 }
-                for (block, summary) in blocks.iter().zip(said) {
+                for ((block, summary), written) in blocks.iter().zip(said).zip(written) {
                     match block["type"].as_str() {
                         // Thinking that comes with words. Most of it comes without, and is not shown.
                         Some("thinking") => {
@@ -871,11 +976,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                         Some("text") => {
                             let text = block["text"].as_str().unwrap_or_default().trim();
                             if !text.is_empty() {
-                                thread.items.push(Item::Text {
-                                    id: new_id(),
-                                    at: now_ms(),
-                                    text: text.to_string(),
-                                });
+                                show_words(thread, written.unwrap_or_else(new_id), text.to_string());
                             }
                         }
                         Some("tool_use") => {
@@ -2658,7 +2759,7 @@ mod tests {
             Some("haiku".into()),
         )
         .unwrap();
-        let tail: Vec<&str> = args.iter().skip(8).map(String::as_str).collect();
+        let tail: Vec<&str> = args.iter().skip(9).map(String::as_str).collect();
         assert_eq!(
             tail,
             [
@@ -2746,5 +2847,62 @@ mod tests {
         // A line that is a whole script is cut, with a mark that it was.
         let script = format!("python3 -c '{}'", "x".repeat(3000));
         assert_eq!(tool_summary("Bash", &json!({ "command": script }), "/work").chars().count(), "Ran ".len() + WHOLE + 1);
+    }
+}
+
+#[cfg(test)]
+mod writing_tests {
+    use super::*;
+
+    fn delta(index: u64, words: &str) -> Value {
+        json!({ "type": "content_block_delta", "index": index, "delta": { "type": "text_delta", "text": words } })
+    }
+
+    /// The order Claude Code 2.1.337 sends a message in, with `--include-partial-messages`: its
+    /// whole text block comes after the block's last words and before the block stops.
+    #[test]
+    fn a_reply_shows_as_it_is_written_and_its_whole_block_takes_its_place() {
+        let mut writing = Writing::default();
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert_eq!(writing.on(&json!({ "type": "message_start", "message": { "id": "msg_1" } }), at(0)), None);
+        assert_eq!(writing.on(&json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }), at(0)), None);
+        let (item, words) = writing.on(&delta(0, "Rivers car"), at(10)).unwrap();
+        assert_eq!(words, "Rivers car");
+        // Words soon after wait for the next telling.
+        assert_eq!(writing.on(&delta(0, "ry water"), at(40)), None);
+        assert_eq!(writing.on(&delta(0, " to the sea."), at(100)), Some((item.clone(), "Rivers carry water to the sea.".to_string())));
+        // A step's input is not words of the reply.
+        assert_eq!(writing.on(&json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "tool_use" } }), at(110)), None);
+        assert_eq!(writing.on(&json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": "{" } }), at(300)), None);
+        // The whole block is shown as the same item, once.
+        assert_eq!(writing.written("msg_2"), None);
+        assert_eq!(writing.written("msg_1"), Some(item));
+        assert_eq!(writing.written("msg_1"), None);
+        assert_eq!(writing.on(&json!({ "type": "content_block_stop", "index": 0 }), at(310)), None);
+    }
+
+    #[test]
+    fn a_blocks_last_words_show_when_it_stops() {
+        let mut writing = Writing::default();
+        let start = Instant::now();
+        writing.on(&json!({ "type": "message_start", "message": { "id": "m" } }), start);
+        writing.on(&json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text" } }), start);
+        let (item, _) = writing.on(&delta(0, "One "), start).unwrap();
+        assert_eq!(writing.on(&delta(0, "two."), start + Duration::from_millis(5)), None);
+        assert_eq!(writing.on(&json!({ "type": "content_block_stop", "index": 0 }), start + Duration::from_millis(6)), Some((item, "One two.".to_string())));
+    }
+
+    #[test]
+    fn words_go_in_the_item_that_shows_them() {
+        let mut thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "", "agent": "claude", "status": "working", "createdAt": 0, "lastActiveAt": 0, "items": []
+        }))
+        .unwrap();
+        show_words(&mut thread, "a".into(), "Riv".into());
+        show_words(&mut thread, "a".into(), "Rivers".into());
+        show_words(&mut thread, "b".into(), "Seas".into());
+        let texts: Vec<_> = thread.items.iter().filter_map(|item| if let Item::Text { id, text, .. } = item { Some((id.as_str(), text.as_str())) } else { None }).collect();
+        assert_eq!(texts, [("a", "Rivers"), ("b", "Seas")]);
     }
 }

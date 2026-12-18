@@ -1353,3 +1353,34 @@ fn claude_code_uses_the_users_own_chrome_when_asked_for_it() {
     assert!(last_reply(&thread).contains("example domain"), "{thread:#?}");
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// With `--include-partial-messages`, a reply shows as Claude Code writes it, and its whole
+/// message takes the same item's place: it is never shown twice.
+#[test]
+#[ignore = "runs the real Claude Code CLI"]
+fn a_reply_shows_as_it_is_written_and_once() {
+    let (app, _root) = app_with_a_project();
+    let options = RunOptions { model: None, effort: Some("low".into()), mode: Some("default".into()), speed: None, agent: None, ruddy: false };
+    let ask = "Write four plain sentences about rivers, about 80 words in all. No headings, no lists, no tools.";
+    let sent = dispatch(&app, "p", ask, Choice::New, options, Vec::new()).unwrap();
+    // How long the reply's words were, each time the thread was looked at while the agent wrote.
+    let mut seen: Vec<usize> = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(180);
+    let thread = loop {
+        let thread = current(&app, &sent.thread_id);
+        if let Some(Item::Text { text, .. }) = thread.items.iter().rev().find(|item| matches!(item, Item::Text { .. })) {
+            if seen.last() != Some(&text.len()) {
+                seen.push(text.len());
+            }
+        }
+        if thread.status != Status::Working {
+            break thread;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {thread:#?}");
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    let texts: Vec<&str> = thread.items.iter().filter_map(|item| if let Item::Text { text, .. } = item { Some(text.as_str()) } else { None }).collect();
+    assert_eq!(texts.len(), 1, "{texts:#?}");
+    assert!(texts[0].to_lowercase().contains("river"), "{texts:#?}");
+    assert!(seen.len() >= 3 && seen[0] < texts[0].len(), "the words came a few at a time: {seen:?}");
+}

@@ -485,6 +485,28 @@ const threads: Thread[] = [
       },
     ],
   }),
+  // A reply here sets the agent working again: its words come a few at a time, as Claude Code's and Codex's do.
+  thread({
+    id: "t-limit",
+    projectId: "p-ruddy",
+    title: "Headers on 429s",
+    lastActiveAt: now - 40 * MIN,
+    items: [
+      { kind: "user", id: id(), at: now - 44 * MIN, text: "Where does the API send its 429s from?" },
+      { kind: "tool", id: id(), at: now - 44 * MIN + 3_000, name: "Grep", summary: "Searched for 429", state: "ok" },
+      { kind: "tool", id: id(), at: now - 44 * MIN + 6_000, name: "Read", summary: "Read src/middleware/limit.ts", state: "ok" },
+      { kind: "tool", id: id(), at: now - 44 * MIN + 9_000, name: "Read", summary: "Read src/server.ts", state: "ok" },
+      {
+        kind: "text",
+        id: id(),
+        at: now - 43 * MIN,
+        text:
+          "From `src/middleware/limit.ts`. The limiter counts requests per key in a one-minute window, and answers 429 with no headers at all.\n\n" +
+          "- Each key has its own count, kept in memory.\n- The window starts again at the top of every minute.\n- `src/server.ts` puts the limiter in front of every route but `/health`.\n\n" +
+          "So a client that is told 429 has no way to know how long to wait, and most of them retry at once.",
+      },
+    ],
+  }),
   // Steps that returned pictures: screenshots, and an image file the agent read. A reply here sets it looking again.
   thread({
     id: "t-arrow",
@@ -1634,6 +1656,83 @@ function readFollowUps(target: Thread) {
   changed(target);
 }
 
+/** What the agent says in the sample about rate limits, a few words at a time, as an agent that streams sends it. */
+function sayInPieces(target: Thread, text: string, done: () => void) {
+  const item: Extract<Item, { kind: "text" }> = { kind: "text", id: id(), at: Date.now(), text: "" };
+  let at = 0;
+  const more = () => {
+    if (target.status !== "working") return;
+    at = Math.min(text.length, at + 12 + Math.floor(Math.random() * 30));
+    item.text = text.slice(0, at);
+    if (!target.items.includes(item)) target.items.push(item);
+    target.lastActiveAt = Date.now();
+    changed(target);
+    if (at < text.length) setTimeout(more, 80 + Math.random() * 120);
+    else done();
+  };
+  setTimeout(more, 200);
+}
+
+/** In the sample about rate limits, a reply sets the agent working: notes, steps and a reply, the words streamed. */
+function workAgain(target: Thread, text: string) {
+  const stamp = Date.now();
+  target.items.push({ kind: "user", id: id(), at: stamp, text, after: `${target.id}-${stamp}` });
+  target.status = "working";
+  target.lastActiveAt = stamp;
+  changed(target);
+  const working = () => target.status === "working";
+  const steps = (list: [string, string][], then: () => void) => {
+    let n = 0;
+    const next = () => {
+      if (!working()) return;
+      if (n === list.length) return then();
+      const [name, summary] = list[n++];
+      const step: Extract<Item, { kind: "tool" }> = { kind: "tool", id: id(), at: Date.now(), name, summary, state: "running" };
+      target.items.push(step);
+      changed(target);
+      setTimeout(() => {
+        step.state = working() ? "ok" : "error";
+        changed(target);
+        setTimeout(next, 250);
+      }, 900);
+    };
+    next();
+  };
+  sayInPieces(target, "Looking at how the limiter answers today, then I'll add the three standard headers.", () =>
+    steps(
+      [
+        ["Read", "Read src/middleware/limit.ts"],
+        ["Grep", "Searched for RateLimit"],
+        ["Edit", "Edited src/middleware/limit.ts"],
+      ],
+      () =>
+        sayInPieces(target, "It answers with a bare 429. I'll add `RateLimit-Limit`, `RateLimit-Remaining` and `Retry-After`, read from one place.", () =>
+          steps(
+            [
+              ["Write", "Wrote test/limit.test.ts"],
+              ["Bash", "Ran npm test -- limit"],
+              ["Bash", "Ran npm test"],
+            ],
+            () =>
+              sayInPieces(
+                target,
+                "Done. A 429 now carries the standard headers:\n\n" +
+                  "- `RateLimit-Limit`, the requests one window allows\n- `RateLimit-Remaining`, which is 0 on a 429\n- `Retry-After`, the seconds until the window opens again\n\n" +
+                  "The limiter reads all three from **one place**, so the numbers always agree with the window it counts. Two new tests send 101 requests in a minute and check the headers on the last one.\n\n" +
+                  "All 14 tests pass, two of them new.",
+                () => {
+                  target.status = "idle";
+                  target.lastActiveAt = Date.now();
+                  readFollowUps(target);
+                  changed(target);
+                },
+              ),
+          ),
+        ),
+    ),
+  );
+}
+
 /** The plan a thread on Codex or Antigravity waits on. Its turn is over by then, so no run is behind the card. */
 function waitingCodexPlan(target: Thread) {
   if ((target.agent !== "codex" && target.agent !== "agy") || target.status !== "waiting") return null;
@@ -2554,6 +2653,10 @@ export const demoApi: Api = {
     }
     if (threadId === "t-arrow") {
       lookAgain(target, text, attachments);
+      return { threadId };
+    }
+    if (threadId === "t-limit") {
+      workAgain(target, text);
       return { threadId };
     }
     post(target, text, attachments);
