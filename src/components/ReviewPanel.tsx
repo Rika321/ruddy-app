@@ -12,7 +12,7 @@ import type { Showing } from "./ResizeHandle";
 import "../review.css";
 import { FILES, isMac, keys } from "../lib/platform";
 import { forgetLink, linkAppOf, linkFile } from "../lib/links";
-import { MEDIA_SORTS, commentsMessage, shelfOf, shelvesOf, sideFor, splitMedia, wordsOf } from "../lib/gallery";
+import { MEDIA_SORTS, commentsMessage, shelfOf, shelvesOf, sideFor, splitMedia, spotKey, wordsOf } from "../lib/gallery";
 import type { MediaSort, Spot, WordPick } from "../lib/gallery";
 import { Gallery } from "./Gallery";
 import type { GalleryActions } from "./Gallery";
@@ -1125,7 +1125,7 @@ export function ReviewPanel(props: Props) {
         setToast(null);
       },
       startSpot(file, spot) {
-        const key = spot.kind === "point" ? `p${spot.x},${spot.y}` : `t${spot.at.toFixed(2)}`;
+        const key = spotKey(spot);
         // A comment half written on this file stays; otherwise the new spot starts one.
         setDraft((was) =>
           was && was.path === file.path && was.text.trim()
