@@ -10,8 +10,8 @@ import type { MediaScope } from "../lib/media";
 import { PictureAccessContext, threadShots } from "../lib/pictures";
 import { StepOutputContext } from "../lib/outputs";
 import type { PictureAccess } from "../lib/pictures";
-import { useStickToEnd } from "../lib/stickToEnd";
-import { isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
+import { FollowContext, useFollow } from "../lib/follow";
+import { isChange, isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
 import type { UserItem } from "../lib/turns";
 import { readBox, type Command } from "../lib/commands";
 import type { Answer, Attachment, How, Project, Thread, ThreadSummary } from "../lib/types";
@@ -23,6 +23,8 @@ import { PictureViewer } from "./Pictures";
 import { TeamContext, TeamStrip } from "./TeamCards";
 import type { TeamAccess } from "./TeamCards";
 import { askingReply, ReplyAnswers } from "./ReplyAnswers";
+import { Icon } from "./Icon";
+import { OpenedWith } from "./Said";
 import { StepLine, TurnView, UserMessage } from "./Turn";
 import { WaitingTray } from "./WaitingTray";
 
@@ -88,8 +90,20 @@ export function ThreadView(props: Props) {
   const busy = !draft && isBusy(thread);
   const end = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  useStickToEnd(scroller);
+  const list = useRef<HTMLDivElement>(null);
   const turns = toTurns(thread);
+  // The newest message sent here: one sent now moves near the top, with room for the reply under it.
+  const sent = useMemo(() => {
+    for (let at = thread.items.length - 1; at >= 0; at--) {
+      const item = thread.items[at];
+      if (item.kind === "user" && !isWaiting(item) && !isChange(item) && item.by !== "loop" && item.by !== "team") return item.id;
+    }
+    return null;
+  }, [thread.items]);
+  const { away, jump, follow } = useFollow(scroller, list, end, { threadId: draft ? `${thread.id}:fork` : thread.id, busy, sent });
+  // What the thread said before it was opened is shown whole; what the agent says after that comes a step at a time.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const openedWith = useMemo(() => ({ ids: new Set(thread.items.map((item) => item.id)) }), [thread.id, draft]);
   // With the phone on for this thread's agent, an approval is asked on the phone as well.
   const alsoOnPhone = phoneAsks(usePhone(), thread.agent);
   // What was sent now and the agent has not read yet shows at the end of the thread.
@@ -241,20 +255,17 @@ export function ThreadView(props: Props) {
   const own = summaries[thread.id];
   const withRuddy = own && own.status === "waiting" && own.wants?.with === "ruddy" ? own.wants.id : null;
 
-  // Keep the newest item in view as the agent works, and when a finished turn folds its steps away.
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [thread.id, thread.items.length, thread.status, shots.length, draft]);
-
   return (
     <PictureAccessContext.Provider value={pictures}>
      <StepOutputContext.Provider value={readOutput}>
      <MediaScopeContext.Provider value={media}>
       <CommandWords.Provider value={props.commandWords ?? NO_WORDS}>
       <TeamContext.Provider value={team}>
+      <FollowContext.Provider value={follow}>
+      <OpenedWith.Provider value={openedWith}>
       <main className="col main conversation">
-        <div className="scroll" ref={scroller}>
-          <div className="items" aria-live="polite">
+        <div className="scroll" ref={scroller} data-follow="">
+          <div className="items" ref={list} aria-live="polite">
             {turns.map((turn, index) => {
               const asked = turn.user;
               // A fork is cut where the agent's own record can be: before a message that is not the first.
@@ -301,6 +312,19 @@ export function ThreadView(props: Props) {
         </div>
 
         <div className="foot">
+          {/* Scrolled back while the agent works, a button brings the newest words back. */}
+          <button
+            type="button"
+            className={away ? "latest on" : "latest"}
+            tabIndex={away ? 0 : -1}
+            aria-hidden={!away}
+            title="Back to the newest"
+            onClick={jump}
+          >
+            <Icon name="down" small />
+            Latest
+            {busy && <span className="latest-dot" aria-hidden="true" />}
+          </button>
           {error}
           {props.card?.node}
           {!draft && props.onDo && <RunStrip thread={thread} onDo={props.onDo} />}
@@ -363,6 +387,8 @@ export function ThreadView(props: Props) {
           {!draft && props.meterNote}
         </div>
       </main>
+      </OpenedWith.Provider>
+      </FollowContext.Provider>
       </TeamContext.Provider>
       </CommandWords.Provider>
      </MediaScopeContext.Provider>

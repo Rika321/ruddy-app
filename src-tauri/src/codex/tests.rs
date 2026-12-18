@@ -3001,3 +3001,27 @@ fn a_powershell_command_line_is_read_for_its_script() {
     assert_eq!(unwrap_shell("pwsh.exe -File run.ps1"), "pwsh.exe -File run.ps1");
     assert_eq!(unwrap_shell("/bin/zsh -lc 'ls -la'"), "ls -la");
 }
+
+#[test]
+fn what_codex_says_shows_as_it_is_written_and_its_whole_message_takes_its_place() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let texts = |thread: &Thread| -> Vec<(String, String)> {
+        thread.items.iter().filter_map(|item| match item {
+            Item::Text { id, text, .. } => Some((id.clone(), text.clone())),
+            _ => None,
+        }).collect()
+    };
+    let delta = |words: &str| json!({ "method": "item/agentMessage/delta", "params": { "threadId": "x", "turnId": "t", "itemId": "msg-1", "delta": words } });
+    play(&mut run, &mut thread, &delta("Rivers carry "));
+    let shown = texts(&thread);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].1, "Rivers carry");
+    // More words soon after wait for the next telling, or for the whole message.
+    play(&mut run, &mut thread, &delta("water to the sea."));
+    assert_eq!(texts(&thread)[0].1, "Rivers carry");
+    let whole = json!({ "type": "agentMessage", "id": "msg-1", "text": "Rivers carry water to the sea." });
+    play(&mut run, &mut thread, &json!({ "method": "item/completed", "params": { "threadId": "x", "turnId": "t", "item": whole } }));
+    assert_eq!(texts(&thread), [(shown[0].0.clone(), "Rivers carry water to the sea.".to_string())]);
+}

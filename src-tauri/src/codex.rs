@@ -585,7 +585,15 @@ pub struct Run {
     watching: bool,
     /// The thread's settings may not be the run's: the next turn says them.
     restate: bool,
+    /// What the agent is saying as Codex writes it, by Codex's id for the message: the item it
+    /// is shown as and the words so far. Its whole message takes the place of what was shown.
+    writing: HashMap<String, (String, String)>,
+    /// When the thread was last told of new words.
+    told: Option<Instant>,
 }
+
+/// How often at most the thread is told of new words: the window paces them out itself.
+const WRITING_EVERY: Duration = Duration::from_millis(80);
 
 /// Live runs, by thread id. A thread has at most one. They are kept here and
 /// not with the app's state, as sign-ins are.
@@ -648,6 +656,8 @@ impl Run {
             served: None,
             watching: false,
             restate: false,
+            writing: HashMap::new(),
+            told: None,
         }
     }
 
@@ -1266,6 +1276,7 @@ impl Run {
                 vec![change(true, |thread| thread.goal = None)]
             }
             "item/started" => self.item_started(&params["item"]),
+            "item/agentMessage/delta" => self.writes(params, Instant::now()),
             "item/completed" => self.item_completed(&params["item"]),
             "turn/completed" => {
                 let turn = &params["turn"];
@@ -1472,14 +1483,42 @@ impl Run {
         }
     }
 
+    /// Words of a message Codex is writing, shown as they come.
+    fn writes(&mut self, params: &Value, now: Instant) -> Vec<Effect> {
+        let (Some(message), Some(more)) = (params["itemId"].as_str().filter(|id| !id.is_empty()), params["delta"].as_str()) else {
+            return Vec::new();
+        };
+        let served = self.served.is_some();
+        let (id, words) = self.writing.entry(message.to_string()).or_insert_with(|| (if served { message.to_string() } else { new_id() }, String::new()));
+        words.push_str(more);
+        let said = words.trim().to_string();
+        if said.is_empty() || self.told.is_some_and(|told| now.duration_since(told) < WRITING_EVERY) {
+            return Vec::new();
+        }
+        self.told = Some(now);
+        let id = id.clone();
+        vec![change(false, move |thread| {
+            show_words(thread, id, said);
+            thread.last_active_at = now_ms();
+        })]
+    }
+
     fn item_completed(&mut self, item: &Value) -> Vec<Effect> {
         match item["type"].as_str().unwrap_or_default() {
             "userMessage" => self.user_message(item),
             // What the agent says: a note while it works, its reply, or a plan.
             kind @ ("agentMessage" | "plan") => {
+                // Shown as it was written, the message's whole words take the place of what was.
+                let written = item["id"].as_str().and_then(|id| self.writing.remove(id)).map(|(id, _)| id);
                 let text = item["text"].as_str().unwrap_or_default().trim().to_string();
                 if text.is_empty() {
                     return Vec::new();
+                }
+                if let Some(id) = written {
+                    return vec![change(false, move |thread| {
+                        show_words(thread, id, text);
+                        thread.last_active_at = now_ms();
+                    })];
                 }
                 // On Codex's server a turn's items can come in twice: as they go, and with the turns
                 // brought in when the run opened the thread. Codex's own id tells them apart.
@@ -1985,6 +2024,18 @@ fn item_id(item: &Item) -> &str {
 }
 
 /// The thread has an item under this id already.
+/// Puts what the agent says in the thread: in the item that shows it, or a new one.
+fn show_words(thread: &mut Thread, id: String, words: String) {
+    let known = thread.items.iter_mut().find_map(|item| match item {
+        Item::Text { id: mine, text, .. } if *mine == id => Some(text),
+        _ => None,
+    });
+    match known {
+        Some(text) => *text = words,
+        None => thread.items.push(Item::Text { id, at: now_ms(), text: words }),
+    }
+}
+
 fn holds(thread: &Thread, id: &str) -> bool {
     !id.is_empty() && thread.items.iter().any(|item| item_id(item) == id)
 }

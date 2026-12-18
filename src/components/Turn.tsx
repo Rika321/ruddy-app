@@ -20,6 +20,8 @@ import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
 import { Markdown } from "./Markdown";
 import { WithMedia } from "./Media";
+import { Said, shownBefore } from "./Said";
+import { FollowContext } from "../lib/follow";
 import { Tiles } from "./Pictures";
 import { AskedCard, AskedCards, ByRuddy, TeamChange, TeamReport, TurnNotes, WithRuddy } from "./TeamCards";
 import { BackgroundCard, BackgroundCards } from "./BackgroundCard";
@@ -188,7 +190,7 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
   // The reports of agents Ruddy asked are for Ruddy to read: a line says which came, and when.
   if (item.by === "team") return <TeamReport item={item} />;
   return (
-    <div className="mine">
+    <div className="mine" data-msg={item.id}>
       {/* The brief Ruddy wrote the agent it asked: on your side of the thread, under its name. */}
       {item.by === "ruddy" && <ByRuddy />}
       {attached.length > 0 && (
@@ -593,6 +595,43 @@ function PageCards({ work }: { work: Turn["work"] }) {
   );
 }
 
+const still = typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)");
+const calm = () => Boolean(still?.matches);
+
+/**
+ * The newest step on a working run's row. When the agent takes the next, the one before rolls
+ * up and out as the new one rolls in under it.
+ */
+function RollingStep({ tool, head }: { tool: ToolItem; head: RefObject<HTMLSpanElement | null> }) {
+  const [gone, setGone] = useState<ToolItem | null>(null);
+  const before = useRef(tool);
+  useLayoutEffect(() => {
+    const was = before.current;
+    if (was.id === tool.id || calm()) return;
+    setGone(was);
+    const timer = window.setTimeout(() => setGone(null), 320);
+    return () => window.clearTimeout(timer);
+  }, [tool.id]);
+  // The step as it was last drawn, to roll out when the next comes.
+  useLayoutEffect(() => {
+    before.current = tool;
+  });
+  return (
+    <span className="roll">
+      {gone && (
+        <span key={`out-${gone.id}`} className="roll-out" aria-hidden="true">
+          <StepIcon tool={gone} />
+          <StepWords tool={gone} />
+        </span>
+      )}
+      <span key={tool.id} className={gone ? "roll-now roll-in" : "roll-now"}>
+        <StepIcon tool={tool} />
+        <StepWords tool={tool} shine={tool.state === "running"} at={{ open: false, opens: false, onToggle: () => {}, wordsRef: head }} />
+      </span>
+    </span>
+  );
+}
+
 /** A run of steps: one row that opens into the list. While the agent is on it, the row shows the newest step. */
 function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
   const [open, setOpen] = useState(false);
@@ -616,16 +655,21 @@ function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
       {/* A press anywhere on the row opens the steps. Their pictures sit above it and open themselves. */}
       <div className={shots.length > 0 ? "step group seen" : "step group"}>
         <button type="button" className="toggle" aria-expanded={open} onClick={toggle}>
-          {live ? <StepIcon tool={newest} /> : <Icon name="list" small />}
           {live ? (
-            <StepWords tool={newest} shine={newest.state === "running"} at={{ open: false, opens: false, onToggle: () => {}, wordsRef: head }} />
+            <RollingStep tool={newest} head={head} />
           ) : (
-            <span className="what">{summarize(tools)}</span>
+            <>
+              <Icon name="list" small />
+              <span className="what">{summarize(tools)}</span>
+            </>
           )}
           {failed > 0 && <span className="minus">{failed} did not finish</span>}
         </button>
         <Tiles shots={shots} />
-        <span className="count">{tools.length} steps</span>
+        {/* While the agent works, each new step makes the count pop. */}
+        <span key={live ? tools.length : "count"} className={live ? "count pop" : "count"}>
+          {tools.length} steps
+        </span>
         <Icon name={open ? "down" : "right"} small />
       </div>
       {open && (
@@ -807,11 +851,13 @@ function Notice({ item, bad }: { item: NoticeItem; bad?: boolean }) {
 
 function Reply({ items, sentPaths }: { items: TextItem[]; sentPaths?: string[] }) {
   const text = items.map((item) => item.text).join("\n\n");
+  // Words that were already in sight among the turn's steps stay as they are: they do not appear again.
+  const [moved] = useState(() => items.every((item) => shownBefore(item.id)));
   return (
-    <div className="reply">
+    <div className={moved ? "reply moved" : "reply"}>
       <WithMedia text={text} sentPaths={sentPaths}>
         {items.map((item) => (
-          <Markdown key={item.id} text={item.text} />
+          <Said key={item.id} id={item.id} text={item.text} />
         ))}
       </WithMedia>
       <div className="meta">
@@ -852,6 +898,35 @@ export function TurnView(props: Props) {
   const left = turn.work.filter((item): item is BackgroundItem => item.kind === "background");
   const folds = rows.length > asked.length + left.length;
   const shown = turn.live || open;
+  // A turn that ends in sight folds its steps away, easing shut, under the line that says how long it took.
+  const [folding, setFolding] = useState(false);
+  const wasLive = useRef(turn.live);
+  useLayoutEffect(() => {
+    if (wasLive.current && !turn.live && !open && !calm()) setFolding(true);
+    wasLive.current = turn.live;
+  }, [turn.live, open]);
+  const work = useRef<HTMLDivElement>(null);
+  const follow = useContext(FollowContext);
+  useLayoutEffect(() => {
+    const el = work.current;
+    if (!folding || shown || !el) {
+      if (folding && shown) setFolding(false);
+      return;
+    }
+    const shut = el.animate(
+      [
+        { height: `${el.offsetHeight}px`, opacity: 1 },
+        { height: "0px", opacity: 0, marginTop: "-8px" },
+      ],
+      { duration: 380, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" },
+    );
+    follow?.kick();
+    shut.finished.then(
+      () => setFolding(false),
+      () => {},
+    );
+    return () => shut.cancel();
+  }, [folding, shown, follow]);
   const chromeRunning = turn.live && turn.work.some((item) =>
     item.kind === "tool" && item.state === "running" && /^mcp__claude-in-chrome__(navigate|browser_batch)$/.test(item.name)
   );
@@ -862,7 +937,7 @@ export function TurnView(props: Props) {
       {turn.user && <UserMessage item={turn.user} forks={props.forks} onFork={props.onFork} onOpenFork={props.onOpenFork} />}
 
       {!turn.live && folds && (
-        <div className="fold">
+        <div className="fold arrive">
           <button type="button" className="toggle" aria-expanded={open} onClick={props.onToggle}>
             <span>{took >= 1000 ? `Worked for ${elapsed(took)}` : "Worked"}</span>
             <Icon name={open ? "down" : "right"} small />
@@ -872,9 +947,9 @@ export function TurnView(props: Props) {
         </div>
       )}
 
-      {shown && rows.length > 0 && (
+      {(shown || folding) && rows.length > 0 && (
         // Opening a finished turn's steps should not read all of them aloud.
-        <div className="work" aria-live={turn.live ? undefined : "off"}>
+        <div className={shown ? "work" : "work folding"} ref={work} aria-live={turn.live ? undefined : "off"} aria-hidden={shown ? undefined : true}>
           {rows.map((row, index) => {
             if (row.kind === "tools") {
               return <Steps key={row.key} tools={row.tools} live={working && index === rows.length - 1} />;
@@ -884,7 +959,7 @@ export function TurnView(props: Props) {
               // What it says between steps: its links work as a reply's do, without a strip of tiles.
               return (
                 <WithMedia key={row.key} text={item.text} quiet>
-                  <Markdown text={item.text} />
+                  <Said id={item.id} text={item.text} />
                 </WithMedia>
               );
             }

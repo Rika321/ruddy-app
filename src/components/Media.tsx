@@ -1,6 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "../lib/api";
+import { FollowContext } from "../lib/follow";
 import { KIND_WORD, MediaLinksContext, MediaScopeContext, baseName, clockOf, describeMedia, useReplyMedia } from "../lib/media";
 import type { Measured, MediaFile, MediaLinks, MediaScope } from "../lib/media";
 import { Icon } from "./Icon";
@@ -245,12 +246,18 @@ export function WithMedia({
   }
 
   // The files are found a moment after the reply is drawn. If the thread was at its end, it stays there.
+  // A thread that follows its agent (follow.ts) looks after that itself.
+  const follow = useContext(FollowContext);
   useLayoutEffect(() => {
+    if (follow) {
+      follow.kick();
+      return;
+    }
     const scroller = strip.current?.closest(".scroll");
     if (!strip.current || !scroller) return;
     const below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     if (below <= strip.current.offsetHeight + 48) scroller.scrollTop = scroller.scrollHeight;
-  }, [files.length, withoutPreview.length]);
+  }, [files.length, withoutPreview.length, follow]);
 
   const shown = files.slice(0, SHOWN);
   const more = files.length - shown.length;
