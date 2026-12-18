@@ -52,10 +52,16 @@
   font-size: 10.5px;
 }
 
+/* Drawn over the page (floatMenu.ts), over the chip or under it, as tall as its list:
+   cut to fit, with the list scrolling, only where neither side has room. */
 .mode-menu.st-menu {
-  width: 300px;
-  max-height: min(420px, 60vh);
+  position: fixed;
+  z-index: 60;
+  top: auto;
+  bottom: auto;
+  width: min(300px, calc(100vw - 16px));
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .st-menu hr {

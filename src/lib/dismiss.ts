@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 
-/** Closes a popover on a click outside `box` or on Escape. */
-export function useDismiss(box: RefObject<HTMLElement | null>, open: boolean, close: () => void) {
+/** Closes a popover on a click outside `box` (and `also`, a part of it drawn elsewhere) or on Escape. */
+export function useDismiss(box: RefObject<HTMLElement | null>, open: boolean, close: () => void, also?: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) close();
+      const at = event.target as Node;
+      if (!box.current?.contains(at) && !also?.current?.contains(at)) close();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
@@ -17,5 +18,5 @@ export function useDismiss(box: RefObject<HTMLElement | null>, open: boolean, cl
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [box, open, close]);
+  }, [box, open, close, also]);
 }

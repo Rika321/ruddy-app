@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-/* An agent's model menu, drawn over the page beside its chip (in the Team panel and in Settings),
-   so what holds the chip does not cut it to the room left under it. */
+/* A menu drawn over the page beside its chip (an agent's model menu in the Team panel and in
+   Settings, the start screen's folders), so what holds the chip does not cut it to the room left. */
 
 /** Where a model menu drawn over the page goes, against the window: over its chip or under it, cut to fit only where neither side has room. */
 export interface FloatPlace {
@@ -13,10 +13,11 @@ export interface FloatPlace {
   height?: number;
 }
 
-/** How tall the menu is with nothing cut: its longer list, and what is under the lists. */
+/** How tall the menu is with nothing cut: its longer list, and what is under the lists; a menu of one list, all of it. */
 function wholeHeight(box: HTMLElement): number {
   const cols = box.querySelector<HTMLElement>(".tp-cols");
-  const lists = cols ? [...cols.children].map((list) => (list as HTMLElement).scrollHeight) : [0];
+  if (!cols) return box.scrollHeight + (box.offsetHeight - box.clientHeight);
+  const lists = [...cols.children].map((list) => (list as HTMLElement).scrollHeight);
   const rest = [...box.children].filter((child) => child !== cols).reduce((sum, child) => sum + (child as HTMLElement).offsetHeight, 0);
   return Math.max(0, ...lists) + rest + (box.offsetHeight - box.clientHeight);
 }
@@ -26,9 +27,9 @@ function wholeHeight(box: HTMLElement): number {
  * side where it fits, else the roomier side, cut to fit there with its lists scrolling. Once open it
  * keeps its side (`side`), so a list that grows does not make it jump.
  */
-export function floatPlace(chip: DOMRect, box: HTMLElement, prefer: "up" | "down", side?: boolean): FloatPlace {
+export function floatPlace(chip: DOMRect, box: HTMLElement, prefer: "up" | "down", side?: boolean, align: "left" | "right" = "right"): FloatPlace {
   const width = box.offsetWidth;
-  const left = Math.round(Math.max(8, Math.min(chip.right - width, window.innerWidth - width - 8)));
+  const left = Math.round(Math.max(8, Math.min(align === "left" ? chip.left : chip.right - width, window.innerWidth - width - 8)));
   const need = wholeHeight(box);
   const above = chip.top - 13;
   const below = window.innerHeight - chip.bottom - 13;
@@ -49,12 +50,14 @@ export function sameFloat(was: FloatPlace | null, now: FloatPlace): boolean {
 /**
  * Where an open model menu drawn over the page sits beside its chip: placed before it shows, and
  * again whenever its size changes, as when its older models unfold. It keeps the side it opened to.
+ * It lines up with the chip's right edge, or its left (`align`).
  */
 export function useFloatPlace(
   open: string | null,
   chip: () => HTMLElement | null | undefined,
   box: RefObject<HTMLElement | null>,
   prefer: "up" | "down",
+  align: "left" | "right" = "right",
 ): FloatPlace | null {
   const [place, setPlace] = useState<FloatPlace | null>(null);
   const measure = useRef<(() => void) | null>(null);
@@ -69,7 +72,7 @@ export function useFloatPlace(
     const now = () => {
       const at = chip()?.getBoundingClientRect();
       if (!at) return;
-      const next = floatPlace(at, el, prefer, up);
+      const next = floatPlace(at, el, prefer, up, align);
       up = next.up;
       setPlace((was) => (sameFloat(was, next) ? was : next));
     };

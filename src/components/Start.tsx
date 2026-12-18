@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { useDismiss } from "../lib/dismiss";
+import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import { hash } from "../lib/format";
 import { keys } from "../lib/platform";
 import type { Attachment, How, RecentFolder } from "../lib/types";
@@ -43,8 +45,13 @@ export function Start({ ready, blocked, error, controls, teamSetup, onStart, age
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismiss(wrap, open, close);
+  useDismiss(wrap, open, close, menu);
+  // Drawn over the page, as the page's scroll cut off the list's top where it rose past it:
+  // over the chip, or under it when only that side has room for all of it.
+  const place = useFloatPlace(open ? "folders" : null, () => button.current, menu, "up", "left");
+  const placed = place !== null;
 
   useEffect(() => {
     let live = true;
@@ -54,9 +61,24 @@ export function Start({ ready, blocked, error, controls, teamSetup, onStart, age
     };
   }, []);
 
+  // Once placed: until then it is hidden, and a hidden button takes no focus.
   useEffect(() => {
-    if (open) wrap.current?.querySelector<HTMLElement>('[role="menu"] button')?.focus();
-  }, [open]);
+    if (open && placed) menu.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [open, placed]);
+
+  // It stays by its chip: it closes when the page under it scrolls or the window changes size.
+  useEffect(() => {
+    if (!open) return;
+    const onScroll = (event: Event) => {
+      if (button.current && (event.target as Node).contains?.(button.current)) setOpen(false);
+    };
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open, close]);
 
   /** The system's folder dialog. Resolves to the folder, or null if cancelled. */
   const choose = useCallback(async (): Promise<RecentFolder | null> => {
@@ -80,7 +102,8 @@ export function Start({ ready, blocked, error, controls, teamSetup, onStart, age
   }, [choose]);
 
   function onMenuKey(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === "Escape") {
+    // Tab leaves it as Esc does, back on its chip: drawn over the page, it is not next in line.
+    if (event.key === "Escape" || event.key === "Tab") {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
@@ -89,7 +112,7 @@ export function Start({ ready, blocked, error, controls, teamSetup, onStart, age
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
-    const items = [...(wrap.current?.querySelectorAll<HTMLElement>('[role="menu"] button') ?? [])];
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>("button") ?? [])];
     const at = items.indexOf(event.target as HTMLElement);
     items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   }
@@ -117,38 +140,40 @@ export function Start({ ready, blocked, error, controls, teamSetup, onStart, age
         )}
         <Icon name={open ? "down" : "up"} small />
       </button>
-      {open && (
-        <div className="mode-menu st-menu" role="menu" aria-label="Folder" onKeyDown={onMenuKey}>
-          {recent.map((f) => (
-            <button
-              key={f.path}
-              type="button"
-              role="menuitemradio"
-              aria-checked={folder?.path === f.path}
-              className="st-item"
-              title={f.path}
-              onClick={() => {
-                setFolder(f);
-                setOpen(false);
-                button.current?.focus();
-              }}
-            >
-              <Square name={f.name} />
-              <span className="st-words">
-                <span className="st-name">{f.name}</span>
-                <span className="st-path">{shortPath(f.path)}</span>
-              </span>
-              {folder?.path === f.path && <Icon name="check" small />}
+      {open &&
+        createPortal(
+          <div ref={menu} className="mode-menu st-menu" role="menu" aria-label="Folder" style={floatStyle(place)} onKeyDown={onMenuKey}>
+            {recent.map((f) => (
+              <button
+                key={f.path}
+                type="button"
+                role="menuitemradio"
+                aria-checked={folder?.path === f.path}
+                className="st-item"
+                title={f.path}
+                onClick={() => {
+                  setFolder(f);
+                  setOpen(false);
+                  button.current?.focus();
+                }}
+              >
+                <Square name={f.name} />
+                <span className="st-words">
+                  <span className="st-name">{f.name}</span>
+                  <span className="st-path">{shortPath(f.path)}</span>
+                </span>
+                {folder?.path === f.path && <Icon name="check" small />}
+              </button>
+            ))}
+            {recent.length > 0 && <hr />}
+            <button type="button" role="menuitem" className="st-item st-other" onClick={() => void choose()}>
+              <Icon name="folder" small />
+              <span className="st-words st-name">Other folder…</span>
+              <kbd>{keys("⌘O")}</kbd>
             </button>
-          ))}
-          {recent.length > 0 && <hr />}
-          <button type="button" role="menuitem" className="st-item st-other" onClick={() => void choose()}>
-            <Icon name="folder" small />
-            <span className="st-words st-name">Other folder…</span>
-            <kbd>{keys("⌘O")}</kbd>
-          </button>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 
