@@ -771,7 +771,7 @@ const DETAIL_GLYPH = (
 
 const HINTS: Record<Tool, { text: string; tip?: string }> = {
   view: {
-    text: `Drag an area to comment · Right-drag to move · ${isMac ? "⌘" : "Ctrl"} scroll to zoom`,
+    text: `Drag: comment · Right-drag: move · ${isMac ? "⌘" : "Ctrl"} scroll: zoom`,
     tip: "Click for a pin · Hold Z and drag to zoom into a box · Double-click to zoom · Space-drag, middle-drag or two fingers also move",
   },
   detail: { text: "Drag the gold frame · Corners resize · Scroll the detail to zoom" },
