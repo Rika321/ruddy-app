@@ -60,6 +60,7 @@ import { FullMark, ModelMenuBody } from "./TeamModel";
 import { CapGroups, capSearch } from "./CapGroups";
 import { CapIcon } from "./CapIcon";
 import { Mark } from "./Mark";
+import { BIN, COPY, Drawing, EVERY, FOLDER, MORE, RENAME, UNDO, YOURS } from "./Drawing";
 import { capIcon, capLook } from "../lib/teamNote";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import { useEditor, useTextFiles } from "../lib/textFiles";
@@ -100,30 +101,11 @@ function choiceWords(choice: WorkerChoice, worker: AtWork, to: string): string {
 /** What the panel shows: the agents, every capability for one of them, or the texts. */
 type View = "rows" | "add" | "words";
 
-/** Where Save as usual can keep the team: a folder and a grid of four, drawn on 24 by 24. */
-const FOLDER = "M3.5 6.5h6l2 2h9v10h-17z";
-const EVERY = "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z";
-
-function Drawing({ d, size, className }: { d: string; size: number; className?: string }) {
-  return (
-    <svg className={className ?? "tp-mark"} viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
-      <path d={d} />
-    </svg>
-  );
-}
-
 /** Ruddy's own texts, in the list of the Advanced view. */
 const RUDDY = "ruddy";
 
-/** Assemble's wand, and the mark of a kind of work you wrote. */
+/** Assemble's wand. */
 const WAND = "M4 20 15 9M18 3v4M16 5h4M20 11v3M18.5 12.5h3";
-const YOURS = "M7 4h10v16l-5-4-5 4z";
-/** A kind's ⋯, and what its actions are drawn with. */
-const MORE = "M6 12h.01M12 12h.01M18 12h.01";
-const RENAME = "M4 20l4-1 11-11-3-3L5 16z";
-const COPY = "M8 8h11v11H8zM5 16V5h11";
-const BIN = "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13";
-const UNDO = "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3";
 /** Open large, and open in the code editor. */
 const EXPAND = "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7";
 const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4";
