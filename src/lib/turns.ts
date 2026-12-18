@@ -6,6 +6,8 @@ import type { Item, Thread } from "./types";
 
 export type UserItem = Extract<Item, { kind: "user" }>;
 export type TextItem = Extract<Item, { kind: "text" }>;
+/** What the agent thought, with words. */
+export type ThoughtItem = Extract<Item, { kind: "thought" }>;
 export type ToolItem = Extract<Item, { kind: "tool" }>;
 export type ApprovalItem = Extract<Item, { kind: "approval" }>;
 export type NoticeItem = Extract<Item, { kind: "notice" }>;
@@ -244,20 +246,23 @@ export function groupWork(items: Item[]): WorkRow[] {
 
 /**
  * A turn's work as the thread draws it: each note the agent wrote along the way, with the steps it
- * took after it, or steps with no note before them. Anything else keeps a place of its own, in order.
+ * took after it, or steps with no note before them. What it thought sits among them, in `lines`,
+ * and is not one of its steps. Anything else keeps a place of its own, in order.
  */
 export type WorkPart =
-  | { kind: "note"; key: string; note: TextItem | null; tools: ToolItem[] }
-  | { kind: "item"; key: string; item: Exclude<Item, ToolItem | TextItem> };
+  | { kind: "note"; key: string; note: TextItem | null; tools: ToolItem[]; lines: (ToolItem | ThoughtItem)[] }
+  | { kind: "item"; key: string; item: Exclude<Item, ToolItem | TextItem | ThoughtItem> };
 
 export function partsOf(items: Item[]): WorkPart[] {
   const parts: WorkPart[] = [];
   for (const item of items) {
     const last = parts[parts.length - 1];
-    if (item.kind === "text") parts.push({ kind: "note", key: item.id, note: item, tools: [] });
-    else if (item.kind !== "tool") parts.push({ kind: "item", key: item.id, item });
-    else if (last?.kind === "note") last.tools.push(item);
-    else parts.push({ kind: "note", key: item.id, note: null, tools: [item] });
+    if (item.kind === "text") parts.push({ kind: "note", key: item.id, note: item, tools: [], lines: [] });
+    else if (item.kind !== "tool" && item.kind !== "thought") parts.push({ kind: "item", key: item.id, item });
+    else if (last?.kind === "note") {
+      last.lines.push(item);
+      if (item.kind === "tool") last.tools.push(item);
+    } else parts.push({ kind: "note", key: item.id, note: null, tools: item.kind === "tool" ? [item] : [], lines: [item] });
   }
   return parts;
 }

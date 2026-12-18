@@ -2094,6 +2094,7 @@ impl Run {
                 page: step.page,
                 app: None,
                 run,
+                marks: None,
             });
             thread.last_active_at = now_ms();
         })];

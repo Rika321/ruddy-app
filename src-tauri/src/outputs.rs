@@ -181,6 +181,7 @@ mod tests {
             page: None,
             app: None,
             run: Some(Ran::new("cargo test")),
+            marks: None,
         }
     }
 

@@ -41,9 +41,9 @@
 //! Harness (`dsh.rs`) or on Pi (`pi.rs`). What starts, answers and stops a run
 //! here hands such a thread over, so callers need not tell them apart.
 
-use crate::model::{now_ms, new_id, ApprovalState, Attachment, BackgroundState, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Attachment, BackgroundState, Item, Marks, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState};
 use crate::store::expire_approvals;
-use crate::{agents, agy, attach, browser, chrome, codex, context, dsh, outputs, pane, pi, pictures, sent_files, update_thread, AppState};
+use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, outputs, pane, pi, pictures, sent_files, update_thread, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -858,6 +858,16 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 }
                 for (block, summary) in blocks.iter().zip(said) {
                     match block["type"].as_str() {
+                        // Thinking that comes with words. Most of it comes without, and is not shown.
+                        Some("thinking") => {
+                            let text = block["thinking"].as_str().unwrap_or_default().trim();
+                            if !text.is_empty() {
+                                let at = now_ms();
+                                let before = thread.items.last().and_then(|item| serde_json::to_value(item).ok()).and_then(|item| item["at"].as_u64());
+                                let ms = before.map(|before| at.saturating_sub(before)).filter(|ms| *ms > 0);
+                                thread.items.push(Item::Thought { id: new_id(), at, text: text.to_string(), ms });
+                            }
+                        }
                         Some("text") => {
                             let text = block["text"].as_str().unwrap_or_default().trim();
                             if !text.is_empty() {
@@ -881,6 +891,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                                 page: page_written(name, &block["input"], cwd),
                                 app: None,
                                 run: block["input"]["command"].as_str().filter(|_| name == "Bash").map(Ran::new),
+                                marks: None,
                             });
                             // What the artifacts connector is sent may name the artifact (`publish_version`'s title).
                             if pane::is_connector(name) {
@@ -892,6 +903,26 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 }
                 thread.last_active_at = now_ms();
             });
+        }
+        // A helper's steps are not the thread's own: they are counted on the step that started it,
+        // and shown when that step is opened (`details.rs`).
+        "assistant" => {
+            let (Some(parent), Some(blocks)) = (event["parent_tool_use_id"].as_str(), event["message"]["content"].as_array()) else {
+                return false;
+            };
+            let more = blocks.iter().filter(|block| block["type"] == "tool_use").count() as u32;
+            if more > 0 {
+                update_thread(app, thread_id, false, |thread| {
+                    for item in &mut thread.items {
+                        if let Item::Tool { id, marks, .. } = item
+                            && id == parent
+                        {
+                            let marks = marks.get_or_insert_with(Marks::default);
+                            marks.steps = Some(marks.steps.unwrap_or(0) + more);
+                        }
+                    }
+                });
+            }
         }
         "user" if !from_helper => {
             // Tool results come back as user messages, with any pictures the step returned.
@@ -930,7 +961,19 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                         (result.step.to_string(), printed, kept)
                     })
                     .collect();
+                // What the step did, counted for its line. Claude Code reports one step's result per message.
+                let counted = (results.len() == 1).then(|| results[0].0.step.to_string());
                 update_thread(app, thread_id, false, |thread| {
+                    if let Some(step) = &counted {
+                        for item in &mut thread.items {
+                            if let Item::Tool { id, name, marks, .. } = item
+                                && id == step
+                                && let Some(made) = details::marks(name, &event["tool_use_result"])
+                            {
+                                *marks = Some(made);
+                            }
+                        }
+                    }
                     for (step, printed, kept) in &ran {
                         outputs::ended(&mut thread.items, step, printed, *kept);
                     }
@@ -2138,7 +2181,7 @@ fn summaries<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, blocks:
     said
 }
 
-fn tool_summary(name: &str, input: &Value, cwd: &str) -> String {
+pub(crate) fn tool_summary(name: &str, input: &Value, cwd: &str) -> String {
     let text = |key: &str| input[key].as_str().unwrap_or_default();
     let file = || {
         let path = if text("file_path").is_empty() { text("notebook_path") } else { text("file_path") };
@@ -2257,6 +2300,48 @@ mod tests {
         let thread = crate::e2e::current(&app, "t");
         assert!(matches!(&thread.items[..], [Item::Tool { summary, state: ToolState::Ok, sent_files: Some(files), .. }]
             if summary == "Sent 1 file" && files == &[path]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// As Claude Code 2.1.337 streams them: thinking (kept only with words), a helper's steps
+    /// (carrying its step's id as their parent), and what an edit and a read did, counted.
+    #[test]
+    fn thinking_helpers_and_marks_come_through() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        let thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "See", "agent": "claude",
+            "createdAt": 0, "lastActiveAt": 0, "status": "working", "items": [],
+        })).unwrap();
+        app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+        let said = |blocks: Value, parent: Value| json!({ "type": "assistant", "parent_tool_use_id": parent, "message": { "content": blocks } });
+        handle_event(&app, "t", "", &said(json!([{ "type": "thinking", "thinking": "", "signature": "x" }]), Value::Null));
+        handle_event(&app, "t", "", &said(json!([{ "type": "thinking", "thinking": "Read it first.", "signature": "x" }]), Value::Null));
+        handle_event(&app, "t", "", &said(json!([{ "type": "tool_use", "name": "Edit", "id": "e1", "input": { "file_path": "/p/a.txt" } }]), Value::Null));
+        handle_event(&app, "t", "", &json!({
+            "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "e1", "content": "ok" }] },
+            "tool_use_result": { "filePath": "/p/a.txt", "structuredPatch": [{ "oldStart": 1, "newStart": 1, "lines": [" a", "-beta", "+BETA"] }] },
+        }));
+        handle_event(&app, "t", "", &said(json!([{ "type": "tool_use", "name": "Agent", "id": "h1", "input": { "description": "Read a.txt" } }]), Value::Null));
+        handle_event(&app, "t", "", &said(json!([{ "type": "tool_use", "name": "Read", "id": "r1", "input": { "file_path": "/p/a.txt" } }]), json!("h1")));
+        handle_event(&app, "t", "", &said(json!([{ "type": "tool_use", "name": "Read", "id": "r2", "input": { "file_path": "/p/b.txt" } }]), json!("h1")));
+        let thread = crate::e2e::current(&app, "t");
+        let shown: Vec<String> = thread.items.iter().map(|item| match item {
+            Item::Thought { text, .. } => format!("thought {text}"),
+            Item::Tool { summary, marks, .. } => format!("{summary} {marks:?}"),
+            _ => "other".to_string(),
+        }).collect();
+        assert_eq!(shown, [
+            "thought Read it first.".to_string(),
+            format!("Edited p/a.txt {:?}", Some(Marks { added: Some(1), removed: Some(1), ..Marks::default() })),
+            format!("Started a helper: Read a.txt {:?}", Some(Marks { steps: Some(2), ..Marks::default() })),
+        ]);
+        // When the helper is done, Claude Code's own count wins.
+        handle_event(&app, "t", "", &json!({
+            "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "h1", "content": [{ "type": "text", "text": "alpha" }] }] },
+            "tool_use_result": { "status": "completed", "agentId": "a1", "totalToolUseCount": 3 },
+        }));
+        let thread = crate::e2e::current(&app, "t");
+        assert!(matches!(thread.items.last(), Some(Item::Tool { marks: Some(Marks { steps: Some(3), .. }), .. })));
         std::fs::remove_dir_all(root).unwrap();
     }
 

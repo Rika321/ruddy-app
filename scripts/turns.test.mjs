@@ -84,3 +84,15 @@ test("each note keeps the steps after it, and other items keep their place", () 
     [[null, ["read"]], ["note", ["run"]], "ask", [null, ["after"]]],
   );
 });
+
+test("what the agent thought sits among a note's lines, and is not one of its steps", () => {
+  const thought = { kind: "thought", id: "first", at: 1, text: "Read the shop first.", ms: 6000 };
+  const note = { kind: "text", id: "note", at: 2, text: "Reading the shop." };
+  const read = { kind: "tool", id: "read", at: 3, name: "Read", summary: "Read shop.ts", state: "ok" };
+  const again = { kind: "thought", id: "again", at: 4, text: "Now the engine." };
+  const parts = partsOf([thought, note, read, again]);
+  assert.deepEqual(
+    parts.map((part) => [part.note?.id ?? null, part.lines.map((line) => line.id), part.tools.map((tool) => tool.id)]),
+    [[null, ["first"], []], ["note", ["read", "again"], ["read"]]],
+  );
+});

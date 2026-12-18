@@ -9,6 +9,7 @@ mod chrome;
 mod codex;
 mod commit;
 mod context;
+mod details;
 mod dictation;
 mod drafts;
 mod agy;
@@ -934,6 +935,23 @@ fn step_output(state: tauri::State<AppState>, thread_id: String, step_id: String
     outputs::read(&state.outputs, &thread_id, &step_id)
 }
 
+/// What a Claude Code step read, changed or returned, or a helper's own steps, from Claude Code's record
+/// (`details.rs`). None when the thread is not Claude Code's, or the record no longer has the step.
+#[tauri::command(async)]
+fn step_detail<R: Runtime>(app: AppHandle<R>, thread_id: String, step_id: String) -> Option<details::Detail> {
+    let (session, cwd) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|thread| thread.id == thread_id)?;
+        if thread.agent != "claude" {
+            return None;
+        }
+        let cwd = store.data.projects.iter().find(|project| project.id == thread.project_id).map(|project| project.path.clone()).unwrap_or_default();
+        (thread.session_id.clone()?, cwd)
+    };
+    details::of_step(&session, &step_id, &cwd)
+}
+
 /// What the strip over the composer does to the thread's loop or goal.
 #[tauri::command(async)]
 fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String) -> Result<(), String> {
@@ -1393,6 +1411,7 @@ pub fn run() {
             stop,
             thread_do,
             step_output,
+            step_detail,
             team::team_set,
             team::team_carried,
             team::team_apply,

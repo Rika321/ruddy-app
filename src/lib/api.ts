@@ -6,6 +6,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { demoApi } from "./demo";
 import type { MediaFile } from "./media";
+import type { Detail } from "./details";
 import type { LinkApp, LinkFile, Opened } from "./links";
 import { nativePages, showPage, targetOfLink } from "./pages";
 import type { PageEvent, PageShown, PageTarget, Rect } from "./pages";
@@ -234,6 +235,8 @@ export interface Api {
   pictureUrl(threadId: string, picture: Picture): string;
   /** What a step's command printed, as kept. Null when nothing was. */
   stepOutput(threadId: string, stepId: string): Promise<string | null>;
+  /** What a Claude Code step read, changed or returned, or a helper's steps (details.rs). */
+  stepDetail(threadId: string, stepId: string): Promise<Detail | null>;
   /** Which of the names a reply uses are picture, video or sound files of the project. */
   mediaFind(projectId: string, names: string[]): Promise<MediaFile[]>;
   /** Where the window loads such a file from, as it is on disk. */
@@ -469,6 +472,7 @@ const tauriApi: Api = {
   // The backend serves kept pictures under a scheme of its own (pictures.rs): `<thread>~<file>`.
   pictureUrl: (threadId, picture) => convertFileSrc(`${threadId}~${picture.file}`, "ruddypic"),
   stepOutput: (threadId, stepId) => invoke<string | null>("step_output", { threadId, stepId }),
+  stepDetail: (threadId, stepId) => invoke<Detail | null>("step_detail", { threadId, stepId }),
   // An app that was not restarted since this was added has no such command: nothing is found then.
   mediaFind: (projectId, names) => invoke<MediaFile[]>("media_find", { projectId, names }).catch(() => []),
   // The backend serves a project's media under a scheme of its own (media.rs): `<project>/<path>`.

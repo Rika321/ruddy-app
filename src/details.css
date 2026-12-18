@@ -1,0 +1,228 @@
+/* What an opened step shows (StepDetail.tsx): its counts on the line, then a card under it. */
+
+.step-marks {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.step-marks .add {
+  color: var(--good-text);
+}
+
+.step-marks .del {
+  color: var(--bad-text);
+}
+
+.detail-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 2px 0 6px 22px;
+  overflow: hidden;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.detail-card.loading {
+  height: 44px;
+  border-style: dashed;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 2px 6px 2px 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.detail-head .path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-head .aside {
+  flex: none;
+  padding-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-code,
+.detail-text {
+  max-height: 22rem;
+  margin: 0;
+  padding: 6px 0;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.detail-code .hunk {
+  display: block;
+}
+
+.detail-code .hunk + .hunk {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 2px dashed var(--line-soft);
+}
+
+.detail-code .hunk > span {
+  display: block;
+  min-width: max-content;
+  padding-right: 12px;
+  white-space: pre;
+}
+
+.detail-code i {
+  display: inline-block;
+  width: 40px;
+  padding-right: 8px;
+  color: var(--text-2);
+  font-style: normal;
+  text-align: right;
+  opacity: 0.75;
+  user-select: none;
+}
+
+.detail-code b {
+  display: inline-block;
+  width: 14px;
+  font-weight: 400;
+  user-select: none;
+}
+
+.detail-code .add {
+  background: var(--add-bg);
+}
+
+.detail-code .del {
+  background: var(--del-bg);
+}
+
+.detail-text {
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.detail-more {
+  margin: 0;
+  padding: 0 12px 6px 54px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.detail-none {
+  margin: 0 0 4px 22px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+/* What the agent thought: a quiet line, and its words when opened. */
+.step.thought .what {
+  color: var(--text-2);
+  font-style: italic;
+}
+
+.detail-thought {
+  margin: 2px 0 6px 22px;
+  padding: 8px 12px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  background: var(--band3);
+  border-radius: 12px;
+}
+
+/* A helper's own work, under the step that started it. */
+.detail-helper {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 2px 0 8px 9px;
+  padding: 4px 0 4px 14px;
+  border-left: 2px dashed var(--line);
+}
+
+.detail-helper .task {
+  display: -webkit-box;
+  margin: 0 0 2px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  cursor: pointer;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.detail-helper .task.whole {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.helper-work {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.helper-work .step {
+  min-height: 24px;
+  font-size: 13px;
+}
+
+.helper-note {
+  margin: 4px 0 2px;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.helper-said {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  background: var(--band3);
+  border-radius: 10px;
+}
+
+.helper-said .i {
+  flex: none;
+  margin-top: 2px;
+}
+
+.helper-foot {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* On an opened line, the counts stay on its first line. */
+.step.whole > .step-marks {
+  padding-block: calc((var(--row) - 20px) / 2);
+  line-height: 20px;
+}

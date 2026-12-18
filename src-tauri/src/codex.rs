@@ -1673,6 +1673,7 @@ impl Run {
                         page: None,
                         app: Some(wanted.name.clone()),
                         run: None,
+                        marks: None,
                     };
                     return vec![change(false, move |thread| thread.items.push(done))];
                 }
@@ -1699,6 +1700,7 @@ impl Run {
                     page: None,
                     app: None,
                     run: None,
+                    marks: None,
                 };
                 return vec![change(false, move |thread| thread.items.push(done))];
             }
@@ -1873,6 +1875,7 @@ impl Step {
             page: self.page.clone(),
             app: None,
             run: self.command.as_deref().map(Ran::new),
+            marks: None,
         }
     }
 }

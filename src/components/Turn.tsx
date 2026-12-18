@@ -10,6 +10,8 @@ import "../runcard.css";
 import "../notes.css";
 import { LOADING_ICONS, LOADING_VIEWBOX, loadingIconFor } from "../lib/loadingIcons";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
+import { StepDetailContext } from "../lib/details";
+import { DetailCard, StepMarks, ThoughtLine } from "./StepDetail";
 import { musingFor } from "../lib/musings";
 import { copiedMessage, keptOf } from "../lib/kept";
 import { CommandIcon, Sent } from "./CommandMenu";
@@ -375,13 +377,16 @@ function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean
   const read = useContext(StepOutputContext);
   const card = hasCard(tool) && read !== null;
   const [carded, setCarded] = useState(false);
+  // Any other step of Claude Code's opens to what it read, changed or returned (details.rs).
+  // A command keeps its own card; a helper opens while it works, to show its steps so far.
+  const detailed = useContext(StepDetailContext) !== null && !tool.run && (tool.state !== "running" || tool.marks?.steps !== undefined);
   // Opened once, as soon as the step is known to be cut short, before anything is painted.
   const toOpen = useRef(startOpen);
   useLayoutEffect(() => {
-    if (!toOpen.current || !cut || card) return;
+    if (!toOpen.current || !cut || card || detailed) return;
     toOpen.current = false;
     setOpen(true);
-  }, [cut, card]);
+  }, [cut, card, detailed]);
   // Where Ruddy answered an agent's request, the step says the answer, not the command.
   const answer = answerStep(tool);
   if (answer) {
@@ -401,17 +406,21 @@ function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean
   const look = ["step", open && "whole", failed && "bad", shots.length > 0 && "seen"].filter(Boolean).join(" ");
   const at: Opening = card
     ? { open: carded, opens: true, onToggle: () => setCarded(!carded), wordsRef: words }
-    : { open, opens: open || cut, onToggle: () => setOpen(!open), wordsRef: words };
+    : detailed
+      ? { open, opens: true, onToggle: () => setOpen(!open), wordsRef: words }
+      : { open, opens: open || cut, onToggle: () => setOpen(!open), wordsRef: words };
   return (
     <>
       <div className={look}>
         <StepIcon tool={tool} />
         <StepWords tool={tool} shine={tool.state === "running"} at={at} />
+        <StepMarks marks={tool.marks} />
         {failed && <span className="minus">{tool.run?.code ? `exit ${tool.run.code}` : "did not finish"}</span>}
         <Tiles shots={shots} />
         <OpenPage tool={tool} />
       </div>
       {card && carded && <RunCard tool={tool} />}
+      {detailed && open && <DetailCard tool={tool} step={(inner) => <Step tool={inner} />} />}
     </>
   );
 }
@@ -604,11 +613,11 @@ const NOTE_STEPS = 3;
  */
 function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: boolean }) {
   const [all, setAll] = useState(false);
-  const { note, tools } = part;
-  const many = tools.length > NOTE_STEPS;
+  const { note, tools, lines } = part;
+  const many = lines.length > NOTE_STEPS;
   const folded = many && !all;
-  const shown = folded ? tools.slice(-NOTE_STEPS) : tools;
-  const hidden = folded ? tools.slice(0, -NOTE_STEPS) : [];
+  const shown = folded ? lines.slice(-NOTE_STEPS) : lines;
+  const hidden = (folded ? lines.slice(0, -NOTE_STEPS) : []).filter((line): line is ToolItem => line.kind === "tool");
   const failed = hidden.filter((tool) => tool.state === "error").length;
   const words = `${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
   return (
@@ -624,14 +633,15 @@ function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: b
           <Stamp at={note.at} />
         </div>
       )}
-      {tools.length > 0 && (
+      {lines.length > 0 && (
         <div className="note-steps">
           <div className={all ? "note-list all" : "note-list"}>
-            {shown.map((tool) => (
-              <Step key={tool.id} tool={tool} />
-            ))}
+            {shown.map((line) =>
+              line.kind === "thought" ? <ThoughtLine key={line.id} text={line.text} ms={line.ms} /> : <Step key={line.id} tool={line} />,
+            )}
           </div>
-          <div className="note-count">
+          {/* Thinking alone is no step to count. */}
+          {(tools.length > 0 || many) && <div className="note-count">
             {/* Folded away, the hidden steps' pictures and failures stay in sight here. */}
             <Tiles shots={shotsOf(hidden)} />
             {failed > 0 && <span className="minus">{failed} did not finish</span>}
@@ -643,7 +653,7 @@ function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: b
             ) : (
               <span className="step-count">{words}</span>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>
