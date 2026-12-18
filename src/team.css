@@ -1241,18 +1241,194 @@
   --preset: var(--preset-review);
 }
 
-/* Settings: every project's usual team, or the open project's. */
-.who-for button {
+/* Settings: one picker for what the rows change: a usual team, or a kind of work, tinted as its kind.
+   A kind has a ⋯ beside it; a deleted one leaves a line with Undo. */
+.who-pick-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.who-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.who-pick:hover,
+.who-pick[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.who-pick[aria-expanded="true"] {
+  background: var(--active);
+}
+
+.who-pick:is([data-preset], [data-kind]) {
+  background: color-mix(in srgb, var(--preset) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--preset) 35%, var(--line-soft));
+}
+
+.who-pick:is([data-preset], [data-kind]):hover,
+.who-pick:is([data-preset], [data-kind])[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--preset) 60%, var(--line));
+}
+
+.who-pick-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who-kind-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.who-kind-more .tp-mark {
+  stroke-width: 3.4;
+}
+
+.who-kind-more:hover,
+.who-kind-more[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.who-rename {
+  width: 220px;
+  height: 32px;
+  margin: 0;
+  border-radius: 999px;
+}
+
+.who-menu {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px -14px rgb(60 40 10 / 0.35);
+}
+
+.who-pick-menu {
+  width: 240px;
+  max-height: min(560px, 70vh);
+  overflow-y: auto;
+}
+
+/* The ⋯'s actions sit under the ⋯, which is left of the picker. */
+.who-acts {
+  right: auto;
+  left: 0;
+  width: 180px;
+}
+
+.who-menu-row {
+  display: flex;
+  flex-direction: column;
+}
+
+.who-menu :is([role="menuitemradio"], [role="menuitem"]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.who-menu :is([role="menuitemradio"], [role="menuitem"]) > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who-menu :is([role="menuitemradio"], [role="menuitem"]):is(:hover, :focus-visible) {
+  background: var(--inset);
+}
+
+.who-menu [role="menuitemradio"][aria-checked="true"] {
+  background: var(--active);
+}
+
+.who-menu [role="menuitemradio"][aria-checked="true"] .tp-mine {
+  background: var(--surface);
+}
+
+.who-menu [data-bad] {
+  color: var(--bad-text);
+}
+
+.who-menu .tp-kind-field {
+  margin: 2px 0 0;
+}
+
+.who-gone {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--text-1);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.who-gone + .who-pick-wrap {
+  margin-left: 4px;
+}
+
+.who-gone button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.who-for span {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.who-gone button:hover {
+  border-color: var(--line);
 }
 
 /* A tag the project has and every project's team does not. */
