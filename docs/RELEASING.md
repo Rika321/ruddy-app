@@ -6,7 +6,7 @@ asks `releases/latest/download/latest.json` 8 seconds after it starts, then ever
 quietly, checks its signature against the public key in
 `src-tauri/tauri.conf.json`, and shows **Update** above the sidebar's foot. The
 update goes in when you press Update (once no thread is running) or when you
-quit. Settings › Updates turns the checks off or runs one now. Nothing is shown
+quit. Settings › General turns the checks off or runs one now. Nothing is shown
 when a check fails; the next one tries again.
 
 Only a **published** release counts: GitHub's `latest` skips drafts and

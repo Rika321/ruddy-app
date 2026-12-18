@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { joined } from "./attachments";
 import type { DictationLocale } from "./types";
+import { prefs } from "./prefs";
 
 const LOCALE_KEY = "ruddy:dictation-locale";
 
@@ -18,7 +19,7 @@ function languageFor(value: string | null) {
 
 function savedLocale(): DictationLocale {
   try {
-    return languageFor(localStorage.getItem(LOCALE_KEY)).locale;
+    return languageFor(prefs.getItem(LOCALE_KEY)).locale;
   } catch {
     return null;
   }
@@ -36,8 +37,8 @@ export interface DictationState {
   levels: number[];
   /** When the microphone came on, for the clock. */
   since: number | null;
-  /** What is being got ready, e.g. "Downloading the speech model · 40%". */
-  note: string | null;
+  /** Keep the preparation message separate from its optional whole percent. */
+  note: { message: string; percent: number | null } | null;
 }
 
 export interface DictationHandlers {
@@ -59,8 +60,8 @@ export function useDictation(handlers: DictationHandlers) {
     const next = languageFor(value).locale;
     setLocale(next);
     try {
-      if (next) localStorage.setItem(LOCALE_KEY, next);
-      else localStorage.removeItem(LOCALE_KEY);
+      if (next) prefs.setItem(LOCALE_KEY, next);
+      else prefs.removeItem(LOCALE_KEY);
     } catch {
       // Still use this language for the current composer.
     }
@@ -80,8 +81,15 @@ export function useDictation(handlers: DictationHandlers) {
         if (event.session !== session.current) return;
         switch (event.type) {
           case "preparing": {
-            const percent = event.progress === undefined ? "" : ` · ${Math.round(event.progress * 100)}%`;
-            setState((s) => ({ ...s, phase: s.phase === "finishing" ? s.phase : "preparing", note: event.message + percent }));
+            const { message, progress } = event;
+            const percent = progress === undefined ? null : Math.round(progress * 100);
+            setState((s) => {
+              if (s.phase !== "starting" && s.phase !== "preparing") return s;
+              if (s.note?.message === message) {
+                if (percent === null || (s.note.percent !== null && percent <= s.note.percent)) return s;
+              }
+              return { ...s, phase: "preparing", note: { message, percent } };
+            });
             break;
           }
           case "listening":
@@ -167,7 +175,7 @@ export function useDictation(handlers: DictationHandlers) {
 
   const stop = useCallback(() => {
     if (session.current === null) return;
-    setState((s) => ({ ...s, phase: "finishing" }));
+    setState((s) => ({ ...s, phase: "finishing", note: null }));
     void api.stopDictation();
   }, []);
 

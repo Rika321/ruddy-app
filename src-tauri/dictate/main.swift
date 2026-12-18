@@ -192,11 +192,10 @@ enum Session {
         } else {
             mandarin = nil
         }
-        var modules: [any SpeechModule] = [transcriber]
+        var modules: [any LocaleDependentSpeechModule] = [transcriber]
         if let mandarin { modules.append(mandarin) }
         do {
-            try await prepareModel(for: transcriber, locale: locale)
-            if let mandarin { try await prepareModel(for: mandarin, locale: Locale(identifier: "zh-CN")) }
+            try await prepareModels(for: modules)
         } catch {
             fail("model", "Could not get the speech model ready: \(error.localizedDescription)")
         }
@@ -244,17 +243,23 @@ enum Session {
         }
     }
 
-    /// Downloads the language's speech model the first time, and keeps it from being cleaned away.
-    static func prepareModel(for transcriber: any SpeechModule, locale: Locale) async throws {
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+    /// Use one download for all languages. The main actor serializes each check and write with cancellation.
+    @MainActor
+    static func prepareModels(for modules: [any LocaleDependentSpeechModule]) async throws {
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) {
             let progress = request.progress
             let reporter = Task {
+                var lastPercent = -1.0
                 while !Task.isCancelled {
-                    output.send([
-                        "type": "preparing",
-                        "message": "Downloading the speech model",
-                        "progress": (progress.fractionCompleted * 100).rounded() / 100,
-                    ])
+                    let percent = (progress.fractionCompleted * 100).rounded()
+                    if percent > lastPercent {
+                        lastPercent = percent
+                        output.send([
+                            "type": "preparing",
+                            "message": "Downloading the speech model",
+                            "progress": percent / 100,
+                        ])
+                    }
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
@@ -262,7 +267,8 @@ enum Session {
             try await request.downloadAndInstall()
         }
         let reserved = await AssetInventory.reservedLocales
-        if !reserved.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) {
+        for locale in modules.flatMap(\.selectedLocales) {
+            if reserved.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) { continue }
             _ = try? await AssetInventory.reserve(locale: locale)
         }
     }

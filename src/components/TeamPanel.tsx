@@ -4,39 +4,54 @@ import { createPortal } from "react-dom";
 import {
   ANSWERS_TITLE,
   PRESETS,
+  SWITCHES,
   answersOf,
   briefOf,
+  changeCount,
   isOwn,
-  isPreset,
   presetWords,
+  givenModel,
   memberOf,
   modelWords,
   readsOf,
   sameTeam,
+  sameWorkers,
   startingTeam,
   withMember,
+  workerChoices,
 } from "../lib/team";
-import type { Preset, TeamSetup, UsualFor } from "../lib/team";
+import type { AtWork, ForWorker, Preset, TeamSetup, UsualFor, WorkerChoice } from "../lib/team";
 import type { Team, TeamMember } from "../lib/types";
 import { api } from "../lib/api";
+import { modelName } from "../lib/options";
 import {
   askingAt,
   changedBy,
+  copyKind,
+  forgetKind,
+  forgetMine,
   keepKind,
   keepPick,
+  keepTeamIn,
+  keptTeam,
   kindAt,
+  kindMatching,
   kindOf,
   kindTeam,
   lastPick,
+  nameTaken,
+  nextName,
   offersOf,
-  ownKinds,
   presetNamed,
+  readKinds,
+  renameKind,
+  restoreKind,
   sameName,
   setKindAt,
   track,
   withPicks,
 } from "../lib/assemble";
-import type { Lead, OwnKind } from "../lib/assemble";
+import type { Kinds, Lead, OwnKind } from "../lib/assemble";
 import "../team.css";
 import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
@@ -69,6 +84,17 @@ interface Props {
   foot: HTMLElement | null;
   /** A composer too narrow for two columns: the texts are listed over their fields. */
   narrow: boolean;
+  /** While Ruddy works: puts the draft in force now, with what becomes of each worker at work. */
+  onApply?(workers: ForWorker[]): Promise<boolean>;
+  /** The change was applied: the picker closes. */
+  onDone?(): void;
+}
+
+/** What each choice for a worker at work is called. */
+function choiceWords(choice: WorkerChoice, worker: AtWork, to: string): string {
+  if (choice === "keep") return "Let it finish";
+  if (choice === "stop") return "Stop it";
+  return SWITCHES.has(worker.agent) ? `Switch to ${to}` : `Restart on ${to}`;
 }
 
 /** What the panel shows: the agents, every capability for one of them, or the texts. */
@@ -92,6 +118,12 @@ const RUDDY = "ruddy";
 /** Assemble's wand, and the mark of a kind of work you wrote. */
 const WAND = "M4 20 15 9M18 3v4M16 5h4M20 11v3M18.5 12.5h3";
 const YOURS = "M7 4h10v16l-5-4-5 4z";
+/** A kind's ⋯, and what its actions are drawn with. */
+const MORE = "M6 12h.01M12 12h.01M18 12h.01";
+const RENAME = "M4 20l4-1 11-11-3-3L5 16z";
+const COPY = "M8 8h11v11H8zM5 16V5h11";
+const BIN = "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13";
+const UNDO = "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3";
 /** Open large, and open in the code editor. */
 const EXPAND = "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7";
 const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4";
@@ -103,7 +135,7 @@ const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0
  * be asked. What is changed here stays with the thread, as its model does, unless it is for this
  * message only; Save as usual makes it the project's usual team, or every project's.
  */
-export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead, message, foot, narrow }: Props) {
+export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead, message, foot, narrow, onApply, onDone }: Props) {
   /** Whether Save as usual's menu is open, and where the team was last saved, to say so. */
   const [saveMenu, setSaveMenu] = useState(false);
   /** Start from's menu of ready-made teams is open, and whether it opens upwards for want of room. */
@@ -120,13 +152,24 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   const [part, setPart] = useState(RUDDY);
   /** The text shown large over the window, by its key. */
   const [sheet, setSheet] = useState<string | null>(null);
+  /** While Ruddy works: what becomes of each worker at work, by its thread, where the user picked; and an Apply under way. */
+  const [chose, setChose] = useState<Record<string, WorkerChoice>>({});
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const panel = useRef<HTMLElement>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   /** How tall Start from's menu may be, in the room on the side it opens to. */
   const [startRoom, setStartRoom] = useState<number | null>(null);
-  /** The kinds of work you wrote, and the words being written in Start from's field. */
-  const [kinds, setKinds] = useState<OwnKind[]>(ownKinds);
+  /** The kinds you kept (~/.ruddy/kinds.json), and the words being written in Start from's field. */
+  const [kinds, setKinds] = useState<Kinds>(readKinds);
+  /** The kind whose ⋯ is open in Start from, the one being renamed, and the one just deleted, for Undo. */
+  const [kindMore, setKindMore] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
+  const [gone, setGone] = useState<{ kind: OwnKind; at: number } | null>(null);
+  /** Save's field for a new kind's name, while it is open; and the kind the team was last kept in. */
+  const [newName, setNewName] = useState<string | null>(null);
+  const [keptIn, setKeptIn] = useState<{ name: string; team: Team } | null>(null);
   const [kindWords, setKindWords] = useState("");
   /** The kind of work picked here, which Start from is named after. */
   const [kind, setKind] = useState<string | null>(() => kindAt(setup.key));
@@ -146,6 +189,52 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   const ids = agents.map((a) => a.id);
   /** The manager's pick, while the workers are still what it gave them: Assemble shows pressed. */
   const pick = lastPick(setup.key, team);
+  /** While Ruddy works, a change can be put in force now: how many there are, and the workers each reaches. */
+  const working = Boolean(setup.onApply && onApply);
+  const changes = working && draft ? changeCount(draft, base, ids) : 0;
+  const choicesOf = (worker: AtWork) =>
+    changes ? workerChoices(worker, memberOf(base, worker.agent), memberOf(team, worker.agent), lead && { agent: lead.agent, mode: lead.mode ?? null }) : [];
+  const reached = (setup.atWork ?? []).flatMap((worker) => {
+    const choices = choicesOf(worker);
+    return choices.length ? [{ worker, choices, to: chose[worker.thread] && choices.includes(chose[worker.thread]) ? chose[worker.thread] : choices[0] }] : [];
+  });
+
+  async function applyNow() {
+    if (!onApply || applying) return;
+    setApplying(true);
+    setApplyError(null);
+    try {
+      // Not applied, where Ruddy's turn ended first: the picker stays, with the change for the next message.
+      if (await onApply(reached.map(({ worker, to }) => ({ thread: worker.thread, to })))) {
+        setChose({});
+        onDone?.();
+      }
+    } catch (err) {
+      setApplyError(String(err));
+    }
+    setApplying(false);
+  }
+
+  /** The kind the workers are now, if they are one: yours before Ruddy's. */
+  const matched = kindMatching(team, ids, setup.offered, kinds);
+  /**
+   * The kind of work picked here, while its team is in force (changed here, or the thread's own):
+   * with only the usual team left, the kind was left behind too. One with no team yet stays, for Assemble.
+   */
+  const kindHasTeam = (name: string) => Boolean(presetNamed(name)) || Boolean(keptTeam(name, kinds));
+  const kindNow = kind && (draft !== null || setup.own !== null || !kindHasTeam(kind)) ? kind : null;
+  /** That kind, or else the ready-made team the workers are: Start from is named after it. */
+  const kindName = kindNow ?? matched;
+  const kindPreset = presetNamed(kindName);
+  /** Over your usual workers: a ready-made kind's own team is the same whatever was picked before it. */
+  const kindBase: Team = { ...team, members: { ...team.members, ...usual.members } };
+  const ownTeam = kindName ? kindTeam(kindName, kindBase, ids, setup.offered, kinds) : null;
+  const busy = asking === setup.key;
+  /** The workers are no longer the kind's own: a dot on Start from, and Save can keep them in it. */
+  const kindEdited = Boolean(ownTeam) && !sameWorkers(team, ownTeam as Team, ids);
+  /** A kind you wrote that was never given a team: Assemble is the way to one. */
+  const needsAsk = Boolean(kindName) && !ownTeam && !busy && !pick;
+
 
   // "Saved" is said until the team is changed again.
   useEffect(() => {
@@ -184,6 +273,10 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     setSheet(null);
     setKind(kindAt(setup.key));
     setKindWords("");
+    setKindMore(null);
+    setRenaming(null);
+    setGone(null);
+    setKeptIn(null);
     setAskError(null);
     // A pick still on its way to this place shows as it comes.
     const pending = askingAt(setup.key);
@@ -415,6 +508,29 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
             </button>
           </div>
         )}
+        {reached
+          .filter(({ worker }) => worker.agent === a.id)
+          .map(({ worker, choices, to }) => (
+            <div className="tp-at-work" key={worker.thread}>
+              <span className="tp-at-work-words">
+                <b>{worker.name}</b> is at work on{" "}
+                {worker.model ? (modelName(worker.model, setup.offered[worker.agent] ?? null) ?? worker.model) : "its own model"}
+              </span>
+              <span className="tp-scope" role="radiogroup" aria-label={`What becomes of ${worker.name}`}>
+                {choices.map((choice) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    role="radio"
+                    aria-checked={to === choice}
+                    onClick={() => setChose((was) => ({ ...was, [worker.thread]: choice }))}
+                  >
+                    {choiceWords(choice, worker, givenModel(member, setup.offered[a.id]))}
+                  </button>
+                ))}
+              </span>
+            </div>
+          ))}
       </div>
     );
   });
@@ -573,43 +689,126 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     />
   );
 
+  /** Keeps the team in a kind: yours over a ready-made one, a kind you wrote, or a new one by its name. */
+  function keepIn(name: string) {
+    setSaveMenu(false);
+    setNewName(null);
+    setKinds(keepTeamIn(name, team));
+    pickKindHere(name);
+    setKeptIn({ name, team });
+  }
+
+  // "Kept in" is said for a moment, then Save is back.
+  useEffect(() => {
+    if (!keptIn) return;
+    const timer = setTimeout(() => setKeptIn(null), 2600);
+    return () => clearTimeout(timer);
+  }, [keptIn]);
+
+  useEffect(() => {
+    if (!saveMenu) setNewName(null);
+  }, [saveMenu]);
+
+  /** The kind Save can keep the team in: the one picked, where the team is no longer its own, or it has none. */
+  const keepName = kindName && (kindEdited || !ownTeam) ? kindName : null;
+  const keepPreset = presetNamed(keepName);
+  const newKind = newName === null ? "" : kindOf(newName);
+  const newTaken = Boolean(newKind) && nameTaken(newKind, kinds);
+  const keptLine = keptIn && (
+    <span className="tp-saved" role="status" title={`Kept in ${keptIn.name}`}>
+      <Mark name="check" size={13} />
+      <span className="tp-saved-long">Kept in {keptIn.name}</span>
+      <span className="tp-saved-short">Kept</span>
+    </span>
+  );
+
   /**
-   * Save as usual and its menu, once the team is not the usual one: in the Workers head, and in
-   * an agent's list of capabilities, where tags are picked.
+   * Save and its menu, once the team is not the usual one or not its kind's own: in the Workers
+   * head, and in an agent's list of capabilities, where tags are picked. It keeps the team in a
+   * kind of work, or as the usual team.
    */
-  const saveButton = changed && (
+  const saveButton = keptLine || ((changed || kindEdited) && (
     <div className="tp-save-wrap">
       <button
         type="button"
         className="tp-save"
         aria-haspopup="menu"
         aria-expanded={saveMenu}
-        title="Make this your usual team"
+        title="Keep this team"
         onClick={() => {
           setMenu(null);
           setSaveMenu(!saveMenu);
         }}
       >
-        Save<span className="tp-save-tail"> as usual</span>
+        Save
         <Icon name="down" small />
       </button>
       {saveMenu && (
-        <div className="tp-save-menu" role="menu" aria-label="Save as usual for">
+        <div className="tp-save-menu" role="menu" aria-label="Save">
+          <div className="tp-save-label">Kind of work</div>
+          {keepName && (
+            <button
+              type="button"
+              role="menuitem"
+              autoFocus
+              data-preset={keepPreset?.id}
+              data-kind={keepPreset ? undefined : "yours"}
+              title={`Picking ${keepName} puts in this team from now on`}
+              onClick={() => keepIn(keepName)}
+            >
+              <Drawing d={keepPreset ? keepPreset.icon : YOURS} size={15} className="tp-preset-icon" />
+              <span className="tp-save-what">Keep in {keepName}</span>
+              <span className="tp-save-sub">{keepPreset && !kinds.mine[keepPreset.id] ? "yours from now" : "update it"}</span>
+            </button>
+          )}
+          {newName === null ? (
+            <button type="button" role="menuitem" autoFocus={!keepName} onClick={() => setNewName(nextName(kindName ?? "My team", kinds))}>
+              <Mark name="plus" size={15} />
+              <span>New kind…</span>
+            </button>
+          ) : (
+            <label className="tp-kind-field tp-new-kind" data-taken={newTaken || undefined} title={newTaken ? "A kind has this name already" : undefined}>
+              <Drawing d={YOURS} size={15} className="tp-preset-icon" />
+              <input
+                type="text"
+                value={newName}
+                aria-label="Name of the new kind"
+                aria-invalid={newTaken}
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setNewName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  if (newKind && !newTaken) keepIn(newKind);
+                }}
+              />
+              {newKind && !newTaken && (
+                <kbd className="tp-key" aria-hidden="true">
+                  ↩
+                </kbd>
+              )}
+            </label>
+          )}
+          <div className="tp-start-sep" role="separator" />
+          <div className="tp-save-label">Usual team</div>
           {setup.project && (
-            <button type="button" role="menuitem" autoFocus onClick={() => void saveAs("project")}>
+            <button type="button" role="menuitem" onClick={() => void saveAs("project")}>
               <Drawing d={FOLDER} size={15} />
               <span>This project</span>
               <span className="tp-save-sub">{setup.project.name}</span>
             </button>
           )}
-          <button type="button" role="menuitem" autoFocus={!setup.project} onClick={() => void saveAs("every")}>
+          <button type="button" role="menuitem" onClick={() => void saveAs("every")}>
             <Drawing d={EVERY} size={15} />
             <span>Every project</span>
           </button>
         </div>
       )}
     </div>
-  );
+  ));
 
   /** Where the team was saved, until it is changed again. A narrow list's head says only that it was. */
   const savedWords = saved === "project" && setup.project ? `Usual for ${setup.project.name}` : "Usual for every project";
@@ -698,24 +897,6 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     </>
   );
 
-  /** The ready-made team the workers are now, if they are one. */
-  const matched = PRESETS.find((preset) => isPreset(team, preset, ids, setup.offered)) ?? null;
-  /**
-   * The kind of work picked here, while its team is in force (changed here, or the thread's own):
-   * with only the usual team left, the kind was left behind too. One with no team yet stays, for Assemble.
-   */
-  const kindHasTeam = (name: string) => Boolean(presetNamed(name)) || kinds.some((k) => sameName(k.name, name) && k.team);
-  const kindNow = kind && (draft !== null || setup.own !== null || !kindHasTeam(kind)) ? kind : null;
-  /** That kind, or else the ready-made team the workers are: Start from is named after it. */
-  const kindName = kindNow ?? matched?.name ?? null;
-  const kindPreset = presetNamed(kindName);
-  /** Over your usual workers: a ready-made kind's own team is the same whatever was picked before it. */
-  const kindBase: Team = { ...team, members: { ...team.members, ...usual.members } };
-  const ownTeam = kindName ? kindTeam(kindName, kindBase, ids, setup.offered, kinds) : null;
-  const busy = asking === setup.key;
-  /** A kind you wrote that was never given a team: Assemble is the way to one. */
-  const needsAsk = Boolean(kindName) && !ownTeam && !busy && !pick;
-
   /** Remembers the kind picked here, or forgets it. */
   function pickKindHere(name: string | null) {
     setKind(name);
@@ -728,9 +909,9 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     setStartMenu(false);
     setKindWords("");
     pickKindHere(name);
-    const preset = presetNamed(name);
-    if (!preset) setKinds(keepKind(name, null));
-    const own = kindTeam(name, kindBase, ids, setup.offered, preset ? kinds : ownKinds());
+    const now = presetNamed(name) ? kinds : keepKind(name, null);
+    setKinds(now);
+    const own = kindTeam(name, kindBase, ids, setup.offered, now);
     if (own) onDraft(own);
     // A kind with no team yet waits for Assemble.
     requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(own ? ".tp-start" : ".tp-assemble")?.focus());
@@ -765,8 +946,9 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
       if (place.current !== key) return;
       const next = withPicks(before, answer.workers);
       keepPick(key, { kind: forKind, team: next, before, why: Object.fromEntries(answer.workers.map((w) => [w.agent, w.why])) });
-      // A kind you wrote keeps the manager's last pick as its own team.
-      if (forKind && !presetNamed(forKind)) setKinds(keepKind(forKind, next));
+      // A kind you wrote that has no team yet keeps the manager's pick as its own. One that has a
+      // team keeps it until you keep another (Save).
+      if (forKind && !presetNamed(forKind) && !keptTeam(forKind, readKinds())) setKinds(keepKind(forKind, next));
       onDraft(next);
     } catch (err) {
       if (place.current === key) setAskError(typeof err === "string" ? err : err instanceof Error ? err.message : "The manager could not pick.");
@@ -780,12 +962,15 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
     setMenu(null);
     setSaveMenu(false);
     setKindWords("");
+    setKindMore(null);
+    setRenaming(null);
+    setGone(null);
     if (!startMenu) {
       const box = panel.current?.getBoundingClientRect();
       const at = button.getBoundingClientRect();
       if (box) {
         // The field, the five and the kinds you wrote, as far as they fit.
-        const wants = 222 + (kinds.length ? 10 + Math.min(kinds.length, 5) * 34 : 0);
+        const wants = 222 + (kinds.own.length ? 10 + Math.min(kinds.own.length, 5) * 34 : 0);
         const below = box.bottom - at.bottom - 10;
         const above = at.top - box.top - 10;
         const up = below < wants && above > below;
@@ -799,9 +984,9 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   /** The words in Start from's field narrow its list, and are a kind of your own once ↩ adds them. */
   const typed = kindOf(kindWords);
   const fits = (name: string) => !typed || name.toLowerCase().includes(typed.toLowerCase());
-  const exact = typed ? ([...PRESETS.map((p) => p.name), ...kinds.map((k) => k.name)].find((name) => sameName(name, typed)) ?? null) : null;
+  const exact = typed ? ([...PRESETS.map((p) => p.name), ...kinds.own.map((k) => k.name)].find((name) => sameName(name, typed)) ?? null) : null;
   const shownPresets = PRESETS.filter((preset) => fits(preset.name));
-  const shownKinds = kinds.filter((k) => fits(k.name));
+  const shownKinds = kinds.own.filter((k) => fits(k.name));
 
   /** Kinds of work: one button in the Workers head, and a menu of the ready-made ones and yours. */
   const startFrom = shown === "rows" && agents.length > 0 && (
@@ -813,12 +998,13 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
         data-kind={kindName && !kindPreset ? "yours" : undefined}
         aria-haspopup="menu"
         aria-expanded={startMenu}
-        aria-label={kindName ? `Kind of work: ${kindName}` : "Start from"}
-        title="Kind of work"
+        aria-label={kindName ? `Kind of work: ${kindName}${kindEdited ? ", changed" : ""}` : "Start from"}
+        title={kindEdited ? `Changed from ${kindName}: Save can keep it` : "Kind of work"}
         onClick={(event) => toggleStart(event.currentTarget)}
       >
         {kindName && <Drawing d={kindPreset ? kindPreset.icon : YOURS} size={14} className="tp-preset-icon" />}
         <span className="tp-start-name">{kindName ?? "Start from"}</span>
+        {kindEdited && <span className="tp-start-dot" aria-hidden="true" />}
         <Icon name="down" small />
       </button>
       {startMenu && (
@@ -851,50 +1037,174 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
               </kbd>
             )}
           </label>
-          {shownPresets.map((preset) => {
-            const on = kindPreset?.id === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={on}
-                data-preset={preset.id}
-                title={presetTitle(preset)}
-                onClick={() => pickKind(preset.name)}
-              >
-                <Drawing d={preset.icon} size={15} className="tp-preset-icon" />
-                <span>{preset.name}</span>
-                {on && <Mark name="check" size={13} />}
-              </button>
-            );
-          })}
+          {shownPresets.map((preset) => kindRow(preset.name, preset))}
           {shownPresets.length > 0 && shownKinds.length > 0 && <div className="tp-start-sep" role="separator" />}
-          {shownKinds.map((own) => {
-            const on = Boolean(kindName) && !kindPreset && sameName(own.name, kindName as string);
-            return (
-              <button
-                key={own.name}
-                type="button"
-                role="menuitemradio"
-                aria-checked={on}
-                data-kind="yours"
-                data-empty={!own.team}
-                title={own.team ? teamTitle(own.team) : "No team yet"}
-                onClick={() => pickKind(own.name)}
-              >
-                <Drawing d={YOURS} size={15} className="tp-preset-icon" />
-                <span>{own.name}</span>
-                {on && <Mark name="check" size={13} />}
+          {shownKinds.map((own) => kindRow(own.name, null))}
+          {gone && (
+            <div className="tp-kind-gone" role="status">
+              <span>{gone.kind.name} is deleted</span>
+              <button type="button" onClick={undoDelete}>
+                <Drawing d={UNDO} size={13} />
+                Undo
               </button>
-            );
-          })}
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 
-  /** What a kind you wrote was given, for its tooltip. */
+  /** Your own team for a ready-made kind goes: picking it puts in Ruddy's again, as it does now if it is picked. */
+  function backToRuddys(preset: Preset) {
+    const next = forgetMine(preset);
+    setKinds(next);
+    setKindMore(null);
+    if (kindPreset?.id !== preset.id) return;
+    const own = kindTeam(preset.name, kindBase, ids, setup.offered, next);
+    if (own) onDraft(own);
+  }
+
+  function startRename(name: string) {
+    setKindMore(null);
+    setRenaming({ from: name, to: name });
+  }
+
+  /** The new name, where no other kind has it; else the field stays, and says so. */
+  function commitRename() {
+    if (!renaming) return;
+    const next = renameKind(renaming.from, renaming.to);
+    if (!next) return;
+    setKinds(next);
+    if (kind && sameName(kind, renaming.from)) pickKindHere(kindOf(renaming.to));
+    setRenaming(null);
+  }
+
+  /** A copy of a kind, under the next free name, named at once. */
+  function copyOf(name: string) {
+    const own = kindTeam(name, kindBase, ids, setup.offered, kinds);
+    if (!own) return;
+    const made = copyKind(name, own);
+    setKinds(made.kinds);
+    setKindMore(null);
+    setRenaming({ from: made.name, to: made.name });
+  }
+
+  function deleteKind(own: OwnKind) {
+    const at = kinds.own.findIndex((k) => sameName(k.name, own.name));
+    setKinds(forgetKind(own.name));
+    setGone({ kind: own, at });
+    setKindMore(null);
+    if (kind && sameName(kind, own.name)) pickKindHere(null);
+  }
+
+  function undoDelete() {
+    if (!gone) return;
+    setKinds(restoreKind(gone.kind, gone.at));
+    setGone(null);
+  }
+
+  /** One kind in Start from: Ruddy's or yours, with its ⋯ for what can be done with it. */
+  function kindRow(name: string, preset: Preset | null) {
+    const own = preset ? null : (kinds.own.find((k) => sameName(k.name, name)) ?? null);
+    const kept = keptTeam(name, kinds);
+    const yours = Boolean(preset && kept);
+    const on = preset ? kindPreset?.id === preset.id : Boolean(kindName) && !kindPreset && sameName(name, kindName as string);
+    const open = kindMore !== null && sameName(kindMore, name);
+    const naming = renaming && sameName(renaming.from, name) ? renaming : null;
+    const taken = Boolean(naming) && nameTaken(kindOf(naming?.to ?? ""), kinds, name);
+    const title = kept ? `${yours ? "Yours\n" : ""}${teamTitle(kept)}` : preset ? presetTitle(preset) : "No team yet";
+    return (
+      <div key={preset ? preset.id : `own:${name}`} className="tp-kind-row" data-open={open || undefined}>
+        {naming ? (
+          <label className="tp-kind-field tp-rename" data-taken={taken || undefined} title={taken ? "A kind has this name already" : undefined}>
+            <Drawing d={YOURS} size={15} className="tp-preset-icon" />
+            <input
+              type="text"
+              value={naming.to}
+              aria-label={`New name for ${name}`}
+              aria-invalid={taken}
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => setRenaming({ from: naming.from, to: event.target.value })}
+              onBlur={commitRename}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commitRename();
+                } else if (event.key === "Escape") {
+                  // Esc leaves the name as it was; the menu stays open.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setRenaming(null);
+                }
+              }}
+            />
+          </label>
+        ) : (
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={on}
+            data-preset={preset?.id}
+            data-kind={preset ? undefined : "yours"}
+            data-empty={!preset && !kept ? true : undefined}
+            title={title}
+            onClick={() => pickKind(name)}
+          >
+            <Drawing d={preset ? preset.icon : YOURS} size={15} className="tp-preset-icon" />
+            <span>{name}</span>
+            {yours && <em className="tp-mine">yours</em>}
+            {on && <Mark name="check" size={13} />}
+          </button>
+        )}
+        {!naming && (
+          <button
+            type="button"
+            className="tp-kind-more"
+            aria-label={`More for ${name}`}
+            aria-expanded={open}
+            title="More"
+            onClick={() => setKindMore(open ? null : name)}
+          >
+            <Drawing d={MORE} size={15} />
+          </button>
+        )}
+        {open && (
+          <div className="tp-kind-acts" role="group" aria-label={`What to do with ${name}`}>
+            {preset && yours && (
+              <button type="button" role="menuitem" title={`Ruddy’s ${preset.name}:\n${presetTitle(preset)}`} onClick={() => backToRuddys(preset)}>
+                <Drawing d={UNDO} size={13} />
+                Back to Ruddy’s
+              </button>
+            )}
+            {own && (
+              <button type="button" role="menuitem" onClick={() => startRename(name)}>
+                <Drawing d={RENAME} size={13} />
+                Rename
+              </button>
+            )}
+            {(preset || kept) && (
+              <button type="button" role="menuitem" title={`As ${nextName(name, kinds)}`} onClick={() => copyOf(name)}>
+                <Drawing d={COPY} size={13} />
+                Make a copy
+              </button>
+            )}
+            {own && (
+              <button type="button" role="menuitem" data-bad onClick={() => deleteKind(own)}>
+                <Drawing d={BIN} size={13} />
+                Delete
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /** What a kind was given, for its tooltip. */
   function teamTitle(kept: Team): string {
     return agents
       .filter((a) => memberOf(kept, a.id).on)
@@ -989,9 +1299,9 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   );
 
   const onceSwitch = (
-    <label className="tp-adv" title="After this message, back to the thread’s team">
+    <label className="tp-adv" title={working ? "After this turn, back to the thread’s team" : "After this message, back to the thread’s team"}>
       <button type="button" role="switch" className="tp-switch" aria-checked={once} onClick={() => onOnce(!once)} />
-      Only this message
+      {working ? "Only this turn" : "Only this message"}
     </label>
   );
 
@@ -1068,6 +1378,23 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
           )}
           {rowsBlock}
           {wordsBlock}
+          {changes > 0 && (
+            <div className="tp-apply" role="group" aria-label="Changes while Ruddy works">
+              <span className="tp-apply-words" role={applyError ? "alert" : undefined}>
+                {applyError ?? (
+                  <>
+                    <b>{changes === 1 ? "1 change" : `${changes} changes`}</b> for the next hand-offs
+                  </>
+                )}
+              </span>
+              <button type="button" className="tp-reset" onClick={() => onDraft(null)}>
+                Discard
+              </button>
+              <button type="button" className="pill primary tp-apply-go" disabled={applying} onClick={() => void applyNow()}>
+                Apply now
+              </button>
+            </div>
+          )}
           {modelMenu}
           {sheetView}
         </>

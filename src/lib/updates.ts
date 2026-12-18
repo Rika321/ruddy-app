@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { version as currentVersion } from "../../package.json";
 import { inApp, openExternal } from "./api";
+import { prefs } from "./prefs";
 
 export const RELEASES_PAGE = "https://github.com/Rika321/ruddy-app/releases";
 /** The first check waits for the start to settle. */
@@ -43,7 +44,7 @@ interface Status {
 
 function readAuto(): boolean {
   try {
-    return localStorage.getItem(AUTO_KEY) !== "off";
+    return prefs.getItem(AUTO_KEY) !== "off";
   } catch {
     return true;
   }
@@ -62,7 +63,7 @@ export function due(auto: boolean, lastTry: number, now = Date.now(), every = EV
 function firstArrival(): string | null {
   if (!inApp) return demo() ? currentVersion : null;
   try {
-    return arrivedAt(localStorage.getItem(LAST_RUN_KEY), currentVersion);
+    return arrivedAt(prefs.getItem(LAST_RUN_KEY), currentVersion);
   } catch {
     return null;
   }
@@ -133,7 +134,7 @@ export async function restartToUpdate() {
 
 export function setAutoUpdate(on: boolean) {
   try {
-    localStorage.setItem(AUTO_KEY, on ? "on" : "off");
+    prefs.setItem(AUTO_KEY, on ? "on" : "off");
   } catch {
     // Kept for this run only.
   }
@@ -157,7 +158,7 @@ export function startUpdateChecks(): () => void {
   if (!inApp || started) return () => {};
   started = true;
   try {
-    localStorage.setItem(LAST_RUN_KEY, currentVersion);
+    prefs.setItem(LAST_RUN_KEY, currentVersion);
   } catch {
     // The "What's new" pill is a courtesy.
   }

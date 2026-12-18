@@ -12,10 +12,13 @@ import { needsYou } from "../lib/team";
 import type { Theme } from "../lib/theme";
 import type { AgentStatus, Project, ThreadSummary } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
+import { BrowsersLine } from "./Browsers";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { ResizeHandle } from "./ResizeHandle";
 import { RowMenu, rowMenuLines } from "./RowMenu";
+import { SettingsNav } from "./SettingsNav";
+import type { SettingsPage } from "../lib/settingsPages";
 import type { Line, RowAction } from "./RowMenu";
 import type { Showing } from "./ResizeHandle";
 import "../sections.css";
@@ -23,6 +26,7 @@ import "../drafts.css";
 import "../phone.css";
 import { UpdatePill } from "./Updates";
 import { keys, addsToPick } from "../lib/platform";
+import { prefs } from "../lib/prefs";
 
 interface Props {
   projects: Project[];
@@ -36,8 +40,13 @@ interface Props {
   /** Agents switched off in Settings. */
   off?: string[];
   theme: Theme;
-  /** Settings is what the card shows. */
+  /** Settings is what the card shows. Its pages then take the projects' place here. */
   settingsOpen?: boolean;
+  /** The page of Settings on show, and the way to another. */
+  settingsPage?: SettingsPage;
+  onSettingsPage?(page: SettingsPage): void;
+  /** Back to the threads, from Settings. */
+  onCloseSettings?(): void;
   /** A fork of this thread is being written: it shows under its thread until it is sent. */
   forkDraft?: { parentId: string } | null;
   /** Opens a project's home. */
@@ -73,7 +82,7 @@ const FOLDED_FORKS = "ruddy:folded-forks";
 
 function rememberedFolds(key: string): string[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    const saved: unknown = JSON.parse(prefs.getItem(key) ?? "[]");
     return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
   } catch {
     return [];
@@ -82,7 +91,7 @@ function rememberedFolds(key: string): string[] {
 
 function rememberFolds(key: string, ids: string[]) {
   try {
-    localStorage.setItem(key, JSON.stringify(ids));
+    prefs.setItem(key, JSON.stringify(ids));
   } catch {
     // Remembering is a nicety; the folds still work for this run.
   }
@@ -1037,8 +1046,11 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
     window.setTimeout(() => window.dispatchEvent(new Event("ruddy:focus-box")), 60);
   };
 
+  // Settings' own pages are listed here while it is open.
+  const settingsHere = Boolean(settingsOpen && props.onSettingsPage);
+
   return (
-    <aside id="sidebar" className="col sidebar" aria-label="Projects">
+    <aside id="sidebar" className="col sidebar" aria-label={settingsHere ? "Settings" : "Projects"}>
       <div className="side-top" data-tauri-drag-region="deep">
         <span className="side-brand">
           <Logo />
@@ -1046,7 +1058,17 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
         </span>
       </div>
 
-      {active && (
+      {settingsHere && props.onSettingsPage && (
+        <SettingsNav
+          page={props.settingsPage ?? "agents"}
+          agents={agents}
+          off={off ?? []}
+          onPage={props.onSettingsPage}
+          onClose={props.onCloseSettings ?? (() => props.onSettings?.())}
+        />
+      )}
+
+      {active && !settingsHere && (
         <div className="side-new">
           <button
             type="button"
@@ -1062,7 +1084,8 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
         </div>
       )}
 
-      <div className="side-body">
+      {/* Kept while Settings is open, out of sight, so the projects come back as they were. */}
+      <div className="side-body" style={settingsHere ? { display: "none" } : undefined}>
         {pinnedRows.length > 0 && (
           <>
             <div className="side-head">
@@ -1146,6 +1169,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
       </div>
 
       <UpdatePill />
+      <BrowsersLine />
       <footer className="side-foot">
         <Status agents={agents} off={off ?? []} onOpen={props.onSettings} />
         {phoneOn && (

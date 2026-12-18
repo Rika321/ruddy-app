@@ -5,7 +5,7 @@ import { PictureAccessContext } from "../lib/pictures";
 import type { PictureAccess, Shot } from "../lib/pictures";
 import { needsYou, withRuddy } from "../lib/team";
 import { SCOPE_LABEL, chipSaid, readNote, readWhole } from "../lib/teamNote";
-import type { WholeNote } from "../lib/teamNote";
+import type { NoteGroup, WholeNote } from "../lib/teamNote";
 import { clock, elapsed, stepLabel, wasClosed, wasStopped } from "../lib/turns";
 import type { AskedItem, ToolItem, UserItem } from "../lib/turns";
 import type { Answer, Answered, Picture, TeamShown, ThreadSummary, Wants } from "../lib/types";
@@ -47,6 +47,8 @@ export type AskedState = "working" | "waiting" | "done" | "stopped" | "closed" |
 
 export function askedState(thread: ThreadSummary): AskedState {
   if (thread.status === "working" || thread.status === "waiting" || thread.status === "failed") return thread.status;
+  // Its step was stopped to start again on the options the user moved it to: it is still at work.
+  if (thread.asked?.restarting) return "working";
   if (wasClosed(thread)) return "closed";
   return wasStopped(thread) ? "stopped" : "done";
 }
@@ -318,7 +320,8 @@ export function AskedCard({ item }: { item: AskedItem }) {
             <Icon name="fork" small />
           </span>
         )}
-        {state === "working" && (
+        {state === "working" && thread.asked?.restarting && thread.status === "idle" && <span className="team-state">Restarting</span>}
+        {state === "working" && thread.status !== "idle" && (
           <span className="team-state">
             <Dots />
             {thread.since ? (
@@ -399,7 +402,7 @@ export function TeamStrip({ threadId }: { threadId: string }) {
   const team = useContext(TeamContext);
   if (!team) return null;
   const asked = askedBy(team.threads, threadId);
-  const busy = asked.filter((thread) => thread.status === "working" || thread.status === "waiting");
+  const busy = asked.filter((thread) => askedState(thread) === "working" || thread.status === "waiting");
   if (busy.length === 0) return null;
   const waiting = busy.filter(needsYou).length;
   const held = busy.filter(withRuddy).length;
@@ -517,6 +520,54 @@ export function TeamReport({ item }: { item: UserItem }) {
           )}
         </div>
       ))}
+      {open && <p className="team-report-text">{item.text}</p>}
+    </div>
+  );
+}
+
+/** What a pill says of an agent's change: "Opus 5.5 · Max", "Codex off", "+ writes tests". */
+function changeWords(group: NoteGroup): string {
+  const first = group.changes[0];
+  if (first?.kind === "off") return `${group.name} off`;
+  if (first?.kind === "on" && group.changes.length === 1) return `${group.name} on`;
+  const model = group.changes.find((one) => one.kind === "model");
+  return model ? model.text : group.changes.map((one) => one.said).join(", ");
+}
+
+/**
+ * A change of the team made while Ruddy worked (`by: "change"`): one quiet line, a pill per agent
+ * changed, and whether Ruddy has read it. It is in force from the start, read or not.
+ */
+export function TeamChange({ item }: { item: UserItem }) {
+  const note = useMemo(() => readNote(item.teamNote ?? []), [item.teamNote]);
+  const [open, setOpen] = useState(false);
+  const said = open ? "Hide what Ruddy was told" : "Show what Ruddy was told";
+  const state =
+    item.followUp === "queued" || item.followUp === "held" ? "in force now · Ruddy reads it after this step" : item.followUp === "notSent" ? "in force" : "Ruddy has read it";
+  return (
+    <div className="team-change">
+      <div className="team-change-line" role="status">
+        <svg className="cmd-i" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="9" cy="8" r="3.2" />
+          <path d="M3 19c.6-3.2 3-5 6-5s5.4 1.800 6 5" />
+          <path d="M16 5.200a3.200 3.200 0 0 1 0 5.600M18 14.500c1.700.7 2.700 2.300 3 4.500" />
+        </svg>
+        <strong>You changed the team</strong>
+        {note.groups.map((group) => (
+          <span key={group.id} className="team-change-pill" title={`${group.name}: ${group.changes.map((one) => one.said).join(", ")}`}>
+            <NoteMark id={group.id} />
+            {changeWords(group)}
+          </span>
+        ))}
+        <span className="team-change-state" data-read={!item.followUp || undefined}>
+          {state}
+        </span>
+        {item.text && (
+          <button type="button" className="mini team-report-more" aria-expanded={open} aria-label={said} title={said} onClick={() => setOpen(!open)}>
+            <Icon name="more" small />
+          </button>
+        )}
+      </div>
       {open && <p className="team-report-text">{item.text}</p>}
     </div>
   );

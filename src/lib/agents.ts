@@ -2,13 +2,14 @@
 
 import type { AgentStatus } from "./types";
 import { isMac } from "./platform";
+import { prefs } from "./prefs";
 
 const OFF = "ruddy:agents-off";
 
 /** The agents the user switched off. Every other agent is on. */
 export function storedOff(): string[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(OFF) ?? "[]");
+    const saved: unknown = JSON.parse(prefs.getItem(OFF) ?? "[]");
     return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
   } catch {
     return [];
@@ -17,7 +18,7 @@ export function storedOff(): string[] {
 
 export function storeOff(off: string[]) {
   try {
-    localStorage.setItem(OFF, JSON.stringify(off));
+    prefs.setItem(OFF, JSON.stringify(off));
   } catch {
     // The switch still applies for this run.
   }

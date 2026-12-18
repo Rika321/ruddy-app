@@ -5,7 +5,7 @@
 //! The browser is Playwright's MCP server (`@playwright/mcp`), a Node program
 //! that drives the Chrome already on this Mac: hidden, and with a fresh profile
 //! for each run, so it never touches the user's own Chrome or its sign-ins.
-//! Ruddy fetches the server once into the app data folder and hands it to the
+//! Ruddy fetches the server once into Ruddy’s folder (`~/.ruddy`) and hands it to the
 //! agent as an MCP server, which any agent that takes MCP servers can use:
 //! Claude Code as flags (`flags`), Codex as settings for the run's thread
 //! (`for_codex`), DeepSeek Harness as a server of the run's session (`for_acp`).
@@ -13,6 +13,9 @@
 //! The server is started inside the run's own folder and takes that folder as
 //! its workspace. So whatever it saves stays out of the project and goes with
 //! the run, a screenshot the agent gave a file name included.
+//!
+//! A small script of Ruddy's starts the server (`browser/keeper.cjs`). With it Ruddy knows which
+//! browsers are open, closes those nobody uses, and lets the user close one (`browser/open.rs`).
 //! Checked against @playwright/mcp 0.0.86, Claude Code 2.1.326 and Codex 0.171.0.
 
 use crate::sys::RealPath;
@@ -27,6 +30,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+pub mod open;
+
 /// The name agents know the browser under: its tools are `mcp__ruddy-browser__browser_navigate` and so on.
 pub const SERVER: &str = "ruddy-browser";
 const PACKAGE: &str = "@playwright/mcp";
@@ -36,9 +41,11 @@ const VERSION: &str = "0.0.86";
 const NODE_MAJOR: u32 = 20;
 /// Fetching the server is a download of about 4 MB. Past this, something is wrong.
 const FETCH_LIMIT: Duration = Duration::from_secs(180);
-/// What Node runs to start the server: it moves into the folder named first, then
-/// runs the server's own `cli.js`, named second, with the arguments that follow.
-const START: &str = "process.chdir(process.argv.splice(1, 1)[0]); require(process.argv[1]);";
+/// What Node runs to start the server: it moves into the folder named first, runs the server's
+/// own `cli.js`, named second, with the arguments that follow, and looks after its Chrome.
+const KEEPER: &str = include_str!("browser/keeper.cjs");
+/// The file, in the browser's folder, Node runs that from.
+const KEEPER_FILE: &str = "keeper.cjs";
 /// The file, in the browser's folder, that keeps each "always allow" Ruddy has to remember
 /// itself: the projects, listed under the agent they were allowed for. Claude Code keeps its
 /// own, in the project's settings.
@@ -102,6 +109,8 @@ enum Chromium {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
     node: PathBuf,
+    /// The script that starts it (`KEEPER`).
+    keeper: PathBuf,
     cli: PathBuf,
     chromium: Chromium,
 }
@@ -110,6 +119,7 @@ pub struct Launch {
 #[derive(Default)]
 pub struct Browser {
     inner: Mutex<Inner>,
+    open: open::Open,
 }
 
 #[derive(Default)]
@@ -315,7 +325,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, dir: PathBuf) {
         }
         // No run is alive yet, so anything an earlier run's browser left behind can go.
         let _ = fs::remove_dir_all(dir.join("out"));
+        let _ = fs::remove_dir_all(dir.join(open::CTL));
         report(Err(Status::waiting("getting ready", "Fetching the browser’s tools. This happens once.")));
+        open::watch(app.clone());
         report(prepare(&dir));
     });
 }
@@ -348,7 +360,20 @@ pub fn prepare(dir: &Path) -> Result<Launch, Status> {
             return Err(Status::waiting("could not be set up", "The browser’s tools were fetched, but not found afterwards."));
         }
     }
-    Ok(Launch { node, cli, chromium })
+    let keeper = put_keeper(dir).map_err(|err| Status::waiting("could not be set up", format!("Could not write the browser’s start script: {err}")))?;
+    Ok(Launch { node, keeper, cli, chromium })
+}
+
+/// Writes the script that starts the server, where it is not there as this Ruddy has it.
+fn put_keeper(dir: &Path) -> std::io::Result<PathBuf> {
+    let file = dir.join(KEEPER_FILE);
+    if fs::read_to_string(&file).is_ok_and(|there| there == KEEPER) {
+        return Ok(file);
+    }
+    let part = dir.join(format!("{KEEPER_FILE}.part"));
+    fs::write(&part, KEEPER)?;
+    fs::rename(&part, &file)?;
+    Ok(file)
 }
 
 /// The major version in what `node --version` prints, e.g. 24 for `v24.22.0`.
@@ -469,8 +494,10 @@ fn allowed_in(dir: &Path, agent: &str) -> Vec<String> {
 /// What starts the server for one run: Node, and what Node is given.
 fn server(launch: &Launch, out: &Path) -> (String, Vec<String>) {
     let text = |path: &Path| path.to_string_lossy().into_owned();
+    // Beside `out`, under the same thread: what the server says of its browser (`open.rs`).
+    let ctl = out.ancestors().nth(2).unwrap_or(out).join(open::CTL).join(out.file_name().unwrap_or_default());
     // Node moves into the run's folder first, so the server starts inside it.
-    let mut args = vec!["-e".into(), START.into(), text(out), text(&launch.cli)];
+    let mut args = vec![text(&launch.keeper), text(out), text(&launch.cli), text(&ctl)];
     // Hidden, and with a profile kept in memory: two runs never share a browser.
     args.extend(["--headless".into(), "--isolated".into()]);
     // Without this the server writes its files into the project's own folder.
@@ -481,6 +508,9 @@ fn server(launch: &Launch, out: &Path) -> (String, Vec<String>) {
     args.push("--ignore-roots".into());
     // The server answers some steps with a link to a file it wrote. Given in full, the agent finds it at once.
     args.extend(["--file-paths".into(), "absolute".into()]);
+    // Ruddy closes a browser that is not used (`open.rs`). The server's own timer would close it
+    // in the middle of a long step, and forget its page and sign-ins.
+    args.extend(["--idle-timeout".into(), "0".into()]);
     match &launch.chromium {
         Chromium::Found => {}
         Chromium::Named(name) => args.extend(["--browser".into(), name.to_string()]),
@@ -561,7 +591,7 @@ fn codex_note(out: &Path) -> String {
 /// A browser that is ready without Node or Chrome, for tests that never start it.
 #[cfg(test)]
 pub(crate) fn stand_in() -> Launch {
-    Launch { node: "node".into(), cli: "cli.js".into(), chromium: Chromium::Found }
+    Launch { node: "node".into(), keeper: KEEPER_FILE.into(), cli: "cli.js".into(), chromium: Chromium::Found }
 }
 
 /// What a browser tool does, from its name: `navigate` for `mcp__ruddy-browser__browser_navigate`.
@@ -860,6 +890,7 @@ mod tests {
     fn a_run_gets_a_hidden_browser_with_a_profile_of_its_own() {
         let launch = Launch {
             node: "/opt/node/bin/node".into(),
+            keeper: "/data/browser/keeper.cjs".into(),
             cli: "/data/browser/0.0.86/node_modules/@playwright/mcp/cli.js".into(),
             chromium: Chromium::Named("msedge"),
         };
@@ -869,14 +900,16 @@ mod tests {
         let server = &config["mcpServers"]["ruddy-browser"];
         assert_eq!(server["command"], "/opt/node/bin/node");
         let args: Vec<&str> = server["args"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        let ctl = Path::new("/data/browser").join("ctl").join("thread-1");
         // Node moves into the run's folder, and the server takes that folder as its workspace.
+        // What it says of its browser goes beside it, so it is not among the agent's own files.
         assert_eq!(
             args,
             [
-                "-e",
-                START,
+                "/data/browser/keeper.cjs",
                 "/data/browser/out/thread-1",
                 "/data/browser/0.0.86/node_modules/@playwright/mcp/cli.js",
+                &*ctl.to_string_lossy(),
                 "--headless",
                 "--isolated",
                 "--output-dir",
@@ -884,6 +917,8 @@ mod tests {
                 "--ignore-roots",
                 "--file-paths",
                 "absolute",
+                "--idle-timeout",
+                "0",
                 "--browser",
                 "msedge"
             ]
@@ -901,7 +936,7 @@ mod tests {
 
     #[test]
     fn codex_gets_the_same_browser_as_settings_for_its_thread() {
-        let launch = Launch { node: "/opt/node/bin/node".into(), cli: "/data/browser/0.0.86/cli.js".into(), chromium: Chromium::Found };
+        let launch = Launch { node: "/opt/node/bin/node".into(), ..stand_in() };
         let out = Path::new("/data/browser/out/thread-1");
         let asking = codex_server(&launch, out, false);
         assert_eq!(asking["command"], "/opt/node/bin/node");
@@ -976,8 +1011,7 @@ mod tests {
         assert!(!browser.status().ready);
 
         let dir = std::env::temp_dir().join(format!("ruddy-browser-{}", crate::model::new_id()));
-        let launch = Launch { node: "node".into(), cli: "cli.js".into(), chromium: Chromium::Found };
-        browser.settle(&dir, Ok(launch));
+        browser.settle(&dir, Ok(stand_in()));
         assert!(browser.status().ready);
         let out = dir.join("out").join("thread-1");
         assert!(browser.flags("thread-1")[1].contains(&*out.to_string_lossy()));

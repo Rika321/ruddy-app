@@ -174,7 +174,7 @@ function AppsButton({ thread, onAlwaysApps }: { thread: OpenThread; onAlwaysApps
               onAlwaysApps?.();
             }}
           >
-            Always-allowed apps
+            Allowed apps
             <span className="grow" />
             <Icon name="right" small />
           </button>

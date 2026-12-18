@@ -1,4 +1,5 @@
 import type { AgentOptions, ModeOption, ModelOption, RunOptions } from "./types";
+import { prefs } from "./prefs";
 
 const KEY = "ruddy:run-options";
 const AGENT_KEY = "ruddy:agent";
@@ -29,7 +30,7 @@ function keyFor(agent: string): string {
 /** One agent's picks from last time. They apply to every project until changed. */
 export function storedOptions(agent = "claude"): RunOptions {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(keyFor(agent)) ?? "null");
+    const saved: unknown = JSON.parse(prefs.getItem(keyFor(agent)) ?? "null");
     if (saved && typeof saved === "object") {
       const pick = (key: keyof RunOptions) => {
         const value = (saved as Record<string, unknown>)[key];
@@ -46,7 +47,7 @@ export function storedOptions(agent = "claude"): RunOptions {
 export function storeOptions(picked: RunOptions, agent = "claude") {
   try {
     const { model, effort, mode, speed } = picked;
-    localStorage.setItem(keyFor(agent), JSON.stringify({ model, effort, mode, speed }));
+    prefs.setItem(keyFor(agent), JSON.stringify({ model, effort, mode, speed }));
   } catch {
     // Remembering the picks is a nicety; carry on without it.
   }
@@ -55,7 +56,7 @@ export function storeOptions(picked: RunOptions, agent = "claude") {
 /** The agent whose model was picked last. A new thread starts on it. */
 export function storedAgent(): string {
   try {
-    return localStorage.getItem(AGENT_KEY) || "claude";
+    return prefs.getItem(AGENT_KEY) || "claude";
   } catch {
     return "claude";
   }
@@ -63,7 +64,7 @@ export function storedAgent(): string {
 
 export function storeAgent(agent: string) {
   try {
-    localStorage.setItem(AGENT_KEY, agent);
+    prefs.setItem(AGENT_KEY, agent);
   } catch {
     // As above.
   }
@@ -72,7 +73,7 @@ export function storeAgent(agent: string) {
 /** Whether the model picked last was picked for Ruddy to lead with. A new thread starts the same way. */
 export function storedRuddy(): boolean {
   try {
-    return localStorage.getItem(RUDDY_KEY) === "on";
+    return prefs.getItem(RUDDY_KEY) === "on";
   } catch {
     return false;
   }
@@ -80,7 +81,7 @@ export function storedRuddy(): boolean {
 
 export function storeRuddy(on: boolean) {
   try {
-    localStorage.setItem(RUDDY_KEY, on ? "on" : "off");
+    prefs.setItem(RUDDY_KEY, on ? "on" : "off");
   } catch {
     // As above.
   }
@@ -131,7 +132,7 @@ export function modelKey(agentId: string, value: string | null): string {
 
 function readList(key: string): string[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    const saved: unknown = JSON.parse(prefs.getItem(key) ?? "[]");
     return Array.isArray(saved) ? saved.filter((v): v is string => typeof v === "string") : [];
   } catch {
     return [];
@@ -140,7 +141,7 @@ function readList(key: string): string[] {
 
 function writeList(key: string, list: string[]) {
   try {
-    localStorage.setItem(key, JSON.stringify(list));
+    prefs.setItem(key, JSON.stringify(list));
   } catch {
     // A nicety; carry on without it.
   }

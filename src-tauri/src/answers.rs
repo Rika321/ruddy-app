@@ -47,8 +47,8 @@ struct Kept {
 
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 
-fn kept_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    Some(app.path().app_data_dir().ok()?.join("answers.json"))
+fn kept_file<R: Runtime>(_app: &AppHandle<R>) -> Option<PathBuf> {
+    Some(crate::home().join("answers.json"))
 }
 
 fn read_kept(file: Option<&Path>) -> Kept {

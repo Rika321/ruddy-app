@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { version } from "../../package.json";
 import { INSTALL, stateOf, stateWords } from "../lib/agents";
 import { api, openExternal } from "../lib/api";
 import { useAlwaysApps } from "../lib/apps";
 import { useBrowserStatus } from "../lib/browser";
+import { useBrowsers } from "../lib/browsers";
 import { ago } from "../lib/format";
 import { closePiProviders, openPiProviders, usePi } from "../lib/pi";
 import { cancelSignIn, dismissSignIn, replySignIn, startSignIn, useSignIns } from "../lib/signin";
 import type { SignIn } from "../lib/signin";
 import type { Theme } from "../lib/theme";
 import { resetWords } from "../lib/report";
+import { SETTINGS_PAGES, onFindSetting } from "../lib/settingsPages";
+import type { SettingsPage } from "../lib/settingsPages";
 import type { AgentOptions, AgentStatus, AgyQuota, Team } from "../lib/types";
 import "../settings.css";
 import { AgentLogo } from "./AgentLogo";
 import { AppTile } from "./AppTile";
+import { BrowsersSettings, BrowsersSum } from "./Browsers";
 import { CopyButton, copy } from "./CopyButton";
 import { Icon } from "./Icon";
-import { Logo } from "./Logo";
 import { PhoneSettings } from "./PhoneSettings";
 import { PiProviders } from "./PiProviders";
 import { UpdateSettings } from "./Updates";
@@ -52,8 +54,11 @@ interface Props {
   onTheme(choice: Theme | null): void;
   /** Asks the agents again; `fresh` asks the login shell for its PATH again too. */
   onCheck(fresh?: boolean): void;
-  /** Where Settings opens: at the apps every thread may use, from a thread's Apps list; at the phone, from the foot of the projects. */
-  focus?: "apps" | "phone" | null;
+  /** The page on show: one at a time, picked from the list in the sidebar. */
+  page: SettingsPage;
+  onPage(page: SettingsPage): void;
+  /** With the sidebar hidden, the pages are tabs at the top of the card. */
+  tabs?: boolean;
 }
 
 function message(error: unknown): string {
@@ -63,16 +68,12 @@ function message(error: unknown): string {
 }
 
 /** The apps on the computer every thread may use without asking. Removing one has its next step ask again. */
-function AlwaysApps({ focus }: { focus: boolean }) {
+function AlwaysApps() {
   const apps = useAlwaysApps();
-  const section = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (focus) section.current?.scrollIntoView({ block: "start" });
-  }, [focus]);
   return (
-    <section ref={section} className="set-sec" aria-labelledby="set-apps">
+    <section className="set-sec" aria-labelledby="set-apps">
       <h2 id="set-apps" title="Apps on the computer every thread may use without asking">
-        Always-allowed apps
+        Allowed apps
       </h2>
       <div className="set-box">
         {apps.length === 0 && <p className="set-apps-none">None yet</p>}
@@ -83,8 +84,8 @@ function AlwaysApps({ focus }: { focus: boolean }) {
               <span className="app-name">{app.name}</span>
               {app.id !== app.name && <span className="app-id">{app.id}</span>}
             </div>
-            <button type="button" className="rb" aria-label={`Remove ${app.name}`} title="Remove" onClick={() => void api.forgetApp(null, app.id)}>
-              <Icon name="close" small />
+            <button type="button" className="set-btn quiet bad" aria-label={`Remove ${app.name}`} onClick={() => void api.forgetApp(null, app.id)}>
+              Remove
             </button>
           </div>
         ))}
@@ -723,55 +724,25 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
   } else if (state === "in") {
     details = (
       <>
-        {asking ? (
-          <Detail
-            title={`Sign out of ${agent.name}?`}
-            tip={
-              agent.id === "agy"
-                ? "This signs out the Antigravity app and agy in your terminal too: they share one sign-in."
-                : "This signs it out in your terminal too, because Ruddy shares its sign-in."
-            }
-            action={
-              <>
-                <button type="button" className="set-btn danger" disabled={leaving} onClick={() => void signOut()}>
-                  {leaving ? "Signing out" : "Sign out"}
-                </button>
-                <button type="button" className="set-btn" disabled={leaving} onClick={() => setAsking(false)}>
-                  Stay signed in
-                </button>
-              </>
-            }
-          >
-            {running > 0 && `${running} running ${running === 1 ? "thread" : "threads"} will stop`}
-          </Detail>
-        ) : (
-          <Detail
-            title="Account"
-            action={
-              <button type="button" className="set-btn" onClick={() => setAsking(true)}>
-                Sign out
+        <Detail title="Account">
+          {agent.email ? (
+            <>
+              Signed in as {emailShown ? <b>{agent.email}</b> : <span aria-label="email hidden">••••••••••••</span>}
+              <button
+                type="button"
+                className="mini"
+                aria-pressed={emailShown}
+                aria-label={emailShown ? "Hide the email" : "Show the email"}
+                title={emailShown ? "Hide the email" : "Show the email"}
+                onClick={() => setEmailShown(!emailShown)}
+              >
+                <Icon name={emailShown ? "eyeOff" : "eye"} small />
               </button>
-            }
-          >
-            {agent.email ? (
-              <>
-                Signed in as {emailShown ? <b>{agent.email}</b> : <span aria-label="email hidden">••••••••••••</span>}
-                <button
-                  type="button"
-                  className="mini"
-                  aria-pressed={emailShown}
-                  aria-label={emailShown ? "Hide the email" : "Show the email"}
-                  title={emailShown ? "Hide the email" : "Show the email"}
-                  onClick={() => setEmailShown(!emailShown)}
-                >
-                  <Icon name={emailShown ? "eyeOff" : "eye"} small />
-                </button>
-              </>
-            ) : (
-              `Signed in with ${agent.plan ?? "its own sign-in"}`
-            )}
-          </Detail>
-        )}
+            </>
+          ) : (
+            `Signed in with ${agent.plan ?? "its own sign-in"}`
+          )}
+        </Detail>
         {trouble && (
           <div className="set-fail" role="alert">
             <Icon name="alert" />
@@ -799,6 +770,33 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
           </Detail>
         )}
         {where}
+        {/* Signing out comes last, in red, and asks first. */}
+        {asking ? (
+          <Detail
+            title={`Sign out of ${agent.name}?`}
+            tip={
+              agent.id === "agy"
+                ? "This signs out the Antigravity app and agy in your terminal too: they share one sign-in."
+                : "This signs it out in your terminal too, because Ruddy shares its sign-in."
+            }
+            action={
+              <>
+                <button type="button" className="set-btn" disabled={leaving} onClick={() => setAsking(false)}>
+                  Stay signed in
+                </button>
+                <button type="button" className="set-btn danger" disabled={leaving} onClick={() => void signOut()}>
+                  {leaving ? "Signing out" : "Sign out"}
+                </button>
+              </>
+            }
+          >
+            {running > 0 ? `${running} running ${running === 1 ? "thread" : "threads"} will stop · also in your terminal` : "Also in your terminal"}
+          </Detail>
+        ) : (
+          <button type="button" className="set-act" onClick={() => setAsking(true)}>
+            Sign out of {agent.name}…
+          </button>
+        )}
       </>
     );
   } else {
@@ -835,7 +833,7 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
   }
 
   return (
-    <div className="set-agent">
+    <div className="set-agent" data-find={agent.id}>
       <div className="set-row" data-open={expanded}>
         <span className="set-logo" aria-hidden="true">
           <AgentLogo agent={agent.id} size={22} />
@@ -881,10 +879,30 @@ const THEMES: { value: Theme | null; name: string }[] = [
   { value: "dark", name: "Dark" },
 ];
 
+/** A small window in a theme's colours, to pick it by. System is both, split. */
+function ThemePicture({ value }: { value: Theme | null }) {
+  const win = (look: string) => (
+    <span className={`set-win ${look}`}>
+      <span className="s">
+        <i />
+        <i />
+        <i />
+      </span>
+      <span className="c" />
+    </span>
+  );
+  return (
+    <span className="set-pic" aria-hidden="true">
+      {value === "dark" ? win("dark") : win("light")}
+      {value === null && win("dark half")}
+    </span>
+  );
+}
+
 /**
- * Settings (candidate E of the settings mocks): a page in the card, with the
- * projects still beside it. The agents come first: which ones are on, who is
- * signed in, and a button that signs in. Then the tools, the theme, the version.
+ * Settings (candidate A of the Settings mocks): one page at a time in the card, while
+ * their list takes the projects' place in the sidebar. Each page's name is its first
+ * heading; the headings after it name a group. With the sidebar hidden the list is tabs.
  */
 export function Settings({
   agents,
@@ -903,11 +921,15 @@ export function Settings({
   onToggle,
   onTheme,
   onCheck,
-  focus,
+  page,
+  onPage,
+  tabs,
 }: Props) {
   const signIns = useSignIns();
   const browser = useBrowserStatus();
+  const browsers = useBrowsers();
   const [open, setOpen] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   // The page of Pi's providers takes Settings' place while it is open, and is put away with Settings.
   const providersOpen = usePi().page;
   useEffect(() => closePiProviders, []);
@@ -918,118 +940,171 @@ export function Settings({
     return () => window.clearInterval(timer);
   }, []);
 
+  // Another page starts at its top.
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [page]);
+
+  // A row the search found: an agent opens; the row comes into view and is marked a moment.
+  const agentIds = (agents ?? []).map((a) => a.id).join(" ");
+  useEffect(
+    () =>
+      onFindSetting((find) => {
+        if (agentIds.split(" ").includes(find)) setOpen(find);
+        window.requestAnimationFrame(() => {
+          const row = scroller.current?.querySelector<HTMLElement>(`[data-find="${CSS.escape(find)}"]`);
+          if (!row) return;
+          row.scrollIntoView({ block: "center" });
+          row.classList.remove("set-flash");
+          void row.offsetWidth;
+          row.classList.add("set-flash");
+        });
+      }),
+    [agentIds],
+  );
+
   if (providersOpen) return <PiProviders />;
 
   return (
     <main className="col main settings" aria-label="Settings">
-      <div className="scroll">
-        <div className="set-lane">
-          <section className="set-sec" aria-labelledby="set-agents">
-            <div className="set-head">
-              <h2 id="set-agents">Agents</h2>
-              <span className="set-checked" role="status">
-                {checking ? "Checking" : checkedAt ? `Checked ${ago(checkedAt)}` : ""}
-              </span>
-              <button type="button" className="rb" aria-label="Check again" title="Check again" disabled={checking} onClick={() => onCheck(true)}>
-                <Icon name="refresh" />
-              </button>
+      <div className="scroll" ref={scroller}>
+        <div className="set-lane set-page" data-page={page}>
+          {tabs && (
+            <div className="set-tabs">
+              <div className="set-seg" role="radiogroup" aria-label="Settings pages">
+                {SETTINGS_PAGES.map((p) => (
+                  <button key={p.id} type="button" role="radio" aria-checked={p.id === page} onClick={() => onPage(p.id)}>
+                    {p.name}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="set-box">
-              {agents === null && (
-                <div className="set-row">
-                  <Dots />
-                  <span className="set-sub">Asking the agents who is signed in</span>
-                </div>
-              )}
-              {agents?.map((agent) => (
-                <AgentRow
-                  key={agent.id}
-                  agent={agent}
-                  models={models?.[agent.id]}
-                  on={!off.includes(agent.id)}
-                  open={open === agent.id}
-                  signIn={signIns[agent.id]}
-                  running={running[agent.id] ?? 0}
-                  onOpen={() => setOpen(open === agent.id ? null : agent.id)}
-                  onToggle={() => onToggle(agent.id)}
-                  onCheck={onCheck}
-                />
-              ))}
-            </div>
-          </section>
-
-          {agents && team && onTeam && (
-            <WhoDoesWhat
-              agents={agents}
-              off={off}
-              team={team}
-              onTeam={onTeam}
-              offered={offered ?? {}}
-              project={project ?? null}
-              projectTeam={projectTeam ?? null}
-              onProjectTeam={(next) => onProjectTeam?.(next)}
-            />
           )}
 
-          <section className="set-sec" aria-labelledby="set-tools">
-            <h2 id="set-tools">Tools</h2>
-            <div className="set-box">
-              <div className="set-row">
-                <span className="set-logo" aria-hidden="true">
-                  <Icon name="globe" />
+          {page === "agents" && (
+            <section className="set-sec" aria-labelledby="set-agents">
+              <div className="set-head">
+                <h2 id="set-agents">Agents</h2>
+                <span className="set-checked" role="status">
+                  {checking ? "Checking" : checkedAt ? `Checked ${ago(checkedAt)}` : ""}
                 </span>
-                <div className="set-names">
-                  <div className="set-name" title="A hidden Chrome of its own for each run. It never touches yours.">
-                    <h3>Browser for agents</h3>
+                <button type="button" className="rb" aria-label="Check again" title="Check again" disabled={checking} onClick={() => onCheck(true)}>
+                  <Icon name="refresh" />
+                </button>
+              </div>
+              <div className="set-box">
+                {agents === null && (
+                  <div className="set-row">
+                    <Dots />
+                    <span className="set-sub">Asking the agents who is signed in</span>
+                  </div>
+                )}
+                {agents?.map((agent) => (
+                  <AgentRow
+                    key={agent.id}
+                    agent={agent}
+                    models={models?.[agent.id]}
+                    on={!off.includes(agent.id)}
+                    open={open === agent.id}
+                    signIn={signIns[agent.id]}
+                    running={running[agent.id] ?? 0}
+                    onOpen={() => setOpen(open === agent.id ? null : agent.id)}
+                    onToggle={() => onToggle(agent.id)}
+                    onCheck={onCheck}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {page === "team" &&
+            (agents && team && onTeam ? (
+              <WhoDoesWhat
+                agents={agents}
+                off={off}
+                team={team}
+                onTeam={onTeam}
+                offered={offered ?? {}}
+                project={project ?? null}
+                projectTeam={projectTeam ?? null}
+                onProjectTeam={(next) => onProjectTeam?.(next)}
+              />
+            ) : (
+              <section className="set-sec" aria-labelledby="set-team-wait">
+                <h2 id="set-team-wait">Who does what</h2>
+                <div className="set-box">
+                  <div className="set-row slim">
+                    <Dots />
                   </div>
                 </div>
-                {browser && (
-                  <span className="set-pill" title={browser.detail ?? undefined}>
-                    <span className={browser.ready ? "dot good" : "dot off"} aria-hidden="true" />
-                    {browser.ready ? "Ready" : (browser.hint ?? "Not ready")}
-                  </span>
+              </section>
+            ))}
+
+          {page === "browser" && (
+            <section className="set-sec" aria-labelledby="set-tools">
+              <div className="set-head">
+                <h2 id="set-tools">Browser</h2>
+                {browsers && browsers.unused.length > 0 && (
+                  <button type="button" className="set-btn small" onClick={browsers.closeUnused}>
+                    Close unused browsers
+                  </button>
                 )}
               </div>
-            </div>
-          </section>
-
-          <AlwaysApps focus={focus === "apps"} />
-
-          <PhoneSettings focus={focus === "phone"} />
-
-          <section className="set-sec" aria-labelledby="set-look">
-            <h2 id="set-look">Appearance</h2>
-            <div className="set-box">
-              <div className="set-row slim">
-                <span className="set-label" id="set-theme">
-                  Theme
-                </span>
-                <div className="set-seg" role="radiogroup" aria-labelledby="set-theme">
-                  {THEMES.map((option) => (
-                    <button
-                      key={option.name}
-                      type="button"
-                      role="radio"
-                      aria-checked={theme === option.value}
-                      onClick={() => onTheme(option.value)}
-                    >
-                      {option.name}
-                    </button>
-                  ))}
+              <div className="set-box">
+                <div className="set-row">
+                  <span className="set-logo" aria-hidden="true">
+                    <Icon name="globe" />
+                  </span>
+                  <div className="set-names">
+                    <div className="set-name" title="A hidden Chrome of its own for each run. It never touches yours.">
+                      <h3>Browser for agents</h3>
+                    </div>
+                    {browsers && (browser?.ready || browsers.open.length > 0) && <BrowsersSum browsers={browsers} />}
+                  </div>
+                  {browser && (
+                    <span className="set-pill" title={browser.detail ?? undefined}>
+                      <span className={browser.ready ? "dot good" : "dot off"} aria-hidden="true" />
+                      {browser.ready ? "Ready" : (browser.hint ?? "Not ready")}
+                    </span>
+                  )}
                 </div>
+                {browsers && (browser?.ready || browsers.open.length > 0) && <BrowsersSettings browsers={browsers} />}
               </div>
-            </div>
-          </section>
+            </section>
+          )}
 
-          <UpdateSettings />
+          {page === "apps" && <AlwaysApps />}
 
-          <section className="set-sec" aria-labelledby="set-about">
-            <h2 id="set-about">About</h2>
-            <div className="set-about">
-              <Logo cell={1} />
-              <span>ruddy v{version}</span>
-            </div>
-          </section>
+          {page === "phone" && <PhoneSettings />}
+
+          {page === "general" && (
+            <>
+              <section className="set-sec" aria-label="General">
+                <h2>General</h2>
+              </section>
+              <section className="set-sec" aria-labelledby="set-look">
+                <h2 id="set-look">Theme</h2>
+                <div className="set-box">
+                  <div className="set-themes" role="radiogroup" aria-labelledby="set-look" data-find="theme">
+                    {THEMES.map((option) => (
+                      <button
+                        key={option.name}
+                        type="button"
+                        role="radio"
+                        className="set-theme"
+                        aria-checked={theme === option.value}
+                        onClick={() => onTheme(option.value)}
+                      >
+                        <ThemePicture value={option.value} />
+                        {option.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+              <UpdateSettings />
+            </>
+          )}
         </div>
       </div>
     </main>

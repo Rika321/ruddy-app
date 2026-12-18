@@ -126,7 +126,7 @@ pub struct Attachment {
 }
 
 /// What a sent message keeps of an attachment: enough to show it. The whole of
-/// it stays in the app data folder (`attach::save`), for the window to ask for.
+/// it stays in Ruddy’s folder (`~/.ruddy`) (`attach::save`), for the window to ask for.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentRef {
@@ -139,7 +139,7 @@ pub struct AttachmentRef {
     pub preview: Option<String>,
 }
 
-/// A command a step ran. What it printed is kept as a file in the app data folder
+/// A command a step ran. What it printed is kept as a file in Ruddy’s folder (`~/.ruddy`)
 /// (`outputs.rs`); the step carries only what the card under it says besides.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,7 +173,7 @@ impl Ran {
     }
 }
 
-/// A picture a step returned, kept as a file in the app data folder
+/// A picture a step returned, kept as a file in Ruddy’s folder (`~/.ruddy`)
 /// (`pictures.rs`). The step carries only this much of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -504,6 +504,12 @@ pub struct Thread {
 /// Said when a message is no longer the user's to change: the agent has it, or was handed it.
 pub const GONE_TO_THE_AGENT: &str = "That message has already gone to the agent.";
 
+/// Whether an item is a change of the team the user put in force while the agent worked
+/// (`team::CHANGE`): Ruddy's words to the agent, not a message of the user's.
+pub fn is_change(item: &Item) -> bool {
+    matches!(item, Item::User { by: Some(by), .. } if by == crate::team::CHANGE)
+}
+
 impl Thread {
     pub fn notice(&mut self, text: impl Into<String>) {
         self.items.push(Item::Notice {
@@ -650,30 +656,51 @@ impl Thread {
     /// sent now and never read, or else the one message that has been queued the longest.
     /// The rest of the queue waits for that turn to end. Otherwise they are all kept, marked
     /// as not sent, after everything else.
+    ///
+    /// A change of the team the agent has not read (`team::CHANGE`) starts no turn by itself: it
+    /// goes along in front of the messages that do, or else is settled where it is, unread. The
+    /// next turn's own words have the team in force.
     pub fn settle_follow_ups(&mut self, carry_on: bool) -> Vec<(String, String)> {
         if carry_on {
-            let sent: Vec<(String, String)> = self
+            let mut sent: Vec<(String, String)> = self
                 .items
                 .iter()
                 .filter_map(|item| match item {
-                    Item::User { id, text, follow_up: Some(FollowUp::Queued), .. } => Some((id.clone(), text.clone())),
+                    Item::User { id, text, follow_up: Some(FollowUp::Queued), .. } if !is_change(item) => Some((id.clone(), text.clone())),
                     _ => None,
                 })
                 .collect();
-            if !sent.is_empty() {
-                return sent;
-            }
-            for item in &mut self.items {
-                if let Item::User { id, text, follow_up, .. } = item {
-                    if *follow_up == Some(FollowUp::Held) {
-                        // It is on its way to the agent from here on.
-                        *follow_up = Some(FollowUp::Queued);
-                        return vec![(id.clone(), text.clone())];
+            if sent.is_empty() {
+                for item in &mut self.items {
+                    if is_change(item) {
+                        continue;
+                    }
+                    if let Item::User { id, text, follow_up, .. } = item {
+                        if *follow_up == Some(FollowUp::Held) {
+                            // It is on its way to the agent from here on.
+                            *follow_up = Some(FollowUp::Queued);
+                            sent.push((id.clone(), text.clone()));
+                            break;
+                        }
                     }
                 }
             }
+            if !sent.is_empty() {
+                let mut along: Vec<(String, String)> = self
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Item::User { id, text, follow_up: Some(FollowUp::Queued), .. } if is_change(item) => Some((id.clone(), text.clone())),
+                        _ => None,
+                    })
+                    .collect();
+                along.append(&mut sent);
+                return along;
+            }
+            self.settle_changes();
             return Vec::new();
         }
+        self.settle_changes();
         let (mut unread, rest): (Vec<Item>, Vec<Item>) = std::mem::take(&mut self.items)
             .into_iter()
             .partition(|item| matches!(item, Item::User { follow_up: Some(FollowUp::Queued | FollowUp::Held), .. }));
@@ -687,11 +714,24 @@ impl Thread {
         Vec::new()
     }
 
+    /// The changes of the team the agent never read, once nothing will take them to it: they stay
+    /// where they are, as not sent. They are no message of the user's to send again or change.
+    fn settle_changes(&mut self) {
+        for item in &mut self.items {
+            if is_change(item) {
+                if let Item::User { follow_up: follow_up @ Some(FollowUp::Queued | FollowUp::Held), .. } = item {
+                    *follow_up = Some(FollowUp::NotSent);
+                }
+            }
+        }
+    }
+
     /// Where a message that waits over the composer sits: one queued for the end of the turn,
-    /// or one that was never sent. None for a message the agent has, or has been handed.
+    /// or one that was never sent. None for a message the agent has, or has been handed, and for
+    /// a change of the team, which is not the user's message.
     fn waiting_at(&self, id: &str) -> Option<usize> {
         self.items.iter().position(|item| {
-            matches!(item, Item::User { id: mine, follow_up: Some(FollowUp::Held | FollowUp::NotSent), .. } if mine == id)
+            matches!(item, Item::User { id: mine, follow_up: Some(FollowUp::Held | FollowUp::NotSent), .. } if mine == id) && !is_change(item)
         })
     }
 
@@ -810,6 +850,9 @@ pub struct AskedSummary {
     /// The model, level and mode it was started with: its own box starts from them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<RunOptions>,
+    /// Its step was stopped to start again on other options: it is at work, not done.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restarting: bool,
 }
 
 /// An approval a thread waits on, enough of it to answer from the thread that asked.
@@ -846,6 +889,8 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
         .rev()
         .find_map(|item| match item {
             Item::Text { text, .. } => Some(text.clone()),
+            // A change of the team is Ruddy's words to the agent: the thread is not about it.
+            Item::User { .. } if is_change(item) => None,
             Item::User { text, attachments, .. } if text.is_empty() => {
                 Some(attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))
             }
@@ -910,6 +955,7 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
             brief: asked.brief.clone(),
             last: asked.last.clone(),
             options: Some(asked.options.clone()).filter(|options| *options != RunOptions::default()),
+            restarting: asked.restart.is_some(),
         }),
         model: thread.model.clone(),
         now,
@@ -919,6 +965,7 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
         shots,
         background: thread.background_running(),
         phone: thread.items.iter().rev().find_map(|item| match item {
+            Item::User { .. } if is_change(item) => None,
             Item::User { by, .. } => Some(by.as_deref() == Some("phone")),
             _ => None,
         }) == Some(true),
@@ -1255,6 +1302,58 @@ mod tests {
         ]);
         assert_eq!(t.settle_follow_ups(true), [("c".to_string(), "text c".to_string()), ("d".to_string(), "text d".to_string())]);
         assert!(held(&t.items[1]));
+    }
+
+    /// A change of the team the user made while the agent worked (`team::CHANGE`).
+    fn change(id: &str) -> Item {
+        let mut item = user(id, Some(FollowUp::Queued));
+        if let Item::User { by, .. } = &mut item {
+            *by = Some(crate::team::CHANGE.into());
+        }
+        item
+    }
+
+    /// A change of the team starts no turn by itself. Unread when the turn ends, it goes along in
+    /// front of a message that starts the next one, or is settled where it is, never offered again
+    /// as a message of the user's.
+    #[test]
+    fn an_unread_change_of_the_team_starts_no_turn_and_goes_along_with_one_that_does() {
+        let state = |t: &Thread, id: &str| {
+            t.items.iter().find_map(|item| match item {
+                Item::User { id: mine, follow_up, .. } if mine == id => Some(*follow_up),
+                _ => None,
+            })
+        };
+        // Alone, it starts nothing: it stays where it is, not sent, and waits over no composer.
+        let mut alone = thread(vec![user("a", None), change("x"), text("1")]);
+        assert!(alone.settle_follow_ups(true).is_empty());
+        assert_eq!(state(&alone, "x"), Some(Some(FollowUp::NotSent)));
+        assert_eq!(order(&alone), ["a", "x!", "1"]);
+        assert!(!alone.waits("x") && alone.waiting_do("waiting-drop", "x").is_err(), "it is not the user's message to change or send");
+
+        // With a message sent now and never read, it goes along first.
+        let mut along = thread(vec![user("a", None), change("x"), text("1"), user("b", Some(FollowUp::Queued))]);
+        assert_eq!(along.settle_follow_ups(true), [("x".to_string(), "text x".to_string()), ("b".to_string(), "text b".to_string())]);
+
+        // With a queued one, the same: the queued one starts the turn, and it goes in front.
+        let mut queued = thread(vec![user("a", None), change("x"), user("q", Some(FollowUp::Held)), text("1")]);
+        assert_eq!(queued.settle_follow_ups(true), [("x".to_string(), "text x".to_string()), ("q".to_string(), "text q".to_string())]);
+        assert_eq!(state(&queued, "q"), Some(Some(FollowUp::Queued)));
+
+        // A turn that ended badly: the user's messages are kept as not sent, after everything;
+        // the change is settled where it is.
+        let mut failed = thread(vec![user("a", None), change("x"), user("b", Some(FollowUp::Queued)), text("1")]);
+        assert!(failed.settle_follow_ups(false).is_empty());
+        assert_eq!(order(&failed), ["a", "x!", "1", "b!"]);
+        assert!(failed.waits("b") && !failed.waits("x"));
+
+        // Not the user's words: no preview, no phone mark, no prompt time.
+        let mut shown = thread(vec![user("a", None), text("Done."), change("x")]);
+        if let Item::User { at, .. } = &mut shown.items[2] {
+            *at = 99;
+        }
+        let summary = summarize(&shown, &[]);
+        assert_eq!((summary.preview.as_str(), summary.phone, summary.last_prompt_at), ("Done.", false, Some(0)));
     }
 
     #[test]

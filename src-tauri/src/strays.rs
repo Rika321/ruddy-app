@@ -15,6 +15,10 @@
 //! A process is only ended once its Ruddy is gone from above it (launchd took it in), while it
 //! still runs the program it was started as, and is still the process that was written down:
 //! the same id, started at the same moment.
+//!
+//! A run's hidden browser goes with the server that drives it. A server that was killed leaves
+//! its browser running, with launchd above it. That one is known by a switch of Ruddy's
+//! (`browser/keeper.cjs`), and is ended too.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -80,12 +84,14 @@ pub fn settle(file: PathBuf, sessions: &[String]) {
     let mut roots = roots(&left, &table, None);
     roots.extend(left_runs(&sessions, &table));
     let found = below(roots, &table);
-    if found.is_empty() {
-        return;
+    if !found.is_empty() {
+        eprintln!("ruddy: ending {} process(es) an earlier Ruddy left running: {found:?}", found.len());
+        signal("-TERM", &found);
     }
-    eprintln!("ruddy: ending {} process(es) an earlier Ruddy left running: {found:?}", found.len());
-    signal("-TERM", &found);
-    thread::spawn(move || see_out(&found, &table));
+    thread::spawn(move || {
+        see_out(&found, &table);
+        end_left_browsers(&[]);
+    });
 }
 
 /// Starts the watcher using the bundled CLI and the file of running agents.
@@ -141,6 +147,7 @@ pub fn guard(args: &[String]) -> i32 {
         signal("-TERM", &found);
         see_out(&found, &table);
     }
+    end_left_browsers(&[]);
     0
 }
 
@@ -222,6 +229,97 @@ impl Below {
         signal("-TERM", &self.pids);
         thread::spawn(move || see_out(&self.pids, &self.before));
     }
+}
+
+/// Ends the hidden browsers whose server was killed, with everything they started, and removes
+/// the profiles they leave behind. They are found by their switch, so `_servers` is not needed.
+pub fn end_left_browsers(_servers: &[u32]) {
+    let table = table();
+    let left = left_browsers(&table);
+    if left.is_empty() {
+        return;
+    }
+    let found = below(left.iter().map(|(pid, _)| *pid).collect(), &table);
+    let _ = writeln!(io::stderr(), "ruddy: ending a hidden browser whose server is gone: {found:?}");
+    signal("-TERM", &found);
+    see_out(&found, &table);
+    for (_, profile) in left {
+        let _ = fs::remove_dir_all(profile);
+    }
+}
+
+/// The switch `keeper.cjs` gives each hidden browser, and the name the server gives its profile.
+const BROWSER: &str = " --ruddy-browser=";
+const PROFILE: &str = "playwright_chromiumdev_profile-";
+
+/// The hidden browsers launchd took in, each with its profile's folder.
+fn left_browsers(table: &HashMap<u32, Process>) -> Vec<(u32, PathBuf)> {
+    let mut found: Vec<(u32, PathBuf)> = table
+        .iter()
+        .filter(|(_, process)| process.ppid == 1 && process.command.contains(BROWSER))
+        .filter_map(|(&pid, process)| {
+            // A folder's name may have a space: it ends where the next switch begins.
+            let profile = PathBuf::from(process.command.split(" --user-data-dir=").nth(1)?.split(" --").next()?.trim());
+            let made = profile.is_absolute() && profile.file_name().is_some_and(|name| name.to_string_lossy().starts_with(PROFILE));
+            made.then_some((pid, profile))
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// Whether `pid` runs.
+pub fn alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    // SAFETY: signal 0 sends nothing; it only says whether the process is there.
+    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// What everything below `pid` holds in memory, in bytes. `None` when nothing runs below it.
+pub fn weigh_below(pid: u32) -> Option<u64> {
+    let mut found = children(pid);
+    let mut at = 0;
+    while at < found.len() {
+        found.extend(children(found[at]));
+        at += 1;
+    }
+    (!found.is_empty()).then(|| found.into_iter().map(footprint).sum())
+}
+
+/// The processes `pid` started that still run. Asked of the system itself: this is looked at
+/// every few seconds, too often to start `ps` for it.
+#[cfg(target_os = "macos")]
+fn children(pid: u32) -> Vec<u32> {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return Vec::new() };
+    let mut pids = [0 as libc::pid_t; 512];
+    // SAFETY: the system fills at most the bytes it is told there are, and zeros stay where it does not.
+    unsafe { libc::proc_listchildpids(pid, pids.as_mut_ptr().cast(), size_of_val(&pids) as libc::c_int) };
+    pids.into_iter().filter(|pid| *pid > 1).map(|pid| pid as u32).collect()
+}
+
+/// What a process holds in memory, in bytes, as Activity Monitor counts it.
+#[cfg(target_os = "macos")]
+fn footprint(pid: u32) -> u64 {
+    // SAFETY: a plain struct of numbers, which the system fills for the version asked for.
+    unsafe {
+        let mut usage: libc::rusage_info_v0 = std::mem::zeroed();
+        match libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V0, (&raw mut usage).cast()) {
+            0 => usage.ri_phys_footprint,
+            _ => 0,
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn children(pid: u32) -> Vec<u32> {
+    table().into_iter().filter(|(_, process)| process.ppid == pid).map(|(pid, _)| pid).collect()
+}
+
+/// A process's own share of memory, in bytes, as Linux counts it.
+#[cfg(not(target_os = "macos"))]
+fn footprint(pid: u32) -> u64 {
+    let read = || fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?.lines().find_map(|line| line.strip_prefix("Pss:")?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok());
+    read().unwrap_or(0) * 1024
 }
 
 /// Every process now, by id.
@@ -424,6 +522,42 @@ mod tests {
         assert_eq!(below(roots(&left, &table, None), &table), vec![10, 11, 13, 14, 12, 15]);
         // The watcher also takes those its Ruddy, 500, still shows above them as it goes.
         assert_eq!(below(roots(&left, &table, Some(500)), &table), vec![10, 20, 11, 13, 14, 21, 12, 15]);
+    }
+
+    #[test]
+    fn a_hidden_browser_is_a_stray_once_its_server_is_gone() {
+        let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless";
+        let profile = "--user-data-dir=/var/folders/a b/T/playwright_chromiumdev_profile-x1 --remote-debugging-pipe";
+        let table: HashMap<u32, Process> = [
+            (10, process(1, 10, &format!("{chrome} --ruddy-browser=t1 {profile} --no-startup-window"))),
+            (11, process(10, 10, "/Applications/Google Chrome.app/Helper --type=renderer")),
+            // Its server still runs.
+            (20, process(500, 20, &format!("{chrome} --ruddy-browser=t2 {profile}"))),
+            // Someone else's, and the user's own Chrome.
+            (30, process(1, 30, &format!("{chrome} {profile}"))),
+            (40, process(1, 40, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")),
+            // A profile that is not one the server made is never removed.
+            (50, process(1, 50, &format!("{chrome} --ruddy-browser=t3 --user-data-dir=/Users/me/Library/Chrome"))),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(left_browsers(&table), [(10, PathBuf::from("/var/folders/a b/T/playwright_chromiumdev_profile-x1"))]);
+    }
+
+    #[test]
+    fn what_runs_below_a_process_is_weighed() {
+        let mut shell = Command::new("/bin/sh").args(["-c", "sleep 30 & sleep 30 & wait"]).stderr(Stdio::null()).spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while children(shell.id()).len() < 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let under = children(shell.id());
+        assert_eq!(under.len(), 2);
+        // Two `sleep`s hold little, but not nothing.
+        assert!(alive(shell.id()) && weigh_below(shell.id()).is_some_and(|bytes| bytes > 0), "{:?}", weigh_below(shell.id()));
+        signal("-KILL", &under);
+        let _ = shell.wait();
+        assert!(!alive(shell.id()) && weigh_below(shell.id()).is_none());
     }
 
     #[test]

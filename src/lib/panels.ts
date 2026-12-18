@@ -1,7 +1,8 @@
+import { prefs } from "./prefs";
 /**
  * The projects on the left and the review on the right can be dragged wider or
  * narrower by their inner edges (components/ResizeHandle.tsx). A dragged width
- * is kept in localStorage and shown through a CSS variable on the page's root,
+ * is kept in ~/.ruddy/window.json and shown through a CSS variable on the page's root,
  * which styles.css sizes the panel by. A panel nobody has dragged keeps the
  * width styles.css gives it.
  */
@@ -20,6 +21,15 @@ export interface Panel {
   key: string;
   /** The CSS variable styles.css sizes the panel by. */
   property: string;
+  /**
+   * The variable a drag shows its width in, on the box the panel sits in and on the
+   * panel. styles.css has it not inherited, so a move restyles those two alone: the
+   * root's `property` is inherited by every element, and a change to it restyles the
+   * whole window, which is fine once but too slow for every move of a drag.
+   */
+  dragProperty: string;
+  /** Picks the panel out of the box it sits in. */
+  selector: string;
   /** How narrow and how wide the panel may be, given the box it sits in. */
   limits(container: HTMLElement): Limits;
 }
@@ -42,12 +52,16 @@ function inner(box: HTMLElement): number {
 export const SIDEBAR: Panel = {
   key: "ruddy:sidebar-width",
   property: "--side-w",
+  dragProperty: "--side-drag",
+  selector: ".sidebar",
   limits: (body) => ({ min: SIDEBAR_MIN, max: Math.min(SIDEBAR_MAX, inner(body) - CARD_MIN) }),
 };
 
 export const REVIEW: Panel = {
   key: "ruddy:review-width",
   property: "--review-w",
+  dragProperty: "--review-drag",
+  selector: ".review",
   // On a narrow window the review lies over the conversation, so it may cover all of it.
   limits: (card) => ({
     min: REVIEW_MIN,
@@ -65,11 +79,23 @@ export function showWidth(panel: Panel, width: number) {
   document.documentElement.style.setProperty(panel.property, `${width}px`);
 }
 
+/**
+ * Shows a width while a drag is under way, on the box the panel sits in and on the
+ * panel, over what the root says; null takes it off again.
+ */
+export function followWidth(panel: Panel, container: HTMLElement, width: number | null) {
+  for (const box of [container, container.querySelector<HTMLElement>(`:scope > ${panel.selector}`)]) {
+    if (!box) continue;
+    if (width === null) box.style.removeProperty(panel.dragProperty);
+    else box.style.setProperty(panel.dragProperty, `${width}px`);
+  }
+}
+
 /** Shows a width and keeps it for next time. */
 export function keepWidth(panel: Panel, width: number) {
   showWidth(panel, width);
   try {
-    localStorage.setItem(panel.key, String(width));
+    prefs.setItem(panel.key, String(width));
   } catch {
     // Keeping it is a nicety; the width still holds for this run.
   }
@@ -79,7 +105,7 @@ export function keepWidth(panel: Panel, width: number) {
 export function resetWidth(panel: Panel) {
   document.documentElement.style.removeProperty(panel.property);
   try {
-    localStorage.removeItem(panel.key);
+    prefs.removeItem(panel.key);
   } catch {
     // Nothing was kept, so there is nothing to forget.
   }
@@ -89,7 +115,7 @@ export function resetWidth(panel: Panel) {
 export function restoreWidths() {
   for (const panel of [SIDEBAR, REVIEW]) {
     try {
-      const saved = Number(localStorage.getItem(panel.key));
+      const saved = Number(prefs.getItem(panel.key));
       if (saved > 0) showWidth(panel, saved);
     } catch {
       // Without storage the panels keep their usual widths.

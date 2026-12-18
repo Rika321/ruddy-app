@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy · Settings (mockup)</title>
+<!-- Mockup only. #a Settings takes the sidebar · #b a list inside Settings · #c a Settings sheet · #d one page, tidied · #today as it is.
+     The app around it is captured from the running preview (shell.js, app.css). New parts are in this file, prefixed ns-. -->
+<link rel="stylesheet" href="app.css">
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;overflow:hidden;background:var(--page)}
+#root{flex:1;min-height:0;position:relative}
+#root .app{height:100%}
+html.narrow #root{flex:1;align-self:center;width:860px;max-width:100%}
+.num{font-variant-numeric:tabular-nums}
+.ns-item,.ns-hit,.ns-crumb,.ns-theme,.ns-quiet-bad,.ns-email .mini{margin:0;padding:0;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
+button.ns-row{margin:0;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
+
+/* ——— A page of Settings: a title, a line on what it is for, then groups ——— */
+.ns-scroll{height:100%;min-height:0;overflow:auto;scrollbar-gutter:stable}
+.ns-pane{display:flex;flex-direction:column;gap:24px;width:100%;max-width:688px;margin:0 auto;padding:22px 32px 56px}
+.ns-top{display:flex;align-items:flex-end;gap:14px}
+.ns-top .grow{flex:1;min-width:0}
+.ns-title{margin:0;font:600 25px/1.15 var(--display);color:var(--text)}
+.ns-lede{margin:5px 0 0;max-width:58ch;color:var(--text-2);font-size:13.5px;line-height:1.5;text-wrap:pretty}
+.ns-top-ctl{display:flex;flex:none;align-items:center;gap:6px;padding-bottom:2px}
+.ns-checked{color:var(--text-2);font-size:12.5px;white-space:nowrap}
+.ns-crumb{display:inline-flex;align-items:center;gap:4px;height:26px;margin:0 0 8px -8px;padding:0 10px 0 4px;border-radius:999px;color:var(--text-2);font-size:13px;font-weight:600}
+.ns-crumb:hover{background:var(--band3);color:var(--text)}
+.ns-crumb .i{width:15px;height:15px}
+
+.ns-group{display:flex;flex-direction:column;gap:8px}
+.ns-cap{display:flex;align-items:center;gap:8px;min-height:26px;margin:0;padding:0 4px 0 6px;color:var(--text-2);font-size:12.5px;font-weight:600}
+.ns-cap .grow{flex:1}
+.ns-cap .set-btn{height:26px;padding:0 11px;font-size:12px}
+.ns-box{overflow:hidden;background:var(--surface);border:2px solid var(--line-soft);border-radius:16px}
+.ns-box>*{position:relative}
+/* Hairlines between rows, from where the words start: quieter than a box round each one. */
+.ns-box>*+*::before{content:"";position:absolute;top:0;left:var(--rule,16px);right:0;height:1.5px;background:var(--line-soft);pointer-events:none}
+.ns-box>.tiled{--rule:64px}
+.ns-box>.ns-sub::before{left:0}
+.ns-note{margin:0;padding:0 6px;color:var(--text-2);font-size:12.5px;line-height:1.5;text-wrap:pretty}
+.ns-note b{color:var(--text-1);font-weight:600}
+
+/* A row: what it is on the left, its control on the right, always at the same edge. */
+.ns-row{display:flex;align-items:center;gap:14px;min-height:56px;padding:10px 14px 10px 16px}
+.ns-row.tall{min-height:64px}
+.ns-tile{display:grid;flex:none;place-items:center;width:34px;height:34px;background:var(--band3);border-radius:10px;color:var(--text)}
+.ns-tile svg{width:18px;height:18px}
+.ns-tile .i{width:18px;height:18px}
+.ns-tile.letter{font:700 14px/1 var(--sans)}
+.ns-tile .ns-duck svg{width:26px;height:auto}
+.ns-text{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
+.ns-name{display:flex;align-items:baseline;gap:8px;min-width:0;color:var(--text);font-size:14px;font-weight:600;line-height:1.35}
+.ns-name>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ns-ver{flex:none;color:var(--text-2);font:400 11.5px var(--mono)}
+.ns-desc{color:var(--text-2);font-size:12.5px;line-height:1.45;text-wrap:pretty}
+.ns-desc code,.ns-mono{font:12px var(--mono)}
+.ns-state{display:flex;align-items:center;gap:6px;color:var(--text-1);font-size:12.5px;line-height:1.4}
+.ns-state .dot{width:7px;height:7px}
+.ns-ctl{display:flex;flex:none;align-items:center;gap:8px}
+.ns-ctl .set-btn{height:30px;padding:0 13px;font-size:12.5px}
+.ns-ctl .set-seg button{height:28px;padding:0 12px;font-size:12.5px}
+.ns-ctl .rb{width:30px;height:30px}
+.ns-row .set-pill{height:24px;font-size:12px}
+.ns-quiet-bad{height:30px;padding:0 10px;border-radius:999px;color:var(--bad-text);font-size:12.5px;font-weight:600}
+.ns-quiet-bad:hover{background:var(--del-bg)}
+.ns-row.click{width:100%;text-align:left}
+.ns-row.click:hover{background:var(--band3)}
+.ns-row.click .ns-name{color:var(--link)}
+.ns-row.act{min-height:48px}
+.ns-row.act .ns-act{color:var(--bad-text);font-size:13.5px;font-weight:600}
+.ns-row.act:hover{background:color-mix(in srgb,var(--del-bg) 55%,transparent)}
+.ns-row.ask{background:color-mix(in srgb,var(--del-bg) 45%,var(--surface))}
+.ns-chev{color:var(--text-2)}
+.ns-row[data-open="true"]{background:var(--band3)}
+.ns-row[data-open="true"] .ns-tile{background:var(--surface)}
+
+/* What opens under an agent: the same rows, set in from its name. */
+.ns-sub{background:color-mix(in srgb,var(--band3) 55%,var(--surface))}
+.ns-sub>.ns-row{min-height:50px;padding-left:64px}
+.ns-sub>*+*::before{content:"";position:absolute;top:0;left:64px;right:0;height:1.5px;background:var(--line-soft)}
+.ns-sub>*{position:relative}
+.ns-sub .set-cmd{padding:12px 14px 14px 64px;border:0}
+.ns-sub .set-cmd-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.ns-sub .set-cmd-head label{font-size:14px;font-weight:600}
+.ns-sub .set-signin{padding:12px 14px 12px 64px}
+.ns-email{display:inline-flex;align-items:center;gap:4px}
+.ns-email .mini{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;color:var(--text-2)}
+.ns-email .mini:hover{background:var(--active);color:var(--text)}
+.ns-email .i{width:14px;height:14px}
+.ns-meters{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.ns-meter{display:grid;grid-template-columns:96px 120px auto;align-items:center;gap:10px;color:var(--text-2);font-size:12px}
+.ns-meter b{color:var(--text-1);font-weight:600}
+.ns-meter .bar{height:6px;overflow:hidden;background:var(--line-soft);border-radius:99px}
+.ns-meter .bar i{display:block;height:100%;background:var(--good);border-radius:99px}
+
+/* Who does what: the app's own rows, inside the new box. */
+.ns-box .who-row{padding:12px 14px 14px 16px}
+.ns-box .who-row::before{left:64px}
+.ns-box .who-row .set-logo{width:34px;height:34px;border-radius:10px}
+.ns-box .who-row h3{font:600 14px/1.35 var(--sans)}
+/* The hidden-browser list: the app's own rows. */
+.ns-box .hb-row{min-height:60px;padding:8px 14px 8px 16px;border-radius:0;--rule:58px}
+.ns-box .hb-row+.hb-row{border-top:0}
+.ns-box .hb-row .face{width:30px;height:30px}
+.ns-box .set-app{display:flex;align-items:center;gap:14px;min-height:56px;padding:10px 14px 10px 18px}
+
+/* Theme: three small windows to pick from. */
+.ns-themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:16px 16px 14px}
+.ns-theme{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--text-1);font-size:13px;font-weight:600}
+.ns-theme[aria-checked="true"]{color:var(--text)}
+.ns-pic{position:relative;width:100%;aspect-ratio:16/10;overflow:hidden;border:2px solid var(--line-soft);border-radius:12px}
+.ns-theme:hover .ns-pic{border-color:var(--line)}
+.ns-theme[aria-checked="true"] .ns-pic{border-color:var(--line);box-shadow:0 0 0 3px var(--primary)}
+.ns-win{position:absolute;inset:0;display:grid;grid-template-columns:28% 1fr;gap:5px;padding:6px;background:#fff8e8}
+.ns-win .s{display:flex;flex-direction:column;gap:4px;padding:4px 2px}
+.ns-win .s i{display:block;height:4px;background:#decfaf;border-radius:9px}
+.ns-win .s i:nth-child(2){width:70%}.ns-win .s i:nth-child(3){width:85%}
+.ns-win .c{position:relative;background:#fffdf7;border:1.5px solid #decfaf;border-radius:7px}
+.ns-win .c::before{content:"";position:absolute;left:22%;top:28%;width:50%;height:12%;background:#f8e9bf;border-radius:9px}
+.ns-win .c::after{content:"";position:absolute;left:16%;right:16%;bottom:16%;height:20%;border:1.5px solid #9a825f;border-radius:6px}
+.ns-win.dark{background:#211c14}.ns-win.dark .s i{background:#4b3c20}.ns-win.dark .c{background:#2d261b;border-color:#4b3c20}
+.ns-win.dark .c::before{background:#4b3c20}.ns-win.dark .c::after{border-color:#8b7b59}
+.ns-win.half{clip-path:polygon(62% 0,100% 0,100% 100%,38% 100%)}
+
+/* ——— The list of pages, shared by A, B and C ——— */
+.ns-nav{display:flex;flex-direction:column;min-height:0}
+.ns-search{display:flex;flex:none;align-items:center;gap:8px;height:34px;margin:0 0 10px;padding:0 10px;background:var(--surface);border:2px solid var(--line-soft);border-radius:11px;color:var(--text-2)}
+.ns-search:focus-within{border-color:var(--line)}
+.ns-search .i{width:15px;height:15px}
+.ns-search input{flex:1;min-width:0;padding:0;background:none;border:0;outline:0;color:var(--text);font:inherit;font-size:13px}
+.ns-search input::placeholder{color:var(--text-2)}
+.ns-list{display:flex;flex-direction:column;gap:2px}
+.ns-sep{flex:none;height:1.5px;margin:7px 10px;background:var(--line-soft)}
+.ns-item{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:0 10px;border-radius:10px;color:var(--text-1);font-size:13.5px;font-weight:600;text-align:left}
+.ns-item .i{flex:none;width:17px;height:17px}
+.ns-item:hover{background:var(--band3);color:var(--text)}
+.ns-item[aria-current="page"]{background:var(--active);color:var(--text)}
+.ns-item .tail{margin-left:auto;color:var(--text-2);font-size:12px;font-weight:600}
+.ns-item .tail.bad{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;background:var(--bad);border-radius:99px;color:#fff;font-size:11px}
+.ns-hit{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;padding:7px 10px;border-radius:10px;text-align:left}
+.ns-hit:hover,.ns-hit:focus-visible{background:var(--band3)}
+.ns-hit b{color:var(--text);font-size:13.5px;font-weight:600}
+.ns-hit span{color:var(--text-2);font-size:12px}
+.ns-hit mark{background:var(--active);color:inherit;border-radius:3px}
+.ns-none{padding:8px 10px;color:var(--text-2);font-size:13px}
+.ns-flash{animation:ns-flash 1.6s ease-out}
+@keyframes ns-flash{0%,30%{background:var(--active)}100%{background:transparent}}
+
+/* A · Settings takes the sidebar */
+.ns-side{display:flex;flex-direction:column;min-height:0;padding:2px 12px 12px;overflow:auto}
+.ns-side .ns-item{min-height:32px;font-size:14px}
+.ns-side .side-head{margin:6px 0 8px}
+.new-thread.ns-back .i{width:17px;height:17px}
+
+/* B · a list inside Settings, beside the page */
+.ns-split{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:0;height:100%}
+.ns-rail{display:flex;flex-direction:column;min-height:0;padding:14px 12px;overflow:auto;border-right:2px solid var(--line-soft)}
+.ns-rail .ns-pane{padding-top:18px}
+@container (max-width: 700px){
+  .ns-split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .ns-split .ns-rail{flex-direction:row;align-items:center;padding:8px 12px;overflow-x:auto;border-right:0;border-bottom:2px solid var(--line-soft);scrollbar-width:none}
+  .ns-split .ns-rail .ns-search{display:none}
+  .ns-split .ns-rail .ns-list{flex-direction:row;gap:4px}
+  .ns-split .ns-rail .ns-sep{width:1.5px;height:18px;margin:0 4px}
+  .ns-split .ns-rail .ns-item{flex:none;width:auto;min-height:32px;padding:0 12px;border-radius:999px;white-space:nowrap}
+  .ns-split .ns-rail .ns-item .tail{margin-left:2px}
+  .ns-pane{padding-inline:22px}
+}
+
+/* C · a Settings sheet over the app */
+.ns-scrim{position:absolute;inset:0;z-index:50;display:grid;place-items:center;padding:24px;background:color-mix(in srgb,#33271b 30%,transparent);backdrop-filter:blur(1.5px)}
+.ns-sheet{display:grid;grid-template-columns:220px minmax(0,1fr);width:min(900px,100%);height:min(680px,100%);overflow:hidden;background:var(--surface);border:2px solid var(--line);border-radius:22px;box-shadow:0 24px 60px -20px rgba(51,39,27,.45);container-type:inline-size}
+.ns-sheet .ns-rail{background:var(--page);border-right:2px solid var(--line-soft)}
+.ns-sheet-title{display:flex;align-items:center;gap:8px;margin:2px 0 14px 6px;font:600 17px/1.2 var(--display)}
+.ns-sheet-main{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+.ns-sheet-head{display:flex;align-items:center;justify-content:flex-end;gap:8px;height:52px;padding:0 14px}
+.ns-sheet .ns-pane{padding-top:0}
+@container (max-width: 700px){
+  .ns-sheet{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .ns-sheet .ns-rail{flex-direction:row;padding:8px 12px;overflow-x:auto;border-right:0;border-bottom:2px solid var(--line-soft)}
+  .ns-sheet .ns-sheet-title,.ns-sheet .ns-rail .ns-search{display:none}
+  .ns-sheet .ns-rail .ns-sep{width:1.5px;height:18px;margin:0 4px}
+  .ns-sheet .ns-rail .ns-list{flex-direction:row;gap:4px}
+  .ns-sheet .ns-rail .ns-item{flex:none;width:auto;padding:0 12px;border-radius:999px;white-space:nowrap}
+}
+
+/* D · one page, with an index that stays on top */
+.ns-index{position:sticky;top:0;z-index:5;display:flex;justify-content:center;padding:10px 24px 12px;background:linear-gradient(var(--surface) 78%,transparent)}
+.ns-index .set-seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.ns-index .set-seg button{height:30px;padding:0 13px;font-size:13px;white-space:nowrap}
+.ns-one .ns-pane{gap:24px;padding-top:6px}
+.ns-one .ns-sec{display:flex;flex-direction:column;gap:14px;scroll-margin-top:64px}
+.ns-one .ns-sec+.ns-sec{padding-top:18px}
+.ns-one .ns-title{font-size:21px}
+
+/* The captured shimmer loses its text: plain here. */
+.shine{background:none;color:var(--text-2);-webkit-text-fill-color:currentColor;animation:none}
+
+/* Mock controls, not part of the app */
+.mock{display:flex;flex:none;align-items:center;justify-content:center;gap:8px;height:44px;background:#33271b;color:#fbf3dd;font:600 12.5px/1 var(--sans)}
+.mock button{height:28px;padding:0 12px;background:transparent;border:1.5px solid #8b7b59;border-radius:999px;color:inherit;font:inherit;cursor:pointer}
+.mock button:hover{background:#4b3c20}
+.mock button[aria-pressed="true"]{background:#e9b949;border-color:#e9b949;color:#33271b}
+.mock span{margin-right:4px;color:#c8b998;font-weight:500}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="mock"><span>Mock controls</span><button data-mock="apps">Open from a thread’s Apps</button><button data-mock="phone">Open from Phone</button><button data-mock="narrow" aria-pressed="false">Narrow window</button><button data-mock="theme">Dark</button><button data-mock="reset">Start over</button></div>
+<script src="shell.js"></script>
+<script>
+const mode = (location.hash.slice(1) || "a").toLowerCase();
+addEventListener("hashchange", () => location.reload());
+const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
+const I = (n, small) => (SHELL.icons[n] ?? "").replace('class="i"', small ? 'class="i small"' : 'class="i"');
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const frag = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d; };
+const SET = frag(SHELL.app); // the app with today's Settings open
+const logo = (name) => SHELL.logos[name] ?? "";
+
+// ——— What Settings holds, as the demo has it
+const PAGES = [
+  { id: "agents", name: "Agents", icon: "helper", cap: "Agents" },
+  { id: "team", name: "Who does what", icon: "list", cap: "Agents" },
+  { id: "browser", name: "Browser", icon: "globe", cap: "Tools" },
+  { id: "apps", name: "Allowed apps", icon: "apps", cap: "Tools" },
+  { id: "phone", name: "Phone", icon: "phone", cap: "Tools" },
+  { id: "general", name: "General", icon: "sliders", cap: "Ruddy" },
+];
+const AGENTS = [
+  { id: "claude", name: "Claude Code", v: "2.1.292", plan: "Claude Max", cmd: "~/.local/bin/claude", src: "install folder", running: 2 },
+  { id: "codex", name: "Codex", v: "0.171.0", plan: "ChatGPT", cmd: "/Applications/ChatGPT.app/…/codex", src: "in ChatGPT", running: 1 },
+  { id: "agy", name: "Antigravity", v: "1.5.31", plan: "Google AI Ultra", cmd: "~/.antigravity/bin/agy", src: "your shell", running: 0, models: "Gemini 4 Neon, Carbon and Hydrogen · Claude Opus 5.5 and Sonnet 5.5" },
+  { id: "deepseek", name: "DeepSeek Harness", v: "0.2.2-rc.5", plan: "DeepSeek account", cmd: "~/.npm-global/bin/dsh", src: "Ruddy’s PATH", running: 0, site: "platform.deepseek.com" },
+  { id: "pi", name: "Pi", v: "1.5.2", plan: "3 providers", cmd: "~/.local/bin/pi", src: "install folder", running: 0, providers: true },
+];
+let S;
+function reset() {
+  S = { open: mode === "today" ? null : true, page: "agents", sub: null, expanded: "claude", state: { deepseek: "out" }, on: { claude: 1, codex: 1, agy: 1, deepseek: 1, pi: 1 }, email: false, asking: null, theme: null, limit: 300, closed: {}, apps: true, query: "", auto: true, quits: "keeps" };
+}
+reset();
+const stateOf = (a) => S.state[a.id] ?? "in";
+
+// ——— Rows
+function row({ key, tile, name, ver, desc, state, ctl = "", cls = "", tag = "div", attrs = "" }) {
+  return `<${tag} class="ns-row ${tile ? "tiled" : ""} ${cls}" ${key ? `data-key="${key}"` : ""} ${attrs}>${tile ? `<span class="ns-tile" aria-hidden="true">${tile}</span>` : ""}<span class="ns-text"><span class="ns-name"><span>${name}</span>${ver ? `<span class="ns-ver">${ver}</span>` : ""}</span>${state ? `<span class="ns-state">${state}</span>` : ""}${desc ? `<span class="ns-desc">${desc}</span>` : ""}</span>${ctl ? `<span class="ns-ctl">${ctl}</span>` : ""}</${tag}>`;
+}
+const sw = (on, label, data = "", dis = false) => `<button type="button" role="switch" class="set-switch" aria-checked="${on}" aria-label="${label}" ${data} ${dis ? "disabled" : ""}></button>`;
+const seg = (label, opts, cur, data) => `<div class="set-seg" role="radiogroup" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" role="radio" aria-checked="${v === cur}" data-${data}="${v}">${t}</button>`).join("")}</div>`;
+const group = (cap, inner, note = "", capCtl = "") => `<section class="ns-group">${cap ? `<h3 class="ns-cap"><span>${cap}</span><span class="grow"></span>${capCtl}</h3>` : ""}<div class="ns-box">${inner}</div>${note ? `<p class="ns-note">${note}</p>` : ""}</section>`;
+const head = (page, lede, ctl = "") => `<div class="ns-head"><div class="ns-top"><div class="grow"><h2 class="ns-title">${page.name}</h2></div>${ctl ? `<div class="ns-top-ctl">${ctl}</div>` : ""}</div></div>`;
+
+function agentRow(a) {
+  const st = stateOf(a), open = S.expanded === a.id || st === "waiting";
+  const dot = st === "waiting" ? "dot busy" : st === "in" ? "dot good" : "dot off";
+  const words = st === "waiting" ? "Signing in" : st === "in" ? (a.providers ? `Ready · ${a.plan}` : `Signed in · ${a.plan}`) : "Signed out";
+  let act = "";
+  if (st === "out") act = `<button type="button" class="set-btn primary tap" data-signin="${a.id}">Sign in</button>`;
+  if (st === "waiting") act = `<button type="button" class="set-btn quiet" data-cancel="${a.id}">Cancel</button>`;
+  if (a.providers) act = `<button type="button" class="set-btn" data-sub="pi">Providers ${I("right", 1)}</button>`;
+  const head = row({ key: a.id, tile: logo(a.name), name: a.name, ver: `v${a.v}`, state: `<span class="${dot}" aria-hidden="true"></span><span>${words}</span>`, cls: "tall", attrs: `data-open="${open}"`,
+    ctl: `${act}${sw(Boolean(S.on[a.id]), `Show ${a.name} in the model picker`, `data-on="${a.id}"`)}<button type="button" class="rb ns-chev" aria-expanded="${open}" aria-label="Details for ${a.name}" data-expand="${a.id}" ${st === "waiting" ? "disabled" : ""}>${I(open ? "up" : "down")}</button>` });
+  return head + (open ? `<div class="ns-sub">${details(a, st)}</div>` : "");
+}
+function command(a) {
+  return `<div class="set-cmd" data-key="${a.id}-cmd"><div class="set-cmd-head"><label>Command</label><span class="set-tag">${a.src}</span><span class="set-ok">${I("check", 1)}${a.v}</span><span class="set-gap" style="flex:1"></span><button type="button" class="set-btn small">Test</button></div><div class="set-cmd-field"><input type="text" placeholder="Auto-detected: ${a.cmd}" spellcheck="false"><button type="button" class="set-btn small">${I("folder", 1)}Browse…</button></div></div>`;
+}
+function details(a, st) {
+  if (st === "waiting") return `<div class="set-signin"><div class="set-wait" role="status"><span class="set-dots" aria-hidden="true"><i></i><i></i><i></i></span><div class="set-two"><strong>Finish signing in in your browser</strong><span>Ruddy opened ${a.site}. This updates by itself.</span></div><div class="set-wait-acts"><button type="button" class="set-btn">${I("external", 1)}Open again</button><button type="button" class="set-btn">${I("copy", 1)}Copy link</button></div></div><div class="set-sign-foot"><button type="button" class="set-link small">Page showed a code?</button><button type="button" class="set-said-toggle">${I("right", 1)}What ${a.name} says</button></div></div>`;
+  if (st === "out") return row({ name: "Not signed in", desc: "Sign in opens its page in your browser" }) + command(a);
+  if (a.providers) return row({ key: "pi-providers", name: "Providers", desc: "3 providers · 14 models", ctl: `<button type="button" class="set-btn" data-sub="pi">Open ${I("right", 1)}</button>` }) + command(a);
+  const email = S.email ? "<b>you@ruddy.dev</b>" : `<span aria-label="email hidden">••••••••••••</span>`;
+  let out = row({ key: `${a.id}-account`, name: "Account", desc: `<span class="ns-email">Signed in as ${email}<button type="button" class="mini" data-email aria-label="${S.email ? "Hide" : "Show"} the email">${I(S.email ? "eyeOff" : "eye")}</button></span>` });
+  if (a.models) out += row({ name: "Models", desc: a.models });
+  if (a.id === "agy") out += row({ name: "Usage", desc: `<span class="ns-meters"><span class="ns-meter"><span>Gemini 4</span><span class="bar"><i style="width:38%"></i></span><span><b>38%</b> this week · <b>12%</b> for 5 h</span></span><span class="ns-meter"><span>Claude</span><span class="bar"><i style="width:71%"></i></span><span><b>71%</b> this week · <b>40%</b> for 5 h</span></span></span>` });
+  out += command(a);
+  if (S.asking === a.id) out += row({ cls: "ask", name: `Sign out of ${a.name}?`, desc: `${a.running ? `${a.running} running ${a.running === 1 ? "thread" : "threads"} stop · ` : ""}also in your terminal`, ctl: `<button type="button" class="set-btn" data-stay>Stay signed in</button><button type="button" class="set-btn danger" data-out="${a.id}">Sign out</button>` });
+  else out += `<button type="button" class="ns-row act click" data-ask="${a.id}"><span class="ns-text"><span class="ns-act">Sign out of ${a.name}…</span></span></button>`;
+  return out;
+}
+
+// ——— Pages
+const PAGE = {
+  agents() {
+    const out = AGENTS.filter((a) => stateOf(a) === "out").length;
+    return head(PAGES[0], "Which agents Ruddy can run and who is signed in. An agent switched off stays out of the model picker.", `<span class="ns-checked" role="status">Checked just now</span><button type="button" class="rb" aria-label="Check again" title="Check again">${I("refresh")}</button>`)
+      + group("", AGENTS.map(agentRow).join(""));
+  },
+  team() {
+    const scope = $(".tp-scope", SET)?.outerHTML ?? "";
+    const rows = $$(".who-row", SET).map((r) => r.outerHTML).join("");
+    return head(PAGES[1], "What Ruddy asks each agent for when it hands work out. An agent with nothing listed is not asked.", scope)
+      + group("", rows)
+      + group("", row({ key: "answers", name: "Ruddy answers requests", ctl: sw(true, "Ruddy answers requests") }));
+  },
+  browser() {
+    const rows = $$(".main .hb-row", SET).filter((r) => !S.closed[$(".hb-names b", r)?.textContent]);
+    const mb = rows.reduce((n, r) => n + (parseInt($(".hb-mem", r)?.textContent) || 0), 0);
+    return head(PAGES[2], "Each run gets a hidden Chrome of its own. It never touches yours.", `<span class="set-pill"><span class="dot good" aria-hidden="true"></span>Ready</span>`)
+      + group("", row({ key: "limit", name: "Close when not used for", ctl: seg("Close when not used for", [[60, "1 min"], [300, "5 min"], [900, "15 min"], [3600, "1 hour"]], S.limit, "limit") }))
+      + group(`Open now <span class="num" style="font-weight:500">· ${rows.length} · ${mb} MB</span>`, rows.length ? rows.map((r) => r.outerHTML.replace(/^<li/, "<div").replace(/<\/li>$/, "</div>")).join("") : row({ name: "None open" }), "", rows.length ? `<button type="button" class="set-btn" data-unused>Close unused</button>` : "");
+  },
+  apps() {
+    const app = $(".set-app", SET)?.outerHTML.replace(/<button[\s\S]*<\/button>/, `<button type="button" class="ns-quiet-bad" data-forget>Remove</button>`) ?? "";
+    return head(PAGES[3], "Apps on this Mac every thread may use without asking. Remove one and its next step asks again.")
+      + group("", S.apps ? app : row({ name: "None yet" }));
+  },
+  phone() {
+    return head(PAGES[4], "Carry on threads from your phone, in the agents’ own apps.")
+      + group("", row({ key: "chatgpt", tile: logo("Codex"), name: "Codex in the ChatGPT app", desc: "Shows as MacBook-Pro.local", cls: "tall", ctl: `<span class="set-pill"><span class="dot good" aria-hidden="true"></span>Connected</span>${sw(true, "Codex in the ChatGPT app")}` })
+        + row({ key: "claudeapp", tile: logo("Claude Code"), name: "Claude Code in the Claude app", desc: "2 threads reachable", cls: "tall", ctl: sw(true, "Claude Code in the Claude app") }))
+      + group("Phones with Codex", row({ key: "iphone", tile: I("phone"), name: "iPhone", desc: "Seen 2 min ago", ctl: `<button type="button" class="ns-quiet-bad">Revoke</button>` })
+        + `<button type="button" class="ns-row tiled click" data-key="addphone"><span class="ns-tile" aria-hidden="true">${I("plus")}</span><span class="ns-text"><span class="ns-name">Add a phone</span></span></button>`)
+      + group("Codex background server", row({ key: "server", name: "Version", desc: `<span class="ns-mono">0.163.0-alpha.10.2</span> · Codex CLI is <span class="ns-mono">0.171.0</span>`, ctl: `<button type="button" class="set-btn">Update to 0.171.0</button>` })
+        + row({ key: "quits", name: "When Ruddy quits", ctl: seg("When Ruddy quits", [["keeps", "Codex keeps going"], ["stops", "Codex stops"]], S.quits, "quits") }));
+  },
+  general() {
+    const t = (v, name, pic) => `<button type="button" class="ns-theme" role="radio" aria-checked="${S.theme === v}" data-theme-pick="${v ?? "system"}"><span class="ns-pic">${pic}</span>${name}</button>`;
+    const win = (cls = "") => `<span class="ns-win ${cls}"><span class="s"><i></i><i></i><i></i></span><span class="c"></span></span>`;
+    return head(PAGES[5], "How Ruddy looks, and which version you have.")
+      + group("Theme", `<div class="ns-themes" role="radiogroup" aria-label="Theme" data-key="theme">${t(null, "System", win() + win("dark half"))}${t("light", "Light", win())}${t("dark", "Dark", win("dark"))}</div>`)
+      + group("Updates", row({ key: "version", tile: `<span class="ns-duck">${SHELL.duck ?? ""}</span>`, name: "ruddy 0.1.6", desc: "Newest · checked 2 min ago", ctl: `<button type="button" class="set-btn">Check now</button>` })
+        + row({ key: "auto", name: "Automatic updates", ctl: sw(S.auto, "Automatic updates", "data-auto") }));
+  },
+  pi() {
+    const p = (letter, name, desc, ctl, bg) => row({ tile: letter, name, desc, ctl, cls: "tall" }).replace('<span class="ns-tile" aria-hidden="true">', `<span class="ns-tile letter" aria-hidden="true" style="background:var(${bg})">`);
+    return `<div><button type="button" class="ns-crumb" data-back>${I("back")}Agents</button><div class="ns-top"><div class="grow"><h2 class="ns-title">Pi’s providers</h2></div></div></div>`
+      + group("With an account", p("A", "Anthropic", "Signed in · Claude Max · 3 models", `<button type="button" class="ns-quiet-bad">Sign out</button>`, "--tile-b") + p("O", "OpenAI", "ChatGPT Plus or Pro", `<button type="button" class="set-btn">Sign in</button>`, "--tile-d"))
+      + group("With an API key", p("R", "OpenRouter", `Key <span class="ns-mono">••••3f9a</span> · 8 models`, `<button type="button" class="ns-quiet-bad">Remove</button>`, "--tile-c") + p("G", "Google Gemini", "No key", `<button type="button" class="set-btn">Add a key</button>`, "--band2"))
+      + group("On this Mac", p("O", "Ollama", `<span class="ns-mono">qwen2.5-coder:7b</span> and 2 more`, `<button type="button" class="set-btn">Open ${I("right", 1)}</button>`, "--warn-bg"));
+  },
+};
+const pageHTML = (id) => `<div class="ns-pane" data-page="${id}">${PAGE[S.sub ?? id]()}</div>`;
+
+// ——— The list of pages, and the search over every row
+const INDEX = [
+  ["agents", "claude", "Claude Code", "sign in sign out account command"], ["agents", "codex", "Codex", "sign in chatgpt"], ["agents", "agy", "Antigravity", "usage models gemini"],
+  ["agents", "deepseek", "DeepSeek Harness", "sign in"], ["agents", "pi", "Pi", "providers models ollama key"], ["agents", "claude-cmd", "Command path", "path install browse test which"],
+  ["agents", "claude", "Model picker", "switch show hide off"], ["team", "answers", "Ruddy answers requests", "permissions allow deny approve"], ["team", null, "Who does what", "tags roles usual team every project model reasoning"],
+  ["browser", "limit", "Close browsers when not used", "timeout idle memory chrome hidden"], ["browser", null, "Open browsers", "close unused memory chrome"],
+  ["apps", null, "Always-allowed apps", "blender computer use allow"], ["phone", "chatgpt", "Codex in the ChatGPT app", "remote phone mobile"], ["phone", "addphone", "Add a phone", "pair code device"],
+  ["phone", "iphone", "Revoke a phone", "device remove"], ["phone", "quits", "When Ruddy quits", "background server keep going"], ["phone", "claudeapp", "Claude Code in the Claude app", "remote control mobile"],
+  ["general", "theme", "Theme", "dark light appearance system"], ["general", "auto", "Automatic updates", "update github version"], ["general", "version", "Version", "check for updates about"],
+];
+function navList() {
+  const q = S.query.trim().toLowerCase();
+  if (q) {
+    const hits = INDEX.filter(([, , name, words]) => (name + " " + words).toLowerCase().includes(q));
+    const mark = (t) => esc(t).replace(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i"), "<mark>$1</mark>");
+    return hits.length ? hits.map(([p, k, name]) => `<button type="button" class="ns-hit" data-go="${p}" data-row="${k ?? ""}"><b>${mark(name)}</b><span>${PAGES.find((x) => x.id === p).name}</span></button>`).join("") : `<p class="ns-none">Nothing in Settings matches</p>`;
+  }
+  let cap = null, out = "";
+  const outs = AGENTS.filter((a) => stateOf(a) === "out").length;
+  const open = $$(".main .hb-row", SET).filter((r) => !S.closed[$(".hb-names b", r)?.textContent]).length;
+  for (const p of PAGES) {
+    if (cap && p.cap !== cap) out += `<span class="ns-sep" aria-hidden="true"></span>`;
+    cap = p.cap;
+    const tail = p.id === "agents" && outs ? `<span class="tail bad" title="${outs} signed out">${outs}</span>` : p.id === "browser" && open ? `<span class="tail num">${open}</span>` : "";
+    out += `<button type="button" class="ns-item" data-go="${p.id}" ${S.page === p.id ? 'aria-current="page"' : ""}>${I(p.icon)}<span>${p.name}</span>${tail}</button>`;
+  }
+  return out;
+}
+const nav = () => `<label class="ns-search">${I("search")}<input type="search" placeholder="Search settings" value="${esc(S.query)}" aria-label="Search settings" data-search></label><div class="ns-list" role="list">${navList()}</div>`;
+
+// ——— The four ways round it
+function settingsHead() { return `<h1 class="head-title" style="font-family:var(--display);font-size:17px;font-weight:600;margin:0">Settings</h1><span class="grow"></span><button type="button" class="set-btn head-done" data-done>Done</button>`; }
+function footCurrent(root, on) { const b = $('.side-foot [aria-label="Settings"]', root); if (b) { b.toggleAttribute("aria-current", on); if (on) b.setAttribute("aria-current", "page"); } }
+function build() {
+  const keep = $(".ns-scroll")?.scrollTop ?? 0, typing = document.activeElement?.matches?.("[data-search]");
+  const caret = typing ? document.activeElement.selectionStart : null;
+  const holder = frag(mode === "today" ? SHELL.app : S.open ? SHELL.app : SHELL.home);
+  const root = $("#root", holder);
+  if (mode === "today") { $("#root").replaceWith(root); return; }
+  if (!S.open) { footCurrent(root, false); $("#root").replaceWith(root); return; }
+  if (mode === "c") {
+    const home = $("#root", frag(SHELL.home)); footCurrent(home, true);
+    $(".app", home).insertAdjacentHTML("beforeend", `<div class="ns-scrim"><div class="ns-sheet" role="dialog" aria-label="Settings"><nav class="ns-rail ns-nav" aria-label="Settings pages"><div class="ns-sheet-title">Settings</div>${nav()}</nav><div class="ns-sheet-main"><div class="ns-sheet-head"><button type="button" class="set-btn" data-done>Done</button></div><div class="ns-scroll">${pageHTML(S.page)}</div></div></div></div>`);
+    $("#root").replaceWith(home);
+  } else {
+    footCurrent(root, true);
+    $(".card-head", root).innerHTML = settingsHead();
+    const main = $(".main", root);
+    if (mode === "a") {
+      $(".side-new", root).innerHTML = `<button type="button" class="new-thread ns-back" data-done>${I("back")}<span>Back to threads</span><kbd style="margin-left:auto">esc</kbd></button>`;
+      $(".side-body", root).outerHTML = `<nav class="side-body ns-side ns-nav" aria-label="Settings pages"><div class="side-head"><h2 class="label">Settings</h2></div>${nav()}</nav>`;
+      main.innerHTML = `<div class="ns-scroll">${pageHTML(S.page)}</div>`;
+    } else if (mode === "b") {
+      main.innerHTML = `<div class="ns-split"><nav class="ns-rail ns-nav" aria-label="Settings pages">${nav()}</nav><div class="ns-scroll">${pageHTML(S.page)}</div></div>`;
+    } else if (mode === "d") {
+      main.classList.add("ns-one");
+      const body = S.sub ? `<div class="ns-pane">${PAGE.pi()}</div>` : `<div class="ns-index">${seg("Settings sections", PAGES.map((p) => [p.id, p.name]), S.page, "jump")}</div><div class="ns-pane">${PAGES.map((p) => `<section class="ns-sec" id="sec-${p.id}">${PAGE[p.id]()}</section>`).join("")}</div>`;
+      main.innerHTML = `<div class="ns-scroll">${body}</div>`;
+    }
+    $("#root").replaceWith(root);
+  }
+  const sc = $(".ns-scroll"); if (sc) sc.scrollTop = keep;
+  if (typing) { const f = $("[data-search]"); f.focus(); f.setSelectionRange(caret, caret); }
+  if (mode === "d") $(".ns-scroll")?.addEventListener("scroll", spy, { passive: true });
+  const body = $(".side-body:not(.ns-side)"); if (body) body.scrollTop = 0;
+}
+function spy() {
+  if (S.sub) return;
+  const sc = $(".ns-scroll"), at = sc.getBoundingClientRect().top + 80;
+  let cur = PAGES[0].id; for (const p of PAGES) { const s = $(`#sec-${p.id}`); if (s && s.getBoundingClientRect().top <= at) cur = p.id; }
+  if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) cur = PAGES.at(-1).id;
+  if (cur !== S.page) { S.page = cur; $$(".ns-index [data-jump]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.jump === cur))); }
+}
+function go(page, rowKey) {
+  S.open = true; S.sub = null; S.page = page; S.query = "";
+  if (rowKey && AGENTS.some((a) => rowKey.startsWith(a.id))) S.expanded = rowKey.split("-")[0];
+  build();
+  const sc = $(".ns-scroll");
+  if (mode === "d") { const s = $(`#sec-${page}`); if (s) sc.scrollTop += s.getBoundingClientRect().top - sc.getBoundingClientRect().top - 58; S.page = page; spy(); }
+  else sc.scrollTop = 0;
+  const target = rowKey ? $(`[data-key="${rowKey}"]`) : null;
+  const flash = target ?? (mode === "d" ? $(`#sec-${page} .ns-box`) : null);
+  if (target) target.scrollIntoView({ block: "center" });
+  if (flash) { flash.classList.remove("ns-flash"); void flash.offsetWidth; flash.classList.add("ns-flash"); }
+}
+
+// ——— Clicks
+document.addEventListener("input", (e) => { if (e.target.matches("[data-search]")) { S.query = e.target.value; $(".ns-list").innerHTML = navList(); } });
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches?.("[data-search]") && e.key === "Enter") { $(".ns-list .ns-hit")?.click(); return; }
+  if (e.key === "Escape" && S.open && mode !== "today") { if (S.query) { S.query = ""; build(); } else if (S.sub) { S.sub = null; build(); } else { S.open = false; build(); } }
+});
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t) return; const d = t.dataset;
+  if (d.mock === "theme") { const r = document.documentElement; const dark = r.dataset.theme !== "dark"; r.dataset.theme = dark ? "dark" : "light"; S.theme = dark ? "dark" : "light"; t.textContent = dark ? "Light" : "Dark"; return build(); }
+  if (d.mock === "narrow") { const on = document.documentElement.classList.toggle("narrow"); t.setAttribute("aria-pressed", on); return; }
+  if (d.mock === "reset") { reset(); document.documentElement.removeAttribute("data-theme"); $('[data-mock="theme"]').textContent = "Dark"; return build(); }
+  if (mode === "today") { if (t.getAttribute("aria-label")?.includes("theme")) { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; } return; }
+  if (d.mock === "apps") return go("apps");
+  if (d.mock === "phone") return go("phone");
+  if (t.getAttribute("aria-label") === "Settings" && t.closest(".side-foot")) { if (S.open) { S.open = false; return build(); } return go(S.page); }
+  if (t.matches(".side-agents")) return go("agents");
+  if (t.getAttribute("aria-label")?.includes("theme") && t.closest(".side-foot")) { const r = document.documentElement; const dark = r.dataset.theme !== "dark"; r.dataset.theme = dark ? "dark" : "light"; S.theme = dark ? "dark" : "light"; return build(); }
+  if ("done" in d) { S.open = false; S.sub = null; return build(); }
+  if (d.go) return go(d.go, d.row || null);
+  if (d.jump) return go(d.jump);
+  if (d.sub) { S.sub = d.sub; S.page = "agents"; build(); $(".ns-scroll").scrollTop = 0; return; }
+  if ("back" in d) { S.sub = null; build(); $(".ns-scroll").scrollTop = 0; if (mode === "d") go("agents", "pi"); return; }
+  if (d.expand) { S.expanded = S.expanded === d.expand ? null : d.expand; S.asking = null; return build(); }
+  if (d.on) { S.on[d.on] = !S.on[d.on]; return build(); }
+  if (d.signin) { S.state[d.signin] = "waiting"; build(); clearTimeout(S.timer); S.timer = setTimeout(() => { if (S.state[d.signin] === "waiting") { S.state[d.signin] = "in"; S.expanded = d.signin; build(); } }, 5000); return; }
+  if (d.cancel) { S.state[d.cancel] = "out"; return build(); }
+  if ("email" in d) { S.email = !S.email; return build(); }
+  if (d.ask) { S.asking = d.ask; return build(); }
+  if ("stay" in d) { S.asking = null; return build(); }
+  if (d.out) { S.state[d.out] = "out"; S.asking = null; return build(); }
+  if (d.limit) { S.limit = +d.limit; return build(); }
+  if (d.quits) { S.quits = d.quits; return build(); }
+  if ("auto" in d) { S.auto = !S.auto; return build(); }
+  if ("forget" in d) { S.apps = false; return build(); }
+  if (d.themePick) { const v = d.themePick === "system" ? null : d.themePick; S.theme = v; const r = document.documentElement; if (v) r.dataset.theme = v; else r.removeAttribute("data-theme"); $('[data-mock="theme"]').textContent = r.dataset.theme === "dark" ? "Light" : "Dark"; return build(); }
+  if (t.matches(".hb-close")) { const name = $(".hb-names b", t.closest(".hb-row"))?.textContent; S.closed[name] = true; return build(); }
+  if ("unused" in d) { for (const r of $$(".main .hb-row", SET)) { const n = $(".hb-names b", r)?.textContent; if (!/in use|waiting/.test(r.textContent)) S.closed[n] = true; } return build(); }
+  if (t.matches(".tp-x")) { t.closest(".who-tag")?.remove(); return; }
+  if (t.matches(".who-sugg")) { const x = $(".tp-x", t.closest(".who-tags"))?.outerHTML ?? ""; const icon = $$("svg", t)[1]?.outerHTML ?? ""; t.outerHTML = `<span class="who-tag" data-new="true" data-look="${t.dataset.look}">${icon}${esc(t.textContent.trim())}${x}</span>`; return; }
+  if (t.matches(".tp-scope button")) { $$(".tp-scope button").forEach((b) => b.setAttribute("aria-checked", String(b === t))); return; }
+  if (t.matches(".set-switch,.tp-switch")) { t.setAttribute("aria-checked", String(t.getAttribute("aria-checked") !== "true")); return; }
+});
+if (mode !== "today" && new URLSearchParams(location.search).get("page")) S.page = new URLSearchParams(location.search).get("page");
+build();
+</script>
+</body>
+</html>

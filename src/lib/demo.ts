@@ -10,6 +10,7 @@ import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
 import type { PageEvent } from "./pages";
 import { demoAssemble } from "./demoAssemble";
+import { demoBrowsersApi } from "./demoBrowsers";
 import { canAnswerAside, type SideChat, type SideExchange } from "./side";
 import type {
   AgentOptions,
@@ -1415,7 +1416,7 @@ const review: Review = {
 };
 
 function summarize(t: Thread): ThreadSummary {
-  const last = [...t.items].reverse().find((i) => i.kind === "text" || i.kind === "user" || i.kind === "notice");
+  const last = [...t.items].reverse().find((i) => i.kind === "text" || (i.kind === "user" && i.by !== "change") || i.kind === "notice");
   let lastPromptAt: number | undefined;
   for (const item of t.items.slice(t.carried ?? 0)) {
     if (item.kind === "user" && (item.by === undefined || item.by === "phone")) {
@@ -1444,7 +1445,7 @@ function summarize(t: Thread): ThreadSummary {
     // Who leads it or asked for it, and where its turn stands (demoTeam.ts).
     ...teamFields(t, threads),
     background: t.items.filter((item) => item.kind === "background" && item.state === "running").length,
-    phone: [...t.items].reverse().find((item) => item.kind === "user")?.by === "phone",
+    phone: [...t.items].reverse().find((item): item is Extract<Item, { kind: "user" }> => item.kind === "user" && item.by !== "change")?.by === "phone",
   };
 }
 
@@ -1944,13 +1945,19 @@ export const demoApi: Api = {
     } else if (team) demoProjectTeams[project] = team;
     else delete demoProjectTeams[project];
   },
+  async teamApply(threadId, team, scope, note, shown, workers) {
+    const lead = find(threadId);
+    if (lead.status !== "working" && lead.status !== "waiting") return false;
+    askedSample.applied(lead, team, scope, note, shown, workers);
+    return true;
+  },
   // As in the app: the newest thread Ruddy leads in the project, while no usual team was saved.
   async teamCarried(project) {
     if (demoTeamSaved || demoProjectTeams[project]) return null;
     const newest = threads.filter((t) => t.projectId === project && t.team).sort((a, b) => b.createdAt - a.createdAt)[0];
     return newest?.team?.own ? structuredClone(newest.team.own) : null;
   },
-  async agentOptions(agent = "claude") {
+  async agentOptions(agent = "claude", _fresh = false) {
     // As in the app: an agent that is signed out lists nothing.
     if (demoAgents.find((a) => a.id === agent)?.signedIn === false) throw "That agent is not signed in.";
     return offeredBy[agent] ?? offered;
@@ -1961,6 +1968,7 @@ export const demoApi: Api = {
     detail: "Agents can open pages and take screenshots. Each run gets a hidden browser of its own.",
   }),
   onBrowser: () => () => {},
+  ...demoBrowsersApi,
   alwaysApps: async () => structuredClone(demoAlwaysApps),
   phoneStatus: async () => structuredClone(demoPhone),
   async phoneSet(agent, on) {
@@ -2391,6 +2399,8 @@ export const demoApi: Api = {
       const messageId = id();
       const refs = keep(messageId, attachments);
       const followUp = target.agent === "dsh" || how?.queue ? "held" : "queued";
+      // As in the app: a team sent with it is in force at once. Sent now, Ruddy reads it with the words.
+      if (target.team && how?.team) askedSample.applied(target, how.team, how.teamScope ?? "turn", how.teamNote ?? [], how.teamShown ?? [], [], followUp === "held");
       const item: Item = { kind: "user", id: messageId, at, text, attachments: refs, followUp, ...(how?.lead ? { lead: how.lead } : {}) };
       // Changed, a queued message stands where it stood.
       if (old >= 0 && followUp === "held") target.items.splice(old, 0, item);

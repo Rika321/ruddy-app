@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy · changing the team while it works (mockup)</title>
+<!-- Mockup only. #a Apply in the picker · #b a worker's own model chip · #c the Team strip as a roster · #d Ruddy proposes, you apply · #today as it is.
+     The app around it is captured from the running preview (shell.js, app.css). New parts are in this file, under .lt-. -->
+<link rel="stylesheet" href="app.css">
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;overflow:hidden}
+#root{flex:1;min-height:0;position:relative}
+#root .app{height:100%}
+button{font:inherit;color:inherit;cursor:pointer}
+.shine{background:none;color:var(--text-2);-webkit-text-fill-color:currentColor;animation:none}
+.composer{position:relative}
+.mp{max-height:560px!important}
+.tp-rows{min-height:0}
+.team-brief{margin:0}
+/* Redrawn whole at each change here: nothing fades in again. */
+.items .turn,.items .turn :not(.team-dots i){animation:none!important}
+
+/* Shared: an agent and what it changed to */
+.lt-pill{display:inline-flex;flex:none;align-items:center;gap:5px;height:24px;padding:0 9px 0 7px;background:var(--band3);border-radius:999px;color:var(--text-1);font-size:12.5px;font-weight:600;white-space:nowrap}
+.lt-pill .agent-logo,.lt-roster .agent-logo,.lt-row-note .agent-logo{width:13px;height:13px;flex:none}
+.lt-btn{display:inline-flex;flex:none;align-items:center;justify-content:center;height:30px;padding:0 13px;background:var(--surface);border:2px solid var(--line-soft);border-radius:999px;color:var(--text);font-size:12.5px;font-weight:600;white-space:nowrap}
+.lt-btn:hover{border-color:var(--line)}
+.lt-btn.go{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.lt-btn.go:hover{border-color:var(--line)}
+.lt-btn.quiet{background:none;border-color:transparent;color:var(--text-1)}
+.lt-btn.quiet:hover{border-color:var(--line-soft)}
+.lt-seg{display:inline-flex;flex:none;padding:2px;background:var(--active);border-radius:999px}
+.lt-seg button{height:26px;padding:0 11px;background:none;border:0;border-radius:999px;color:var(--text-1);font-size:12.5px;font-weight:600;white-space:nowrap}
+.lt-seg button[aria-checked="true"]{background:var(--surface);color:var(--text);box-shadow:0 0 0 2px var(--line)}
+.lt-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13.5px;line-height:1.5}
+.lt-line .i{flex:none}
+.lt-state{color:var(--text-2);font-size:12.5px}
+.lt-state.done{color:var(--good-text);font-weight:600}
+
+/* A · under a changed agent, its worker that is at work; and the bar that applies */
+.lt-row-note{display:flex;align-items:center;gap:10px;margin:2px 0 2px 40px;padding:6px 6px 6px 12px;background:var(--band3);border-radius:12px;font-size:13px}
+.lt-row-note .words{flex:1;min-width:0;color:var(--text-1)}
+.lt-row-note b{font-weight:600;color:var(--text)}
+.lt-bar{display:flex;flex:none;align-items:center;gap:8px;min-height:50px;padding:6px 10px 6px 14px;background:var(--active);border-top:2px solid var(--line-soft);font-size:13px}
+.lt-bar b{font-weight:600}
+.lt-bar .sub{flex:1;min-width:0;color:var(--text-1)}
+
+/* B · the model on a worker's card is a button, and its menu says when */
+.lt-model{display:inline-flex;flex:none;align-items:center;gap:4px;height:26px;padding:0 6px 0 10px;background:var(--surface);border:2px solid var(--line-soft);border-radius:999px;color:var(--text-1);font-size:12.5px;font-weight:600;white-space:nowrap}
+.lt-model:hover,.lt-model[aria-expanded="true"]{border-color:var(--line)}
+.lt-model .next{color:var(--good-text)}
+.lt-model .i{width:12px;height:12px}
+.lt-when{padding:9px 12px 10px;border-top:2px solid var(--line-soft);font-size:12.5px}
+.lt-when p{margin:6px 0 9px;color:var(--text-2);line-height:1.4}
+.lt-when .end{display:flex;align-items:center;gap:8px}
+.lt-when label{display:flex;flex:1;align-items:center;gap:8px;color:var(--text-1);font-weight:600;line-height:1.25}
+.tp-menu.lt-float{width:350px}
+
+/* C · the strip over the box opens into who is on the team */
+.lt-roster{background:var(--surface);border:2px solid var(--line);border-radius:14px;overflow:hidden;font-size:13.5px}
+.lt-r{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 12px}
+.lt-r+.lt-r{border-top:1.5px solid var(--line-soft)}
+.lt-r .name{flex:none;width:136px;font-weight:600}
+.lt-r[data-on="false"] .name{color:var(--text-2)}
+.lt-r .grow{flex:1}
+.lt-work{display:inline-flex;align-items:center;gap:6px;color:var(--text-2);font-size:12.5px;white-space:nowrap}
+.lt-work b{color:var(--text);font-weight:600}
+.lt-work .dot{width:7px;height:7px;border-radius:50%;background:var(--good)}
+.lt-undo{display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 8px 5px 12px;background:var(--active);border-top:2px solid var(--line-soft)}
+.lt-undo .sub{flex:1;min-width:0}
+.run-strip .lt-edit{margin-left:auto}
+
+/* D · Ruddy's proposal */
+.lt-card{margin:4px 0 8px;padding:11px 12px 12px 14px;background:var(--surface);border:2px solid var(--line);border-radius:14px;font-size:13.5px}
+.lt-card h4{display:flex;align-items:center;gap:8px;margin:0 0 6px;font:600 14px/1.5 var(--sans)}
+.lt-diff{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:6px 10px;margin:0 0 11px}
+.lt-diff .agent-logo{width:15px;height:15px}
+.lt-diff s{color:var(--text-2);text-decoration-thickness:1.5px}
+.lt-diff .to{font-weight:600}
+.lt-card .end{display:flex;gap:8px}
+
+/* Mock controls, not part of the app */
+.mock{display:flex;flex:none;align-items:center;justify-content:center;gap:8px;height:44px;background:#33271b;color:#fbf3dd;font:600 12.5px/1 var(--sans)}
+.mock button{height:28px;padding:0 12px;background:transparent;border:1.5px solid #8b7b59;border-radius:999px;color:inherit;font:inherit}
+.mock button:hover{background:#4b3c20}
+.mock button:disabled{opacity:.45;cursor:default}
+.mock span{color:#c8b998;font-weight:500;margin-right:4px}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="mock"><span>Mock controls</span><button data-do="spawn">Ruddy hands off the next part</button><button data-do="finish">The workers finish their turn</button><button data-do="reset">Start over</button></div>
+<script src="shell.js"></script>
+<script>
+const mode = (location.hash.slice(1) || "a").toLowerCase();
+const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
+const from = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d; };
+const APP = from(SHELL.app), PICKER = from(SHELL.picker), MENU = from(SHELL.menu);
+
+// ——— The parts of the app these screens reuse, taken from the capture
+const NAMES = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", dsh: "DeepSeek Harness", pi: "Pi" }, IDS = Object.keys(NAMES);
+const logo = (id) => $(`.tp-line .tp-switch[aria-label="Ask ${NAMES[id]}"]`, PICKER).nextElementSibling.outerHTML;
+const DOWN = $(".tp-model svg", PICKER).outerHTML, TEAM = $(".team-strip > svg", APP).outerHTML, DUCK = $(".team-with > svg", APP).outerHTML, STEP = $(".work .step svg", APP).outerHTML, CHECK = $(".team-trace[data-allowed=true] svg", APP).outerHTML;
+const STOP = $(".team-stop", APP).outerHTML, OPEN = $(".team-open", APP).outerHTML;
+const MODELS = {
+  codex: [["GPT-6.2-Sol"], ["GPT-6.2-Astra"], ["GPT-6-Luna"]], agy: [["Gemini 4 Hydrogen"]], dsh: [["DeepSeek-V4.1-Flash"], ["DeepSeek-V4-Pro"]], pi: [["DeepSeek-V4.1-Flash"]],
+};
+
+// Who takes a new model in the middle of a turn. The others stop their step and go on in the same conversation.
+const LIVE = { claude: true, agy: true };
+
+// ——— The state a real Ruddy would keep: the team wanted, and what each worker runs on
+const USUAL = () => ({ claude: { on: true, model: "Sonnet 5.5", effort: "High" }, codex: { on: true, model: "GPT-6.2-Sol", effort: "High" }, agy: { on: false }, dsh: { on: true, model: null }, pi: { on: false } });
+let team, draft, choice, workers, log, picker, menu, undo, roster, n, timers = [];
+const later = (ms, f) => timers.push(setTimeout(f, ms));
+const copy = (t) => JSON.parse(JSON.stringify(t));
+const words = (m) => (!m.on ? "Off" : m.model ? m.model + (m.effort ? ` · ${m.effort}` : "") : "Default");
+const short = (m) => m.model ?? "Default";
+const diff = (a, b) => IDS.filter((id) => words(a[id]) !== words(b[id]));
+const pills = (ids, t) => ids.map((id) => `<span class="lt-pill">${logo(id)}${t[id].on ? words(t[id]) : `${NAMES[id]} off`}</span>`).join("");
+const atWork = (id) => workers.filter((w) => w.agent === id && w.state === "working");
+const list = (names) => names.join(", ").replace(/, ([^,]*)$/, " and $1");
+
+function reset() {
+  timers.forEach(clearTimeout); timers = [];
+  team = USUAL(); draft = copy(team); choice = {}; picker = false; menu = null; undo = null; roster = false; n = 0; log = [];
+  workers = [
+    { name: "scores", agent: "claude", on: "Sonnet 5.5", state: "working", for: "4m 12s", brief: "Keep the best score between runs, in src/score.ts. Run the tests there when you are done.", step: ["Ran", "npm test"] },
+    { name: "frame", agent: "codex", on: "GPT-6.2-Sol", state: "working", for: "3m 42s", brief: "Draw duck-hit.png, the duck as a reed hits it: 64×64 with a clear background, like the others in assets/.", step: ["Read", "assets/duck-jump.png"] },
+    { name: "checks", agent: "dsh", on: "DeepSeek-V4.1-Flash", state: "working", for: "3m 40s", brief: "Write tests for collisions, in src/collide.test.ts, and run them.", step: ["Wrote", "src/collide.test.ts"] },
+  ];
+  const better = { on: true, model: "Opus 5.5", effort: "Max" };
+  if (mode === "a") { picker = true; draft.claude = better; draft.codex.on = false; choice = { scores: "keep", frame: "keep" }; }
+  if (mode === "b") { menu = { at: "worker", name: "scores", pick: { ...better }, when: "now", all: true }; }
+  if (mode === "c") { roster = true; }
+  if (mode === "d") { log.push({ k: "you", text: "Use Opus at Max for the next parts, and give nothing more to Codex." }, { k: "ask", to: { claude: better, codex: { ...team.codex, on: false } } }); }
+  if (mode === "today") { log.push({ k: "you", text: "Leave Codex out from now on.", note: `<span class="turn-notes-scope">Team changes · This thread</span><span class="lt-pill">${logo("codex")}Codex off</span>` }, { k: "say", text: "Next is the poster." }); workers.push({ name: "poster", agent: "codex", on: "GPT-6.2-Sol", state: "working", for: "6s", late: true, brief: "Draw poster.png for the title screen, in the style of assets/.", step: ["Read", "PLAN.md"] }); }
+}
+
+// ——— What a change does
+function apply(next, how = {}) {
+  const ids = diff(team, next); if (!ids.length) return;
+  team = copy(next); draft = copy(next);
+  const line = { k: "changed", ids, t: copy(team), read: false }; log.push(line);
+  for (const id of ids) for (const w of atWork(id)) { if (how[w.name] === "now") move(w, team[id]); if (how[w.name] === "stop") { w.state = "stopped"; w.note = "Stopped by you"; } }
+  later(2600, () => {
+    line.read = true; const on = ids.filter((id) => team[id].on), off = ids.filter((id) => !team[id].on);
+    log.push({ k: "say", text: [on.length && `New parts go to ${list(on.map((id) => `${NAMES[id]} on ${words(team[id])}`))}.`, off.length && `Nothing more goes to ${list(off.map((id) => NAMES[id]))}.`].filter(Boolean).join(" ") }); draw();
+  });
+}
+function move(w, m) {
+  if (LIVE[w.agent]) { w.next = m; return later(1800, () => { w.on = short(m); w.next = null; w.note = `Moved by you to ${words(m)}`; w.good = true; draw(); }); }
+  w.state = "restarting";
+  later(1800, () => { w.state = "working"; w.on = short(m); w.next = null; w.for = "2s"; w.note = `Moved by you to ${words(m)}`; w.good = true; w.step = ["Read", w.brief.match(/(src|assets)\/[\w./-]+\w/)?.[0] ?? "PLAN.md"]; draw(); });
+}
+const PARTS = [["title", "Build the title screen in src/title.ts, with the best score on it."], ["pause", "Add a pause key and a paused screen, in src/pause.ts."], ["sound", "Load the two sounds in src/sound.ts and play them on a jump and a hit."]];
+function spawn() {
+  const id = mode === "today" ? "codex" : "claude", [name, brief] = PARTS[n++ % PARTS.length], m = team[id];
+  if (workers.some((w) => w.name === name)) return;
+  workers.push({ name, agent: m.on ? id : "dsh", on: short(m.on ? m : team.dsh) === "Default" ? "DeepSeek-V4.1-Flash" : short(m.on ? m : team.dsh), state: "working", for: "1s", late: true, at: log.length, brief, step: ["Read", "PLAN.md"] });
+}
+
+// ——— Drawing
+function card(w) {
+  const busy = w.state === "working", going = w.state === "restarting";
+  const model = mode === "b" && (busy || going)
+    ? `<button class="lt-model" data-do="model" data-worker="${w.name}" aria-haspopup="dialog" aria-expanded="${menu?.name === w.name}" title="Model and reasoning for ${w.name}">${w.on}${w.next ? `<span class="next">→ ${short(w.next)} next</span>` : ""}${DOWN}</button>` : "";
+  return `<article class="team-card" data-state="${busy || going ? "working" : "done"}" aria-label="${w.name}"><div class="team-card-head">${logo(w.agent)}<strong>${w.name}</strong><span class="who">${NAMES[w.agent]}${model ? "" : ` · ${w.on}`}</span>${model}<span class="grow"></span><span class="team-state">${busy ? `<span class="team-dots" aria-hidden="true"><i></i><i></i><i></i></span>${w.for}` : going ? "Restarting" : w.state === "stopped" ? "Stopped" : "Done"}</span>${busy ? STOP : ""}${OPEN}</div><p class="team-brief">${w.brief}</p>${w.note ? `<div class="team-trace" data-allowed="${!!w.good}">${w.good ? CHECK : ""}<span class="words">${w.note}</span></div>` : ""}${busy ? `<div class="team-now">${STEP}<span class="what"><span class="shine">${w.step[0]}</span> <code>${w.step[1]}</code></span></div>` : ""}</article>`;
+}
+function item(x) {
+  if (x.k === "you") return `<div class="mine"><div class="bubble"><p>${x.text}</p></div>${x.note ? `<div class="turn-notes"><div class="turn-notes-line">${x.note}</div></div>` : ""}</div>`;
+  if (x.k === "say") return `<div class="reply"><div class="md"><p>${x.text}</p></div></div>`;
+  if (x.k === "changed") return `<div class="lt-line" role="status">${TEAM}<strong>You changed the team</strong>${pills(x.ids, x.t)}<span class="lt-state${x.read ? " done" : ""}">${x.read ? "Ruddy has read it" : "in force now · Ruddy reads it after this step"}</span></div>`;
+  if (x.k === "ask") {
+    const ids = Object.keys(x.to);
+    return x.done ? "" : `<section class="lt-card" aria-label="Change the team?"><h4>${DUCK}Change the team?</h4><div class="lt-diff">${ids.map((id) => `${logo(id)}<span>${NAMES[id]}</span><span><s>${team[id].on && x.to[id].on ? words(team[id]) : "On"}</s> &nbsp;<span class="to">${words(x.to[id])}</span></span>`).join("")}</div><div class="end"><button class="lt-btn go" data-do="yes">Apply</button><button class="lt-btn" data-do="no">Not now</button><button class="lt-btn quiet" data-do="open">Change it first</button></div></section>`;
+  }
+  return "";
+}
+function draw() {
+  // The thread
+  const early = workers.filter((w) => !w.late), late = workers.filter((w) => w.late);
+  const tail = []; log.forEach((x, i) => { tail.push(item(x)); for (const w of late.filter((w) => w.at === i + 1)) tail.push(`<div class="team-cards">${card(w)}</div>`); });
+  for (const w of late.filter((w) => w.at === undefined || w.at === 0)) tail.push(`<div class="team-cards">${card(w)}</div>`);
+  $(".items").innerHTML = `<section class="turn live"><div class="mine"><div class="bubble"><p>Add tests for collisions, a hit frame for the duck, and keep the best score.</p></div></div><div class="reply"><div class="md"><p>Three parts, one for each agent.</p></div></div><div class="team-cards">${early.map(card).join("")}</div>${tail.join("")}<div class="work"><div class="step">${STEP}<span class="what"><span class="shine">Ran</span> <code>ruddy wait --timeout 60</code></span></div></div><div class="working"><span class="shine">Working for 4m 31s</span></div></section>`;
+  const sc = $(".items").closest(".scroll") ?? $(".items").parentElement; sc.scrollTop = mode === "b" && !log.length ? 0 : sc.scrollHeight;
+
+  // The strip over the box, and C's roster in it
+  const busy = workers.filter((w) => w.state === "working" || w.state === "restarting").length;
+  $(".run-strips").innerHTML = `${mode === "c" && roster ? rosterHtml() : ""}<div class="run-strip team-strip" role="status">${TEAM}<strong>Team</strong><span class="team-strip-count">${busy ? `${busy} at work` : "nobody at work"}</span><span class="grow"></span>${mode === "c" ? `<button class="run-act tap" data-do="roster" aria-expanded="${roster}">${roster ? "Close" : "Change"}</button>` : ""}<button class="run-act tap">Stop all</button></div>`;
+
+  // The chip and the picker
+  const chip = $(".mp-chip"); chip.dataset.do = "picker"; chip.setAttribute("aria-expanded", picker);
+  $(".mp-marks", chip).innerHTML = IDS.filter((id) => team[id].on).map(logo).join(""); $(".team-dot", chip).hidden = !diff(team, USUAL()).length;
+  const rows = $(".tp-rows")?.scrollTop ?? 0; $(".mp")?.remove();
+  if (picker) { $(".composer").append(pickerEl()); $(".tp-rows").scrollTop = rows; }
+  $(".tp-float")?.remove(); if (menu) menuEl();
+  $('[data-do="spawn"]').disabled = PARTS.every(([name]) => workers.some((w) => w.name === name)); $('[data-do="finish"]').disabled = !busy;
+}
+function pickerEl() {
+  const el = PICKER.firstElementChild.cloneNode(true), ids = diff(team, draft);
+  const rows = $$(".tp-row", el); IDS.forEach((id, i) => {
+    const row = rows[i], m = draft[id]; row.dataset.on = m.on; const sw = $(".tp-switch", row); sw.setAttribute("aria-checked", m.on); sw.dataset.do = "switch"; sw.dataset.agent = id;
+    const b = $(".tp-model", row); if (b) { b.hidden = !m.on; if (!m.on) b.style.display = "none"; b.dataset.do = "pick"; b.dataset.picked = !!m.model; $("span", b).textContent = words(m); b.setAttribute("aria-expanded", menu?.agent === id); }
+    if (!m.on) $(".tp-tags", row)?.remove();
+    if (ids.includes(id)) for (const w of atWork(id)) row.insertAdjacentHTML("beforeend", `<div class="lt-row-note"><span class="words"><b>${w.name}</b> is at work on ${w.on}</span><span class="lt-seg" role="radiogroup" aria-label="${w.name}"><button role="radio" data-do="choose" data-worker="${w.name}" data-to="keep" aria-checked="${choice[w.name] !== "now" && choice[w.name] !== "stop"}">Let it finish</button>${m.on ? `<button role="radio" data-do="choose" data-worker="${w.name}" data-to="now" aria-checked="${choice[w.name] === "now"}">${LIVE[id] ? "Switch" : "Restart"} ${LIVE[id] ? "to" : "on"} ${short(m)}</button>` : `<button role="radio" data-do="choose" data-worker="${w.name}" data-to="stop" aria-checked="${choice[w.name] === "stop"}">Stop it</button>`}</span></div>`);
+  });
+  $(".tp-count", el).textContent = `${IDS.filter((id) => draft[id].on).length} of 5`;
+  if (!diff(draft, USUAL()).length) { $(".tp-reset", el).remove(); $(".tp-save-wrap", el).remove(); }
+  $$(".mp-foot label", el)[0].lastChild.textContent = "Only this turn";
+  if (ids.length) $(".mp-foot", el).insertAdjacentHTML("beforebegin", `<div class="lt-bar"><span class="sub"><b>${ids.length} ${ids.length === 1 ? "change" : "changes"}</b> for the next hand-offs</span><button class="lt-btn quiet" data-do="discard">Discard</button><button class="lt-btn go" data-do="apply">Apply now</button></div>`);
+  return el;
+}
+function rosterHtml() {
+  return `<div class="lt-roster" role="group" aria-label="Who is on the team">${IDS.map((id) => {
+    const m = team[id], at = atWork(id);
+    return `<div class="lt-r" data-on="${m.on}"><button role="switch" class="tp-switch" aria-checked="${m.on}" aria-label="Ask ${NAMES[id]}" data-do="switch" data-agent="${id}"></button>${logo(id)}<span class="name">${NAMES[id]}</span>${m.on ? `<button class="tp-model" style="margin-left:0" data-do="pick" data-model="${id}" data-picked="${!!m.model}" aria-haspopup="dialog" aria-expanded="${menu?.agent === id}"><span>${words(m)}</span>${DOWN}</button>` : ""}<span class="grow"></span>${at.map((w) => `<span class="lt-work"><span class="dot"></span><b>${w.name}</b>${!m.on ? "finishing" : m.model && w.on !== m.model ? `still on ${w.on}` : "at work"}</span>`).join("")}</div>`;
+  }).join("")}${undo ? `<div class="lt-undo" role="status"><span class="sub">${undo.words}</span>${undo.worker ? `<button class="lt-btn" data-do="${undo.stop ? "stop" : "move"}">${undo.stop ? "Stop" : LIVE[undo.agent] ? "Switch" : "Restart"} ${undo.worker}</button>` : ""}<button class="lt-btn" data-do="undo">Undo</button></div>` : ""}</div>`;
+}
+function menuEl() {
+  const el = MENU.firstElementChild.cloneNode(true), id = menu.agent ?? workers.find((w) => w.name === menu.name).agent, m = menu.pick; el.classList.add("lt-float");
+  const box = $(".tp-models", el); if (id !== "claude") { const one = $$("button", box)[1]; $$("button", box).slice(1).forEach((b) => b.remove()); for (const [name] of MODELS[id]) { const b = one.cloneNode(true); $("span", b).textContent = name; b.title = ""; box.append(b); } }
+  $$('[role="radio"]', box).forEach((b) => { const name = $("span", b).textContent, on = name === short(m); b.setAttribute("aria-checked", on); b.dataset.do = "to-model"; b.dataset.name = name; $("svg", b)?.remove(); if (on) b.insertAdjacentHTML("beforeend", CHECK); });
+  $$('.tp-levels [role="radio"]', el).forEach((b) => { const name = $("span", b).textContent, on = name === m.effort; b.setAttribute("aria-checked", on); b.dataset.do = "to-level"; b.dataset.name = name; if (on) b.insertAdjacentHTML("beforeend", CHECK); });
+  if (menu.at === "worker") $(".tp-foot", el).outerHTML = `<div class="lt-when"><span class="lt-seg" role="radiogroup" aria-label="When"><button role="radio" data-do="when" data-to="now" aria-checked="${menu.when === "now"}">${LIVE[id] ? "Now" : "Restart now"}</button><button role="radio" data-do="when" data-to="next" aria-checked="${menu.when === "next"}">After this turn</button></span><p>${menu.when === "now" ? (LIVE[id] ? `${menu.name} ends the step it is on and goes on with the new model.` : `Stops the step ${menu.name} is on. It goes on in the same conversation.`) : `${menu.name} ends this turn on ${workers.find((w) => w.name === menu.name).on}. What Ruddy sends it next runs on the new one.`}</p><div class="end"><label><button role="switch" class="tp-switch" aria-checked="${menu.all}" data-do="all"></button>New ${NAMES[id]} workers too</label><button class="lt-btn go" data-do="apply-worker">Apply</button></div></div>`;
+  $("#root").append(el);
+  const at = (menu.at === "worker" ? $(`.lt-model[data-worker="${menu.name}"]`) : $(`.mp .tp-model[data-model="${id}"], .lt-roster .tp-model[data-model="${id}"]`))?.getBoundingClientRect(); if (!at) return;
+  const h = el.offsetHeight, room = innerHeight - 56; el.style.left = `${Math.min(at.left, innerWidth - 366)}px`; el.style.top = `${at.bottom + 6 + h < room ? at.bottom + 6 : Math.max(8, at.top - h - 6)}px`;
+}
+
+// ——— C applies each change as it is made
+function live(id, next, say) {
+  const before = copy(team), t = copy(team); t[id] = next; const w = atWork(id)[0];
+  const mark = log.length; apply(t);
+  undo = { before, mark, agent: id, worker: w && (!next.on || (next.model && w.on !== next.model)) ? w.name : null, stop: !next.on, words: say(w) };
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-do]"), d = b?.dataset ?? {}, act = d.do;
+  if (!b) { if (e.target.closest(".tp-float,.mp,.mock,.lt-roster")) return; if (menu) menu = null; else if (picker) picker = false; else return; return draw(); }
+  const target = () => (mode === "c" ? team : draft);
+  if (act === "reset") reset();
+  if (act === "spawn") spawn();
+  if (act === "finish") for (const w of workers) if (w.state === "working") { w.state = "done"; if (w.next) { w.on = short(w.next); w.note = `Its next message runs on ${words(w.next)}`; w.good = true; w.next = null; } }
+  if (act === "picker") { picker = !picker; menu = null; if (picker) draft = copy(team); }
+  if (act === "roster") { roster = !roster; menu = null; undo = null; }
+  if (act === "switch") { const id = d.agent, m = { ...target()[id], on: !target()[id].on }; menu = null; if (mode === "c") live(id, m, (w) => (m.on ? `<b>${NAMES[id]}</b> is on` : `<b>${NAMES[id]}</b> is off for new work${w ? `. ${w.name} finishes.` : ""}`)); else draft[id] = m; }
+  if (act === "pick") { const id = d.model; menu = menu?.agent === id ? null : { at: "team", agent: id, pick: { ...target()[id] } }; }
+  if (act === "model") menu = menu?.name === d.worker ? null : { at: "worker", name: d.worker, pick: { on: true, model: workers.find((w) => w.name === d.worker).on, effort: "High" }, when: "now", all: false };
+  if (act === "to-model" || act === "to-level") {
+    if (act === "to-model") { menu.pick.model = d.name === "Default" ? null : d.name; menu.pick.effort = menu.pick.model ? (menu.pick.effort ?? "High") : null; } else { menu.pick.effort = d.name; menu.pick.model ??= "Opus 5.5"; }
+    if (menu.at === "team") { if (mode === "c") { const id = menu.agent, pick = { ...menu.pick }; menu = null; if (words(pick) !== words(team[id])) live(id, pick, (w) => `New ${NAMES[id]} workers run on <b>${words(pick)}</b>`); } else draft[menu.agent] = { ...menu.pick }; }
+  }
+  if (act === "when") menu.when = d.to;
+  if (act === "all") menu.all = !menu.all;
+  if (act === "apply-worker") { const w = workers.find((x) => x.name === menu.name), { pick, when, all } = menu; menu = null; if (when === "now") move(w, pick); else w.next = pick; if (all) { const t = copy(team); t[w.agent] = pick; apply(t); } }
+  if (act === "choose") choice[d.worker] = d.to;
+  if (act === "discard") { draft = copy(team); menu = null; }
+  if (act === "apply") { apply(draft, choice); choice = {}; picker = false; menu = null; }
+  if (act === "stop") { const w = workers.find((x) => x.name === undo.worker); w.state = "stopped"; w.note = "Stopped by you"; undo = null; }
+  if (act === "move") { move(workers.find((x) => x.name === undo.worker), team[undo.agent]); undo = null; }
+  if (act === "undo") { timers.forEach(clearTimeout); timers = []; team = copy(undo.before); log.splice(undo.mark); undo = null; }
+  if (act === "yes" || act === "no" || act === "open") { const x = log.find((y) => y.k === "ask"); x.done = true; const t = copy(team); Object.assign(t, copy(x.to)); if (act === "yes") apply(t); if (act === "no") log.push({ k: "say", text: "The team stays as it is." }); if (act === "open") { draft = t; picker = true; } }
+  draw();
+});
+document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (menu) menu = null; else if (picker) picker = false; else if (roster) roster = false; draw(); });
+
+$("#root").replaceWith($("#root", APP).cloneNode(true));
+// The story has three workers: the capture's fourth goes from the sidebar.
+$('[data-thread="t-away-sound"]')?.closest(".side-row").remove();
+reset(); draw(); requestAnimationFrame(draw); document.fonts?.ready.then(draw);
+</script>
+</body>
+</html>

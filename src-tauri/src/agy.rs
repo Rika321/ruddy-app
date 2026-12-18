@@ -241,11 +241,11 @@ struct Known {
 /// Held while `agy` is asked, so two askers share one answer.
 static KNOWN: LazyLock<Mutex<Option<Known>>> = LazyLock::new(Default::default);
 
-fn listing(bin: &Path) -> Result<Vec<Listed>, String> {
+fn listing(bin: &Path, fresh: bool) -> Result<Vec<Listed>, String> {
     let mut known = KNOWN.lock().unwrap();
     if let Some(known) = known.as_ref() {
-        let fresh = known.at.elapsed() < if known.listing.is_ok() { LISTED_FOR } else { UNSURE_FOR };
-        if fresh && known.bin == bin {
+        let keep_for = if known.listing.is_ok() { LISTED_FOR } else { UNSURE_FOR };
+        if !fresh && known.at.elapsed() < keep_for && known.bin == bin {
             return known.listing.clone();
         }
     }
@@ -255,9 +255,9 @@ fn listing(bin: &Path) -> Result<Vec<Listed>, String> {
 }
 
 /// The models, thinking levels and modes to offer, as `agy models` lists them.
-pub fn options() -> Result<Options, String> {
+pub fn options(fresh: bool) -> Result<Options, String> {
     let bin = find().ok_or("Antigravity is not installed.")?;
-    Ok(offered(&listing(&bin)?))
+    Ok(offered(&listing(&bin, fresh)?))
 }
 
 fn offered(models: &[Listed]) -> Options {

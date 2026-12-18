@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kept-load"
+description = "Enables the kept_load command without any pre-configured scope."
+commands.allow = ["kept_load"]
+
+[[permission]]
+identifier = "deny-kept-load"
+description = "Denies the kept_load command without any pre-configured scope."
+commands.deny = ["kept_load"]

@@ -1,4 +1,4 @@
-//! Projects and threads, kept in one JSON file in the app data folder.
+//! Projects and threads, kept in one JSON file in Ruddy’s folder (`~/.ruddy`).
 
 use crate::model::{ApprovalState, GoalState, Item, Project, Status, Thread};
 use serde::{Deserialize, Serialize};

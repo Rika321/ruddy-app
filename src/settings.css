@@ -1,6 +1,6 @@
-/* Settings (candidate E of the settings mocks): a page in the card. Agents are
-   rows in one box, each with its state in words and a switch; the rest of an
-   agent opens under its row. */
+/* Settings (candidate A of the Settings mocks): one page at a time in the card, its
+   list in the sidebar. A page is groups: a quiet name over one box of rows, with thin
+   lines from where the words start; what a row does sits at its right edge. */
 
 .settings {
   container-type: inline-size;
@@ -9,25 +9,48 @@
 .set-lane {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
   width: 100%;
-  max-width: 736px;
+  max-width: 720px;
   margin: 0 auto;
-  padding: 4px 28px 36px;
+  padding: 18px 32px 56px;
 }
 
 .set-sec {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
+/* A group's name: small, over its box. */
 .set-sec h2 {
   flex: 1;
-  font-family: var(--display);
-  font-size: 18px;
+  margin: 0;
+  padding-left: 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.3;
+}
+
+/* The page's name is its first heading. */
+.set-page > section:first-of-type {
+  gap: 16px;
+}
+
+.set-page > section:first-of-type > h2,
+.set-page > section:first-of-type > .set-head > h2 {
+  padding-left: 0;
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+/* General's name stands alone; its groups follow close under it. */
+.set-page > section:first-of-type:not(:has(.set-box)) {
+  margin-bottom: -8px;
 }
 
 .set-head {
@@ -45,25 +68,52 @@
 
 .set-box {
   overflow: hidden;
+  background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 18px;
+  border-radius: 16px;
 }
 
-.set-box > * + * {
-  border-top: 2px solid var(--line-soft);
+/* Between rows, a thin line from where the words start: past the icon when there is one. */
+.set-box > *,
+.set-agent > * {
+  position: relative;
 }
 
-/* An agent's row, and any row of the same height: the browser, the theme. */
+.set-box > * + *::before,
+.set-agent > * + *::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--rule, 16px);
+  height: 1.5px;
+  background: var(--line-soft);
+  content: "";
+  pointer-events: none;
+}
+
+.set-box > :has(> .set-logo),
+.set-box > .set-agent,
+.set-box > .who-row,
+.set-agent > * {
+  --rule: 64px;
+}
+
+/* Under an open agent's row the line runs across. */
+.set-agent > .set-row + *::before {
+  left: 0;
+}
+
+/* An agent's row, and any row with an icon: the browser, a phone, the version. */
 .set-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 72px;
-  padding: 12px 12px 12px 16px;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 14px 10px 16px;
 }
 
 .set-row.slim {
-  min-height: 56px;
+  min-height: 52px;
   padding-block: 8px;
 }
 
@@ -75,10 +125,10 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   background: var(--band3);
-  border-radius: 12px;
+  border-radius: 10px;
   color: var(--text);
 }
 
@@ -104,10 +154,9 @@
 .set-name h3 {
   margin: 0;
   overflow: hidden;
-  font-family: var(--display);
-  font-size: 17.5px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -149,7 +198,7 @@
 
 .set-label {
   flex: 1;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -257,9 +306,8 @@
   display: flex;
   align-items: center;
   gap: 8px 16px;
-  min-height: 56px;
-  padding: 9px 14px 9px 68px;
-  border-top: 2px solid var(--line-soft);
+  min-height: 50px;
+  padding: 9px 14px 9px 64px;
 }
 
 .set-two {
@@ -310,8 +358,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px 14px 68px;
-  border-top: 2px solid var(--line-soft);
+  padding: 12px 14px 14px 64px;
 }
 
 .set-cmd-head {
@@ -445,8 +492,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px 14px 68px;
-  border-top: 2px solid var(--line-soft);
+  padding: 12px 14px 14px 64px;
 }
 
 .set-wait,
@@ -462,8 +508,7 @@
 
 /* A sign-out that failed sits among the rows, not inside a sign-in. */
 .set-agent > .set-fail {
-  padding: 10px 14px 10px 68px;
-  border-top: 2px solid var(--line-soft);
+  padding: 10px 14px 10px 64px;
 }
 
 .set-dots {
@@ -645,8 +690,13 @@
   .set-detail,
   .set-signin,
   .set-cmd,
-  .set-agent > .set-fail {
+  .set-agent > .set-fail,
+  .set-act {
     padding-left: 16px;
+  }
+
+  .set-agent > * {
+    --rule: 16px;
   }
 
   .set-sign-foot,
@@ -691,4 +741,463 @@
   height: 100%;
   border-radius: 3px;
   background: var(--good);
+}
+
+/* ——— Candidate A: the parts that came with one page at a time ——— */
+
+/* An open agent: its row in the band's colour, what is under it a shade lighter. */
+.set-agent:has(> .set-row[data-open="true"]) {
+  background: color-mix(in srgb, var(--band3) 55%, var(--surface));
+}
+
+/* Signing out: the last row under an agent, in red, and it asks first. */
+.set-act {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px 0 64px;
+  background: transparent;
+  border: 0;
+  color: var(--bad-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.set-act:hover {
+  background: color-mix(in srgb, var(--del-bg) 60%, transparent);
+}
+
+/* A row that is a button: Add a phone. */
+.set-add {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.set-add strong {
+  color: var(--link);
+}
+
+.set-add:hover:not(:disabled) {
+  background: var(--band3);
+}
+
+.set-add:disabled {
+  opacity: 0.55;
+}
+
+.set-btn.quiet.bad {
+  color: var(--bad-text);
+}
+
+.set-btn.quiet.bad:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--del-bg) 70%, transparent);
+  color: var(--bad-text);
+}
+
+/* Controls in a row are a size down from the card's head. */
+.set-lane .set-btn {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+
+.set-lane .set-btn.quiet {
+  padding: 0 9px;
+}
+
+.set-lane .set-btn.small {
+  height: 28px;
+  padding: 0 11px;
+}
+
+.set-lane .set-seg button {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.set-lane .set-row .set-pill {
+  height: 24px;
+  font-size: 12px;
+}
+
+/* The row the search found, marked for a moment. */
+.set-flash {
+  animation: set-flash 1.6s ease-out;
+}
+
+@keyframes set-flash {
+  0%,
+  30% {
+    background: var(--active);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* Theme: three small windows to pick from. */
+.set-themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px 16px 14px;
+}
+
+.set-theme {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.set-theme[aria-checked="true"] {
+  color: var(--text);
+}
+
+.set-pic {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.set-theme:hover .set-pic {
+  border-color: var(--line);
+}
+
+.set-theme[aria-checked="true"] .set-pic {
+  border-color: var(--line);
+  box-shadow: 0 0 0 3px var(--primary);
+}
+
+/* The windows keep their own theme's colours, whichever theme is on. */
+.set-win {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  gap: 5px;
+  padding: 6px;
+  background: #fff8e8;
+}
+
+.set-win .s {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+.set-win .s i {
+  display: block;
+  height: 4px;
+  background: #decfaf;
+  border-radius: 9px;
+}
+
+.set-win .s i:nth-child(2) {
+  width: 70%;
+}
+
+.set-win .s i:nth-child(3) {
+  width: 85%;
+}
+
+.set-win .c {
+  position: relative;
+  background: #fffdf7;
+  border: 1.5px solid #decfaf;
+  border-radius: 7px;
+}
+
+.set-win .c::before {
+  position: absolute;
+  top: 28%;
+  left: 22%;
+  width: 50%;
+  height: 12%;
+  background: #f8e9bf;
+  border-radius: 9px;
+  content: "";
+}
+
+.set-win .c::after {
+  position: absolute;
+  right: 16%;
+  bottom: 16%;
+  left: 16%;
+  height: 20%;
+  border: 1.5px solid #9a825f;
+  border-radius: 6px;
+  content: "";
+}
+
+.set-win.dark {
+  background: #211c14;
+}
+
+.set-win.dark .s i {
+  background: #4b3c20;
+}
+
+.set-win.dark .c {
+  background: #2d261b;
+  border-color: #4b3c20;
+}
+
+.set-win.dark .c::before {
+  background: #4b3c20;
+}
+
+.set-win.dark .c::after {
+  border-color: #8b7b59;
+}
+
+.set-win.half {
+  clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+}
+
+/* With the sidebar hidden, the pages are tabs over the page. */
+.set-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  margin: -8px -8px -10px;
+  padding: 8px 8px 10px;
+  background: linear-gradient(var(--surface) 80%, transparent);
+}
+
+.set-tabs .set-seg {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.set-tabs .set-seg button {
+  white-space: nowrap;
+}
+
+/* Who does what, in the page's own rows. */
+.settings .who-row {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  padding: 12px 14px 14px 16px;
+}
+
+.settings .who-row .set-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.settings .who-row h3 {
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* Ruddy answers requests: a row of its own, its switch at the right. */
+.settings .who-answers {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-self: stretch;
+  min-height: 52px;
+  margin-top: 8px;
+  padding: 0 14px 0 16px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 16px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* The browsers that are open, with the page's lines. */
+.settings .hb-set .hb-row {
+  position: relative;
+  padding: 8px 14px 8px 16px;
+}
+
+.settings .hb-set .hb-row + .hb-row {
+  border-top: 0;
+}
+
+.settings .hb-set .hb-row + .hb-row::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 56px;
+  height: 1.5px;
+  background: var(--line-soft);
+  content: "";
+}
+
+/* ——— The list of pages in the sidebar ——— */
+.set-nav {
+  gap: 2px;
+}
+
+.set-nav .side-head {
+  margin-bottom: 2px;
+}
+
+.set-find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 0 4px 8px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 11px;
+  color: var(--text-2);
+}
+
+.set-find:focus-within {
+  border-color: var(--line);
+}
+
+.set-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.set-find input::placeholder {
+  color: var(--text-2);
+}
+
+.set-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.set-item:hover {
+  background: var(--band3);
+  color: var(--text);
+}
+
+.set-item[aria-current="page"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.set-item .tail {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.set-item .tail.bad {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--bad);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 11px;
+}
+
+.set-sep {
+  flex: none;
+  height: 1.5px;
+  margin: 6px 10px;
+  background: var(--line-soft);
+}
+
+.set-hit {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.set-hit:hover,
+.set-hit:focus-visible {
+  background: var(--band3);
+}
+
+.set-hit b {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.set-hit span {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.set-hit mark {
+  background: var(--active);
+  border-radius: 3px;
+  color: inherit;
+}
+
+.set-none {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.set-item .i {
+  width: 17px;
+  height: 17px;
+}
+
+/* The version's state sits under it, not beside it. */
+.set-two .up-status {
+  margin-left: 0;
 }

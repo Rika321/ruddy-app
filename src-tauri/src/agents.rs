@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{mpsc, LazyLock, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -396,18 +396,20 @@ pub const MODES: [(&str, &str, &str, bool); 5] = [
     ("bypassPermissions", "Full access", "changes files and runs commands without asking", true),
 ];
 
+/// The models Claude Code listed for Auto. Check again replaces them before the ten minutes are up.
+static AUTO_MODELS: Mutex<Option<(Instant, Vec<ModelOption>)>> = Mutex::new(None);
+
 /// Whether Claude Code offers Auto with a model, by the name a run is given (`opus`; None for its
-/// default). Its list is asked for at most every ten minutes; a model not on it, or no answer, is
-/// taken to have none. Tests take every model to have it, and ask nothing.
+/// default). A model not on the list, or no answer, is taken to have none. Tests take every model
+/// to have it, and ask nothing.
 pub fn auto_mode(model: Option<&str>) -> bool {
     if cfg!(test) {
         return true;
     }
-    static KNOWN: Mutex<Option<(std::time::Instant, Vec<ModelOption>)>> = Mutex::new(None);
-    let mut known = KNOWN.lock().unwrap_or_else(|err| err.into_inner());
+    let mut known = AUTO_MODELS.lock().unwrap_or_else(|err| err.into_inner());
     if !known.as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(600)) {
-        match options() {
-            Ok(listed) => *known = Some((std::time::Instant::now(), listed.models)),
+        match ask_claude() {
+            Ok(listed) => *known = Some((Instant::now(), listed.models)),
             Err(_) => return false,
         }
     }
@@ -419,9 +421,19 @@ pub fn auto_mode(model: Option<&str>) -> bool {
     })
 }
 
+/// The pickers always ask Claude Code. Check again also updates the list used for Auto.
+pub fn options(fresh: bool) -> Result<Options, String> {
+    let listed = ask_claude();
+    if fresh {
+        let mut known = AUTO_MODELS.lock().unwrap_or_else(|err| err.into_inner());
+        *known = listed.as_ref().ok().map(|options| (Instant::now(), options.models.clone()));
+    }
+    listed
+}
+
 /// Asks Claude Code what it can run on. No prompt is sent, so this uses none
 /// of the user's allowance. Takes a second or two.
-pub fn options() -> Result<Options, String> {
+fn ask_claude() -> Result<Options, String> {
     let bin = find_bin("claude").ok_or("Claude Code is not installed.")?;
     let mut child = crate::sys::command(bin)
         .current_dir(env::temp_dir())
@@ -729,7 +741,7 @@ mod tests {
     #[test]
     #[ignore = "asks the real Claude Code, Codex and Pi what they list"]
     fn the_real_agents_list_their_commands() {
-        let claude = options().expect("Claude Code answers").commands;
+        let claude = options(false).expect("Claude Code answers").commands;
         println!("Claude Code lists {}: {:?}", claude.len(), claude.iter().map(|c| c.typed.as_str()).collect::<Vec<_>>());
         for known in ["/compact", "/context", "/goal"] {
             assert!(claude.iter().any(|c| c.typed == known), "Claude Code lists {known}");
@@ -740,7 +752,7 @@ mod tests {
             println!("Codex lists {}: {:?}", codex.len(), codex.iter().map(|c| c.typed.as_str()).collect::<Vec<_>>());
             assert!(!codex.is_empty() && codex.iter().all(|c| c.typed == format!("${}", c.name)), "{codex:?}");
         }
-        if let Ok(pi) = crate::pi::options() {
+        if let Ok(pi) = crate::pi::options(false) {
             println!("Pi lists {}: {:?}", pi.commands.len(), pi.commands.iter().map(|c| c.typed.as_str()).collect::<Vec<_>>());
             assert!(pi.commands.iter().all(|c| c.typed.starts_with('/')), "{:?}", pi.commands);
         }

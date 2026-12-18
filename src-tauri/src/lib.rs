@@ -14,6 +14,7 @@ mod agy;
 mod dsh;
 mod export;
 mod find;
+mod kept;
 mod pi;
 mod git;
 mod loops;
@@ -218,6 +219,8 @@ fn dispatch_as<R: Runtime>(
     if text.is_empty() && attachments.is_empty() {
         return Err("There is nothing to send.".into());
     }
+    // A team sent to a manager at work is in force at once, as Apply puts it (`team.rs`).
+    let how = team::with_message(app, &to, text, how);
     attach::check(&attachments)?;
     // With nothing written, a paste's first words name a new thread, or else the file names do.
     let names = attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(" ");
@@ -391,7 +394,7 @@ fn dispatch_as<R: Runtime>(
         // for a message sent now. On a step, it reads the message when the step is over.
         // A request from the team never cuts it short: it waits for the step or the words.
         // Nor is a step left running in the background for one, as it is for a message sent now.
-        let at_once = how.by.as_deref() != Some("team");
+        let at_once = !matches!(how.by.as_deref(), Some("team" | team::CHANGE));
         // Nor while Claude Code compacts the conversation: taken at once, the message would
         // make it give the compacting up. It is read once the compacting is done.
         let writing = thread.status == Status::Working
@@ -440,6 +443,7 @@ fn dispatch_as<R: Runtime>(
             if let Some(asked) = thread.asked.as_mut() {
                 asked.since = now;
                 asked.stopped = None;
+                asked.restart = None;
             }
             // Ruddy picked for a thread that had no team: it leads from this message on.
             if options.ruddy && thread.team.is_none() && thread.asked.is_none() {
@@ -593,15 +597,16 @@ fn agent_command_test(agent: String) -> Result<String, String> {
 }
 
 /// The models, thinking levels and modes to offer under the composer, for one
-/// agent. Claude Code's, when none is named.
+/// agent. Claude Code's, when none is named. `fresh` (Check again) asks the agent again.
 #[tauri::command(async)]
-fn agent_options(agent: Option<String>) -> Result<agents::Options, String> {
+fn agent_options(agent: Option<String>, fresh: Option<bool>) -> Result<agents::Options, String> {
+    let fresh = fresh.unwrap_or(false);
     match agent.as_deref() {
         Some("codex") => codex::options(),
-        Some(agy::ID) => agy::options(),
-        Some(dsh::ID) => dsh::options(),
-        Some(pi::ID) => pi::options(),
-        _ => agents::options(),
+        Some(agy::ID) => agy::options(fresh),
+        Some(dsh::ID) => dsh::options_with_refresh(fresh),
+        Some(pi::ID) => pi::options(fresh),
+        _ => agents::options(fresh),
     }
 }
 
@@ -1171,6 +1176,18 @@ pub fn cli(args: &[String]) -> i32 {
     }
 }
 
+/// Where Ruddy keeps everything of its own: `$RUDDY_HOME` where set, else `~/.ruddy`. Tests
+/// keep theirs in a folder of their own, so they never write to the user's.
+pub fn home() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("RUDDY_HOME").filter(|dir| !dir.is_empty()) {
+        return std::path::PathBuf::from(dir);
+    }
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("ruddy-test-home-{}", std::process::id()));
+    }
+    std::path::PathBuf::from(sys::home_var().expect("could not find the home folder")).join(".ruddy")
+}
+
 /// One desktop process owns a data folder, including its team socket and thread store.
 /// Keep the file in place so simultaneous launches always lock the same inode.
 fn desktop_lock(data: &Path) -> std::io::Result<Option<std::fs::File>> {
@@ -1196,7 +1213,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app_update::AppUpdateState::default())
         .setup(|app| {
-            let data = app.path().app_data_dir()?;
+            let data = home();
             // The commands chosen in Settings, before anything looks for an agent; and the login
             // shell's PATH, asked now so the first look does not wait on it.
             find::settle(&data);
@@ -1278,12 +1295,17 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load,
+            kept::kept_load,
+            kept::kept_save,
             agents_status,
             agent_command_set,
             agent_command_test,
             agent_options,
             agy::agy_usage,
             browser_status,
+            browser::open::open_browsers,
+            browser::open::close_browser,
+            browser::open::close_browsers_after,
             add_project,
             remove_project,
             get_thread,
@@ -1297,6 +1319,7 @@ pub fn run() {
             step_output,
             team::team_set,
             team::team_carried,
+            team::team_apply,
             assemble::team_assemble,
             side::side_ask,
             side::side_chats,
@@ -1368,7 +1391,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building ruddy");
     // Tauri creates the windows and runs setup when the event loop starts.
-    let data = app.path().app_data_dir().expect("could not locate Ruddy's data folder");
+    let data = home();
     let Some(lock) = desktop_lock(&data).expect("could not lock Ruddy's data folder") else {
         return;
     };

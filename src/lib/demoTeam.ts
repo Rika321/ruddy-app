@@ -3,7 +3,7 @@
 // them. demo.ts joins these to its own projects, threads and api.
 
 import { sample } from "./demoPictures";
-import type { Answer, Item, Project, Thread, ThreadSummary } from "./types";
+import type { Answer, Item, Project, Team, TeamShown, Thread, ThreadSummary } from "./types";
 
 const MIN = 60_000;
 
@@ -349,7 +349,9 @@ export function teamFields(t: Thread, all: Thread[] = []): Partial<ThreadSummary
   const where = wants && pending ? standing(t, pending, all) : undefined;
   return {
     ruddy: Boolean(t.team),
-    asked: t.asked ? { by: t.asked.by, name: t.asked.name, brief: t.asked.brief, last: t.asked.last ?? null, options: t.asked.options ?? null } : null,
+    asked: t.asked
+      ? { by: t.asked.by, name: t.asked.name, brief: t.asked.brief, last: t.asked.last ?? null, options: t.asked.options ?? null, restarting: t.asked.restarting || undefined }
+      : null,
     model: t.model,
     now: t.status === "working" ? (steps[steps.length - 1]?.summary ?? null) : null,
     wants: wants && where ? { ...wants, with: where } : wants,
@@ -379,7 +381,66 @@ export function teamSample({ id, threads, changed }: Deps) {
     changed(lead);
   }
 
+  /** As team.rs `carry_out`: a worker moved to other options, in the middle of its turn or by starting its step again. */
+  function move(target: Thread, model: string | null) {
+    if (!target.asked) return;
+    const options = { ...(target.asked.options ?? { agent: target.agent, model: null, effort: null, mode: null, speed: null }), model };
+    if (target.agent === "claude") {
+      target.asked.options = options;
+      target.model = model;
+      changed(target);
+      return;
+    }
+    // Stopped, it says nothing of it to Ruddy, and goes on in the same session a moment later.
+    target.asked = { ...target.asked, options, restarting: true };
+    target.status = "idle";
+    changed(target);
+    setTimeout(() => {
+      if (!target.asked?.restarting) return;
+      target.asked.restarting = false;
+      target.model = model ?? target.model;
+      target.status = "working";
+      target.items.push({ kind: "user", id: id(), at: Date.now(), by: "ruddy", text: "The user moved you to other options, and the step you were on was stopped for it. Go on where you left off." });
+      target.items.push({ kind: "tool", id: id(), at: Date.now(), name: "Read", summary: "Read PLAN.md", state: "running" });
+      target.lastActiveAt = Date.now();
+      changed(target);
+    }, 1800);
+  }
+
   return {
+    /**
+     * As team.rs `team_apply` and a message with a team sent to Ruddy at work: the team is in force
+     * at once, Ruddy is told after the step it is on (`tell`), and each worker at work is moved or
+     * stopped as the user chose. Idle by then, the team is the thread's own for its next turn.
+     */
+    applied(lead: Thread, team: Team, scope: string, note: string[], shown: TeamShown[], workers: { thread: string; to: string }[], tell = true) {
+      if (!lead.team) return;
+      const own = scope === "usual" ? null : scope === "thread" || !(lead.status === "working" || lead.status === "waiting") ? team : (lead.team.own ?? null);
+      lead.team = { ...lead.team, own, now: team };
+      if (!(lead.status === "working" || lead.status === "waiting")) return changed(lead);
+      for (const { thread, to } of workers) {
+        const target = threads.find((t) => t.id === thread);
+        if (!target || !(target.status === "working" || target.status === "waiting")) continue;
+        if (to === "move") move(target, team.members[target.agent]?.model ?? null);
+        if (to === "stop") {
+          target.status = "idle";
+          target.items.push({ kind: "notice", id: id(), at: Date.now(), text: "Stopped." });
+          changed(target);
+          report(target, "was stopped", "");
+        }
+      }
+      if (tell) {
+        const item: Item = { kind: "user", id: id(), at: Date.now(), by: "change", followUp: "queued", text: "[From Ruddy: the user changed your team while you work. It is in force now.]", teamNote: note, teamShown: shown };
+        lead.items.push(item);
+        // Read after the step it is on.
+        setTimeout(() => {
+          if (item.kind === "user" && item.followUp === "queued") item.followUp = undefined;
+          changed(lead);
+        }, 2600);
+      }
+      lead.lastActiveAt = Date.now();
+      changed(lead);
+    },
     /**
      * An approval was answered in a thread Ruddy asked for: its agent carries on, ends its turn
      * and reports. False for any other thread, which the sample api handles as it always has.
@@ -415,6 +476,8 @@ export function teamSample({ id, threads, changed }: Deps) {
     },
     /** A thread Ruddy asked for was stopped: that is how its turn ended, and the thread that asked is told. */
     stopped(target: Thread) {
+      // A restart under way is called off: the user's stop is the last word.
+      if (target.asked?.restarting) target.asked.restarting = false;
       if (target.asked) report(target, "was stopped", "");
     },
   };

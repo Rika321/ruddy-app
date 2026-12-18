@@ -256,6 +256,25 @@ fn models_come_in_groups_with_their_levels() {
     assert!(offered.modes.iter().all(|mode| mode.risky == (mode.value == FULL_ACCESS)));
 }
 
+#[cfg(unix)]
+#[test]
+fn check_again_replaces_what_agy_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = std::env::temp_dir().join(format!("ruddy-agy-{}", new_id()));
+    let prints = |models: &str| std::fs::write(&bin, format!("#!/bin/sh\n[ \"$1\" = models ] && echo '{models}'\n")).unwrap();
+    prints("gemini-4-hydrogen\tGemini 4 Hydrogen");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let first = listing(&bin, false).unwrap();
+    assert_eq!(first[0].value, "gemini-4-hydrogen");
+
+    prints("gemini-4-neon\tGemini 4 Neon\ngemini-4-carbon\tGemini 4 Carbon");
+    assert_eq!(listing(&bin, false).unwrap(), first);
+    let next = listing(&bin, true).unwrap();
+    std::fs::remove_file(&bin).unwrap();
+    assert_eq!(next.iter().map(|model| model.value.as_str()).collect::<Vec<_>>(), ["gemini-4-neon", "gemini-4-carbon"]);
+    assert_eq!(listing(&bin, false).unwrap(), next);
+}
+
 #[test]
 fn usage_says_what_is_left_and_when_it_fills_again() {
     let printed = "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-22T07:21:38Z\n\

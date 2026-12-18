@@ -676,6 +676,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 message={teamBox.message ?? ""}
                 foot={footBox}
                 narrow={narrow}
+                onApply={teamBox.onApply}
+                onDone={() => close(true)}
               />
             )}
 

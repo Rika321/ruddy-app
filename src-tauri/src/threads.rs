@@ -188,7 +188,7 @@ pub fn open_in_terminal<R: Runtime>(app: AppHandle<R>, thread_id: String) -> Res
     let (agent, session, cwd) = place(&app, &thread_id)?;
     let session = session.ok_or(NO_SESSION)?;
     let (bin, args) = resume_command(&agent, &session)?;
-    let dir = app.path().app_data_dir().map_err(|err| err.to_string())?.join("terminal");
+    let dir = crate::home().join("terminal");
     std::fs::create_dir_all(&dir).map_err(|err| format!("Could not write the script for Terminal: {err}"))?;
     // Thread ids are Ruddy's own UUIDs; anything else is left out of the file's name all the same.
     let name: String = thread_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();

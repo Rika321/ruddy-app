@@ -37,6 +37,7 @@ import { MinusGlyph, ZoomMap, typing } from "./ZoomPicture";
 import { Markdown } from "./Markdown";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
 import "../gallery.css";
+import { prefs } from "../lib/prefs";
 
 export interface GalleryComment {
   id: number;
@@ -727,7 +728,7 @@ const HINTS: Record<Tool, string> = {
 
 function hintHidden(): boolean {
   try {
-    return localStorage.getItem(HINT_KEY) === "off";
+    return prefs.getItem(HINT_KEY) === "off";
   } catch {
     return false;
   }
@@ -1042,7 +1043,7 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
   function hideHint() {
     setHintOff(true);
     try {
-      localStorage.setItem(HINT_KEY, "off");
+      prefs.setItem(HINT_KEY, "off");
     } catch {
       // Private windows may refuse; the tips stay hidden until the viewer opens again.
     }
@@ -1657,7 +1658,6 @@ function PictureView({ file, projectId, list, draft, actions }: ViewProps) {
                 onClick={() => pickTool(t.tool)}
               >
                 {t.glyph}
-                <span className="gl-tlab">{t.label}</span>
               </button>
             ))}
           </span>

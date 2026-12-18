@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
-import { clamp, keepWidth, resetWidth, showWidth } from "../lib/panels";
+import { clamp, followWidth, keepWidth, resetWidth } from "../lib/panels";
 import type { Limits, Panel } from "../lib/panels";
 
 /**
@@ -70,9 +70,11 @@ interface Drag {
 /**
  * Follows a drag of a panel's edge that `event` began on `handle`, until the
  * pointer comes up. Escape, or the window losing focus, calls it off and puts
- * back what was there, as in Claude. The width goes straight onto the page, so
- * nothing re-renders, and the window hears the pointer, so the drag goes on while
- * the panel is out of sight. Returns what ends it at once, keeping what it did.
+ * back what was there, as in Claude. The width goes straight onto the panel and
+ * the box it sits in, once a frame, so nothing re-renders and only those two
+ * restyle; letting go keeps it on the page's root. The window hears the pointer,
+ * so the drag goes on while the panel is out of sight. Returns what ends it at
+ * once, keeping what it did.
  */
 function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, drag: Drag): () => void {
   const { panel, container, from, outward, showing } = drag;
@@ -86,12 +88,17 @@ function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, 
   let away = wasAway;
   let width: number | null = null;
   let moved = false;
+  /** Where the pointer went since the last frame, if it moved. */
+  let to: number | null = null;
+  let frame = 0;
 
-  const move = (at: PointerEvent) => {
-    if (at.pointerId !== pointer) return;
-    const dx = at.clientX - fromX;
-    if (Math.abs(dx) > SLOP) moved = true;
-    const wanted = Math.round(from + dx * outward);
+  // One width a frame, however many moves come in it: measuring after a width went
+  // in would have the page lay out then and there, once for every move.
+  const show = () => {
+    frame = 0;
+    if (to === null) return;
+    const wanted = Math.round(from + (to - fromX) * outward);
+    to = null;
     // Measured each time, as the room changes when the panel goes or comes.
     const limits = panel.limits(container);
     const gone = showing !== undefined && wanted < limits.min / 2;
@@ -101,7 +108,14 @@ function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, 
     }
     if (gone) return;
     width = clamp(wanted, limits);
-    showWidth(panel, width);
+    followWidth(panel, container, width);
+  };
+
+  const move = (at: PointerEvent) => {
+    if (at.pointerId !== pointer) return;
+    if (Math.abs(at.clientX - fromX) > SLOP) moved = true;
+    to = at.clientX;
+    if (!frame) frame = requestAnimationFrame(show);
   };
 
   const end = (keep: boolean, lifted = false) => {
@@ -110,6 +124,9 @@ function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, 
     window.removeEventListener("pointercancel", cancel);
     window.removeEventListener("keydown", escape, true);
     window.removeEventListener("blur", callOff);
+    cancelAnimationFrame(frame);
+    // The last move counts, though its frame has not come yet.
+    if (keep) show();
     root.classList.remove("resizing");
     drag.onDone();
     if (keep && !away) {
@@ -119,6 +136,7 @@ function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, 
     } else {
       root.style.removeProperty(panel.property);
     }
+    followWidth(panel, container, null);
     if (showing) {
       showing.onDrag(null);
       if (keep && away !== wasAway) showing.onEnd(!away);

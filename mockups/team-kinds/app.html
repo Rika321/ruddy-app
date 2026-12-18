@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy · your own kinds of work (mockup)</title>
+<!-- Mockup only. #a Save keeps it in a kind · #b Kept from Start from · #c Your Movie maker · #d Your kinds, managed · #today as it is.
+     The app around it is captured from the running preview (../live-team/shell.js, app.css); base.css is the part of
+     src/team.css and src/caps.css the capture leaves out. New parts are in this file, under .kk-. -->
+<link rel="stylesheet" href="../live-team/app.css">
+<link rel="stylesheet" href="base.css">
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;overflow:hidden}
+#root{flex:1;min-height:0;position:relative}
+#root .app{height:100%}
+button{font:inherit;color:inherit;cursor:pointer}
+.composer{position:relative}
+.mp{max-height:610px!important}
+.tp-rows{min-height:0}
+.items .turn,.items .turn *{animation:none!important}
+
+/* The Start from button says when the team is no longer the kind's own */
+.tp-start .kk-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--primary);box-shadow:0 0 0 1.5px var(--line)}
+.tp-start-menu{width:232px}
+
+.kk-pop button,.kk-more,.kk-new,.kk-keep{border:0;background:transparent}
+/* A row of the kind menu: its name, a mark for one you changed, its ⋯, and B's Keep */
+.tp-start-menu [role="menuitemradio"]{position:relative}
+.kk-mine{flex:none;font-style:normal;padding:0 6px;border-radius:999px;background:var(--active);color:var(--text-1);font:600 10.5px/17px var(--sans);letter-spacing:.01em}
+.kk-more{display:none;flex:none;align-items:center;justify-content:center;width:22px;height:22px;margin-right:-5px;border-radius:6px;color:var(--text-1)}
+.kk-more:hover,.kk-more[aria-expanded="true"]{background:var(--surface);box-shadow:0 0 0 1.5px var(--line-soft)}
+.tp-start-menu [role="menuitemradio"]:hover .kk-more,.tp-start-menu [role="menuitemradio"]:focus-within .kk-more,.kk-more[aria-expanded="true"]{display:inline-flex}
+.tp-start-menu [role="menuitemradio"]:hover > .tp-mark:last-child{display:none}
+.kk-keep{flex:none;background:var(--primary)!important;height:22px;margin-right:-4px;padding:0 9px;border-radius:999px;background:var(--primary);color:var(--on-primary,var(--text));font-size:11.5px;font-weight:700}
+.kk-keep:hover{box-shadow:0 0 0 1.5px var(--line)}
+.kk-new{display:flex;align-items:center;gap:9px;height:32px;padding:0 10px;border-radius:8px;font-size:13px;color:var(--text);text-align:left}
+.kk-new:hover,.kk-new:focus-visible{background:var(--inset)}
+.kk-new b{font-weight:600}
+.kk-new .tp-key{margin-left:auto}
+.kk-label{padding:5px 10px 2px;color:var(--text-2);font-size:11.5px;font-weight:600}
+.kk-rename{flex:1;min-width:0;height:24px;margin:0 -4px;padding:0 6px;border:2px solid var(--line);border-radius:6px;background:var(--page);color:var(--text);font:inherit;font-size:13px;outline:none}
+.kk-gone{display:flex;align-items:center;gap:8px;margin-top:3px;padding:6px 6px 4px 10px;border-top:2px solid var(--line-soft);color:var(--text-1);font-size:12.5px}
+.kk-gone button{margin-left:auto;height:24px;padding:0 10px;border-radius:999px;border:2px solid var(--line-soft);background:var(--surface);font-size:12px;font-weight:600}
+.kk-gone button:hover{border-color:var(--line)}
+
+/* A's Save menu: the kind first, then the usual team */
+.tp-save-menu{min-width:248px}
+.tp-save-menu .kk-label{padding-top:4px}
+.tp-save-menu .tp-start-sep{margin:4px 6px}
+.tp-save-menu .tp-preset-icon{stroke:var(--preset,currentColor)}
+.kk-field{display:flex;align-items:center;gap:7px;height:32px;margin:1px 0;padding:0 6px 0 9px;background:var(--page);border:2px solid var(--line);border-radius:9px}
+.kk-field input{flex:1;min-width:0;padding:0;background:transparent;border:0;outline:none;color:var(--text);font:inherit;font-size:13px}
+
+/* The ⋯ menu of one kind, over the kind menu */
+.kk-pop{position:fixed;z-index:30;min-width:196px;display:flex;flex-direction:column;gap:1px;padding:5px;background:var(--surface);border:2px solid var(--line);border-radius:12px;box-shadow:0 6px 18px rgba(60,40,10,.12)}
+.kk-pop button{display:flex;align-items:center;gap:9px;height:30px;padding:0 10px;border-radius:8px;font-size:13px;text-align:left;white-space:nowrap}
+.kk-pop button:hover,.kk-pop button:focus-visible{background:var(--inset)}
+.kk-pop button.bad{color:var(--bad-text,#a3392b)}
+.kk-pop .sub{margin-left:auto;padding-left:12px;color:var(--text-2);font-size:12px}
+.kk-pop p{margin:2px 10px 6px;max-width:250px;color:var(--text-2);font-size:12px;line-height:1.45}
+
+/* A note in the Workers head, as Save as usual's own */
+.tp-saved .kk-what{font-weight:600}
+
+/* Mock controls, not part of the app */
+.mock{display:flex;flex:none;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 14px;background:#33271b;color:#fbf3dd;font:600 12.5px/1 var(--sans)}
+.mock button{height:28px;padding:0 12px;background:transparent;border:1.5px solid #8b7b59;border-radius:999px;color:inherit;font:inherit}
+.mock button:hover{background:#4b3c20}
+.mock span{color:#c8b998;font-weight:500;margin-right:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="mock"><span id="hint"></span><button data-do="restart">Start over</button></div>
+<script src="../live-team/shell.js"></script>
+<script>
+const mode = (location.hash.slice(1) || "a").toLowerCase();
+const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
+const from = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d; };
+const APP = from(SHELL.app), PICKER = from(SHELL.picker);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ——— What the capture gives: logos, the down mark, the check
+const NAMES = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", dsh: "DeepSeek Harness", pi: "Pi" }, IDS = Object.keys(NAMES);
+const logo = (id) => $(`.tp-line .tp-switch[aria-label="Ask ${NAMES[id]}"]`, PICKER).nextElementSibling.outerHTML;
+const DOWN = $(".tp-start svg", PICKER).outerHTML;
+const draw24 = (d, size = 15, cls = "tp-mark") => `<svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${d}"/></svg>`;
+const CHECK = draw24("M5 12.5l4.5 4.5L19 7.5", 13), PLUS = draw24("M12 5v14M5 12h14", 13), MORE = `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="6" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18" cy="12" r="1.7" fill="currentColor"/></svg>`;
+const X = draw24("M7 7l10 10M17 7 7 17", 10);
+// As TeamPanel.tsx draws them.
+const YOURS = "M7 4h10v16l-5-4-5 4z", WAND = "M4 20 15 9M18 3v4M16 5h4M20 11v3M18.5 12.5h3", FOLDER = "M3.5 6.5h6l2 2h9v10h-17z", EVERY = "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z";
+const PEN = "M4 20l4-1 11-11-3-3L5 16z", COPY = "M8 8h11v11H8zM5 16V5h11", BIN = "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13", BACK = "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3";
+
+// ——— Capabilities, their looks and pixel icons (src/components/CapIcon.tsx)
+const LOOKS = { code: ["writes code", "fixes bugs", "writes tests", "reviews code"], make: ["makes pictures", "makes video", "makes sound"], lookup: ["searches the web", "reads long files", "analyses data"], computer: ["uses the computer", "uses apps", "uses a browser"], words: ["writes articles", "writes docs", "plans the work"], manner: ["careful", "fast"] };
+const PIX = {
+  "writes code": ["........", ".#......", "..#.....", "...#....", "..#.....", ".#......", "....###.", "........"], "fixes bugs": [".#....#.", "..#..#..", "..####..", "#.####.#", ".######.", "#.####.#", "..####..", ".#....#."],
+  "writes tests": ["........", ".......#", "......##", "#....##.", "##..##..", ".####...", "..##....", "........"], "reviews code": [".####...", "#....#..", "#....#..", "#....#..", "#....#..", ".#####..", ".....##.", "......##"],
+  "makes pictures": ["########", "#......#", "#....#.#", "#......#", "#..#...#", "#.###.##", "########", "........"], "makes video": ["........", "#####...", "#...#..#", "#...#.##", "#...####", "#...#.##", "#####..#", "........"],
+  "makes sound": ["........", "..######", "..#....#", "..#....#", "..#....#", "###..###", "###..###", "........"], "searches the web": ["..####..", ".#.##.#.", "#..##..#", "########", "#..##..#", ".#.##.#.", "..####..", "........"],
+  "reads long files": [".######.", ".#....#.", ".#.##.#.", ".#....#.", ".#.##.#.", ".#....#.", ".#.##.#.", ".######."], "analyses data": ["......##", "......##", "...##.##", "...##.##", "##.##.##", "##.##.##", "##.##.##", "########"],
+  "uses the computer": ["########", "#......#", "#......#", "#......#", "########", "...##...", "..####..", "........"], "uses apps": ["###.###.", "###.###.", "###.###.", "........", "###.###.", "###.###.", "###.###.", "........"],
+  "uses a browser": ["########", "#.#.####", "#......#", "#......#", "#......#", "#......#", "########", "........"], "writes articles": ["########", "#......#", "#.##.###", "#.##...#", "#....###", "#.##...#", "#......#", "########"],
+  "writes docs": [".####...", ".#..##..", ".#...##.", ".#....#.", ".#.##.#.", ".#....#.", ".#.##.#.", ".######."], "plans the work": ["##.#####", "##......", "........", "##.#####", "##......", "........", "##.####.", "##......"],
+  careful: ["########", "#......#", "#......#", "#......#", ".#....#.", ".#....#.", "..#..#..", "...##..."], fast: ["....###.", "...###..", "..###...", ".######.", "...###..", "..###...", ".###....", ".#......"],
+};
+const capIcon = (tag) => { let d = ""; (PIX[tag] ?? []).forEach((row, y) => { for (const m of row.matchAll(/#+/g)) d += `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`; }); return `<svg class="cap-icon" viewBox="0 0 8 8" width="12" height="12" aria-hidden="true"><path d="${d}" fill="currentColor"/></svg>`; };
+const look = (tag) => Object.keys(LOOKS).find((k) => LOOKS[k].includes(tag)) ?? "yours";
+
+// ——— Models: a model button steps through these here (the app opens its model menu)
+const MODELS = {
+  claude: [null, ["Opus 5.5", "Max"], ["Opus 5.5", "High"], ["Sonnet 5.5", "High"]],
+  codex: [null, ["GPT-6.2-Astra", "Max"], ["GPT-6.2-Sol", "High"], ["GPT-6-Luna", "Medium"]],
+  agy: [null, ["Gemini 4 Hydrogen", "High"]], dsh: [null, ["DeepSeek-V4-Pro", "High"]], pi: [null],
+};
+
+// ——— Ruddy's ready-made kinds (src/lib/team.ts PRESETS)
+const PRESETS = [
+  { id: "code", name: "Code", icon: "M9 7 4 12l5 5M15 7l5 5-5 5", members: { claude: { tags: ["writes code", "reviews code"] }, codex: { tags: ["writes code", "fixes bugs"] }, agy: { tags: ["writes code", "reviews code"] }, dsh: { tags: ["writes tests"] } } },
+  { id: "game", name: "Game maker", icon: "M7 8h10a4 4 0 0 1 4 4v1.5a2.5 2.5 0 0 1-4.6 1.4L15 13H9l-1.4 1.9A2.5 2.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4zM8 10.5v3M6.5 12h3M15.5 11.2v.1M17.5 12.8v.1", members: { claude: { tags: ["writes code", "plans the work"] }, codex: { tags: ["makes pictures", "makes sound"] }, agy: { tags: ["makes pictures", "uses a browser"] }, dsh: { tags: ["writes tests"] } } },
+  { id: "movie", name: "Movie maker", icon: "M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 10l-.6-3.4a1 1 0 0 1 .8-1.2l13.8-2.4a1 1 0 0 1 1.2.8L19.6 6zM8.6 4.6l2 4M13.6 3.7l2 4", members: { claude: { tags: ["writes code", "makes video", "makes sound", "plans the work"], model: "Opus 5.5", effort: "Max" }, codex: { tags: ["makes pictures", "uses the computer", "uses apps"], model: "GPT-6.2-Astra", effort: "Max", full: true } } },
+  { id: "writing", name: "Writing", icon: "M4 20l4-1 11-11-3-3L5 16zM14 7l3 3M4 20h16", members: { agy: { tags: ["writes articles", "searches the web", "plans the work"] }, claude: { tags: ["writes docs", "careful"] }, codex: { tags: ["makes pictures"] } } },
+  { id: "research", name: "Research", icon: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20", members: { claude: { tags: ["searches the web", "reads long files"] }, agy: { tags: ["searches the web", "reads long files", "writes articles"] }, dsh: { tags: ["analyses data"] } } },
+  { id: "review", name: "Review", icon: "M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6zM9 12l2.2 2.2L15.5 10", members: { claude: { tags: ["reviews code", "careful"] }, codex: { tags: ["reviews code"] }, agy: { tags: ["reviews code"] } } },
+];
+const presetNamed = (name) => PRESETS.find((p) => same(p.name, name)) ?? null;
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// ——— The state a real Ruddy would keep
+const copy = (t) => JSON.parse(JSON.stringify(t));
+const USUAL = { claude: { on: true, tags: ["writes code", "reviews code"], model: null, effort: null }, codex: { on: true, tags: ["writes code", "fixes bugs"], model: null, effort: null }, agy: { on: false, tags: [], model: null, effort: null }, dsh: { on: true, tags: ["writes tests"], model: null, effort: null }, pi: { on: false, tags: [], model: null, effort: null } };
+const ofPreset = (p) => Object.fromEntries(IDS.map((id) => { const w = p.members[id]; return [id, w ? { on: true, tags: [...w.tags], model: w.model ?? USUAL[id].model, effort: w.effort ?? USUAL[id].effort, full: !!w.full } : { ...copy(USUAL[id]), on: false }]; }));
+const key = (t) => JSON.stringify(IDS.map((id) => { const m = t[id]; return m.on ? [m.tags, m.model, m.effort, !!m.full] : 0; }));
+const sameTeam = (a, b) => key(a) === key(b);
+
+/** Yours, kept: a ready-made kind you saved over (by its id), and the kinds you made (newest first). */
+let mine, own, team, kind, startMenu, saveMenu, naming, pop, renaming, gone, typed, savedNote;
+function restart() {
+  mine = {}; own = []; team = copy(USUAL); kind = null; startMenu = false; saveMenu = false; naming = null; pop = null; renaming = null; gone = null; typed = ""; savedNote = null;
+  const movie = ofPreset(presetNamed("Movie maker"));
+  const minemovie = copy(movie); minemovie.codex.model = "GPT-6.2-Sol"; minemovie.codex.effort = "High"; minemovie.agy = { on: true, tags: ["searches the web", "writes articles"], model: null, effort: null };
+  if (mode === "a") { kind = "Movie maker"; team = copy(movie); team.codex.model = "GPT-6.2-Sol"; team.codex.effort = "High"; saveMenu = true; }
+  if (mode === "b") { kind = "Movie maker"; team = copy(movie); team.codex.model = "GPT-6.2-Sol"; team.codex.effort = "High"; startMenu = true; }
+  if (mode === "c") { mine.movie = minemovie; kind = "Code"; team = ofPreset(PRESETS[0]); startMenu = true; }
+  if (mode === "d") {
+    mine.movie = minemovie;
+    const plan = copy(USUAL); plan.claude = { on: true, tags: ["plans the work", "careful"], model: "Opus 5.5", effort: "Max" }; plan.codex.on = false; plan.dsh.on = false; plan.agy = { on: true, tags: ["searches the web"], model: null, effort: null };
+    const m2 = copy(minemovie); m2.claude.model = "Sonnet 5.5"; m2.claude.effort = "High"; m2.codex.full = false;
+    own = [{ name: "Movie2", team: m2 }, { name: "Plan", team: plan }, { name: "Trailer", team: copy(minemovie) }];
+    kind = "Movie2"; team = copy(m2); startMenu = true; pop = { name: "Movie2" };
+  }
+  if (mode === "today") { kind = "Movie maker"; team = copy(movie); team.codex.model = "GPT-6.2-Sol"; team.codex.effort = "High"; saveMenu = true; }
+}
+
+// ——— A kind's own team: yours where you kept one, else Ruddy's
+const ownNamed = (name) => own.find((k) => same(k.name, name)) ?? null;
+const kindTeam = (name) => { const p = presetNamed(name); if (p) return copy(mode !== "today" && mine[p.id] ? mine[p.id] : ofPreset(p)); return ownNamed(name) ? copy(ownNamed(name).team) : null; };
+const edited = () => Boolean(kind) && Boolean(kindTeam(kind)) && !sameTeam(team, kindTeam(kind));
+/** With nothing picked, the chip is named after the kind the team is (yours before Ruddy's). */
+const kindName = () => kind ?? (PRESETS.find((p) => sameTeam(team, kindTeam(p.name)))?.name || own.find((k) => sameTeam(team, k.team))?.name || null);
+const nextName = (name) => { const [, base, sep, num] = name.match(/^(.*?)(\s?)(\d+)$/) ?? [null, name, " ", "1"]; for (let n = Number(num) + 1; ; n++) { const tryName = `${base}${sep}${n}`; if (!presetNamed(tryName) && !ownNamed(tryName)) return tryName; } };
+const words = (m) => (m.model ? `${m.model}${m.effort ? ` · ${m.effort}` : ""}` : "Default") + (m.full ? " · Full control" : "");
+const teamWords = (t) => IDS.filter((id) => t[id].on).map((id) => `${NAMES[id]}: ${t[id].tags.join(", ")}${t[id].model ? ` · ${words(t[id])}` : ""}`).join("\n");
+
+// ——— What you do
+function pick(name) { kind = name; const t = kindTeam(name); if (t) team = t; startMenu = false; pop = null; typed = ""; savedNote = null; }
+function keepIn(name) {
+  const p = presetNamed(name);
+  if (p) mine[p.id] = copy(team); else { const k = ownNamed(name); if (k) k.team = copy(team); else own.unshift({ name, team: copy(team) }); }
+  kind = name; savedNote = `Kept in ${name}`; saveMenu = false; startMenu = false; naming = null; typed = ""; pop = null;
+}
+
+// ——— Drawing
+function tagsHtml(id) {
+  const m = team[id];
+  return m.tags.map((t) => `<span class="tp-tag" data-new="false" data-look="${look(t)}">${capIcon(t)}${esc(t)}<button type="button" class="tp-x" data-do="untag" data-agent="${id}" data-tag="${esc(t)}" aria-label="Remove ${esc(t)} from ${NAMES[id]}">${X}</button></span>`).join("") + `<button type="button" class="tp-more" aria-label="More for ${NAMES[id]}" title="More">${draw24("M12 5v14M5 12h14", 15)}</button>`;
+}
+function rowsInto(el) {
+  $$(".tp-row", el).forEach((row, i) => {
+    const id = IDS[i], m = team[id]; row.dataset.on = m.on;
+    const sw = $(".tp-switch", row); sw.setAttribute("aria-checked", m.on); sw.dataset.do = "switch"; sw.dataset.agent = id;
+    const b = $(".tp-model", row); if (b) { b.style.display = m.on ? "" : "none"; b.dataset.do = "model"; b.dataset.agent = id; b.dataset.picked = !!m.model; $("span", b).textContent = words(m); }
+    const tags = $(".tp-tags", row); if (tags) { tags.innerHTML = tagsHtml(id); tags.style.display = m.on ? "" : "none"; }
+  });
+}
+function startHtml() {
+  const name = kindName(), p = presetNamed(name), changed = mode !== "today" && edited();
+  return `<div class="tp-start-wrap"><button type="button" class="tp-start" data-do="start" ${p ? `data-preset="${p.id}"` : name ? 'data-kind="yours"' : ""} aria-haspopup="menu" aria-expanded="${startMenu}" aria-label="${name ? `Kind of work: ${esc(name)}${changed ? ", changed" : ""}` : "Start from"}" title="${changed ? `Changed from your ${esc(name)}` : "Kind of work"}">${name ? draw24(p ? p.icon : YOURS, 14, "tp-preset-icon") : ""}<span class="tp-start-name">${esc(name ?? "Start from")}</span>${changed ? '<span class="kk-dot" aria-hidden="true"></span>' : ""}${DOWN}</button>${startMenu ? startMenuHtml() : ""}</div>`;
+}
+function rowHtml(name, p) {
+  const on = kindName() && same(kindName(), name), yours = p && mine[p.id] && mode !== "today";
+  const own1 = !p ? ownNamed(name) : null, t = kindTeam(name);
+  const keep = mode === "b" && on && edited();
+  const label = renaming && same(renaming, name) ? `<input class="kk-rename" value="${esc(name)}" data-rename="${esc(name)}" aria-label="Name of ${esc(name)}">` : `<span>${esc(name)}</span>`;
+  return `<div role="menuitemradio" tabindex="0" aria-checked="${!!on}" ${p ? `data-preset="${p.id}"` : 'data-kind="yours"'} data-do="pick" data-name="${esc(name)}" title="${esc(t ? (yours ? `Yours\n${teamWords(t)}` : teamWords(t)) : "No team yet")}">${draw24(p ? p.icon : YOURS, 15, "tp-preset-icon")}${label}${yours ? '<em class="kk-mine">yours</em>' : ""}${keep ? `<button type="button" class="kk-keep" data-do="keep" data-name="${esc(name)}" title="Your ${esc(name)} from now on is the team as it is">Keep</button>` : ""}${mode !== "today" && !keep ? `<button type="button" class="kk-more" data-do="more" data-name="${esc(name)}" aria-haspopup="menu" aria-expanded="${!!pop && same(pop.name, name)}" aria-label="More for ${esc(name)}">${MORE}</button>` : ""}${on && !keep ? CHECK : ""}</div>`;
+}
+function startMenuHtml() {
+  const fits = (n) => !typed || n.toLowerCase().includes(typed.trim().toLowerCase());
+  const exact = typed.trim() && [...PRESETS.map((p) => p.name), ...own.map((k) => k.name)].find((n) => same(n, typed));
+  const b = mode === "b";
+  const field = `<label class="tp-kind-field">${PLUS}<input type="text" data-field="kind" value="${esc(typed)}" placeholder="${b && edited() ? "Keep this team as…" : "Your own kind of work"}" aria-label="Your own kind of work" autocomplete="off" spellcheck="false">${typed.trim() && !exact ? '<kbd class="tp-key" aria-hidden="true">↩</kbd>' : ""}</label>`;
+  const newRow = b && typed.trim() && !exact ? `<button type="button" class="kk-new" data-do="new-typed">${draw24(YOURS, 15, "tp-preset-icon")}<span>Keep this team as <b>${esc(typed.trim())}</b></span></button>` : "";
+  const ps = PRESETS.filter((p) => fits(p.name)).map((p) => rowHtml(p.name, p)).join("");
+  const ks = own.filter((k) => fits(k.name)).map((k) => rowHtml(k.name, null)).join("");
+  return `<div class="tp-start-menu" role="menu" aria-label="Kind of work" style="max-height:420px" data-stay>${field}${newRow}${ps}${ps && ks ? '<div class="tp-start-sep" role="separator"></div>' : ""}${ks ? (mode === "d" || own.length ? `<div class="kk-label">Yours</div>${ks}` : ks) : ""}${gone ? `<div class="kk-gone" role="status"><span>${esc(gone.name)} is gone</span><button type="button" data-do="undo-gone">Undo</button></div>` : ""}</div>`;
+}
+function saveHtml() {
+  const changed = !sameTeam(team, USUAL) || (mode !== "today" && edited());
+  if (savedNote) return `<span class="tp-saved" role="status">${CHECK}<span class="tp-saved-long">${esc(savedNote)}</span></span>`;
+  if (!changed) return savedNote ? `<span class="tp-saved" role="status">${CHECK}<span class="tp-saved-long">${esc(savedNote)}</span></span>` : "";
+  const a = mode !== "today" && mode !== "b", name = kindName(), p = presetNamed(name);
+  const kindPart = a ? `<div class="kk-label">Kind of work</div>${name && edited() ? `<button type="button" role="menuitem" data-do="keep" data-name="${esc(name)}" ${p ? `data-preset="${p.id}"` : 'data-kind="yours"'}>${draw24(p ? p.icon : YOURS, 15, "tp-preset-icon")}<span>Keep in ${esc(name)}</span><span class="tp-save-sub">${p && !mine[p.id] ? "yours from now" : "update it"}</span></button>` : ""}${naming !== null ? `<label class="kk-field">${draw24(YOURS, 15, "tp-preset-icon")}<input type="text" data-field="name" value="${esc(naming)}" aria-label="Name of the new kind" autocomplete="off" spellcheck="false"><kbd class="tp-key" aria-hidden="true">↩</kbd></label>` : `<button type="button" role="menuitem" data-do="naming">${PLUS}<span>New kind…</span></button>`}<div class="tp-start-sep" role="separator"></div><div class="kk-label">Usual team</div>` : "";
+  return `<button type="button" class="tp-reset" data-do="reset" title="Back to your usual team">Reset</button><div class="tp-save-wrap"><button type="button" class="tp-save" data-do="save" aria-haspopup="menu" aria-expanded="${saveMenu}" title="${a ? "Keep this team" : "Make this your usual team"}">Save<span class="tp-save-tail">${a ? "" : " as usual"}</span>${DOWN}</button>${saveMenu ? `<div class="tp-save-menu" role="menu" aria-label="Save" data-stay>${kindPart}<button type="button" role="menuitem" data-do="usual">${draw24(FOLDER, 15)}<span>This project</span><span class="tp-save-sub">duck-game</span></button><button type="button" role="menuitem" data-do="usual">${draw24(EVERY, 15)}<span>Every project</span></button></div>` : ""}</div>`;
+}
+function popEl() {
+  $(".kk-pop")?.remove(); if (!pop) return;
+  const at = $(`.tp-start-menu [data-name="${CSS.escape(pop.name)}"]`); if (!at) return;
+  const p = presetNamed(pop.name), yours = p && mine[p.id];
+  const items = p
+    ? `${yours ? `<button type="button" data-do="ruddys" data-name="${esc(p.name)}">${draw24(BACK, 15)}<span>Back to Ruddy’s</span></button><p>Ruddy’s: ${esc(IDS.filter((id) => ofPreset(p)[id].on).map((id) => `${NAMES[id]}${ofPreset(p)[id].model ? ` on ${ofPreset(p)[id].model}` : ""}`).join(", "))}</p>` : ""}<button type="button" data-do="dup" data-name="${esc(p.name)}">${draw24(COPY, 15)}<span>Make a copy</span><span class="sub">${esc(nextName(p.name))}</span></button>`
+    : `<button type="button" data-do="rename" data-name="${esc(pop.name)}">${draw24(PEN, 15)}<span>Rename</span></button><button type="button" data-do="dup" data-name="${esc(pop.name)}">${draw24(COPY, 15)}<span>Make a copy</span><span class="sub">${esc(nextName(pop.name))}</span></button><button type="button" class="bad" data-do="forget" data-name="${esc(pop.name)}">${draw24(BIN, 15)}<span>Delete</span></button>`;
+  const el = from(`<div class="kk-pop" role="menu" aria-label="${esc(pop.name)}" data-stay>${items}</div>`).firstElementChild;
+  document.body.append(el);
+  const r = at.getBoundingClientRect(); el.style.left = `${r.right + 6}px`; el.style.top = `${Math.min(r.top - 6, innerHeight - el.offsetHeight - 56)}px`;
+}
+function draw() {
+  const el = PICKER.firstElementChild.cloneNode(true);
+  rowsInto(el);
+  $(".tp-count", el).textContent = `${IDS.filter((id) => team[id].on).length} of 5`;
+  $(".tp-workers", el).innerHTML = `<h2>Workers</h2><span class="tp-count">${IDS.filter((id) => team[id].on).length} of 5</span>${startHtml()}<button type="button" class="tp-assemble" aria-label="Assemble" title="Opus 5.5 picks the workers">${draw24(WAND, 14, "tp-wand")}<span class="tp-assemble-label">Assemble</span></button><span class="tp-fill"></span>${saveHtml()}`;
+  const rows = $(".tp-rows")?.scrollTop ?? 0;
+  $(".mp")?.remove(); $(".composer").append(el); $(".tp-rows").scrollTop = rows;
+  popEl();
+  const f = $('[data-field="name"]') ?? (renaming ? $(".kk-rename") : null) ?? $('[data-field="kind"]');
+  if (f && document.activeElement !== f) { f.focus(); f.setSelectionRange?.(f.value.length, f.value.length); if (f.classList.contains("kk-rename") || f.dataset.field === "name") f.select(); }
+}
+
+const HINTS = {
+  a: "Try: Save → Keep in Movie maker. Then pick Code, and Movie maker again: yours comes back. Save → New kind… makes Movie maker 2.",
+  b: "Try: Keep on Movie maker’s row. Or write Movie2 in the field: ↩ keeps this team as Movie2.",
+  c: "Movie maker is yours: hover it, ⋯ → Back to Ruddy’s. Pick it to load yours.",
+  d: "Your kinds: ⋯ → Rename, Make a copy, Delete (with Undo). Change a worker, then Save → Keep in Movie2.",
+  today: "As it is: picking Movie maker always loads Ruddy’s. Save only keeps a usual team; what you tuned for movies is lost.",
+};
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-do]"), d = b?.dataset ?? {}, act = d.do;
+  if (!b || e.target.closest("input")) { if (e.target.closest("[data-stay],input")) return; if (pop) pop = null; else if (startMenu || saveMenu) { startMenu = false; saveMenu = false; naming = null; renaming = null; typed = ""; } else return; return draw(); }
+  e.stopPropagation();
+  if (act === "restart") restart();
+  if (act === "switch") { team[d.agent].on = !team[d.agent].on; if (team[d.agent].on && !team[d.agent].tags.length) team[d.agent].tags = ["writes code"]; savedNote = null; }
+  if (act === "model") { const list = MODELS[d.agent], m = team[d.agent], i = list.findIndex((x) => (x ? x[0] === m.model && x[1] === m.effort : !m.model)); const nx = list[(i + 1) % list.length]; m.model = nx?.[0] ?? null; m.effort = nx?.[1] ?? null; savedNote = null; }
+  if (act === "untag") { team[d.agent].tags = team[d.agent].tags.filter((t) => t !== d.tag); savedNote = null; }
+  if (act === "start") { startMenu = !startMenu; saveMenu = false; pop = null; typed = ""; renaming = null; gone = null; }
+  if (act === "save") { saveMenu = !saveMenu; startMenu = false; naming = null; pop = null; }
+  if (act === "reset") { team = copy(USUAL); kind = null; saveMenu = false; savedNote = null; }
+  if (act === "usual") { saveMenu = false; savedNote = "Usual for duck-game"; Object.assign(USUAL, copy(team)); }
+  if (act === "pick") { if (renaming) return; pick(d.name); }
+  if (act === "keep") keepIn(d.name);
+  if (act === "naming") naming = nextName(kindName() ?? "My team");
+  if (act === "new-typed") keepIn(typed.trim().replace(/^./, (c) => c.toUpperCase()));
+  if (act === "more") pop = pop && same(pop.name, d.name) ? null : { name: d.name };
+  if (act === "ruddys") { const p = presetNamed(d.name); delete mine[p.id]; if (same(kindName() ?? "", p.name)) team = ofPreset(p); pop = null; }
+  if (act === "dup") { const name = nextName(d.name); own.unshift({ name, team: kindTeam(d.name) }); pop = null; renaming = name; }
+  if (act === "rename") { renaming = d.name; pop = null; }
+  if (act === "forget") { const i = own.findIndex((k) => same(k.name, d.name)); gone = { ...own[i], at: i }; own.splice(i, 1); if (kind && same(kind, d.name)) kind = null; pop = null; }
+  if (act === "undo-gone") { own.splice(gone.at, 0, { name: gone.name, team: gone.team }); gone = null; }
+  draw();
+});
+document.addEventListener("input", (e) => { if (e.target.dataset.field === "kind") { typed = e.target.value; const pos = e.target.selectionStart; draw(); const f = $('[data-field="kind"]'); f.focus(); f.setSelectionRange(pos, pos); } if (e.target.dataset.field === "name") naming = e.target.value; });
+document.addEventListener("keydown", (e) => {
+  const t = e.target;
+  if (e.key === "Enter" && t.dataset?.field === "name" && naming.trim()) { e.preventDefault(); keepIn(naming.trim()); return draw(); }
+  if (e.key === "Enter" && t.dataset?.field === "kind" && typed.trim()) {
+    e.preventDefault(); const exact = [...PRESETS.map((p) => p.name), ...own.map((k) => k.name)].find((n) => same(n, typed));
+    if (exact) pick(exact); else if (mode === "b") keepIn(typed.trim().replace(/^./, (c) => c.toUpperCase())); else { own.unshift({ name: typed.trim(), team: null }); kind = typed.trim(); startMenu = false; typed = ""; }
+    return draw();
+  }
+  if (t.classList?.contains("kk-rename") && (e.key === "Enter" || e.key === "Escape")) {
+    e.preventDefault(); const k = ownNamed(t.dataset.rename), to = t.value.trim();
+    if (e.key === "Enter" && to && !presetNamed(to) && !own.some((o) => o !== k && same(o.name, to))) { if (kind && same(kind, k.name)) kind = to; k.name = to; }
+    renaming = null; return draw();
+  }
+  if (e.key === "Escape") { if (pop) pop = null; else { startMenu = false; saveMenu = false; naming = null; typed = ""; } draw(); }
+});
+
+$("#root").replaceWith($("#root", APP).cloneNode(true));
+$(".items").innerHTML = `<section class="turn"><div class="mine"><div class="bubble"><p>Cut a 30-second trailer for the duck game, with a title card and the jump sound.</p></div></div><div class="reply"><div class="md"><p>Before I start: which team? Open the team under the box.</p></div></div></section>`;
+$(".run-strips").innerHTML = "";
+$("#hint").textContent = HINTS[mode] ?? "";
+restart(); draw(); requestAnimationFrame(draw); document.fonts?.ready.then(draw);
+</script>
+</body>
+</html>

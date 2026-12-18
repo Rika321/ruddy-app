@@ -25,6 +25,11 @@
 //!
 //! Who is on the team, and for what, is the user's to say: a usual team (Settings), one
 //! for a thread, or one for a single turn, sent along with the message.
+//!
+//! While the leading thread works, a change of the team is in force at once (`apply`, and a
+//! message sent in the middle of the turn): the next hand-off is checked against it. Its agent is
+//! told in a message of Ruddy's (`CHANGE`), read after the step it is on, and the user says what
+//! becomes of each worker at work on an agent they changed: it finishes, is moved, or is stopped.
 
 use crate::model::{new_id, now_ms, ApprovalState, FollowUp, Item, RunOptions, Status, Thread, ToolState};
 use crate::{update_thread, AppState, Choice, How};
@@ -48,6 +53,10 @@ pub const AGENTS: [(&str, &str); 5] = [("claude", "Claude Code"), ("codex", "Cod
 
 /// What Ruddy is told about handing work off, unless the user wrote their own.
 pub const INSTRUCTIONS: &str = "Do the work yourself unless the team list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit, ask the user.";
+
+/// What a message is called (`by`) that tells a leading thread at work that the user changed its
+/// team. It is Ruddy's words to the agent, not the user's message, and starts no turn by itself.
+pub const CHANGE: &str = "change";
 
 /// What Ruddy is told about answering for its team, where the user lets it.
 const ANSWERING: &str = " When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. \
@@ -222,6 +231,10 @@ pub struct Asked {
     /// What it was started with: a later message to it runs on the same.
     #[serde(skip_serializing_if = "is_plain")]
     pub options: RunOptions,
+    /// Its step was stopped to go on with these options, in its next turn of the same session
+    /// (`restart`). Never read back: after the app starts again, nothing starts by itself.
+    #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
+    pub restart: Option<RunOptions>,
 }
 
 fn is_plain(options: &RunOptions) -> bool {
@@ -261,6 +274,22 @@ fn name_of(agent: &str) -> &'static str {
 
 fn busy(thread: &Thread) -> bool {
     matches!(thread.status, Status::Working | Status::Waiting)
+}
+
+/// Whether an asked thread was stopped to start again on other options, and has not yet.
+fn restarting(thread: &Thread) -> bool {
+    thread.asked.as_ref().is_some_and(|asked| asked.restart.is_some())
+}
+
+/// Whether an asked thread is at work: in a turn, or about to start one again (`restart`).
+fn at_work(thread: &Thread) -> bool {
+    busy(thread) || restarting(thread)
+}
+
+/// Whether a leading thread's agent is in a turn that a change can reach. One that waits on a plan
+/// of Codex's or Antigravity's has no run: a change there is the thread's for its next turn.
+fn in_a_turn(thread: &Thread) -> bool {
+    busy(thread) && !crate::codex::plan_waits(&thread.id) && !crate::agy::plan_waits(&thread.id)
 }
 
 /// The most tags a member keeps: every capability the window lists (25), and some of the user's own.
@@ -610,7 +639,8 @@ fn tidy(thread: &mut Thread) {
 pub fn after(thread: &mut Thread, was_busy: bool) {
     let is_busy = busy(thread);
     if let Some(asked) = thread.asked.as_mut() {
-        if was_busy && !is_busy {
+        // A step stopped to start again is no end of the work: no report is owed for it.
+        if was_busy && !is_busy && asked.restart.is_none() {
             asked.took = Some(now_ms().saturating_sub(asked.since));
             asked.owes = true;
         }
@@ -711,6 +741,7 @@ fn left_running(thread: &Thread) -> String {
 fn state_line(thread: &Thread) -> String {
     let Some(asked) = &thread.asked else { return String::new() };
     let state = match thread.status {
+        _ if !busy(thread) && restarting(thread) => format!("starting its step again{}", asked.restart.as_ref().map(on_words).map(|on| format!(", on {on}")).unwrap_or_default()),
         Status::Working => {
             let now = step_now(thread).map(|step| format!(", now: {step}")).unwrap_or_default();
             format!("working for {}{now}", span(now_ms().saturating_sub(asked.since)))
@@ -947,7 +978,7 @@ fn answers(lead: &Thread) -> bool {
 pub fn tick<R: Runtime>(app: &AppHandle<R>) -> usize {
     let threads = snapshot(app);
     keep_standing(app, &threads);
-    let mut sent = 0;
+    let mut sent = start_again(app, &threads);
     for lead in threads.iter().filter(|t| t.team.as_ref().is_some_and(|l| !l.held) && t.status == Status::Idle) {
         let mine = asked_by(&threads, &lead.id);
         let owing: Vec<Thread> = mine.iter().filter(|t| t.asked.as_ref().is_some_and(|a| a.owes) && !busy(t)).cloned().collect();
@@ -989,9 +1020,10 @@ pub fn tick<R: Runtime>(app: &AppHandle<R>) -> usize {
     sent
 }
 
-/// Stops every thread a thread asked for that is still at work: the user stopped them.
+/// Stops every thread a thread asked for that is still at work: the user stopped them. One that was
+/// to start its step again does not.
 pub fn stop_asked<R: Runtime>(app: &AppHandle<R>, lead: &str) {
-    for thread in asked_by(&snapshot(app), lead).iter().filter(|t| busy(t)) {
+    for thread in asked_by(&snapshot(app), lead).iter().filter(|t| at_work(t)) {
         stopping(app, &thread.id);
         crate::runner::stop(app, &thread.id);
     }
@@ -1006,8 +1038,15 @@ pub fn stopping<R: Runtime>(app: &AppHandle<R>, id: &str) {
             lead.held = true;
         }
         let at_work = busy(thread);
-        if let Some(asked) = thread.asked.as_mut().filter(|_| at_work) {
-            asked.stopped = Some("user".into());
+        if let Some(asked) = thread.asked.as_mut() {
+            if at_work {
+                asked.stopped = Some("user".into());
+            }
+            // Stopped before it started its step again: it does not, and its report says so.
+            if asked.restart.take().is_some() && !at_work {
+                asked.stopped = Some("user".into());
+                asked.owes = true;
+            }
         }
     });
 }
@@ -1165,7 +1204,48 @@ fn answer_to<R: Runtime>(app: &AppHandle<R>, request: &str) -> Value {
 const USAGE: &str = "Use one of: agents, spawn --agent <id> --name <short-name> '<brief>', list, wait [--timeout <seconds>] [<name> …], read <name>, send <name> '<message>', stop <name>, allow <name>, deny <name> '<why>'.";
 
 /// Does what one call of the command asks, for the thread whose pass it shows.
+///
+/// A leading thread on DeepSeek Harness reads nothing in the middle of a turn: a change of its team
+/// comes with what its next command prints, whatever the command, once.
 pub fn handle<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Result<String, String> {
+    let answer = handle_call(app, pass, args);
+    let Some(lead) = snapshot(app).into_iter().find(|t| t.agent == crate::dsh::ID && t.team.as_ref().is_some_and(|lead| !lead.pass.is_empty() && pass == format!("{}{}", mark(), lead.pass))) else {
+        return answer;
+    };
+    let told = take_changes(app, &lead.id);
+    if told.is_empty() {
+        return answer;
+    }
+    let told = told.join("\n\n");
+    match answer {
+        Ok(out) => Ok(format!("{told}\n\n{out}")),
+        Err(out) => Err(format!("{told}\n\n{out}")),
+    }
+}
+
+/// The changes of the team a leading thread has not read, marked as read: their words, oldest first.
+/// Marked under the store's lock, so two calls at once take each one once.
+fn take_changes<R: Runtime>(app: &AppHandle<R>, lead: &str) -> Vec<String> {
+    let mut told = Vec::new();
+    update_thread(app, lead, true, |thread| {
+        let unread: Vec<(String, String)> = thread
+            .items
+            .iter()
+            .filter(|item| crate::model::is_change(item))
+            .filter_map(|item| match item {
+                Item::User { id, text, follow_up: Some(FollowUp::Queued | FollowUp::Held), .. } => Some((id.clone(), text.clone())),
+                _ => None,
+            })
+            .collect();
+        for (id, text) in unread {
+            thread.mark_read(&id);
+            told.push(text);
+        }
+    });
+    told
+}
+
+fn handle_call<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Result<String, String> {
     let threads = snapshot(app);
     let lead = threads
         .iter()
@@ -1245,6 +1325,11 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Re
         "send" => {
             let [name, message] = rest else { return Err(USAGE.into()) };
             let thread = named(name)?;
+            // Nothing more goes to an agent the user took off the team. Its report still comes back.
+            let now = team.now.clone().unwrap_or_default();
+            if !now.members.get(&thread.agent).is_some_and(|m| m.on) {
+                return Err(format!("{name} works on {}, which is off the team now: nothing more goes to it. Its report still reaches you. Who is on the team:\n{}", name_of(&thread.agent), list_of(&now)));
+            }
             let options = asked_options(app, &lead, &thread);
             let how = How { by: Some("ruddy".into()), ..Default::default() };
             crate::dispatch_as(app, &thread.project_id, message, Choice::Resume { thread_id: thread.id.clone() }, options, Vec::new(), how)?;
@@ -1253,12 +1338,17 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Re
         "stop" => {
             let name = rest.first().ok_or(USAGE)?;
             let thread = named(name)?;
-            if !busy(&thread) {
+            if !at_work(&thread) {
                 return Ok(format!("{name} is not at work."));
             }
+            let at_work = busy(&thread);
             update_thread(app, &thread.id, true, |thread| {
                 if let Some(asked) = thread.asked.as_mut() {
                     asked.stopped = Some("ruddy".into());
+                    // Stopped before it started its step again: it does not, and reports.
+                    if asked.restart.take().is_some() && !at_work {
+                        asked.owes = true;
+                    }
                 }
             });
             crate::runner::stop(app, &thread.id);
@@ -1285,7 +1375,11 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thr
     }
     let agent = agent.ok_or("Say which agent: --agent <id>. `agents` lists them.")?;
     let now = team.now.clone().unwrap_or_default();
-    let member = now.members.get(&agent).filter(|m| m.on && AGENTS.iter().any(|(id, _)| *id == agent)).ok_or(format!("“{agent}” is not on the team for this turn. `agents` lists who is."))?;
+    let member = now
+        .members
+        .get(&agent)
+        .filter(|m| m.on && AGENTS.iter().any(|(id, _)| *id == agent))
+        .ok_or(format!("“{agent}” is not on the team now. Who is:\n{}", list_of(&now)))?;
     let name: String = name.ok_or("Give it a short name: --name <short-name>.")?.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(24).collect();
     if name.is_empty() {
         return Err("The name takes letters, digits and hyphens.".into());
@@ -1295,17 +1389,7 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thr
     }
     let brief = brief.map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).ok_or("The brief is missing: what to do, in which files, and what to end with.")?;
     // What the user picked for this agent stands, whatever the call asks for.
-    let model = member.model.clone().or(model.filter(|m| crate::runner::is_model_name(m)));
-    let auto_ok = || agent == "claude" && crate::agents::auto_mode(model.as_deref());
-    let options = RunOptions {
-        agent: Some(agent.clone()),
-        mode: mode_of(&lead.agent, team.options.mode.as_deref(), &agent, member.full, &auto_ok),
-        model,
-        effort: member.effort.clone(),
-        // Pi has no fast output, and refuses a run that asks for one.
-        speed: member.speed.clone().filter(|_| agent != crate::pi::ID),
-        ..Default::default()
-    };
+    let options = options_for(&lead.agent, team.options.mode.as_deref(), &agent, member, model.filter(|m| crate::runner::is_model_name(m)));
     // Full control on Codex: every app on the computer, without a card for each.
     let apps = if member.full && agent == "codex" { vec![crate::apps::App::every()] } else { Vec::new() };
     let how = How {
@@ -1319,6 +1403,23 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thr
         thread.items.push(Item::Asked { id: new_id(), at: now_ms(), thread: sent.thread_id.clone(), name: name.clone(), agent: agent.clone() });
     });
     Ok(format!("{name} started on {}. Its report reaches you as a message when its turn ends.", name_of(&agent)))
+}
+
+/// What a worker on `agent` runs on, as the team has it: the user's model for it (else `model`),
+/// reasoning and speed, in the mode `mode_of` gives it. As `spawn` starts one, and a move moves one.
+fn options_for(lead_agent: &str, lead_mode: Option<&str>, agent: &str, member: &Member, model: Option<String>) -> RunOptions {
+    let model = member.model.clone().or(model);
+    let auto_ok = || agent == "claude" && crate::agents::auto_mode(model.as_deref());
+    let mode = mode_of(lead_agent, lead_mode, agent, member.full, &auto_ok);
+    RunOptions {
+        agent: Some(agent.to_string()),
+        mode,
+        model,
+        effort: member.effort.clone(),
+        // Pi has no fast output, and refuses a run that asks for one.
+        speed: member.speed.clone().filter(|_| agent != crate::pi::ID),
+        ..Default::default()
+    }
 }
 
 /// How freely an agent works, lowest first. A worker works at its manager's level, in its own modes.
@@ -1434,6 +1535,311 @@ fn asked_options<R: Runtime>(app: &AppHandle<R>, lead: &Thread, thread: &Thread)
     options
 }
 
+/// What the user chose for a worker at work on an agent they changed: `keep` (it finishes as it
+/// started), `move` (onto what the team now gives its agent), or `stop`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ForWorker {
+    /// The worker's thread.
+    pub thread: String,
+    pub to: String,
+}
+
+/// What becomes of a worker at work when its agent's place on the team changes.
+#[derive(Clone, Debug, PartialEq)]
+enum Fate {
+    Keeps,
+    Stops,
+    /// Claude Code takes other options in the middle of its turn, from its next request.
+    Switches(RunOptions),
+    /// The others stop the step they are on, and go on with them in the same session.
+    Restarts(RunOptions),
+}
+
+/// How freely a run of `agent` in `mode` works: its usual mode's level where it was given none.
+fn level_of(agent: &str, mode: Option<&str>) -> Option<Level> {
+    level(agent, mode.or(usual_mode(agent))?)
+}
+
+/// Whether a change of an agent's place touches its workers at work: it was taken off the team, or
+/// its model, reasoning, speed or full control changed. Its tags and texts do not.
+fn touches(was: &Member, now: &Member) -> bool {
+    (was.on && !now.on) || (now.on && (was.model != now.model || was.effort != now.effort || was.speed != now.speed || was.full != now.full))
+}
+
+/// What becomes of a worker at work on an agent whose place went from `was` to `now`, by what the
+/// user chose. A permission taken away never waits: where the team now gives its agent a lower
+/// mode than the one it works in, it is moved, or stopped where its agent is off. `live` says a
+/// Claude Code process can take other options in the middle of its turn.
+fn fate(lead_agent: &str, lead_mode: Option<&str>, worker: &Thread, was: &Member, now: &Member, chose: &str, live: bool) -> Fate {
+    if !touches(was, now) {
+        return Fate::Keeps;
+    }
+    let old = worker.asked.as_ref().map(|asked| asked.options.clone()).unwrap_or_default();
+    // The model a worker was started on stays where the user gave its agent none, then or now.
+    let called = old.model.clone().filter(|_| was.model.is_none());
+    let wanted = options_for(lead_agent, lead_mode, &worker.agent, now, called);
+    // On Codex, full control is also every app on the computer without asking: its run holds that
+    // from its start, so it too is taken away only by starting the step again.
+    let apps_taken = worker.agent == "codex" && was.full && !now.full;
+    let taken = apps_taken
+        || matches!(
+            (level_of(&worker.agent, old.mode.as_deref()), level_of(&worker.agent, wanted.mode.as_deref())),
+            (Some(had), Some(gets)) if gets < had
+        );
+    let moved = || if worker.agent == "claude" && live { Fate::Switches(wanted.clone()) } else { Fate::Restarts(wanted.clone()) };
+    match chose {
+        "stop" => Fate::Stops,
+        "move" if now.on => moved(),
+        _ if taken && now.on => moved(),
+        _ if taken => Fate::Stops,
+        _ => Fate::Keeps,
+    }
+}
+
+/// What a run is on, in a few words: "opus, max, fast".
+fn on_words(options: &RunOptions) -> String {
+    let fast = options.speed.as_deref().filter(|speed| *speed == "fast");
+    [options.model.as_deref().or(Some("its own model")), options.effort.as_deref(), fast].into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// What the leading thread is told of one worker at work, by what becomes of it.
+fn fate_words(name: &str, fate: &Fate, off: bool) -> String {
+    match fate {
+        Fate::Keeps if off => format!("{name} finishes what it is on, and reports; nothing more goes to it."),
+        Fate::Keeps => format!("{name} finishes on what it started with, and reports."),
+        Fate::Stops => format!("{name} was stopped: its report says so."),
+        Fate::Switches(options) => format!("{name} goes on, on {}, from its next step.", on_words(options)),
+        Fate::Restarts(options) => format!("{name} starts its step again, on {}, in the same conversation, and reports as usual.", on_words(options)),
+    }
+}
+
+/// What a leading thread at work is told when the user changes its team: that the team is in force
+/// now, who is on it, its instructions and who answers requests where those changed, and what
+/// becomes of each worker at work. It is no new task.
+fn change_words(was: &Team, now: &Team, call: &str, workers: &[String]) -> String {
+    let mut said = format!(
+        "[From Ruddy: the user changed your team while you work. It is in force now: every hand-off from here on is checked against it.]\nThe team now:\n{}\n",
+        list_of(now)
+    );
+    let instructions = |team: &Team| team.instructions.as_deref().map(str::trim).filter(|said| !said.is_empty()).unwrap_or(INSTRUCTIONS).to_string();
+    if instructions(was) != instructions(now) {
+        said.push_str(&format!("\nYour instructions now:\n{}\n", instructions(now)));
+    }
+    if was.answers != now.answers {
+        if now.answers {
+            said.push_str(&format!("\nYou may answer for the team now:\n{call} allow <name>\n{call} deny <name> '<why>'\n{}\n", ANSWERING.trim()));
+        } else {
+            said.push_str("\nThe user answers what the team asks to be allowed from now on: leave every request to them.\n");
+        }
+    }
+    if !workers.is_empty() {
+        said.push_str(&format!("\nAt work: {}\n", workers.join(" ")));
+    }
+    said.push_str("\nThis is no new task: go on with what you were doing.");
+    said
+}
+
+/// Puts `team` in force for a leading thread: what its next hand-off is checked against, at once.
+/// The thread keeps it for its later turns too unless `scope` is `turn`; `usual` takes its own team
+/// away. Returns what its agent is told, and what becomes of each worker at work on an agent that
+/// changed. None where Ruddy does not lead it. `live` says which workers' processes can switch.
+fn in_force(threads: &mut [Thread], lead_id: &str, team: Team, scope: Option<&str>, chose: &[ForWorker], live: &dyn Fn(&str) -> bool) -> Option<(String, Vec<(String, Fate)>)> {
+    let team = clean(team);
+    let lead = threads.iter().find(|t| t.id == lead_id)?;
+    let led = lead.team.as_ref()?;
+    let was = led.now.clone().or_else(|| led.own.clone()).unwrap_or_default();
+    let command = call(led, &lead.agent);
+    let (lead_agent, lead_mode) = (lead.agent.clone(), led.options.mode.clone());
+    let mut fates = Vec::new();
+    let mut words = Vec::new();
+    for worker in asked_by(threads, lead_id).iter().filter(|t| busy(t)) {
+        let had = was.members.get(&worker.agent).cloned().unwrap_or_default();
+        let has = team.members.get(&worker.agent).cloned().unwrap_or_default();
+        if !touches(&had, &has) {
+            continue;
+        }
+        let chose = chose.iter().find(|one| one.thread == worker.id).map_or("keep", |one| one.to.as_str());
+        let fate = fate(&lead_agent, lead_mode.as_deref(), worker, &had, &has, chose, live(&worker.id));
+        words.push(fate_words(worker.asked.as_ref().map_or("", |asked| asked.name.as_str()), &fate, !has.on));
+        fates.push((worker.id.clone(), fate, had.full && !has.full));
+    }
+    // Full control taken away takes every app on the computer with it, before the step starts again.
+    for (id, _, _) in fates.iter().filter(|(_, _, no_longer_full)| *no_longer_full) {
+        if let Some(worker) = threads.iter_mut().find(|t| &t.id == id) {
+            worker.marks.apps.retain(|app| app.id != crate::apps::EVERY);
+        }
+    }
+    let fates: Vec<(String, Fate)> = fates.into_iter().map(|(id, fate, _)| (id, fate)).collect();
+    let said = change_words(&was, &team, &command, &words);
+    let led = threads.iter_mut().find(|t| t.id == lead_id)?.team.as_mut()?;
+    match scope {
+        Some("thread") => led.own = Some(team.clone()),
+        Some("usual") => led.own = None,
+        _ => {}
+    }
+    led.now = Some(team);
+    Some((said, fates))
+}
+
+/// Puts a change in the leading thread as Ruddy's message to its agent (`CHANGE`), and hands it
+/// over as a request from the team is: read after the step it is on, never cutting a step or its
+/// words short. Not to DeepSeek Harness, which reads it in what its next command prints. Called
+/// with the store locked, as `dispatch_as` hands a message over: a run that is just ending either
+/// takes it, or leaves it to `settle_follow_ups`.
+fn tell_change<R: Runtime>(app: &AppHandle<R>, threads: &mut [Thread], lead_id: &str, words: &str, note: &[String], shown: &[Shown]) {
+    let Some(lead) = threads.iter_mut().find(|t| t.id == lead_id) else { return };
+    let id = new_id();
+    lead.items.push(Item::User {
+        id: id.clone(),
+        at: now_ms(),
+        text: words.to_string(),
+        attachments: Vec::new(),
+        follow_up: Some(FollowUp::Queued),
+        steered: false,
+        after: None,
+        lead: None,
+        by: Some(CHANGE.into()),
+        device: None,
+        about: Vec::new(),
+        team_note: clean_note(note),
+        team_shown: if note.is_empty() { Vec::new() } else { clean_shown(shown) },
+    });
+    if lead.agent != crate::dsh::ID {
+        let message = crate::runner::Message { id, text: words.to_string(), attachments: Vec::new() };
+        crate::runner::follow_up(app, lead_id, &message, false, false);
+    }
+}
+
+/// Puts a team in force from the picker's Apply now, while the leading thread works: its next
+/// hand-off is checked against it, its agent is told, and its workers at work go as the user chose.
+/// `note` and `shown` are what changed and the whole team, as a message's are.
+#[tauri::command]
+pub fn team_apply<R: Runtime>(app: AppHandle<R>, thread_id: String, team: Team, scope: Option<String>, note: Vec<String>, shown: Vec<Shown>, workers: Vec<ForWorker>) -> Result<bool, String> {
+    apply(&app, &thread_id, team, scope.as_deref(), &note, &shown, &workers)
+}
+
+/// As `team_apply`. False where the thread is no longer at work: nothing is changed, and the
+/// window keeps what was changed for the next message, which takes it along as it always did.
+pub fn apply<R: Runtime>(app: &AppHandle<R>, lead_id: &str, team: Team, scope: Option<&str>, note: &[String], shown: &[Shown], chose: &[ForWorker]) -> Result<bool, String> {
+    let fates = {
+        let state = app.state::<AppState>();
+        let mut store = state.store.lock().unwrap();
+        let lead = store.data.threads.iter_mut().find(|t| t.id == lead_id).ok_or("That thread is no longer there.")?;
+        if lead.team.is_none() {
+            return Err("Ruddy does not lead that thread.".into());
+        }
+        if !in_a_turn(lead) {
+            return Ok(false);
+        }
+        let live = |id: &str| crate::runner::can_switch(app, id);
+        let (words, fates) = in_force(&mut store.data.threads, lead_id, team, scope, chose, &live).ok_or("Ruddy does not lead that thread.")?;
+        tell_change(app, &mut store.data.threads, lead_id, &words, note, shown);
+        store.save();
+        fates
+    };
+    update_thread(app, lead_id, false, |_| {});
+    carry_out(app, fates);
+    Ok(true)
+}
+
+/// A message to a leading thread at work that carries a team: the team is in force at once, as
+/// Apply puts it. A message sent to be read now gives its agent the change in front of the user's
+/// words; one that waits (queued, a command, or on DeepSeek Harness, which reads nothing in the
+/// middle of a turn) leaves it to a message of Ruddy's, as Apply does. Anywhere else the message
+/// goes as it came, and its turn takes the team.
+pub fn with_message<R: Runtime>(app: &AppHandle<R>, to: &Choice, text: &str, mut how: How) -> How {
+    let Choice::Resume { thread_id } = to else { return how };
+    let Some(team) = how.team.clone().filter(|_| how.by.is_none()) else { return how };
+    let fates = {
+        let state = app.state::<AppState>();
+        let mut store = state.store.lock().unwrap();
+        let Some(lead) = store.data.threads.iter().find(|t| &t.id == thread_id && t.team.is_some() && in_a_turn(t)) else {
+            return how;
+        };
+        let waits = how.queue || how.cut || how.every.is_some() || is_command(text) || lead.agent == crate::dsh::ID;
+        let live = |id: &str| crate::runner::can_switch(app, id);
+        let Some((words, fates)) = in_force(&mut store.data.threads, thread_id, team, how.team_scope.as_deref(), &[], &live) else {
+            return how;
+        };
+        if waits {
+            tell_change(app, &mut store.data.threads, thread_id, &words, &how.team_note, &how.team_shown);
+        } else {
+            how.told = Some(format!("{words}\n\n{}", how.told.as_deref().unwrap_or(text)));
+        }
+        store.save();
+        fates
+    };
+    update_thread(app, thread_id, false, |_| {});
+    carry_out(app, fates);
+    how
+}
+
+/// Does what becomes of the workers at work: stops them, or moves them.
+fn carry_out<R: Runtime>(app: &AppHandle<R>, fates: Vec<(String, Fate)>) {
+    for (id, fate) in fates {
+        match fate {
+            Fate::Keeps => {}
+            Fate::Stops => {
+                stopping(app, &id);
+                crate::runner::stop(app, &id);
+            }
+            // What later messages to it run on, too. Where its process cannot take the new
+            // options, it starts its step again on them.
+            Fate::Switches(options) if crate::runner::switch(app, &id, &options) => update_thread(app, &id, true, |thread| {
+                if let Some(asked) = thread.asked.as_mut() {
+                    asked.options = options;
+                }
+            }),
+            Fate::Switches(options) | Fate::Restarts(options) => restart(app, &id, options),
+        }
+    }
+}
+
+/// Stops a worker's step to go on with other options: once it is idle its next turn starts, in
+/// the same session (`start_again`). That stop is no end of its work: no report is owed for it.
+fn restart<R: Runtime>(app: &AppHandle<R>, id: &str, options: RunOptions) {
+    update_thread(app, id, true, |thread| {
+        if let Some(asked) = thread.asked.as_mut() {
+            asked.options = options.clone();
+            asked.restart = Some(options);
+        }
+    });
+    crate::runner::stop(app, id);
+}
+
+/// What a worker that was moved is told as its next turn starts.
+fn restarted(options: &RunOptions) -> String {
+    format!("[From Ruddy: the user moved you to {}, and the step you were on was stopped for it.]\nGo on where you left off.", on_words(options))
+}
+
+/// Starts the next turn of each worker whose step was stopped to go on with other options, once it
+/// is idle. Not while its manager is stopped. Returns how many it started.
+fn start_again<R: Runtime>(app: &AppHandle<R>, threads: &[Thread]) -> usize {
+    let mut started = 0;
+    for thread in threads.iter().filter(|t| restarting(t) && !busy(t)) {
+        let by = thread.asked.as_ref().map(|asked| asked.by.clone()).unwrap_or_default();
+        if threads.iter().any(|lead| lead.id == by && lead.team.as_ref().is_some_and(|l| l.held)) {
+            continue;
+        }
+        let mut options = None;
+        update_thread(app, &thread.id, true, |thread| options = thread.asked.as_mut().and_then(|asked| asked.restart.take()));
+        let Some(options) = options else { continue };
+        let how = How { by: Some("ruddy".into()), ..Default::default() };
+        let words = restarted(&options);
+        match crate::dispatch_as(app, &thread.project_id, &words, Choice::Resume { thread_id: thread.id.clone() }, options, Vec::new(), how) {
+            Ok(_) => started += 1,
+            Err(err) => update_thread(app, &thread.id, true, |thread| {
+                thread.notice(format!("It could not start again: {err}"));
+                if let Some(asked) = thread.asked.as_mut() {
+                    asked.owes = true;
+                }
+            }),
+        }
+    }
+    started
+}
+
 /// Holds a call until one of the asked threads has a report, or the time is up.
 fn wait<R: Runtime>(app: &AppHandle<R>, lead: &str, answers: bool, args: &[String]) -> Result<String, String> {
     let mut secs = 30u64;
@@ -1464,15 +1870,18 @@ fn wait<R: Runtime>(app: &AppHandle<R>, lead: &str, answers: bool, args: &[Strin
             said.extend(tell(app, &asking));
             return Ok(said.join("\n\n"));
         }
-        let at_work: Vec<String> = mine.iter().filter(|t| busy(t)).map(state_line).collect();
+        let at_work: Vec<String> = mine.iter().filter(|t| at_work(t)).map(state_line).collect();
         if at_work.is_empty() {
             return Ok("Nobody is at work, and no report is waiting.".into());
         }
-        // The user wrote to the lead since this wait began: it is over, so that the lead's agent
-        // reads the message, which it does only between steps. A message from before ends no
-        // wait: an agent that cannot read it would wait again and again.
+        // The user wrote to the lead since this wait began, or changed its team: it is over, so
+        // that the lead's agent reads it, which it does only between steps. A message from before
+        // ends no wait: an agent that cannot read it would wait again and again.
         let written_to = threads.iter().any(|t| {
-            t.id == lead && t.items.iter().any(|item| matches!(item, Item::User { follow_up: Some(FollowUp::Queued), by: None, at, .. } if *at >= began))
+            t.id == lead
+                && t.items.iter().any(|item| {
+                    matches!(item, Item::User { follow_up: Some(FollowUp::Queued), by, at, .. } if *at >= began && (by.is_none() || by.as_deref() == Some(CHANGE)))
+                })
         });
         if written_to || Instant::now() >= until {
             return Ok(format!("Nothing to report yet.\n{}", at_work.join("\n")));
@@ -2037,7 +2446,8 @@ mod tests {
 
     // ---- With an app, and a stand-in for Codex that needs no model (`codex/stand-in.sh`).
     // The stand-in waits on a command when the word "wait" is in what it is given, and
-    // otherwise replies "pineapple".
+    // otherwise replies "pineapple". The team instructions include "wait". Let the lead post
+    // that step before adding more items to its thread.
 
     use crate::e2e::{current, settled};
     use tauri::test::MockRuntime;
@@ -2050,14 +2460,23 @@ mod tests {
 
     /// An app with a thread Ruddy leads that has not run yet, and the pass that lets its agent in.
     fn an_app_with_a_lead() -> (AppHandle<MockRuntime>, PathBuf, String) {
+        app_with_lead_id("lead")
+    }
+
+    // Tests that start Codex on the lead need their own IDs. All apps in the process share the run list.
+    fn app_with_lead_id(id: &str) -> (AppHandle<MockRuntime>, PathBuf, String) {
         let (app, root) = crate::codex::tests::app_with_a_stand_in();
-        let lead = a_thread(json!({ "id": "lead", "title": "Duck Dash", "team": { "pass": "abc", "now": starter() } }));
+        let lead = a_thread(json!({ "id": id, "title": "Duck Dash", "team": { "pass": "abc", "now": starter() } }));
         app.state::<AppState>().store.lock().unwrap().data.threads.push(lead);
         (app, root, format!("{}abc", mark()))
     }
 
     fn asked_last<R: Runtime>(app: &AppHandle<R>) -> String {
-        match current(app, "lead").items.last() {
+        asked_last_by(app, "lead")
+    }
+
+    fn asked_last_by<R: Runtime>(app: &AppHandle<R>, lead: &str) -> String {
+        match current(app, lead).items.last() {
             Some(Item::Asked { thread, .. }) => thread.clone(),
             other => panic!("the last thing in the leading thread is {other:?}"),
         }
@@ -2128,7 +2547,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_thread_ruddy_leads_asks_an_agent_and_is_told_how_it_went() {
-        let (app, root, pass) = an_app_with_a_lead();
+        let lead_id = new_id();
+        let (app, root, pass) = app_with_lead_id(&lead_id);
         let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
 
         assert!(run(&["agents"]).unwrap().contains("- codex: Codex: writes code · makes pictures"));
@@ -2140,10 +2560,10 @@ mod tests {
 
         let said = run(&["spawn", "--agent", "codex", "--name", "art", "Draw six sprites in assets/."]).unwrap();
         assert!(said.starts_with("art started on Codex."), "{said}");
-        let art_id = asked_last(&app);
+        let art_id = asked_last_by(&app, &lead_id);
         let art = settled(&app, &art_id);
         let asked = art.asked.clone().unwrap();
-        assert_eq!((asked.by.as_str(), asked.name.as_str(), asked.brief.as_str(), asked.owes), ("lead", "art", "Draw six sprites in assets/.", true));
+        assert_eq!((asked.by.as_str(), asked.name.as_str(), asked.brief.as_str(), asked.owes), (lead_id.as_str(), "art", "Draw six sprites in assets/.", true));
         assert!(matches!(&art.items[0], Item::User { text, by: Some(by), .. } if text == "Draw six sprites in assets/." && by == "ruddy"), "{:?}", art.items[0]);
         assert!(art.team.is_none(), "an asked thread leads nothing");
         assert!(run(&["spawn", "--agent", "codex", "--name", "art", "Again"]).unwrap_err().contains("taken"));
@@ -2162,7 +2582,7 @@ mod tests {
         run(&["send", "art", "Flatter, please."]).unwrap();
         assert!(settled(&app, &art_id).asked.unwrap().owes);
         assert_eq!(tick(&app), 1);
-        let led = current(&app, "lead");
+        let led = until(&app, &lead_id, "on a step", |t| step_now(t).is_some());
         let (text, about) = led
             .items
             .iter()
@@ -2178,12 +2598,12 @@ mod tests {
 
         // What the window is told of the two threads.
         let summary = crate::model::summarize(&current(&app, &art_id), &[]);
-        assert!(!summary.ruddy && summary.took.is_some() && summary.asked.is_some_and(|a| a.name == "art" && a.by == "lead"));
+        assert!(!summary.ruddy && summary.took.is_some() && summary.asked.is_some_and(|a| a.name == "art" && a.by == lead_id));
         assert!(crate::model::summarize(&led, &[]).ruddy);
 
         // One that is at work shows its step, has nothing to report, and stops when the leading thread is stopped.
         run(&["spawn", "--agent", "codex", "--name", "long", "Please wait here."]).unwrap();
-        let long_id = asked_last(&app);
+        let long_id = asked_last_by(&app, &lead_id);
         let deadline = Instant::now() + Duration::from_secs(10);
         while crate::model::summarize(&current(&app, &long_id), &[]).now.is_none() {
             assert!(Instant::now() < deadline, "{:#?}", current(&app, &long_id));
@@ -2200,7 +2620,7 @@ mod tests {
             std::thread::spawn(move || handle(&app, &pass, &["wait".to_string(), "--timeout".to_string(), "60".to_string(), "long".to_string()]))
         };
         std::thread::sleep(Duration::from_millis(400));
-        update_thread(&app, "lead", false, |thread| thread.items.push(typed(now_ms())));
+        update_thread(&app, &lead_id, false, |thread| thread.items.push(typed(now_ms())));
         assert!(waiting.join().unwrap().unwrap().starts_with("Nothing to report yet.\nlong · Codex · working"));
         assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
         // One that was there before a wait began ends none: the agent could not read it, and
@@ -2208,36 +2628,36 @@ mod tests {
         let began = Instant::now();
         assert!(run(&["wait", "--timeout", "1", "long"]).unwrap().starts_with("Nothing to report yet."));
         assert!(began.elapsed() >= Duration::from_millis(900), "{:?}", began.elapsed());
-        update_thread(&app, "lead", false, |thread| thread.items.retain(|item| !matches!(item, Item::User { id, .. } if id == "typed")));
+        update_thread(&app, &lead_id, false, |thread| thread.items.retain(|item| !matches!(item, Item::User { id, .. } if id == "typed")));
         // Stop, as the window's button does it. The leading thread was at work (the report's
         // turn), and so was the agent it asked. Both stop, and the leading thread is held: the
         // stopped agent's report starts no turn, as it used to a second later.
-        crate::stop(app.clone(), "lead".into());
+        crate::stop(app.clone(), lead_id.clone());
         let long = settled(&app, &long_id);
         assert!(long.asked.as_ref().unwrap().owes);
         assert!(report(&long).starts_with("[Report from long, on Codex: stopped by the user after "), "{}", report(&long));
-        assert!(settled(&app, "lead").team.unwrap().held);
+        assert!(settled(&app, &lead_id).team.unwrap().held);
         assert_eq!(tick(&app), 0, "nothing starts a thread the user stopped");
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(current(&app, "lead").status, Status::Idle);
+        assert_eq!(current(&app, &lead_id).status, Status::Idle);
         // What it left running gets nothing, and the report is kept.
         assert_eq!(run(&["wait", "--timeout", "1"]).unwrap_err(), HELD);
         assert_eq!(run(&["spawn", "--agent", "codex", "--name", "more", "Draw"]).unwrap_err(), HELD);
         assert!(run(&["list"]).unwrap().contains("long · Codex · done"));
         assert!(current(&app, &long_id).asked.unwrap().owes, "the report is kept");
         // A command the user sends goes as typed: the hold and the report stay.
-        crate::dispatch_as(&app, "p", "/compact", Choice::Resume { thread_id: "lead".into() }, RunOptions::default(), Vec::new(), How::default()).unwrap();
-        let led = settled(&app, "lead");
+        crate::dispatch_as(&app, "p", "/compact", Choice::Resume { thread_id: lead_id.clone() }, RunOptions::default(), Vec::new(), How::default()).unwrap();
+        let led = settled(&app, &lead_id);
         assert!(led.team.as_ref().unwrap().held && current(&app, &long_id).asked.unwrap().owes, "{led:#?}");
         assert_eq!(tick(&app), 0);
         // The user's next message lifts the hold and takes the report along.
-        crate::dispatch_as(&app, "p", "Carry on.", Choice::Resume { thread_id: "lead".into() }, RunOptions::default(), Vec::new(), How::default()).unwrap();
-        let led = current(&app, "lead");
+        crate::dispatch_as(&app, "p", "Carry on.", Choice::Resume { thread_id: lead_id.clone() }, RunOptions::default(), Vec::new(), How::default()).unwrap();
+        let led = current(&app, &lead_id);
         assert!(!led.team.as_ref().unwrap().held && led.status == Status::Working);
         assert!(matches!(led.items.iter().rev().find(|i| matches!(i, Item::User { .. })), Some(Item::User { text, by: None, .. }) if text == "Carry on."));
         assert!(!current(&app, &long_id).asked.unwrap().owes, "given with the user's message");
-        crate::runner::stop(&app, "lead");
-        settled(&app, "lead");
+        crate::runner::stop(&app, &lead_id);
+        settled(&app, &lead_id);
         assert_eq!(tick(&app), 0);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -2467,16 +2887,17 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn ruddy_answers_what_an_agent_it_asked_wants_allowed() {
-        let (app, root, pass) = an_app_with_a_lead();
+        let lead_id = new_id();
+        let (app, root, pass) = app_with_lead_id(&lead_id);
         let folder = root.join("project").join("made-by-ruddy");
         let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
         assert!(preamble(&starter(), "ruddy").contains("allow <name>"), "Ruddy answers unless the user said no");
         assert!(!preamble(&quiet(), "ruddy").contains("allow <name>"));
-        update_thread(&app, "lead", true, |lead| lead.team.as_mut().unwrap().now = Some(quiet()));
+        update_thread(&app, &lead_id, true, |lead| lead.team.as_mut().unwrap().now = Some(quiet()));
 
         // Where the user said no, the leading thread is not told, and cannot answer.
         run(&["spawn", "--agent", "codex", "--name", "maker", "This needs approval."]).unwrap();
-        let maker = asked_last(&app);
+        let maker = asked_last_by(&app, &lead_id);
         until(&app, &maker, "asking", |t| t.status == Status::Waiting);
         let said = run(&["wait", "--timeout", "1"]).unwrap();
         assert!(said.starts_with("Nothing to report yet.\nmaker · Codex · waiting for an answer: Codex wants to run a command"), "{said}");
@@ -2491,8 +2912,8 @@ mod tests {
         assert_eq!(card(&maker).wants.unwrap().with, None);
 
         // With it, a `wait` that is running gets the request, and it is told once.
-        update_thread(&app, "lead", true, |lead| lead.team.as_mut().unwrap().now.as_mut().unwrap().answers = true);
-        assert!(preamble(&current(&app, "lead").team.unwrap().now.unwrap(), "ruddy").contains("ruddy allow <name>\nruddy deny <name> '<why>'\n"));
+        update_thread(&app, &lead_id, true, |lead| lead.team.as_mut().unwrap().now.as_mut().unwrap().answers = true);
+        assert!(preamble(&current(&app, &lead_id).team.unwrap().now.unwrap(), "ruddy").contains("ruddy allow <name>\nruddy deny <name> '<why>'\n"));
         assert_eq!(card(&maker).wants.unwrap().with, Some("ruddy"), "Ruddy will be told of it");
         let told = run(&["wait"]).unwrap();
         assert_eq!(told, "[Request from maker, on Codex: Codex wants to run a command]\nmkdir made-by-ruddy\nAnswer with the command: `allow maker`, or `deny maker '<why>'`. Left alone, it waits for the user.");
@@ -2502,9 +2923,9 @@ mod tests {
         let asks = current(&app, &maker);
         assert_eq!(asks.asked.as_ref().unwrap().left, Some(wants(&asks).unwrap().0));
         assert_eq!(card(&maker).wants.unwrap().with, Some("left"));
-        update_thread(&app, "lead", false, |lead| lead.status = Status::Working);
+        update_thread(&app, &lead_id, false, |lead| lead.status = Status::Working);
         assert_eq!(card(&maker).wants.unwrap().with, Some("left"), "a later turn of Ruddy's does not take it back");
-        update_thread(&app, "lead", false, |lead| lead.status = Status::Idle);
+        update_thread(&app, &lead_id, false, |lead| lead.status = Status::Idle);
 
         // Denied, the agent goes on without the step.
         assert_eq!(run(&["deny", "maker"]).unwrap(), "Denied: Codex wants to run a command. maker was told.");
@@ -2519,10 +2940,10 @@ mod tests {
 
         // With nobody waiting, a request is a message in the leading thread, and starts its next turn.
         run(&["spawn", "--agent", "codex", "--name", "second", "This needs approval too."]).unwrap();
-        let second = asked_last(&app);
+        let second = asked_last_by(&app, &lead_id);
         until(&app, &second, "asking", |t| t.status == Status::Waiting);
         assert_eq!(tick(&app), 1);
-        let led = current(&app, "lead");
+        let led = until(&app, &lead_id, "on a step", |t| step_now(t).is_some());
         let (text, about) = led
             .items
             .iter()
@@ -2540,9 +2961,9 @@ mod tests {
 
         // Allowed, the step runs. The step that allowed it says what was allowed.
         let step = |summary: &str| Item::Tool { id: new_id(), at: now_ms(), name: "Bash".into(), summary: summary.into(), state: ToolState::Running, pictures: Vec::new(), sent_files: None, page: None, app: None, run: None };
-        update_thread(&app, "lead", true, |lead| lead.items.extend([step("Ran ruddy allow seconds"), step("Ran ruddy allow second")]));
+        update_thread(&app, &lead_id, true, |lead| lead.items.extend([step("Ran ruddy allow seconds"), step("Ran ruddy allow second")]));
         assert_eq!(run(&["allow", "second"]).unwrap(), "Allowed: Codex wants to run a command. second goes on.");
-        let steps: Vec<String> = current(&app, "lead").items.iter().filter_map(|item| match item { Item::Tool { summary, .. } => Some(summary.clone()), _ => None }).collect();
+        let steps: Vec<String> = current(&app, &lead_id).items.iter().filter_map(|item| match item { Item::Tool { summary, .. } => Some(summary.clone()), _ => None }).collect();
         assert!(steps.ends_with(&["Ran ruddy allow seconds".to_string(), "Allowed second: mkdir made-by-ruddy".to_string()]), "{steps:?}");
         let done = until(&app, &second, "done", |t| t.status == Status::Idle);
         assert_eq!((crate::e2e::last_reply(&done).as_str(), answered(&done)), ("made it.", vec![ApprovalState::Allowed]));
@@ -2550,7 +2971,7 @@ mod tests {
 
         // The user sees the request all the while: where they answer first, that answer stands.
         run(&["spawn", "--agent", "codex", "--name", "third", "This needs approval as well."]).unwrap();
-        let third = asked_last(&app);
+        let third = asked_last_by(&app, &lead_id);
         let asks = until(&app, &third, "asking", |t| t.status == Status::Waiting);
         let id = wants(&asks).unwrap().0;
         crate::runner::answer(&app, &third, &id, crate::runner::Answer::Deny).unwrap();
@@ -2563,11 +2984,374 @@ mod tests {
         assert_eq!((last.by.as_str(), last.allowed, last.id == id), ("you", false, true), "the user's answer is the one kept");
         assert!(done.asked.as_ref().unwrap().ruddy.is_empty());
         // An answer in a thread Ruddy did not ask for is not kept anywhere.
-        answered_by_user(&app, "lead", "nothing", true);
-        assert!(current(&app, "lead").asked.is_none());
+        answered_by_user(&app, &lead_id, "nothing", true);
+        assert!(current(&app, &lead_id).asked.is_none());
 
+        crate::runner::stop(&app, &lead_id);
+        settled(&app, &lead_id);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // ---- A change of the team while the leading thread works. The leading thread is marked at
+    // work with no run of its own, so what it is handed stays unread unless a test reads it.
+
+    /// The starter team, with one change to an agent.
+    fn changed(agent: &str, change: impl FnOnce(&mut Member)) -> Team {
+        let mut team = starter();
+        change(team.members.get_mut(agent).unwrap());
+        team
+    }
+
+    fn at_work<R: Runtime>(app: &AppHandle<R>, id: &str) {
+        update_thread(app, id, false, |thread| thread.status = Status::Working);
+    }
+
+    /// The changes of the team in a thread, and whether each is unread.
+    fn changes(thread: &Thread) -> Vec<(String, Option<FollowUp>)> {
+        thread
+            .items
+            .iter()
+            .filter(|item| crate::model::is_change(item))
+            .filter_map(|item| match item {
+                Item::User { text, follow_up, .. } => Some((text.clone(), *follow_up)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The bug this follows: a team sent with a message to a manager at work was shown, and
+    /// dropped. Sent now, it is in force at once and its agent is given the change before the
+    /// user's words; queued, it is in force at once and its agent is told as Apply tells it.
+    #[test]
+    fn a_team_sent_to_a_manager_at_work_is_in_force_at_once_sent_now_or_queued() {
+        let (app, root, pass) = an_app_with_a_lead();
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        at_work(&app, "lead");
+        let no_codex = changed("codex", |codex| codex.on = false);
+        let note = vec!["ruddy:@thread".to_string(), "codex:off".to_string()];
+
+        // Sent now: what the agent is given starts with the change, then the user's words.
+        let how = How { team: Some(no_codex.clone()), team_scope: Some("thread".into()), team_note: note.clone(), ..Default::default() };
+        let given = with_message(&app, &Choice::Resume { thread_id: "lead".into() }, "Leave Codex out from now on.", how.clone());
+        let told = given.told.clone().unwrap();
+        assert!(told.starts_with("[From Ruddy: the user changed your team while you work.") && told.ends_with("\n\nLeave Codex out from now on."), "{told}");
+        assert!(told.contains("The team now:\n- claude:") && !told.contains("- codex:") && told.contains("This is no new task"), "{told}");
+        let lead = current(&app, "lead").team.unwrap();
+        assert_eq!((lead.now.as_ref(), lead.own.as_ref()), (Some(&no_codex), Some(&no_codex)));
+        assert!(run(&["spawn", "--agent", "codex", "--name", "art", "Draw"]).unwrap_err().contains("not on the team now"));
+
+        // The whole way, through `dispatch_as`: the message shows its note, and no line of its own.
+        update_thread(&app, "lead", false, |lead| lead.team.as_mut().unwrap().now = Some(starter()));
+        crate::dispatch_as(&app, "p", "Leave Codex out from now on.", Choice::Resume { thread_id: "lead".into() }, RunOptions::default(), Vec::new(), how).unwrap();
+        let led = current(&app, "lead");
+        assert_eq!(led.team.as_ref().unwrap().now, Some(no_codex.clone()));
+        assert!(changes(&led).is_empty());
+        assert!(matches!(led.items.last(), Some(Item::User { text, team_note, follow_up: Some(FollowUp::Queued), by: None, .. }) if text == "Leave Codex out from now on." && *team_note == note));
+
+        // Queued, for this turn only: in force now, the thread's own team stays, and its agent is
+        // told in a message of Ruddy's, unread, ahead of the queued one.
+        let opus = changed("claude", |claude| (claude.model, claude.effort) = (Some("opus".into()), Some("max".into())));
+        let how = How { team: Some(opus.clone()), team_scope: Some("turn".into()), team_note: vec!["claude:Opus 5.5 · Max".into()], queue: true, ..Default::default() };
+        crate::dispatch_as(&app, "p", "Then the poster.", Choice::Resume { thread_id: "lead".into() }, RunOptions::default(), Vec::new(), how).unwrap();
+        let led = current(&app, "lead");
+        let lead = led.team.clone().unwrap();
+        assert_eq!((lead.now.as_ref(), lead.own.as_ref()), (Some(&opus), Some(&no_codex)));
+        let told = changes(&led);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].0.contains("- claude: Claude Code (opus, max)") && told[0].1 == Some(FollowUp::Queued), "{told:?}");
+        assert!(matches!(led.items.last(), Some(Item::User { text, follow_up: Some(FollowUp::Held), by: None, .. }) if text == "Then the poster."));
+        assert!(matches!(led.items.iter().rev().nth(1), Some(Item::User { team_note, .. }) if *team_note == ["claude:Opus 5.5 · Max"]), "the line shows what changed");
+        // A message with nothing changed leaves the team in force as it is.
+        crate::dispatch_as(&app, "p", "And the sound.", Choice::Resume { thread_id: "lead".into() }, RunOptions::default(), Vec::new(), How::default()).unwrap();
+        assert_eq!(current(&app, "lead").team.unwrap().now, Some(opus));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Apply now: the next hand-off is checked against the team at once, for a model and for an
+    /// agent taken off. For this turn only, the thread's own team stays. For a manager that went
+    /// idle nothing is changed: the window keeps the change for the next message.
+    #[cfg(unix)]
+    #[test]
+    fn apply_now_is_what_the_next_hand_off_is_checked_against() {
+        let (app, root, pass) = an_app_with_a_lead();
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        at_work(&app, "lead");
+        let luna = changed("codex", |codex| (codex.model, codex.effort) = (Some("gpt-6-luna".into()), Some("low".into())));
+        apply(&app, "lead", luna.clone(), Some("turn"), &["codex:GPT-6 Luna · Low".into()], &[], &[]).unwrap();
+        let lead = current(&app, "lead").team.unwrap();
+        assert_eq!((lead.now.as_ref(), lead.own), (Some(&luna), None), "only this turn: the thread's own team stays");
+        run(&["spawn", "--agent", "codex", "--name", "art", "Draw one sprite."]).unwrap();
+        let art = current(&app, &asked_last(&app));
+        assert_eq!((art.asked.as_ref().unwrap().options.model.as_deref(), art.asked.as_ref().unwrap().options.effort.as_deref()), (Some("gpt-6-luna"), Some("low")));
+        settled(&app, &art.id);
+
+        // Codex off: refused, and Ruddy is told who is on the team now.
+        let mut off = luna.clone();
+        off.members.get_mut("codex").unwrap().on = false;
+        apply(&app, "lead", off, Some("thread"), &["codex:off".into()], &[], &[]).unwrap();
+        let refused = run(&["spawn", "--agent", "codex", "--name", "more", "Draw"]).unwrap_err();
+        assert!(refused.contains("“codex” is not on the team now. Who is:\n- claude: Claude Code: writes code") && !refused.contains("- codex"), "{refused}");
+        // Nothing more goes to a worker on it; its report still comes back.
+        let sent = run(&["send", "art", "One more."]).unwrap_err();
+        assert!(sent.starts_with("art works on Codex, which is off the team now") && sent.contains("Who is on the team:\n- claude:"), "{sent}");
+        assert!(run(&["wait"]).unwrap().starts_with("[Report from art, on Codex: finished"));
+        let led = current(&app, "lead");
+        assert_eq!(changes(&led).len(), 2, "told each time");
+        assert!(changes(&led).iter().all(|(_, read)| *read == Some(FollowUp::Queued)), "unread: handed to a run that is not there");
+        assert!(!run(&["list"]).unwrap().contains("[From Ruddy"), "a manager that reads messages is not told twice");
+
+        // Gone idle meanwhile: nothing is changed, and nobody is told.
+        update_thread(&app, "lead", false, |lead| lead.status = Status::Idle);
+        let before = current(&app, "lead").team.unwrap();
+        assert_eq!(apply(&app, "lead", starter(), Some("turn"), &["codex:on".into()], &[], &[]), Ok(false));
+        let led = current(&app, "lead");
+        let after = led.team.clone().unwrap();
+        assert_eq!((after.own, after.now, changes(&led).len()), (before.own, before.now, 2));
+        assert_eq!(tick(&app), 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// For this turn only: a turn a report starts keeps it; the user's next message is back on the
+    /// thread's team. A message with nothing changed does not undo it.
+    #[test]
+    fn a_change_for_this_turn_only_lasts_until_the_user_writes_again() {
+        let usual = starter();
+        let mut lead = Lead { own: Some(usual.clone()), now: Some(usual.clone()), ..Default::default() };
+        let mut threads = vec![a_thread(json!({ "id": "lead", "status": "working", "team": lead.clone() }))];
+        let opus = changed("claude", |claude| claude.model = Some("opus".into()));
+        in_force(&mut threads, "lead", opus.clone(), Some("turn"), &[], &|_| false).unwrap();
+        lead = threads[0].team.clone().unwrap();
+        assert_eq!((lead.now.as_ref(), lead.own.as_ref()), (Some(&opus), Some(&usual)));
+        assert_eq!(for_turn(&mut lead, &usual, None, false, &RunOptions::default(), false), opus, "a report's turn keeps it");
+        assert_eq!(for_turn(&mut lead, &usual, None, false, &RunOptions::default(), true), usual, "the user's next message does not");
+        // Kept for the thread, it lasts.
+        in_force(&mut threads, "lead", opus.clone(), Some("thread"), &[], &|_| false).unwrap();
+        let mut lead = threads[0].team.clone().unwrap();
+        assert_eq!(for_turn(&mut lead, &usual, None, false, &RunOptions::default(), true), opus);
+    }
+
+    /// A `wait` that is running returns as soon as the team changes, so its agent reads the change.
+    #[cfg(unix)]
+    #[test]
+    fn a_change_of_the_team_ends_a_wait_that_is_running() {
+        let (app, root, pass) = an_app_with_a_lead();
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        at_work(&app, "lead");
+        run(&["spawn", "--agent", "codex", "--name", "long", "Please wait here."]).unwrap();
+        let long = asked_last(&app);
+        until(&app, &long, "on a step", |t| step_now(t).is_some());
+        let began = Instant::now();
+        let waiting = {
+            let (app, pass) = (app.clone(), pass.clone());
+            std::thread::spawn(move || handle(&app, &pass, &["wait".to_string(), "--timeout".to_string(), "60".to_string()]))
+        };
+        std::thread::sleep(Duration::from_millis(400));
+        let fewer = changed("claude", |claude| claude.on = false);
+        apply(&app, "lead", fewer, Some("thread"), &["claude:off".into()], &[], &[]).unwrap();
+        let said = waiting.join().unwrap().unwrap();
+        assert!(said.starts_with("Nothing to report yet.\nlong · Codex · working"), "{said}");
+        assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+        assert!(!said.contains("[From Ruddy"), "its agent reads the change as a message");
+        crate::stop(app.clone(), "lead".into());
+        settled(&app, &long);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// DeepSeek Harness reads nothing in the middle of a turn: the next command it runs, of any
+    /// kind, prints the change, once, and the change counts as read. A wait returns for it.
+    #[test]
+    fn a_deepseek_manager_reads_a_change_in_what_its_next_command_prints_once() {
+        let (app, root) = crate::codex::tests::app_with_a_stand_in();
+        let lead = a_thread(json!({ "id": "deep", "agent": crate::dsh::ID, "status": "working", "team": { "pass": "deep", "now": starter() } }));
+        app.state::<AppState>().store.lock().unwrap().data.threads.push(lead);
+        let pass = format!("{}deep", mark());
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let quiet = Team { answers: false, ..starter() };
+        apply(&app, "deep", quiet.clone(), Some("thread"), &["ruddy:answers off".into()], &[], &[]).unwrap();
+        assert_eq!(changes(&current(&app, "deep")), [(changes(&current(&app, "deep"))[0].0.clone(), Some(FollowUp::Queued))]);
+        let said = run(&["list"]).unwrap();
+        assert!(said.starts_with("[From Ruddy: the user changed your team") && said.ends_with("This is no new task: go on with what you were doing.\n\nNobody has been asked yet."), "{said}");
+        assert!(said.contains("The user answers what the team asks to be allowed from now on"), "who answers changed, so it is said: {said}");
+        assert_eq!(changes(&current(&app, "deep"))[0].1, None, "read");
+        assert_eq!(run(&["list"]).unwrap(), "Nobody has been asked yet.", "told once");
+        // Answering back on: the commands to answer with come along. An error is printed after it too.
+        apply(&app, "deep", starter(), Some("thread"), &["ruddy:answers".into()], &[], &[]).unwrap();
+        let said = run(&["read", "nobody"]).unwrap_err();
+        assert!(said.contains("deny <name> '<why>'") && said.ends_with("Nobody here is called “nobody”. `list` names them."), "{said}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Who is at work on an agent that changed goes as the user chose. A permission taken away
+    /// never waits: there is no letting it finish, whatever the window sent.
+    #[test]
+    fn a_worker_whose_full_control_is_taken_away_is_moved_or_stopped() {
+        let worker = a_thread(json!({ "agent": "codex", "status": "working", "asked": { "by": "lead", "name": "art", "brief": "Draw.",
+            "options": { "agent": "codex", "mode": "full-access", "model": "gpt-6.2-sol" } } }));
+        let full = Member { on: true, full: true, ..Default::default() };
+        let plain = Member { on: true, ..Default::default() };
+        let wanted = RunOptions { agent: Some("codex".into()), model: Some("gpt-6.2-sol".into()), ..Default::default() };
+        assert_eq!(fate("claude", None, &worker, &full, &plain, "keep", false), Fate::Restarts(wanted.clone()), "moved in its usual mode, on its own model");
+        assert_eq!(fate("claude", None, &worker, &full, &plain, "stop", false), Fate::Stops);
+        assert_eq!(fate("claude", None, &worker, &full, &Member { on: false, ..plain.clone() }, "keep", false), Fate::Stops, "off, it cannot be moved");
+        // Off with full control kept: it may finish.
+        assert_eq!(fate("claude", None, &worker, &full, &Member { on: false, ..full.clone() }, "keep", false), Fate::Keeps);
+        // Given full control, or a new model: it finishes as it started, unless moved.
+        let started = a_thread(json!({ "agent": "codex", "status": "working", "asked": { "by": "lead", "name": "art", "brief": "Draw.", "options": { "agent": "codex" } } }));
+        assert_eq!(fate("claude", None, &started, &plain, &full, "keep", false), Fate::Keeps);
+        let luna = Member { model: Some("gpt-6-luna".into()), ..plain.clone() };
+        assert_eq!(fate("claude", None, &started, &plain, &luna, "move", false), Fate::Restarts(RunOptions { model: Some("gpt-6-luna".into()), ..wanted.clone() }));
+        // Tags and texts touch nobody at work.
+        assert_eq!(fate("claude", None, &started, &plain, &Member { tags: vec!["writes tests".into()], ..plain.clone() }, "stop", false), Fate::Keeps);
+        // Claude Code switches in the middle of its turn.
+        let claude = a_thread(json!({ "agent": "claude", "status": "working", "asked": { "by": "lead", "name": "scores", "brief": "Keep the best score.", "options": { "agent": "claude", "model": "sonnet" } } }));
+        let opus = Member { model: Some("opus".into()), effort: Some("max".into()), ..plain.clone() };
+        assert!(matches!(fate("claude", None, &claude, &plain, &opus, "move", true), Fate::Switches(options) if options.model.as_deref() == Some("opus") && options.effort.as_deref() == Some("max")));
+        assert!(matches!(fate("claude", None, &claude, &plain, &opus, "move", false), Fate::Restarts(_)), "no process to take them");
+    }
+
+    /// The whole way: full control taken away with "Let it finish" sent anyway. The worker's step is
+    /// stopped and goes on in its usual mode, in the same conversation, with no report of the stop.
+    #[cfg(unix)]
+    #[test]
+    fn full_control_taken_away_is_enforced_by_restarting_the_step() {
+        let (app, root, pass) = an_app_with_a_lead();
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let full = changed("codex", |codex| codex.full = true);
+        update_thread(&app, "lead", false, |lead| {
+            lead.status = Status::Working;
+            lead.team.as_mut().unwrap().now = Some(full.clone());
+        });
+        run(&["spawn", "--agent", "codex", "--name", "long", "Please wait here."]).unwrap();
+        let long = asked_last(&app);
+        until(&app, &long, "on a step", |t| step_now(t).is_some());
+        assert_eq!(current(&app, &long).asked.unwrap().options.mode.as_deref(), Some("full-access"));
+        assert_eq!(current(&app, &long).marks.apps, [crate::apps::App::every()]);
+        apply(&app, "lead", starter(), Some("thread"), &["codex:full control off".into()], &[], &[ForWorker { thread: long.clone(), to: "keep".into() }]).unwrap();
+        let stopped = until(&app, &long, "stopped", |t| t.status == Status::Idle);
+        let asked = stopped.asked.clone().unwrap();
+        assert!(asked.restart.is_some() && !asked.owes && asked.options.mode.is_none(), "{asked:?}");
+        assert!(stopped.marks.apps.is_empty(), "every app on the computer went with full control");
+        let told = &changes(&current(&app, "lead"))[0].0;
+        assert!(told.contains("At work: long starts its step again, on its own model, in the same conversation"), "{told}");
         crate::runner::stop(&app, "lead");
-        settled(&app, "lead");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Restart: the stop is no end of the work (no report, no wait returns for it, the card says
+    /// it is restarting), and its next turn goes on in the same session, on the new options.
+    /// Stopped by the user before that, it does not start again, and says it was stopped.
+    #[cfg(unix)]
+    #[test]
+    fn a_worker_moved_by_restarting_goes_on_in_the_same_session_on_the_new_options() {
+        let (app, root, pass) = an_app_with_a_lead();
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        at_work(&app, "lead");
+        run(&["spawn", "--agent", "codex", "--name", "frame", "Please wait here."]).unwrap();
+        let frame = asked_last(&app);
+        until(&app, &frame, "on a step", |t| step_now(t).is_some());
+        let session = current(&app, &frame).session_id.clone();
+        assert!(session.is_some());
+        let luna = changed("codex", |codex| (codex.model, codex.effort) = (Some("gpt-6-luna".into()), Some("high".into())));
+        apply(&app, "lead", luna, Some("thread"), &["codex:GPT-6 Luna · High".into()], &[], &[ForWorker { thread: frame.clone(), to: "move".into() }]).unwrap();
+        let stopped = until(&app, &frame, "stopped", |t| t.status == Status::Idle);
+        let asked = stopped.asked.clone().unwrap();
+        assert!(!asked.owes && asked.stopped.is_none() && asked.restart.is_some(), "{asked:?}");
+        assert_eq!((asked.options.model.as_deref(), asked.options.effort.as_deref()), (Some("gpt-6-luna"), Some("high")));
+        let all = snapshot(&app);
+        assert!(crate::model::summarize(all.iter().find(|t| t.id == frame).unwrap(), &all).asked.unwrap().restarting, "the window sees it restarting");
+        let said = run(&["wait", "--timeout", "1"]).unwrap();
+        assert!(said.starts_with("Nothing to report yet.\nframe · Codex · starting its step again, on gpt-6-luna, high"), "{said}");
+
+        // The tick starts it again: the same session, its new options, Ruddy's few words.
+        assert_eq!(tick(&app), 1);
+        let again = settled(&app, &frame);
+        assert_eq!(again.session_id, session);
+        let asked = again.asked.clone().unwrap();
+        assert!(asked.restart.is_none() && asked.owes, "{asked:?}");
+        let told = told_by_ruddy(&again);
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told[1].0.starts_with("[From Ruddy: the user moved you to gpt-6-luna, high") && told[1].0.ends_with("Go on where you left off."), "{told:?}");
+        let given = run(&["wait"]).unwrap();
+        assert!(given.starts_with("[Report from frame, on Codex: finished") && given.ends_with("pineapple"), "one report, of the turn that went on: {given}");
+
+        // Stopped by the user before it starts again: it does not, and reports that it was stopped.
+        run(&["spawn", "--agent", "codex", "--name", "poster", "Please wait here."]).unwrap();
+        let poster = asked_last(&app);
+        until(&app, &poster, "on a step", |t| step_now(t).is_some());
+        let sol = changed("codex", |codex| codex.model = Some("gpt-6.2-sol".into()));
+        apply(&app, "lead", sol, Some("thread"), &["codex:GPT-6.2-Sol".into()], &[], &[ForWorker { thread: poster.clone(), to: "move".into() }]).unwrap();
+        until(&app, &poster, "stopped", |t| t.status == Status::Idle);
+        crate::stop(app.clone(), poster.clone());
+        assert_eq!(tick(&app), 0);
+        std::thread::sleep(Duration::from_millis(300));
+        let left = current(&app, &poster);
+        assert!(left.status == Status::Idle && left.asked.as_ref().unwrap().restart.is_none(), "{left:#?}");
+        assert!(report(&left).starts_with("[Report from poster, on Codex: stopped by the user"), "{}", report(&left));
+        crate::runner::stop(&app, "lead");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Stop it: the worker is stopped as the user stops one, and its report says so.
+    #[cfg(unix)]
+    #[test]
+    fn stop_it_stops_a_worker_on_an_agent_taken_off() {
+        let (app, root, pass) = an_app_with_a_lead();
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        at_work(&app, "lead");
+        run(&["spawn", "--agent", "codex", "--name", "frame", "Please wait here."]).unwrap();
+        let frame = asked_last(&app);
+        until(&app, &frame, "on a step", |t| step_now(t).is_some());
+        let off = changed("codex", |codex| codex.on = false);
+        apply(&app, "lead", off, Some("thread"), &["codex:off".into()], &[], &[ForWorker { thread: frame.clone(), to: "stop".into() }]).unwrap();
+        let done = until(&app, &frame, "stopped", |t| t.status == Status::Idle);
+        assert!(done.asked.as_ref().unwrap().owes && report(&done).starts_with("[Report from frame, on Codex: stopped by the user"), "{}", report(&done));
+        assert!(changes(&current(&app, "lead"))[0].0.contains("At work: frame was stopped: its report says so."));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Switch: a Claude Code worker is sent the requests a new pick makes, in the middle of its
+    /// turn, with no stop. Where no process can take them, it starts its step again on them.
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_code_worker_switches_in_the_middle_of_its_turn() {
+        let (app, root, _) = an_app_with_a_lead();
+        at_work(&app, "lead");
+        let worker = |id: &str, name: &str| {
+            a_thread(json!({ "id": id, "agent": "claude", "status": "working", "asked": { "by": "lead", "name": name, "brief": "Keep the best score.", "options": { "agent": "claude", "model": "sonnet" } } }))
+        };
+        app.state::<AppState>().store.lock().unwrap().data.threads.extend([worker("scores", "scores"), worker("gone", "gone")]);
+        let heard = root.join("heard.jsonl");
+        let child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("cat > '{}'", heard.display()))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        crate::runner::stand_in_run(&app, "scores", child, RunOptions { agent: Some("claude".into()), model: Some("sonnet".into()), ..Default::default() });
+        let opus = changed("claude", |claude| (claude.model, claude.effort) = (Some("opus".into()), Some("max".into())));
+        let both = [ForWorker { thread: "scores".into(), to: "move".into() }, ForWorker { thread: "gone".into(), to: "move".into() }];
+        apply(&app, "lead", opus, Some("thread"), &["claude:Opus 5.5 · Max".into()], &[], &both).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let lines = loop {
+            let text = std::fs::read_to_string(&heard).unwrap_or_default();
+            if text.contains("apply_flag_settings") || Instant::now() > deadline {
+                break text;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let requests: Vec<Value> = lines.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["request"].clone()).collect();
+        assert!(requests.contains(&json!({ "subtype": "set_model", "model": "opus" })), "{lines}");
+        assert!(requests.contains(&json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": "max" } })), "{lines}");
+        let scores = current(&app, "scores");
+        assert_eq!(scores.status, Status::Working, "no stop");
+        let asked = scores.asked.unwrap();
+        assert!(asked.restart.is_none() && asked.options.model.as_deref() == Some("opus") && asked.options.effort.as_deref() == Some("max"), "{asked:?}");
+        // No process to take them: it starts its step again on them.
+        let gone = current(&app, "gone").asked.unwrap();
+        assert_eq!(gone.restart.as_ref().and_then(|o| o.model.as_deref()), Some("opus"));
+        let told = &changes(&current(&app, "lead"))[0].0;
+        assert!(told.contains("scores goes on, on opus, max, from its next step.") && told.contains("gone starts its step again, on opus, max"), "{told}");
+        crate::runner::stop(&app, "scores");
         let _ = std::fs::remove_dir_all(root);
     }
 

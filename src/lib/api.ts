@@ -20,6 +20,7 @@ import type {
   AppData,
   Attachment,
   BrowserStatus,
+  OpenBrowsers,
   ComputerApp,
   DictationEvent,
   DictationLocale,
@@ -58,6 +59,8 @@ export interface Api {
   setTeam(team: import("./types").Team | null, project?: string | null): Promise<void>;
   /** The team a new thread in the project starts from where no usual team was saved: its newest thread's own. */
   teamCarried(project: string): Promise<import("./types").Team | null>;
+  /** Puts a team in force for the turn under way in a thread Ruddy leads, and tells Ruddy (`team.rs` `team_apply`). False where that turn had ended: nothing was changed. */
+  teamApply(threadId: string, team: import("./types").Team, scope: string, note: string[], shown: import("./types").TeamShown[], workers: { thread: string; to: string }[]): Promise<boolean>;
   /** Every agent and where its command is. `fresh` asks the login shell for its PATH again. */
   agentsStatus(fresh?: boolean): Promise<AgentStatus[]>;
   /** Keeps the command chosen for an agent, or (null) goes back to finding it. Refuses a path it cannot run. */
@@ -86,11 +89,17 @@ export interface Api {
   onPiSignIn(handler: (event: PiSignInEvent) => void): () => void;
   /** What is left of Antigravity's plan, by family of models. Takes a few seconds. */
   agyUsage(): Promise<AgyQuota[]>;
-  /** The models, thinking levels and modes one agent offers. Claude Code's, when none is named. Takes a second or two. */
-  agentOptions(agent?: string): Promise<AgentOptions>;
+  /** The models, thinking levels and modes one agent offers. Claude Code's, when none is named. `fresh` asks the agent again. */
+  agentOptions(agent?: string, fresh?: boolean): Promise<AgentOptions>;
   /** The browser each run is given: ready or not, and what is missing. Null if the app cannot say. */
   browserStatus(): Promise<BrowserStatus | null>;
   onBrowser(handler: (status: BrowserStatus) => void): () => void;
+  /** The hidden browsers that are open now, and after how long an unused one closes. Null if the app cannot say. */
+  openBrowsers(): Promise<OpenBrowsers | null>;
+  /** Closes one: now, or after the step it is taking. The agent's next step opens it again. */
+  closeBrowser(id: string): Promise<void>;
+  closeBrowsersAfter(seconds: number): Promise<void>;
+  onBrowsers(handler: (list: OpenBrowsers) => void): () => void;
   /** The apps on the computer every thread may use without asking. */
   alwaysApps(): Promise<ComputerApp[]>;
   /** Stops letting an app be used without asking: in one thread, or (null) in every thread. */
@@ -282,6 +291,7 @@ const tauriApi: Api = {
   load: () => invoke("load"),
   setTeam: (team, project) => invoke("team_set", { team, project: project ?? null }),
   teamCarried: (project) => invoke("team_carried", { project }),
+  teamApply: (threadId, team, scope, note, shown, workers) => invoke("team_apply", { threadId, team, scope, note, shown, workers }),
   agentsStatus: (fresh) => invoke("agents_status", { fresh: fresh ?? false }),
   setAgentCommand: (agent, path) => invoke("agent_command_set", { agent, path }),
   testAgentCommand: (agent) => invoke("agent_command_test", { agent }),
@@ -304,9 +314,13 @@ const tauriApi: Api = {
   piSignOut: (provider) => invoke("pi_provider_sign_out", { provider }),
   onPiSignIn: (handler) => subscribe("ruddy:pi-sign-in", handler),
   agyUsage: () => invoke("agy_usage"),
-  agentOptions: (agent) => invoke("agent_options", { agent: agent ?? null }),
+  agentOptions: (agent, fresh) => invoke("agent_options", { agent: agent ?? null, fresh: fresh ?? false }),
   browserStatus: () => invoke<BrowserStatus>("browser_status").catch(() => null),
   onBrowser: (handler) => subscribe("ruddy:browser", handler),
+  openBrowsers: () => invoke<OpenBrowsers>("open_browsers").catch(() => null),
+  closeBrowser: (id) => invoke("close_browser", { id }),
+  closeBrowsersAfter: (seconds) => invoke("close_browsers_after", { seconds }),
+  onBrowsers: (handler) => subscribe("ruddy:browsers", handler),
   alwaysApps: () => invoke<ComputerApp[]>("always_apps").catch(() => []),
   forgetApp: (threadId, id) => invoke("forget_app", { threadId, id }),
   onAlwaysApps: (handler) => subscribe("ruddy:always-apps", handler),

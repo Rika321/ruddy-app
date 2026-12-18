@@ -269,7 +269,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
         })}
       </div>
 
-      <label className="who-answers" title={ANSWERS_TITLE}>
+      <label className="who-answers" title={ANSWERS_TITLE} data-find="answers">
         <button
           type="button"
           role="switch"

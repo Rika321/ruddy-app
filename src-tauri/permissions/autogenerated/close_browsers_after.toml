@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-browsers-after"
+description = "Enables the close_browsers_after command without any pre-configured scope."
+commands.allow = ["close_browsers_after"]
+
+[[permission]]
+identifier = "deny-close-browsers-after"
+description = "Denies the close_browsers_after command without any pre-configured scope."
+commands.deny = ["close_browsers_after"]

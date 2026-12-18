@@ -522,6 +522,70 @@ fn option_changes(was: &RunOptions, now: &RunOptions) -> Option<Vec<Value>> {
     Some(asked.iter().map(|asked| request(&format!("{MARK}{}", new_id()), asked)).collect())
 }
 
+/// Whether the thread has a Claude Code process that can be moved onto other options (`switch`).
+pub fn can_switch<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> bool {
+    app.state::<AppState>().runs.lock().unwrap().get(thread_id).is_some_and(|run| !run.stopped && run.stdin.is_some())
+}
+
+/// Moves the thread's running Claude Code onto other options in the middle of its turn, with no
+/// stop: the requests `option_changes` makes, which it uses from its next request. False if it
+/// cannot take them: no process, or one that is ending.
+pub fn switch<R: Runtime>(app: &AppHandle<R>, thread_id: &str, options: &RunOptions) -> bool {
+    let state = app.state::<AppState>();
+    let mut runs = state.runs.lock().unwrap();
+    let Some(run) = runs.get_mut(thread_id).filter(|run| !run.stopped && run.stdin.is_some()) else {
+        return false;
+    };
+    let Some(changes) = option_changes(&run.options, options) else {
+        return false;
+    };
+    for change in &changes {
+        if write_line(run, change).is_err() {
+            return false;
+        }
+    }
+    run.options = options.clone();
+    true
+}
+
+/// For tests: carries the thread's run on `child`, as if it were Claude Code, on `options`.
+#[cfg(test)]
+pub(crate) fn stand_in_run<R: Runtime>(app: &AppHandle<R>, thread_id: &str, mut child: Child, options: RunOptions) {
+    let stdin = child.stdin.take();
+    app.state::<AppState>().runs.lock().unwrap().insert(
+        thread_id.to_string(),
+        Run {
+            child,
+            stdin,
+            pending: HashMap::new(),
+            stopped: false,
+            unread: HashMap::new(),
+            reports_reads: false,
+            cuts: HashSet::new(),
+            gave_way: false,
+            options,
+            last_entry: None,
+            browser_at: None,
+            shots: HashSet::new(),
+            kept: HashSet::new(),
+            sides: HashMap::new(),
+            asks: HashMap::new(),
+            said_model: None,
+            recount: false,
+            compacted_from: None,
+            background: HashMap::new(),
+            commands: HashMap::new(),
+            between_turns: false,
+            waited: HashMap::new(),
+            hurried: HashSet::new(),
+            stepped_aside: false,
+            phone: false,
+            reached: false,
+            idle_since: None,
+        },
+    );
+}
+
 /// Hands a message to the thread's running agent, which reads it after the step
 /// it is on. With `writing` the agent is on no step: Claude Code is then asked to
 /// take the message at once, and cuts its reply short for it. With `now` the

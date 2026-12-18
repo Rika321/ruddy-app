@@ -24,6 +24,7 @@ use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
+use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows_sys::Win32::System::Threading::{
     GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess,
 };
@@ -132,8 +133,38 @@ pub fn end_below(pid: u32) {
     Below::of(&[pid]).end();
 }
 
+/// Ends the hidden browsers of servers that were killed. Windows still knows who started a
+/// process once its parent has ended, so they are found below the ids of their servers.
+pub fn end_left_browsers(servers: &[u32]) {
+    if !servers.is_empty() {
+        Below::of(servers).end();
+    }
+}
+
+/// What everything below `pid` holds in memory, in bytes. `None` when nothing runs below it.
+pub fn weigh_below(pid: u32) -> Option<u64> {
+    let below = Below::of(&[pid]).pids;
+    (!below.is_empty()).then(|| below.into_iter().map(private_bytes).sum())
+}
+
+/// The memory a process has to itself, in bytes, or zero.
+fn private_bytes(pid: u32) -> u64 {
+    // SAFETY: a handle only to read its memory counters, closed before returning. The longer
+    // struct begins with the shorter one the call is declared with, and says how long it is.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return 0;
+        }
+        let mut counters: PROCESS_MEMORY_COUNTERS_EX = zeroed();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        let read = K32GetProcessMemoryInfo(handle, (&raw mut counters).cast(), size);
+        CloseHandle(handle);
+        if read == 0 { 0 } else { counters.PrivateUsage as u64 }
+    }
+}
+
 /// Whether `pid` runs.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn alive(pid: u32) -> bool {
     // SAFETY: a handle only to read the exit code, closed before returning.
     unsafe {

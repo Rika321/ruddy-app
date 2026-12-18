@@ -892,8 +892,9 @@ export function Composer(props: Props) {
   const language = dictation.language;
   const status =
     dictation.phase === "listening"
-      ? clockOf(now - (dictation.since ?? now))
-      : (dictation.note ?? (dictation.phase === "finishing" ? "Finishing" : "Starting"));
+      ? "Listening"
+      : (dictation.note?.message ?? (dictation.phase === "finishing" ? "Finishing" : "Starting"));
+  const percent = dictation.note?.percent;
 
   return (
     <>
@@ -1158,6 +1159,15 @@ export function Composer(props: Props) {
                 message: text,
                 onDraft: (team) => setTeamEdit(setup.key, { team, once: teamNow?.once ?? false }),
                 onOnce: (once) => setTeamEdit(setup.key, { team: teamNow?.team ?? null, once }),
+                onApply: setup.onApply && (async (workers) => {
+                  // As a message would take it along, without the message.
+                  const { how: out } = outgoingTeam(setup, teamNow?.team ?? null, teamNow?.once ?? false);
+                  // Ruddy's turn ended first: what was changed stays in the box, for the next message.
+                  if (out.team && !(await setup.onApply?.(out.team, out.teamScope ?? "turn", out.teamNote ?? [], out.teamShown ?? [], workers))) return false;
+                  if (teamNow?.once) setKindAt(setup.key, null);
+                  setTeamEdit(setup.key, null);
+                  return true;
+                }),
               }
             }
           >
@@ -1167,17 +1177,23 @@ export function Composer(props: Props) {
           {listening ? (
             <div className="recorder" role="status" aria-label={`Dictation: ${status}`}>
               {dictation.phase === "listening" ? (
-                <span className="rec-dot" aria-hidden="true" />
+                <>
+                  <span className="rec-dot" aria-hidden="true" />
+                  <span className="rec-clock" role="timer">{clockOf(now - (dictation.since ?? now))}</span>
+                  <span className="rec-bars" aria-hidden="true">
+                    {levels.map((level, index) => (
+                      <span key={index} style={{ height: `${3 + level * 15}px` }} />
+                    ))}
+                  </span>
+                </>
               ) : (
-                <span className="spinner small" aria-hidden="true" />
-              )}
-              <span className="rec-clock">{status}</span>
-              {dictation.phase === "listening" && (
-                <span className="rec-bars" aria-hidden="true">
-                  {levels.map((level, index) => (
-                    <span key={index} style={{ height: `${3 + level * 15}px` }} />
-                  ))}
-                </span>
+                <>
+                  <span className="spinner small" aria-hidden="true" />
+                  <span className="rec-clock rec-setup" title={status} aria-hidden="true">
+                    <span className="rec-label">{dictation.note ? "Loading" : status}</span>
+                    {percent == null ? "…" : <span className="rec-percent">{percent}%</span>}
+                  </span>
+                </>
               )}
               {isMac && (
                 <LanguageButton

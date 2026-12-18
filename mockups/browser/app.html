@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy · hidden browsers (mockup)</title>
+<!-- Mockup only. #a the sidebar line and its list · #b the open thread's button · #c Settings · #today nothing new.
+     The app around it is captured from the running preview (shell.js, app.css). New parts are in this file. -->
+<link rel="stylesheet" href="app.css">
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;overflow:hidden}
+#root{flex:1;min-height:0;position:relative}
+#root .app{height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+/* A · a line over the sidebar's foot, only while a hidden browser is open */
+.hb-line{display:flex;flex:none;align-items:center;gap:8px;margin:4px 8px 0;min-height:34px;padding:0 10px;background:transparent;border:2px solid var(--line-soft);border-radius:12px;color:var(--text);font-size:13px;font-weight:600;text-align:left}
+.hb-line:hover{border-color:var(--line)}
+.hb-line[aria-expanded="true"]{background:var(--active);border-color:var(--active)}
+.hb-line .i{width:15px;height:15px}
+.hb-line .words{flex:1}
+.hb-line .mem{color:var(--text-2);font-weight:500;font-size:12.5px}
+
+.hb-pop{position:absolute;left:8px;bottom:88px;z-index:40;width:432px;padding:6px;background:var(--surface);border:2px solid var(--line);border-radius:16px;color:var(--text)}
+.hb-head{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 10px;color:var(--text-2);font-size:12.5px;font-weight:600}
+.hb-head .grow{flex:1}
+
+/* One browser: whose it is, the page it is on, what it holds, Close */
+.hb-row{display:flex;align-items:center;gap:10px;min-height:54px;padding:6px 6px 6px 10px;border-radius:10px}
+.hb-row+.hb-row{border-top:1.5px solid var(--line-soft);border-radius:0}
+.hb-row .face{position:relative;display:grid;flex:none;place-items:center;width:28px;height:28px;background:var(--band3);border-radius:9px}
+.hb-row .face .agent-logo{width:14px;height:14px}
+.hb-names{flex:1;min-width:0;line-height:1.35}
+.hb-names b{display:block;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.hb-sub{display:flex;gap:5px;color:var(--text-2);font-size:12.5px;white-space:nowrap}
+/* The page gives way first: how it stands is always whole. */
+.hb-sub .at{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hb-sub .how{flex:none}
+.hb-sub .at:not(:empty)+.how::before{content:"· "}
+.hb-sub .now{color:var(--good-text);font-weight:600}
+.hb-sub .ask{color:var(--bad-text);font-weight:600}
+.hb-mem{flex:none;min-width:56px;color:var(--text-1);font-size:12.5px;text-align:right}
+.hb-close{display:inline-flex;flex:none;align-items:center;min-height:30px;padding:0 12px;background:var(--surface);border:2px solid var(--line-soft);border-radius:999px;color:var(--text);font-size:12.5px;font-weight:600;white-space:nowrap}
+.hb-close:hover:not(:disabled){border-color:var(--line)}
+.hb-close:disabled{color:var(--text-2);cursor:default}
+.hb-close.sure{border-color:var(--bad);color:var(--bad-text)}
+.hb-close.quiet{border-color:transparent;background:transparent;padding:0 8px}
+.hb-row.gone{color:var(--text-2)}
+.hb-row.gone .face{opacity:.5}
+.hb-foot{display:flex;align-items:center;gap:8px;margin-top:4px;padding:8px 6px 4px 10px;border-top:2px solid var(--line-soft);color:var(--text-2);font-size:12.5px}
+.hb-foot .grow{flex:1}
+.hb-none{padding:10px 10px 12px;color:var(--text-2);font-size:13.5px}
+
+/* B · beside Apps in the thread's head */
+.hb-pop.here{left:auto;right:0;top:calc(100% + 8px);bottom:auto;width:348px}
+.hb-pop.here .hb-row{padding-left:10px}
+.hb-said{display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:13.5px}
+
+/* C · Settings */
+.hb-set .set-sub{display:block}
+.hb-set .hb-row{min-height:60px;padding:8px 12px 8px 22px;border-radius:0}
+.hb-set .hb-row+.hb-row{border-top:2px solid var(--line-soft)}
+.hb-set .hb-row .face{width:30px;height:30px}
+
+/* The captured shimmer loses its text: plain here. */
+.shine{background:none;color:var(--text-2);-webkit-text-fill-color:currentColor;animation:none}
+
+/* Mock controls, not part of the app */
+.mock{display:flex;flex:none;align-items:center;justify-content:center;gap:8px;height:44px;background:#33271b;color:#fbf3dd;font:600 12.5px/1 var(--sans)}
+.mock button{height:28px;padding:0 12px;background:transparent;border:1.5px solid #8b7b59;border-radius:999px;color:inherit;font:inherit;cursor:pointer}
+.mock button:hover{background:#4b3c20}
+.mock span{color:#c8b998;font-weight:500;margin-right:4px}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="mock"><span>Mock controls</span><button data-mock="later">1 min later</button><button data-mock="use">The agent uses its browser</button><button data-mock="over">“frame” finishes its turn</button><button data-mock="reset">Start over</button></div>
+<script src="shell.js"></script>
+<script>
+const mode = (location.hash.slice(1) || "a").toLowerCase();
+const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
+const holder = document.createElement("div"); holder.innerHTML = window.SHELL.app;
+$("#root").replaceWith($("#root", holder));
+const GLOBE = '<svg class="i small" viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="12" cy="12" r="9.45"></circle><path d="M2.8 12h18.4M12 2.7c-5.2 4-5.2 14.6 0 18.6 5.2-4 5.2-14.6 0-18.6Z" stroke-width="1.95"></path></svg>';
+const logo = (agent) => $(`.side-agents .mark.${agent} .agent-logo`)?.outerHTML ?? "";
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ——— The state a real Ruddy would keep. Times in seconds.
+let limit = 300, clock = 0, open = mode === "a", asked = null, said = null, list;
+function reset() {
+  clock = 0; asked = null; said = null;
+  list = [
+    { id: "frame", name: "frame", agent: "codex", at: "localhost:5173", mb: 351, idle: 228 },
+    { id: "changelog", name: "Tidy the changelog", agent: "codex", at: "localhost:4321/changelog", mb: 178, idle: 74 },
+    { id: "scores", name: "scores", agent: "claude", at: "localhost:5173/scores", mb: 214, idle: 0, busy: true },
+    { id: "resume", name: "Per-project resume window", agent: "claude", at: "localhost:1420/settings", mb: 236, idle: 400, waits: true },
+  ].map((b) => ({ open: true, ...b }));
+}
+reset();
+const live = () => list.filter((b) => b.open), sum = () => live().reduce((a, b) => a + b.mb, 0);
+const mem = (mb) => (mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
+const mins = (s) => (s < 60 ? "less than 1 min" : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`);
+const unused = () => live().filter((b) => !b.busy && !b.waits);
+function state(b) {
+  if (b.closing) return "closes after this step";
+  if (b.busy) return '<span class="now">in use</span>';
+  if (b.waits) return '<span class="ask">waiting for you</span>';
+  return `not used for ${mins(b.idle)}`;
+}
+function shut(b, why) {
+  b.open = false; b.closing = false; b.busy = false; b.gone = why; asked = null;
+  if (b.id === "frame") said = why === "user" ? "You closed its browser. It opens again if the agent needs it." : null;
+  draw(); setTimeout(() => { b.gone = null; draw(); }, 1800);
+}
+function close(id, sure) {
+  const b = list.find((x) => x.id === id); if (!b?.open) return;
+  if (b.waits && !sure) { asked = id; return draw(); }
+  if (b.busy) { b.closing = true; draw(); return setTimeout(() => b.closing && shut(b, "user"), 1500); }
+  shut(b, "user");
+}
+
+// ——— The parts
+function row(b, tag = "div") {
+  if (!b.open) return `<${tag} class="hb-row gone"><span class="face">${logo(b.agent)}</span><span class="hb-names"><b>${esc(b.name)}</b><span class="hb-sub">${b.gone === "over" ? "Closed: its turn is over" : b.gone === "idle" ? "Closed: not used" : "Closed"}</span></span><span class="hb-mem num">${b.mb} MB freed</span></${tag}>`;
+  if (asked === b.id) return `<${tag} class="hb-row"><span class="face">${logo(b.agent)}</span><span class="hb-names"><b>${esc(b.name)}</b><span class="hb-sub">It asks you about this page</span></span><button class="hb-close quiet" data-keep>Keep</button><button class="hb-close sure" data-sure="${b.id}">Close anyway</button></${tag}>`;
+  return `<${tag} class="hb-row"><span class="face">${logo(b.agent)}</span><span class="hb-names"><b>${esc(b.name)}</b><span class="hb-sub" title="${esc(b.at)}"><span class="at">${esc(b.at)}</span><span class="how">${state(b)}</span></span></span><span class="hb-mem num">${b.mb} MB</span><button class="hb-close" data-close="${b.id}" ${b.closing ? "disabled" : ""} aria-label="Close the browser of ${esc(b.name)}" title="Opens again if the agent needs it">${b.closing ? "Closing" : "Close"}</button></${tag}>`;
+}
+const order = (a, b) => (a.busy ? 2 : a.waits ? 1 : 0) - (b.busy ? 2 : b.waits ? 1 : 0) || b.idle - a.idle;
+const shown = () => list.filter((b) => b.open || b.gone).sort(order);
+const many = (n) => `${n} ${n === 1 ? "browser" : "browsers"}`;
+const every = () => (limit === 60 ? "1 min" : limit === 3600 ? "1 h" : `${limit / 60} min`);
+
+function drawA() {
+  const foot = $(".side-foot"); $(".hb-line")?.remove(); $(".hb-pop.all")?.remove();
+  if (!shown().length) { open = false; return; }
+  if (live().length) {
+    const line = document.createElement("button"); line.className = "hb-line"; line.dataset.toggle = ""; line.setAttribute("aria-expanded", open); line.setAttribute("aria-haspopup", "dialog"); line.title = "Hidden browsers the agents have open";
+    line.innerHTML = `${GLOBE}<span class="words num">${many(live().length)}</span><span class="mem num">${mem(sum())}</span>`; foot.before(line);
+  }
+  if (!open) return;
+  const pop = document.createElement("div"); pop.className = "hb-pop all"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Hidden browsers");
+  pop.innerHTML = `<div class="hb-head"><span>Hidden browsers</span><span class="grow"></span></div>${shown().map((b) => row(b)).join("")}<div class="hb-foot"><span>Unused ones close after ${every()}</span><span class="grow"></span>${unused().length ? `<button class="hb-close" data-unused>Close ${unused().length} unused</button>` : ""}</div>`;
+  $("#root").append(pop);
+}
+function drawB() {
+  $(".hb-here")?.remove(); $(".hb-said")?.remove(); const at = $(".card-head .head-apps").closest(".head-menu");
+  const b = list[0];
+  if (b.open || b.gone) {
+    const box = document.createElement("div"); box.className = "head-menu hb-here";
+    box.innerHTML = `<button class="head-apps" data-toggle aria-haspopup="dialog" aria-expanded="${open}" title="This thread’s hidden browser">${GLOBE}<span class="word">Browser</span><span class="count num">${b.open ? b.mb + " MB" : "closed"}</span></button>${open ? `<div class="hb-pop here" role="dialog" aria-label="This thread’s browser"><div class="hb-head"><span>This thread’s hidden browser</span></div>${row({ ...b, name: b.at, at: "" })}<div class="hb-foot"><span>Opens again if the agent needs it</span></div></div>` : ""}`;
+    at.before(box);
+  }
+  if (said && !b.open) { const p = document.createElement("div"); p.className = "hb-said"; p.innerHTML = `${GLOBE}<span>${said}</span>`; $$(".items .work").at(-1)?.append(p); }
+}
+function drawC() {
+  const box = $(".hb-set .hb-list"); if (!box) return;
+  $(".hb-set .hb-total").textContent = live().length ? `${many(live().length)} open · ${mem(sum())}` : "None open";
+  box.innerHTML = shown().map((b) => row(b)).join("");
+  $$(".hb-set [data-limit]").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.limit === limit)));
+  $(".hb-set [data-unused]").hidden = !unused().length;
+}
+function draw() { if (mode === "a") drawA(); if (mode === "b") drawB(); if (mode === "c") drawC(); }
+
+// ——— Around the parts
+if (mode === "b" || mode === "a" || mode === "today") {
+  // The thread has looked at a page: two steps in the app's own words.
+  const work = $$(".items .work").at(-1); const step = $(".items .step");
+  if (work && step) for (const [words, code] of [["Opened", "localhost:5173"], ["Took a screenshot", "localhost:5173"]]) { const s = step.cloneNode(true); $("svg", s).outerHTML = GLOBE; $(".what", s).innerHTML = `<span>${words}</span> <code>${code}</code>`; work.prepend(s); if (words !== "Opened") work.insertBefore(work.children[1], s); }
+}
+if (mode === "c") {
+  const card = $(".card"), main = $(".main"); main.outerHTML = window.SHELL.settings;
+  $(".card-head").innerHTML = '<h1 class="thread-title" style="font-family:var(--display);font-size:17px;font-weight:600;margin:0">Settings</h1><span class="grow"></span><button class="set-btn head-done">Done</button>';
+  $(".side-thread.cur")?.classList.remove("cur"); $$('.side-line.cur,[aria-current]').forEach((e) => { e.classList.remove("cur"); e.removeAttribute("aria-current"); }); $('.side-foot [aria-label="Settings"]').setAttribute("aria-current", "page");
+  const sec = $("#set-tools").closest("section"); sec.classList.add("hb-set");
+  $(".set-names", sec).insertAdjacentHTML("beforeend", '<span class="set-sub hb-total num"></span>');
+  $(".set-box", sec).insertAdjacentHTML("beforeend", `<div class="set-row slim"><span class="set-label" id="hb-l" style="flex:1">Close when not used for</span><div class="set-seg" role="radiogroup" aria-labelledby="hb-l">${[[60, "1 min"], [300, "5 min"], [900, "15 min"], [3600, "1 hour"]].map(([s, w]) => `<button role="radio" data-limit="${s}">${w}</button>`).join("")}</div></div><div class="hb-list"></div>`);
+  const h = $("#set-tools"); const head = document.createElement("div"); head.className = "set-head"; h.replaceWith(head); head.append(h); head.insertAdjacentHTML("beforeend", '<button class="set-btn small" data-unused>Close unused browsers</button>');
+  requestAnimationFrame(() => { const sc = $(".main .scroll"); sc.scrollTop += head.getBoundingClientRect().top - sc.getBoundingClientRect().top - 24; });
+}
+const body = $(".side-body"); if (body) body.scrollTop = 0;
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); const d = t?.dataset ?? {};
+  if ("toggle" in d) { open = !open; asked = null; return draw(); }
+  if (d.close) return close(d.close);
+  if (d.sure) return close(d.sure, true);
+  if ("keep" in d) { asked = null; return draw(); }
+  if ("unused" in d) { const all = unused(); all.forEach((b, i) => setTimeout(() => shut(b, "user"), i * 140)); return; }
+  if (d.limit) { limit = +d.limit; tick(0); return draw(); }
+  if (t?.getAttribute("aria-label")?.includes("theme")) { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; return; }
+  if (d.mock === "later") return tick(60);
+  if (d.mock === "over") { const b = list[0]; if (b.open) shut(b, "over"); return; }
+  if (d.mock === "use") { const b = list[0]; said = null; Object.assign(b, { open: true, gone: null, busy: true, idle: 0, mb: 338 }); draw(); return setTimeout(() => { b.busy = false; draw(); }, 2500); }
+  if (d.mock === "reset") { reset(); open = mode === "a"; return draw(); }
+  if (open && !e.target.closest(".hb-pop")) { open = false; asked = null; draw(); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) { open = false; asked = null; draw(); $("[data-toggle]")?.focus(); } });
+function tick(s) {
+  for (const b of live()) if (!b.busy) { const before = mins(b.idle); b.idle += s; if (!b.waits && b.idle >= limit) shut(b, "idle"); else if (mins(b.idle) !== before) draw(); }
+}
+setInterval(() => tick(1), 1000);
+draw();
+</script>
+</body>
+</html>

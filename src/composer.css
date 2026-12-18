@@ -259,10 +259,40 @@
 }
 
 .rec-clock {
+  flex: none;
+  width: 4ch;
   font-family: var(--mono);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Match the dot, clock and meter so the controls stay on the same line when listening starts. */
+.recorder .spinner.small {
+  margin-inline: -2.5px; /* 14px spinner in the 9px dot's space */
+}
+
+.rec-setup {
+  display: flex;
+  width: calc(4ch + 69px); /* clock plus the 61px meter and its gap */
+}
+
+.rec-percent {
+  width: 4ch;
+  margin-left: auto;
+  text-align: right;
+}
+
+/* The meter disappears at this width in boxrow.css. */
+@container box (max-width: 623px) {
+  .rec-setup {
+    width: 4ch;
+    justify-content: center;
+  }
+
+  .rec-label {
+    display: none;
+  }
 }
 
 .rec-bars {

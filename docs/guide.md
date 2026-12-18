@@ -180,7 +180,7 @@ default) reads what the real agents report, and changes nothing.
 | `src-tauri/src/agents.rs` | Finds the agent CLIs and asks each who is signed in; asks Claude Code for its models and modes |
 | `src-tauri/src/signin.rs` | Signing an agent in and out with the agent's own command; what it prints goes to the window |
 | `src-tauri/src/titlebar.rs` | A double-click on the window's top row: zoom, minimise or nothing, as System Settings says |
-| `src/components/Settings.tsx`, `src/lib/signin.ts`, `src/lib/agents.ts`, `src/settings.css` | Settings (candidate E of the settings mocks): the agents and their sign-in, the tools, the theme |
+| `src/components/Settings.tsx`, `src/components/SettingsNav.tsx`, `src/lib/settingsPages.ts`, `src/lib/signin.ts`, `src/lib/agents.ts`, `src/settings.css` | Settings (candidate A of the Settings mocks): one page at a time, listed in the sidebar; the agents and their sign-in, the tools, the theme |
 | `src-tauri/src/lib.rs` | Tauri commands; `dispatch` puts a message in the thread it was sent to and starts the agent |
 | `src-tauri/src/git.rs` | The Review panel's data: the working tree's diff, unchanged lines on request, pictures before and after, folders of installed packages counted per package |
 | `src-tauri/src/store.rs` | Projects and threads, saved as JSON in the app data folder |
@@ -726,6 +726,31 @@ own, in the same folder, and reports back.
   turn**, **This thread** or **Always** (which saves it as the usual team);
   Reset puts the usual team back. A dot on the button says this message's team
   differs, and the sent message keeps a line of what differed.
+- **While Ruddy works** in a thread, the picker shows the team in force and,
+  once you change something, a bar: "N changes for the next hand-offs",
+  **Discard**, **Apply now**. **Apply now** puts the change in force at once:
+  the very next hand-off is checked against it. **Only this message** reads
+  **Only this turn** then: on, the change lasts until you write again; off, the
+  thread keeps it. Under an agent you changed, each of its workers at work is
+  listed ("scores is at work on Sonnet 5.5") with a choice. **Let it finish** is
+  the default. An agent switched off offers **Stop it**. A new model, reasoning
+  or speed offers **Switch to X** on Claude Code, which takes it from its next
+  step with nothing stopped, and **Restart on X** on the other agents, which
+  stops the step it is on and goes on in the same conversation; that stop is
+  not reported to Ruddy. Changes to tags and texts reach no worker at work. Full
+  control taken away never waits: there is no **Let it finish**, the worker is
+  moved or stopped, and on Codex its "Every app" goes too. Ruddy is told in a
+  message of the app's own, read after the step it is on, never cutting it
+  short; a `wait` that is running returns early for it; DeepSeek Harness, which
+  reads nothing mid-turn, gets it once with what its next `ruddy` command
+  prints. The thread shows one quiet line: "You changed the team", what changed,
+  and "in force now · Ruddy reads it after this step", then "Ruddy has read
+  it". It starts no turn by itself. An agent switched off: its worker finishes
+  and reports, a new `spawn` on it is refused with who is on the team now, and
+  so is `send` to its worker. A team change sent with a message while Ruddy
+  works (**Send now** or **Queue**) is in force at once too. If Ruddy's turn
+  ends just before you press **Apply now**, nothing is changed and the change
+  stays in the picker for your next message.
 - **Ready-made teams**, under Start from at the top of the Team panel: Code,
   Game maker, Movie maker, Research, Review. Movie maker asks Claude Code on
   Opus 5.5 at Max for the code, the video and the sound, and Codex on
@@ -959,7 +984,7 @@ steps' rows, as above.
   one, the agent copies it into the project, which asks like any other change
   there. The browser reads files from that folder only, so a file for a page's
   file chooser has to be copied there first.
-- **Its state** is in Settings, under Tools: Ready, or what stands in the way
+- **Its state** is in Settings › Browser: Ready, or what stands in the way
   (getting ready, needs Node.js, needs Chrome). The line at the foot of the
   projects adds "· Browser" while it is ready.
 
@@ -1110,8 +1135,11 @@ whole card.
 ## Settings
 
 ⌘, or the sliders button at the foot of the projects opens Settings in the
-card, with the projects still beside it. Done or Esc goes back. It follows
-candidate E of the settings mocks, which took its rows from T3 Code.
+card, one page at a time. Its pages take the projects' place in the sidebar:
+Agents, Who does what, Browser, Allowed apps, Phone and General, with a search
+over every row and Back to threads at the top. Done, Esc or Back goes back, and
+the projects return as they were. With the sidebar hidden, the pages are tabs
+over the card. It follows candidate A of the Settings mocks (mockups/settings).
 
 - **Agents.** Each agent is a row: its version, whether it is signed in and
   how, and a switch. An agent switched off stays out of the model picker, and
@@ -1124,8 +1152,9 @@ candidate E of the settings mocks, which took its rows from T3 Code.
   a key, and keeps none. The row waits, and updates when the command ends.
   "What Claude Code says" shows the command's own lines; when it asks for
   something, such as a code its page showed, there is a line to type it on.
-- **Sign out** asks first. It is the agent's own sign-in, so your terminal is
-  signed out too, and threads running on that agent stop.
+- **Sign out** is the last row under an open agent, in red, and asks first. It
+  is the agent's own sign-in, so your terminal is signed out too, and threads
+  running on that agent stop.
 - **DeepSeek Harness** is signed in and out inside its own app. Its row has
   **Open DeepSeek Harness** where the others have Sign in and Sign out, and
   lists the models your account brings. Nothing is followed while you sign
@@ -1146,8 +1175,9 @@ candidate E of the settings mocks, which took its rows from T3 Code.
   terminal. Where that script cannot run, the page says so and names the
   terminal command.
 - **An agent that is missing** shows the command that installs it.
-- **Tools, Appearance, About:** the browser's state, the theme (System, Light
-  or Dark), Ruddy's version.
+- **Browser, Allowed apps, Phone, General:** the browser's state, the apps
+  every thread may use, the phone, then the theme (System, Light or Dark) and
+  Ruddy's version and updates.
 - **Updates:** Automatic updates (on unless you turn it off), and Check now.
   Ruddy asks GitHub for the newest published release 8 seconds after it starts
   and every 6 hours, downloads a newer one quietly, and checks its signature.

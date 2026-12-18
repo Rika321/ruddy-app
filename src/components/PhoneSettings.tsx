@@ -116,23 +116,22 @@ function PairDialog({ onClose }: { onClose(): void }) {
  * Settings › Phone: Codex threads carried on from the ChatGPT app, Claude Code threads from the
  * Claude app, through each agent's own remote (`phone.rs`).
  */
-export function PhoneSettings({ focus }: { focus: boolean }) {
+export function PhoneSettings() {
   const view = usePhone();
   const [shown, setShown] = useState<PhoneView | null>(null);
   const [pairing, setPairing] = useState(false);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const section = useRef<HTMLElement>(null);
   useEffect(() => {
     if (view) setShown(view);
   }, [view]);
   const phone = shown ?? view;
-  // The section shows once Ruddy has said how the phone stands, so the scroll waits for that.
-  const ready = !!phone;
-  useEffect(() => {
-    if (focus && ready) section.current?.scrollIntoView({ block: "start" });
-  }, [focus, ready]);
-  if (!phone) return null;
+  if (!phone)
+    return (
+      <section className="set-sec">
+        <h2>Phone</h2>
+      </section>
+    );
 
   function act(work: Promise<PhoneView>) {
     setError(null);
@@ -144,69 +143,120 @@ export function PhoneSettings({ focus }: { focus: boolean }) {
   const claudeWords = phone.claudeError ? "Can’t connect" : phone.claudeThreads > 0 ? `${phone.claudeThreads} reachable` : "On";
 
   return (
-    <section ref={section} className="set-sec" aria-labelledby="set-phone">
-      <h2 id="set-phone" title="Carry on threads from your phone, in the agents’ own apps">
-        Phone
-      </h2>
-      <div className="set-box">
-        <div className="set-row">
-          <span className="set-logo" aria-hidden="true">
-            <AgentLogo agent="codex" size={20} />
-          </span>
-          <div className="set-names">
-            <div className="set-name">
-              <h3>Codex in the ChatGPT app</h3>
+    <>
+      <section className="set-sec" aria-labelledby="set-phone">
+        <h2 id="set-phone" title="Carry on threads from your phone, in the agents’ own apps">
+          Phone
+        </h2>
+        <div className="set-box">
+          <div className="set-row" data-find="phone-codex">
+            <span className="set-logo" aria-hidden="true">
+              <AgentLogo agent="codex" size={20} />
+            </span>
+            <div className="set-names">
+              <div className="set-name">
+                <h3>Codex in the ChatGPT app</h3>
+              </div>
+              {phone.codex && (phone.codexError || phone.serverName) && (
+                <span className="set-sub" title={phone.codexState === "elsewhere" ? TAKEN : phone.codexError ?? undefined}>
+                  {phone.codexError ?? `Shows as ${phone.serverName}`}
+                </span>
+              )}
             </div>
-            {phone.codex && (phone.codexError || phone.serverName) && (
-              <span className="set-sub" title={phone.codexState === "elsewhere" ? TAKEN : phone.codexError ?? undefined}>
-                {phone.codexError ?? `Shows as ${phone.serverName}`}
+            {phone.codex && (
+              <span className="set-pill" title={phone.codexError ?? undefined}>
+                <span className={codex.good ? "dot good" : phone.codexState === "connecting" || phone.codexState === "starting" ? "dot busy" : "dot off"} aria-hidden="true" />
+                {codex.words}
               </span>
             )}
-          </div>
-          {phone.codex && (
-            <span className="set-pill" title={phone.codexError ?? undefined}>
-              <span className={codex.good ? "dot good" : phone.codexState === "connecting" || phone.codexState === "starting" ? "dot busy" : "dot off"} aria-hidden="true" />
-              {codex.words}
-            </span>
-          )}
-          {phone.codex && (phone.codexState === "elsewhere" || phone.codexState === "errored") && (
-            <button type="button" className="set-btn quiet" title={phone.codexState === "elsewhere" ? TAKEN : undefined} onClick={() => act(api.phoneSet("codex", true))}>
-              Try again
-            </button>
-          )}
-          <Switch on={phone.codex} label="Codex in the ChatGPT app" onChange={() => act(api.phoneSet("codex", !phone.codex))} />
-        </div>
-
-        {phone.codex && (
-          <>
-            {phone.devices.length === 0 && (
-              <div className="set-detail">
-                <span className="set-sub phone-grow">No phone yet</span>
-              </div>
+            {phone.codex && (phone.codexState === "elsewhere" || phone.codexState === "errored") && (
+              <button type="button" className="set-btn quiet" title={phone.codexState === "elsewhere" ? TAKEN : undefined} onClick={() => act(api.phoneSet("codex", true))}>
+                Try again
+              </button>
             )}
+            <Switch on={phone.codex} label="Codex in the ChatGPT app" onChange={() => act(api.phoneSet("codex", !phone.codex))} />
+          </div>
+
+          <div className="set-row" data-find="phone-claude">
+            <span className="set-logo" aria-hidden="true">
+              <AgentLogo agent="claude" size={20} />
+            </span>
+            <div className="set-names">
+              <div className="set-name">
+                <h3>Claude Code in the Claude app</h3>
+              </div>
+              {phone.claude && phone.claudeError && (
+                <span className="set-sub" title={phone.claudeError}>
+                  {phone.claudeError}
+                </span>
+              )}
+            </div>
+            {phone.claude && (
+              <span
+                className="set-pill"
+                title={phone.claudeError ?? "Threads whose Claude Code is open now. A thread is reached again once it runs."}
+              >
+                <span className={phone.claudeError ? "dot off" : phone.claudeThreads > 0 ? "dot good" : "dot off"} aria-hidden="true" />
+                {claudeWords}
+              </span>
+            )}
+            <Switch on={phone.claude} label="Claude Code in the Claude app" onChange={() => act(api.phoneSet("claude", !phone.claude))} />
+          </div>
+        </div>
+        {error && (
+          <p className="phone-error" role="alert">
+            {error}
+          </p>
+        )}
+        {pairing && <PairDialog onClose={() => setPairing(false)} />}
+      </section>
+
+      {phone.codex && (
+        <section className="set-sec" aria-labelledby="set-phones">
+          <h2 id="set-phones">Phones with Codex</h2>
+          <div className="set-box">
             {phone.devices.map((device) => (
-              <div key={device.id} className="set-detail">
-                <Icon name="phone" small />
+              <div key={device.id} className="set-row">
+                <span className="set-logo" aria-hidden="true">
+                  <Icon name="phone" />
+                </span>
                 <div className="set-two phone-grow">
                   <strong title={device.name}>{phoneName(device)}</strong>
                   {device.lastSeen && <span>Seen {ago(device.lastSeen)}</span>}
                 </div>
-                <button type="button" className="set-btn quiet" onClick={() => act(api.phoneRevoke(device.id))}>
+                <button type="button" className="set-btn quiet bad" onClick={() => act(api.phoneRevoke(device.id))}>
                   Revoke
                 </button>
               </div>
             ))}
-            <div className="set-detail">
-              <span className="phone-grow" />
-              <button type="button" className="set-btn" disabled={phone.codexState !== "connected"} onClick={() => setPairing(true)}>
-                <Icon name="plus" small />
-                Add a phone
-              </button>
-            </div>
+            <button
+              type="button"
+              className="set-row set-add"
+              data-find="phone-add"
+              disabled={phone.codexState !== "connected"}
+              title={phone.codexState !== "connected" ? "Once Codex is connected" : undefined}
+              onClick={() => setPairing(true)}
+            >
+              <span className="set-logo" aria-hidden="true">
+                <Icon name="plus" />
+              </span>
+              <span className="set-two">
+                <strong>Add a phone</strong>
+                {phone.devices.length === 0 && <span>No phone yet</span>}
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {phone.codex && (
+        <section className="set-sec" aria-labelledby="set-server">
+          <h2 id="set-server">Codex background server</h2>
+          <div className="set-box">
             {phone.serverVersion && (
-              <div className="set-detail">
+              <div className="set-row slim">
                 <div className="set-two phone-grow">
-                  <strong>Codex background server</strong>
+                  <strong>Version</strong>
                   <span>
                     {phone.serverVersion}
                     {behind && ` · Codex CLI is ${phone.cliVersion}`}
@@ -237,7 +287,7 @@ export function PhoneSettings({ focus }: { focus: boolean }) {
                 )}
               </div>
             )}
-            <div className="set-detail">
+            <div className="set-row slim" data-find="phone-quits">
               <span className="set-label" id="phone-quit">
                 When Ruddy quits
               </span>
@@ -262,41 +312,9 @@ export function PhoneSettings({ focus }: { focus: boolean }) {
                 </button>
               </div>
             </div>
-          </>
-        )}
-
-        <div className="set-row">
-          <span className="set-logo" aria-hidden="true">
-            <AgentLogo agent="claude" size={20} />
-          </span>
-          <div className="set-names">
-            <div className="set-name">
-              <h3>Claude Code in the Claude app</h3>
-            </div>
-            {phone.claude && phone.claudeError && (
-              <span className="set-sub" title={phone.claudeError}>
-                {phone.claudeError}
-              </span>
-            )}
           </div>
-          {phone.claude && (
-            <span
-              className="set-pill"
-              title={phone.claudeError ?? "Threads whose Claude Code is open now. A thread is reached again once it runs."}
-            >
-              <span className={phone.claudeError ? "dot off" : phone.claudeThreads > 0 ? "dot good" : "dot off"} aria-hidden="true" />
-              {claudeWords}
-            </span>
-          )}
-          <Switch on={phone.claude} label="Claude Code in the Claude app" onChange={() => act(api.phoneSet("claude", !phone.claude))} />
-        </div>
-      </div>
-      {error && (
-        <p className="phone-error" role="alert">
-          {error}
-        </p>
+        </section>
       )}
-      {pairing && <PairDialog onClose={() => setPairing(false)} />}
-    </section>
+    </>
   );
 }

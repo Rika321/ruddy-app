@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { prefs } from "./prefs";
 
 /**
  * Side chats (candidate A of the side chat mocks): each thread keeps its own questions on
@@ -73,7 +74,7 @@ const SEEN = "ruddy:side-seen";
 
 function rememberedSeen(): Record<string, number> {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(SEEN) ?? "{}");
+    const saved: unknown = JSON.parse(prefs.getItem(SEEN) ?? "{}");
     if (!saved || typeof saved !== "object") return {};
     return Object.fromEntries(Object.entries(saved).filter((entry): entry is [string, number] => typeof entry[1] === "number"));
   } catch {
@@ -88,7 +89,7 @@ export function useSideSeen(): [Record<string, number>, (threadId: string) => vo
     setSeen((was) => {
       const next = { ...was, [threadId]: Date.now() };
       try {
-        localStorage.setItem(SEEN, JSON.stringify(next));
+        prefs.setItem(SEEN, JSON.stringify(next));
       } catch {
         // Not kept: the mark comes back after a restart, and goes again once the chat is seen.
       }

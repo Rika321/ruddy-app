@@ -839,7 +839,6 @@
 
 /* Save as usual in a narrow list's head: "Save", and "Saved" once it is, so the search keeps its room. */
 .tp-saved-short,
-.tp.narrow .tp-head.add .tp-save-tail,
 .tp.narrow .tp-head.add .tp-saved-long {
   display: none;
 }
@@ -1428,6 +1427,171 @@
   color: var(--text-1);
 }
 
+/* The workers are no longer their kind's own: a dot on Start from, until Save keeps them or they are put back. */
+.tp-start-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--line);
+}
+
+/* Room for a kind's name beside its "yours" and its ⋯. */
+.tp-start-menu {
+  width: 236px;
+}
+
+/* One kind in Start from, with its ⋯ over the right end: shown on hover, on focus and while open. */
+.tp-kind-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.tp-kind-row > [role="menuitemradio"] {
+  padding-right: 34px;
+}
+
+.tp-kind-row > [role="menuitemradio"] > .tp-mark {
+  position: absolute;
+  right: 11px;
+}
+
+.tp-mine {
+  flex: none;
+  padding: 0 6px;
+  background: var(--active);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.tp-start-menu [role="menuitemradio"][aria-checked="true"] .tp-mine {
+  background: var(--surface);
+}
+
+.tp-kind-more {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: var(--surface);
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-1);
+}
+
+.tp-kind-more .tp-mark {
+  stroke-width: 3.4;
+}
+
+.tp-kind-row:hover .tp-kind-more,
+.tp-kind-row:focus-within .tp-kind-more,
+.tp-kind-row[data-open] .tp-kind-more {
+  display: inline-flex;
+}
+
+.tp-kind-more:hover,
+.tp-kind-more[aria-expanded="true"] {
+  box-shadow: 0 0 0 1.5px var(--line-soft);
+}
+
+.tp-kind-row:is(:hover, :focus-within, [data-open]) > [role="menuitemradio"] > .tp-mark {
+  visibility: hidden;
+}
+
+.tp-kind-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 4px 6px 30px;
+}
+
+.tp-kind-acts button,
+.tp-kind-gone button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-kind-acts button:hover,
+.tp-kind-acts button:focus-visible,
+.tp-kind-gone button:hover {
+  border-color: var(--line);
+}
+
+.tp-kind-acts [data-bad] {
+  color: var(--bad-text);
+}
+
+.tp-kind-gone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 2px 0 10px;
+  border-top: 2px solid var(--line-soft);
+  color: var(--text-1);
+  font-size: 12.5px;
+}
+
+.tp-kind-gone button {
+  margin-left: auto;
+}
+
+/* A name being written: a new kind's in Save, or a kind's new one in Start from. Taken, it says so. */
+.tp-rename {
+  margin: 0;
+}
+
+.tp-kind-field[data-taken] {
+  border-color: var(--bad-text);
+}
+
+/* Save: the kind of work first, then the usual team. */
+.tp-save-menu {
+  min-width: 248px;
+}
+
+.tp-save-label {
+  padding: 5px 10px 2px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tp-save-menu .tp-start-sep {
+  margin: 4px 6px;
+}
+
+.tp-save-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-new-kind {
+  margin: 1px 0;
+}
+
 /* Assemble: the manager picks the workers again. Pressed while its pick is in; filled where a kind
    you wrote waits for its first team. */
 .tp-assemble {
@@ -1528,4 +1692,72 @@
   margin: 0 10px 6px 16px;
   color: var(--bad-text);
   font-size: 12.5px;
+}
+
+/* While Ruddy works: under an agent that was changed, each of its workers at work and what becomes of it. */
+.tp-at-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 0 40px;
+  padding: 5px 5px 5px 12px;
+  background: var(--band3);
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+/* Short of room, the choice goes under the words. */
+.tp-at-work-words {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--text-1);
+}
+
+.tp-at-work-words b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tp-at-work .tp-scope {
+  background: var(--active);
+}
+
+.tp.narrow .tp-at-work {
+  margin-left: 0;
+}
+
+/* The changes made while Ruddy works, to put in force now or let go. Over the picker's foot. */
+.tp-apply {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 6px 10px 6px 16px;
+  background: var(--active);
+  border-top: 2px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.tp-apply-words {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+}
+
+.tp-apply-words b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tp-apply .pill.tp-apply-go {
+  min-height: 30px;
+  padding: 0 13px;
+  border-color: var(--primary);
+  font-size: 12.5px;
+}
+
+.tp-apply .pill.tp-apply-go:hover {
+  border-color: var(--line);
 }

@@ -109,7 +109,8 @@ export type Item =
       /**
        * Who sent it, when that was not you: `loop` for a message the thread's loop sent again,
        * `ruddy` for the brief Ruddy wrote an agent it asked, `team` for the reports of agents that
-       * finished (`about` names their threads).
+       * finished (`about` names their threads), `change` for a change of the team made while Ruddy
+       * worked, which tells it so.
        */
       by?: string;
       /** With `by: "phone"`: the device it came from, as Ruddy names it ("iPhone"). */
@@ -241,6 +242,8 @@ export interface Asked {
   last?: Answered | null;
   /** The model, level and mode it was started with: its own box starts from them. */
   options?: RunOptions | null;
+  /** Its step was stopped to start again on other options: it is at work, not done. */
+  restarting?: boolean;
   /** In the thread itself: the requests Ruddy answered, by id. */
   ruddy?: string[];
   /** In the thread itself: the request Ruddy was last told of, and the one it left alone. */
@@ -352,8 +355,8 @@ export interface Thread {
   pinned?: boolean;
   archived?: boolean;
   unread?: boolean;
-  /** Ruddy leads it. `own` is the team set for this thread alone, when one was. */
-  team?: { own?: Team | null } | null;
+  /** Ruddy leads it. `own` is the team set for this thread alone, when one was; `now` the one in force for the turn under way. */
+  team?: { own?: Team | null; now?: Team | null } | null;
   /** Ruddy asked for it from another thread. */
   asked?: Asked | null;
   /** Apps on the computer its agent may use without asking, allowed for this thread. */
@@ -674,6 +677,33 @@ export interface BrowserStatus {
   hint: string | null;
   /** The longer reason, for a tooltip. */
   detail: string | null;
+}
+
+/** A hidden browser that is open now (browser/open.rs). */
+export interface OpenBrowser {
+  id: string;
+  threadId: string;
+  /** The thread's title, or what Ruddy called it when it asked for it. */
+  name: string;
+  agent: string;
+  /** The page it is on, without what every address has. */
+  address: string | null;
+  /** What closing it gives back, in MB. Null where the system does not say. */
+  mb: number | null;
+  /** In the middle of a step, between two, waiting for the user's yes to one, or not used. */
+  doing: "step" | "used" | "waiting" | "unused";
+  closing: boolean;
+  /** When it was last used, in ms. */
+  used: number;
+  /** Why it stays open though nobody uses it: the agent typed on its page, or it downloads. */
+  held: "text" | "download" | null;
+}
+
+export interface OpenBrowsers {
+  /** Those not used for longest first, those in use last. */
+  browsers: OpenBrowser[];
+  /** After how many seconds one that is not used is closed. */
+  closeAfter: number;
 }
 
 export interface DiffLine {

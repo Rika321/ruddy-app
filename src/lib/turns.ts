@@ -47,14 +47,22 @@ export interface Turn {
 export type UnreadItem = UserItem & { followUp: "queued" };
 
 export function isUnread(item: Item): item is UnreadItem {
-  return item.kind === "user" && item.followUp === "queued";
+  return item.kind === "user" && item.followUp === "queued" && !isChange(item);
+}
+
+/**
+ * A change of the team made while Ruddy worked (`team.rs` `CHANGE`). No message of yours: it is
+ * never queued over the box nor changed there, and shows in the turn it was made in.
+ */
+export function isChange(item: Item): boolean {
+  return item.kind === "user" && item.by === "change";
 }
 
 /** A message that waits over the composer: queued for the end of the turn, or never sent. */
 export type WaitingItem = UserItem & { followUp: "held" | "notSent" };
 
 export function isWaiting(item: Item): item is WaitingItem {
-  return item.kind === "user" && (item.followUp === "held" || item.followUp === "notSent");
+  return item.kind === "user" && (item.followUp === "held" || item.followUp === "notSent") && !isChange(item);
 }
 
 /** What Claude Code's turn ends on when it gives way to a message sent while it wrote (`runner.rs` `CUT_SHORT`). */
@@ -102,6 +110,12 @@ export function toTurns(thread: Thread): Turn[] {
     // Drawn apart until the agent reads them and they take their place: what was sent now
     // under the turn the agent is on, what is queued or was never sent over the composer.
     if (isUnread(item) || isWaiting(item)) continue;
+    // A change of the team is a line among the steps of the turn it was made in, read or not.
+    if (isChange(item)) {
+      if (chunks.length === 0) chunks.push({ key: `lead-${thread.id}`, at: null, user: null, rest: [], joins: false });
+      chunks[chunks.length - 1].rest.push(item);
+      continue;
+    }
     // A turn the agent began itself, once what it left in the background had ended: no message heads it.
     if (item.kind === "woke") {
       chunks.push({ key: item.id, at: item.at, user: null, rest: [], joins: false });

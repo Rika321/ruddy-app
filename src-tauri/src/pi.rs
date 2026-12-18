@@ -481,14 +481,14 @@ struct Known {
 /// Held while Pi is asked, so two askers share one answer.
 static KNOWN: LazyLock<Mutex<Option<Known>>> = LazyLock::new(Default::default);
 
-/// What Pi can run on. It is asked again when its files have changed, and now and then.
-fn listing(launch: &Launch) -> Result<Listing, String> {
+/// What Pi can run on. Check again asks it even if the list is recent and its files are unchanged.
+fn listing(launch: &Launch, fresh: bool) -> Result<Listing, String> {
     let marks = marks(launch);
     let mut known = KNOWN.lock().unwrap();
     if let Some(known) = known.as_ref() {
         let sure = known.listing.as_ref().is_ok_and(|listing| !listing.models.is_empty());
-        let fresh = known.at.elapsed() < if sure { LISTED_FOR } else { UNSURE_FOR };
-        if fresh && known.bin == launch.bin && known.marks == marks {
+        let keep_for = if sure { LISTED_FOR } else { UNSURE_FOR };
+        if !fresh && known.at.elapsed() < keep_for && known.bin == launch.bin && known.marks == marks {
             return known.listing.clone();
         }
     }
@@ -519,7 +519,7 @@ pub fn status() -> AgentStatus {
     status.installed = true;
     status.version = agents::version(&launch.bin);
     status.path = Some(agents::short_path(&launch.bin));
-    match listing(&launch) {
+    match listing(&launch, false) {
         Ok(listing) if !listing.models.is_empty() => {
             let from = listing.providers();
             status.signed_in = Some(true);
@@ -542,9 +542,9 @@ pub fn status() -> AgentStatus {
 }
 
 /// The models, thinking levels and modes to offer, as Pi lists them.
-pub fn options() -> Result<Options, String> {
+pub fn options(fresh: bool) -> Result<Options, String> {
     let launch = Launch::found()?;
-    Ok(offered(&listing(&launch)?))
+    Ok(offered(&listing(&launch, fresh)?))
 }
 
 fn offered(listing: &Listing) -> Options {

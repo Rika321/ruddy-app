@@ -4,6 +4,7 @@
 // (assemble.ts), so the two always agree.
 
 import type { Team } from "./types";
+import { prefs } from "./prefs";
 
 export interface TeamDraft {
   /** The team as it was changed. Null while it is the one in force. */
@@ -18,7 +19,7 @@ const KEPT = 300;
 
 function readAll(): Record<string, TeamDraft> {
   try {
-    const text = localStorage.getItem(KEY);
+    const text = prefs.getItem(KEY);
     const all = text ? (JSON.parse(text) as unknown) : {};
     return all && typeof all === "object" && !Array.isArray(all) ? (all as Record<string, TeamDraft>) : {};
   } catch {
@@ -40,7 +41,7 @@ export function keepTeamDraft(key: string, draft: TeamDraft | null): Record<stri
   const keys = Object.keys(all);
   for (const old of keys.slice(0, Math.max(0, keys.length - KEPT))) delete all[old];
   try {
-    localStorage.setItem(KEY, JSON.stringify(all));
+    prefs.setItem(KEY, JSON.stringify(all));
   } catch {
     // A full or closed store: the change is kept for this window only.
   }

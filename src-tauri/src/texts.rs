@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 /// Code editors looked for, most likely first: the app's name in /Applications and a short name.
 const EDITORS: &[(&str, &str)] = &[
@@ -88,8 +88,8 @@ fn editor_in(folders: &[PathBuf]) -> Option<(Editor, PathBuf)> {
     })
 }
 
-fn folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|err| err.to_string())?.join("texts"))
+fn folder<R: Runtime>(_app: &AppHandle<R>) -> Result<PathBuf, String> {
+    Ok(crate::home().join("texts"))
 }
 
 /// "Claude Code: start of every brief" as `Claude Code - start of every brief.md`.

@@ -27,7 +27,7 @@ use tauri::{AppHandle, Manager};
 /// session the app does and leaves no second one behind.
 fn as_the_app_does() {
     let home = PathBuf::from(crate::sys::home_var().expect("tests run with a home folder"));
-    dsh::settle(&home.join("Library/Application Support/dev.ruddy.desktop/dsh"));
+    dsh::settle(&home.join(".ruddy/dsh"));
 }
 
 /// What the picker under the composer would send: the first model the harness offers, thinking as little as it can.

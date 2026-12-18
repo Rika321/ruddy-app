@@ -4,6 +4,7 @@ import { ago } from "../lib/format";
 import { checkForUpdate, openArrivalNotes, restartToUpdate, setAutoUpdate, useUpdates } from "../lib/updates";
 import type { Updates } from "../lib/updates";
 import { Icon } from "./Icon";
+import { Logo } from "./Logo";
 import "../updates.css";
 
 function waitTitle(busy: number): string {
@@ -59,7 +60,7 @@ export function UpdateDot() {
   return readyVersion ? <span className="up-dot" aria-label="Update ready" /> : null;
 }
 
-/** Settings › Updates: scheduled checks on or off, and a check now. */
+/** Settings › General, Updates: scheduled checks on or off, and a check now. */
 export function UpdateSettings() {
   const updates = useUpdates();
   const ready = updates.readyVersion;
@@ -74,24 +75,14 @@ export function UpdateSettings() {
     <section className="set-sec" aria-labelledby="set-updates">
       <h2 id="set-updates">Updates</h2>
       <div className="set-box">
-        <div className="set-row slim">
-          <span className="set-label" id="up-auto" title="Checks GitHub at start and every 6 hours, downloads quietly, and installs at Update or quit">
-            Automatic updates
+        <div className="set-row" data-find="version">
+          <span className="set-logo" aria-hidden="true">
+            <Logo cell={1} />
           </span>
-          <button
-            type="button"
-            role="switch"
-            className="set-switch"
-            aria-checked={updates.auto}
-            aria-labelledby="up-auto"
-            onClick={() => setAutoUpdate(!updates.auto)}
-          />
-        </div>
-        <div className="set-row slim">
-          <span className="set-label">
-            ruddy {version}
-            {status && <span className="set-sub up-status"> {status}</span>}
-          </span>
+          <div className="set-two">
+            <strong>ruddy {version}</strong>
+            {status && <span className="up-status">{status}</span>}
+          </div>
           {ready ? (
             <button
               type="button"
@@ -113,6 +104,19 @@ export function UpdateSettings() {
               Check now
             </button>
           )}
+        </div>
+        <div className="set-row slim" data-find="auto-update">
+          <span className="set-label" id="up-auto" title="Checks GitHub at start and every 6 hours, downloads quietly, and installs at Update or quit">
+            Automatic updates
+          </span>
+          <button
+            type="button"
+            role="switch"
+            className="set-switch"
+            aria-checked={updates.auto}
+            aria-labelledby="up-auto"
+            onClick={() => setAutoUpdate(!updates.auto)}
+          />
         </div>
       </div>
     </section>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy · your own kinds of work (mockups)</title>
+<style>
+@font-face{font-family:"Baloo 2";font-weight:800;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-800-normal.woff2") format("woff2");}
+:root{--page:#fff8e8;--surface:#fffdf7;--active:#f8e9bf;--line:#9a825f;--line-soft:#decfaf;--primary:#e9b949;--text:#33271b;--text-1:#4c3d2c;--text-2:#725f48;--display:"Baloo 2",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:24px 32px 56px;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+h1{font:800 28px/1.15 var(--display);margin:0 0 8px}
+h2{font:800 21px/1.3 var(--display);margin:40px 0 10px}
+.lead{max-width:74ch;margin:0 0 16px;font-size:15px;color:var(--text-1)}
+.tabs{position:sticky;top:0;z-index:10;margin:0 -32px 18px;padding:10px 32px;background:var(--page)}
+.seg{display:inline-flex;gap:2px;padding:3px;background:var(--active);border-radius:17px;flex-wrap:wrap}
+.seg button{height:30px;padding:0 13px;border-radius:999px;color:var(--text-1);font-size:13px;font-weight:700;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--primary);color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:28px}
+figure{margin:0;min-width:0}
+.frame{position:relative;width:100%;aspect-ratio:1180/848;border:2px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.frame iframe{position:absolute;left:0;top:0;width:1180px;height:848px;border:0;transform-origin:0 0}
+.grid.one figure{display:none}.grid.one figure.big{display:block;grid-column:1/-1;width:min(100%,1180px);margin:0 auto}
+figcaption p{margin:4px 0 0;color:var(--text-1);max-width:66ch}
+.top{display:flex;align-items:center;gap:8px;margin-top:10px}
+.top b{font:800 18px/1.4 var(--display);margin-right:auto}
+.btn{height:28px;padding:0 11px;border:2px solid var(--line-soft);border-radius:999px;background:var(--surface);font-size:12px;font-weight:700;color:var(--text-1)}
+.btn:hover{border-color:var(--line)}
+.pick{display:inline-block;margin-left:6px;padding:1px 9px;border-radius:999px;background:var(--primary);font:700 11.5px/1.7 -apple-system,system-ui,sans-serif;vertical-align:2px}
+.wrap{overflow-x:auto;border:2px solid var(--line-soft);border-radius:14px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:13.5px}
+th,td{padding:9px 14px;text-align:left;vertical-align:top}
+th{font-size:12.5px;color:var(--text-2);font-weight:600}
+tbody td{border-top:1.5px solid var(--line-soft)}
+td:first-child{font-weight:600}
+a{color:#1f5f86}
+code{font:12.5px ui-monospace,Menlo,monospace}
+:focus-visible{outline:2px solid #1f5f86;outline-offset:2px}
+</style>
+</head>
+<body>
+<h1>Your own kinds of work</h1>
+<p class="lead">A kind of work is a team you keep: who is asked, for what, on which model. Tune Movie maker once, keep it, and picking Movie maker loads yours from then on. Keep a second one as Movie2, or Plan. One rule in every frame: nothing is kept until you say Keep. Changing a worker only marks the kind with a dot.</p>
+<div class="tabs"><div class="seg" id="tabs"><button data-go="all" aria-pressed="true">All</button><button data-go="a" aria-pressed="false">A Keep from Save</button><button data-go="b" aria-pressed="false">B Keep from the kind menu</button><button data-go="c" aria-pressed="false">C Your Movie maker</button><button data-go="d" aria-pressed="false">D Your kinds</button><button data-go="today" aria-pressed="false">Today</button></div></div>
+<div class="grid" id="grid">
+<figure id="a"><div class="frame"><iframe src="app.html#a" title="A, keep from Save"></iframe></div><figcaption><div class="top"><b>A · Keep from Save<span class="pick">Suggested</span></b><button class="btn" data-go="a">Larger</button></div><p>Save is where you already keep a team, so its menu gains the kind first: <i>Keep in Movie maker</i> and <i>New kind…</i>, then the usual team as today. Try it: keep, pick Code, then Movie maker again.</p></figcaption></figure>
+<figure id="b"><div class="frame"><iframe src="app.html#b" title="B, keep from the kind menu"></iframe></div><figcaption><div class="top"><b>B · Keep from the kind menu</b><button class="btn" data-go="b">Larger</button></div><p>The kind you changed shows Keep on its own row, and the field becomes “Keep this team as…”: write Movie2, ↩. Everything about kinds stays in one menu, and Save stays Save as usual. Harder to find when you start from Save.</p></figcaption></figure>
+<figure id="c"><div class="frame"><iframe src="app.html#c" title="C, your Movie maker"></iframe></div><figcaption><div class="top"><b>C · Your Movie maker</b><button class="btn" data-go="c">Larger</button></div><p>Goes with A or B. A ready-made kind you kept is marked yours, and its tooltip lists your team. Its ⋯ has Back to Ruddy’s (with what Ruddy’s is) and Make a copy.</p></figcaption></figure>
+<figure id="d"><div class="frame"><iframe src="app.html#d" title="D, your kinds"></iframe></div><figcaption><div class="top"><b>D · Your kinds</b><button class="btn" data-go="d">Larger</button></div><p>Goes with A or B. Your kinds sit under Yours, with ⋯ for Rename (in the row), Make a copy (Movie3) and Delete, which Undo brings back.</p></figcaption></figure>
+<figure id="today"><div class="frame"><iframe src="app.html#today" title="Today"></iframe></div><figcaption><div class="top"><b>Today</b><button class="btn" data-go="today">Larger</button></div><p>Movie maker always loads Ruddy’s. Save only keeps a usual team, so what you tuned for movies is gone the next time. A kind you write gets a team only from Assemble, and is lost after twelve newer ones.</p></figcaption></figure>
+</div>
+<h2>Where Ruddy keeps everything: <code>~/.ruddy</code></h2>
+<p class="lead">One folder for all of Ruddy’s own data, in place of <code>~/Library/Application Support/dev.ruddy.desktop</code> and the window’s localStorage. One function, <code>ruddy_home()</code> in <code>lib.rs</code>, gives it: <code>$RUDDY_HOME</code> where set (tests use it), else <code>~/.ruddy</code> (<code>%USERPROFILE%\.ruddy</code> on Windows). The five <code>app_data_dir()</code> calls go through it. Nothing is read from the old places.</p>
+<div class="wrap"><table><thead><tr><th>In <code>~/.ruddy</code></th><th>What it holds</th><th>Today</th></tr></thead><tbody>
+<tr><td><code>state.json</code></td><td>Projects, threads, the usual team and each project’s own</td><td>Same file, in Application Support</td></tr>
+<tr><td><code>kinds.json</code></td><td>Your kinds of work: your Movie maker (by its id), Movie2, Plan… each with its team</td><td>localStorage <code>ruddy:kinds</code>, and a team only from Assemble</td></tr>
+<tr><td><code>window.json</code></td><td>What the window keeps between runs: theme, starred models, model levels, the picks of each thread, the kind each thread was given, agents off, sidebar and panel widths, folded projects, dictation language, auto-update</td><td>About thirty localStorage keys. They become one small store: read with the rest at start (<code>load()</code>), written back a moment after a change</td></tr>
+<tr><td><code>answers.json</code>, <code>commands.json</code>, <code>phone.json</code>, <code>running.json</code>, <code>desktop.lock</code></td><td>Answers given to requests, the commands picked for agents, the phone link, the agents running, the lock that keeps one Ruddy at a time</td><td>Same files, in Application Support</td></tr>
+<tr><td><code>texts/</code>, <code>drafts/</code>, <code>terminal/</code>, <code>computer/</code></td><td>Your texts for Ruddy and its agents, drafts, terminal history, apps allowed for computer use</td><td>Same, in Application Support</td></tr>
+<tr><td><code>attachments/</code>, <code>pictures/</code>, <code>outputs/</code></td><td>What you attach, the pictures made, the files workers hand back</td><td>Same, in Application Support</td></tr>
+<tr><td><code>agy/</code>, <code>dsh/</code>, <code>pi/</code>, <code>browser/</code></td><td>Each agent’s own settings and sessions as Ruddy runs it, and the hidden browser’s profile</td><td>Same, in Application Support</td></tr>
+</tbody></table></div>
+<p class="lead" style="margin-top:14px"><b>Not moved:</b> the control queue for the team command stays in <code>/tmp</code>. It only lives while Ruddy runs, and a socket path has a length limit. The web view’s own cache stays where macOS keeps it (<code>~/Library/WebKit/dev.ruddy.desktop</code>), but nothing of yours is in it any more.<br><b>First start:</b> with no backward compatibility, Ruddy starts empty. To keep your projects and threads, copy <code>state.json</code> into <code>~/.ruddy</code> once by hand before you start it.</p>
+<h2>What a kept kind is</h2>
+<div class="wrap"><table><thead><tr><th>Question</th><th>Proposal</th><th>Why</th></tr></thead><tbody>
+<tr><td>What it keeps</td><td>Each worker: on or off, its tags, model, reasoning, Full control</td><td>What a kind sets today (<code>kindTeam</code> takes only members). Texts and Answers requests stay with the usual team.</td></tr>
+<tr><td>Where</td><td><code>~/.ruddy/kinds.json</code>, for every project. Nothing is left in the window’s localStorage</td><td>A file you can read, back up and copy to another Mac; one Movie maker wherever you make movies</td></tr>
+<tr><td>A ready-made kind</td><td>Yours is kept over it by its id. Picking it loads yours; Back to Ruddy’s forgets yours</td><td>Clicking Movie maker loads my saved config, as asked</td></tr>
+<tr><td>Kept kinds are never pushed out</td><td>No cap on kinds with a team. Today’s cap of 12 is only for names typed without one</td><td>Today <code>keepKind</code> keeps 12, newest first: typing names can push out a saved one</td></tr>
+<tr><td>Kinds kept before</td><td>Not carried over. <code>ruddy:kinds</code> is no longer read</td><td>No backward compatibility, as asked</td></tr>
+<tr><td>Changed but not kept</td><td>A dot on the kind button. The thread keeps the changed team as it does today</td><td>Nothing is overwritten by accident</td></tr>
+<tr><td>Assemble</td><td>Fills a kind that has no team yet, as today. On a kept kind it changes the team, and you Keep it if you like it</td><td>Today Assemble overwrites a written kind silently</td></tr>
+<tr><td>The chip’s name</td><td>With nothing picked, the team is named after a kind it equals, yours first</td><td>Otherwise loading your Movie maker would stop saying Movie maker</td></tr>
+<tr><td>Names</td><td>A kind’s name is unique across Ruddy’s and yours; a copy counts up (Movie maker 2, Movie3)</td><td>Rename refuses a name in use</td></tr>
+</tbody></table></div>
+<script>
+const grid = document.getElementById("grid");
+const fit = () => document.querySelectorAll(".frame iframe").forEach((f) => { f.style.transform = `scale(${f.parentElement.clientWidth / 1180})`; });
+document.addEventListener("click", (e) => { const go = e.target.closest("[data-go]")?.dataset.go; if (!go) return; grid.classList.toggle("one", go !== "all"); document.querySelectorAll("figure").forEach((f) => f.classList.toggle("big", f.id === go)); document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.go === go))); if (!e.target.closest("#tabs")) scrollTo(0, 0); fit(); });
+addEventListener("resize", fit); fit();
+</script>
+</body>
+</html>

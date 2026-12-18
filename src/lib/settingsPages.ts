@@ -1,0 +1,54 @@
+import type { IconName } from "../components/Icon";
+
+/** The pages of Settings, one at a time in the card; their list takes the sidebar's place. */
+export type SettingsPage = "agents" | "team" | "browser" | "apps" | "phone" | "general";
+
+/** In the order listed; a new `group` starts after a line. */
+export const SETTINGS_PAGES: { id: SettingsPage; name: string; icon: IconName; group: number }[] = [
+  { id: "agents", name: "Agents", icon: "helper", group: 0 },
+  { id: "team", name: "Who does what", icon: "list", group: 0 },
+  { id: "browser", name: "Browser", icon: "globe", group: 1 },
+  { id: "apps", name: "Allowed apps", icon: "apps", group: 1 },
+  { id: "phone", name: "Phone", icon: "phone", group: 1 },
+  { id: "general", name: "General", icon: "sliders", group: 2 },
+];
+
+/** What the search in the list finds: a page, the row it brings into view (`data-find`), and other words for it. */
+export interface SettingsHit {
+  page: SettingsPage;
+  find: string | null;
+  name: string;
+  words: string;
+}
+
+export const SETTINGS_FIND: SettingsHit[] = [
+  { page: "agents", find: null, name: "Sign in or out", words: "account login logout email plan" },
+  { page: "agents", find: null, name: "Agent commands", words: "path install cli binary which test" },
+  { page: "agents", find: null, name: "Model picker", words: "switch show hide off on" },
+  { page: "team", find: null, name: "Who does what", words: "tags roles usual team every project model reasoning" },
+  { page: "team", find: "answers", name: "Ruddy answers requests", words: "permissions allow deny approve" },
+  { page: "browser", find: "browser-after", name: "Close browsers when not used", words: "idle timeout memory chrome hidden" },
+  { page: "browser", find: null, name: "Open browsers", words: "close unused memory chrome" },
+  { page: "apps", find: null, name: "Allowed apps", words: "always computer use allow" },
+  { page: "phone", find: "phone-codex", name: "Codex in the ChatGPT app", words: "remote mobile phone" },
+  { page: "phone", find: "phone-claude", name: "Claude Code in the Claude app", words: "remote control mobile phone" },
+  { page: "phone", find: "phone-add", name: "Add a phone", words: "pair code device iphone revoke" },
+  { page: "phone", find: "phone-quits", name: "When Ruddy quits", words: "background server keep going stops" },
+  { page: "general", find: "theme", name: "Theme", words: "dark light appearance system" },
+  { page: "general", find: "auto-update", name: "Automatic updates", words: "update github" },
+  { page: "general", find: "version", name: "Version", words: "check for updates about" },
+];
+
+const FIND = "ruddy:settings-find";
+
+/** Asks the open page to bring a row into view and mark it for a moment. */
+export function findSetting(find: string) {
+  window.dispatchEvent(new CustomEvent<string>(FIND, { detail: find }));
+}
+
+/** Calls `on` with each row asked for by `findSetting`; returns the way to stop. */
+export function onFindSetting(on: (find: string) => void): () => void {
+  const listen = (event: Event) => on((event as CustomEvent<string>).detail);
+  window.addEventListener(FIND, listen);
+  return () => window.removeEventListener(FIND, listen);
+}

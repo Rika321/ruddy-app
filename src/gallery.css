@@ -1612,20 +1612,17 @@ div + div > .gl-run {
   border-radius: 999px;
 }
 
+/* Pictures only: each tool's name is its aria-label, and its title says what it does. */
 .gl-tools button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
   height: 30px;
-  padding: 0 11px 0 9px;
+  padding: 0;
   background: transparent;
   border: 0;
   border-radius: 999px;
   color: var(--text-1);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  white-space: nowrap;
 }
 
 .gl-tools button:hover {
@@ -1879,16 +1876,8 @@ div + div > .gl-run {
   opacity: 0.5;
 }
 
-/* A narrow pane: the tools keep their pictures and lose their words; the slider gives way first. */
+/* A narrow pane: the dock draws in and the slider gives way first. */
 @container gl-canvas (max-width: 519px) {
-  .gl-tlab {
-    display: none;
-  }
-
-  .gl-tools button {
-    padding: 0 8px;
-  }
-
   .gl-dock {
     right: 14px;
     left: 14px;
@@ -1907,10 +1896,6 @@ div + div > .gl-run {
     display: none;
   }
 
-  .gl-tools button {
-    padding: 0 6px;
-  }
-
   .gl-zslider {
     min-width: 32px;
     padding: 0 6px;
@@ -1927,6 +1912,13 @@ div + div > .gl-run {
 
   .gl-cv .zoom-map {
     right: 18px;
+  }
+}
+
+/* Too narrow for the slider even at its least: − and + still zoom, and the readout still opens its menu. */
+@container gl-canvas (max-width: 330px) {
+  .gl-zslider {
+    display: none;
   }
 }
 

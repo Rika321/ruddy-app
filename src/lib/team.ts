@@ -3,7 +3,7 @@
 // its turn alone.
 
 import { EFFORT_NAMES, SECTION_AT, isOlder } from "./options";
-import type { AgentOptions, AgentStatus, How, ModelOption, Team, TeamMember, TeamShown, TeamWords, ThreadSummary } from "./types";
+import type { AgentOptions, AgentStatus, How, ModelOption, RunOptions, Team, TeamMember, TeamShown, TeamWords, ThreadSummary } from "./types";
 
 /** Whether the request a thread waits on is with Ruddy: it was asked to answer for its agents. */
 export function withRuddy(thread: Pick<ThreadSummary, "status" | "wants">): boolean {
@@ -237,6 +237,16 @@ export interface TeamSetup {
   /** The thread's own team, when one was set for it. */
   own: Team | null;
   /**
+   * While Ruddy works in the thread: the team in force for its turn, which a change is applied to
+   * at once (`team.rs` `team_apply`). Also one changed for this turn only.
+   */
+  now?: Team | null;
+  /** The workers this thread's Ruddy has at work, which a change of their agent can move or stop. */
+  atWork?: AtWork[];
+  /** Puts a changed team in force now, while Ruddy works. */
+  /** False where Ruddy's turn had ended: nothing was changed, and the next message takes it along. */
+  onApply?(team: Team, scope: string, note: string[], shown: TeamShown[], workers: ForWorker[]): Promise<boolean>;
+  /**
    * For a new thread, where no usual team was saved: the team the project's newest thread kept,
    * which it starts from as if picked again. Reset still goes back to the usual one.
    */
@@ -309,6 +319,26 @@ function sameMember(a: TeamMember, b: TeamMember): boolean {
     Boolean(a.full) === Boolean(b.full) &&
     isFast(a) === isFast(b)
   );
+}
+
+/**
+ * Whether two teams ask the same workers for the same work on the same models, as far as the
+ * agents `ids` go: what a kind of work sets. Their texts, and what an agent that is off was for, are not looked at.
+ */
+export function sameWorkers(a: Team, b: Team, ids: string[]): boolean {
+  return ids.every((id) => {
+    const one = memberOf(a, id);
+    const other = memberOf(b, id);
+    if (one.on !== other.on) return false;
+    if (!one.on) return true;
+    return (
+      sameTags(one.tags, other.tags) &&
+      (one.model ?? null) === (other.model ?? null) &&
+      (one.effort ?? null) === (other.effort ?? null) &&
+      Boolean(one.full) === Boolean(other.full) &&
+      isFast(one) === isFast(other)
+    );
+  });
 }
 
 export function sameTeam(a: Team, b: Team): boolean {
@@ -475,9 +505,83 @@ export function shownTeam(team: Team, ids: string[], offered: Offered): TeamShow
   });
 }
 
-/** The team a place shows before anything is changed there: the thread's own, the one carried over, or the usual one. */
-export function startingTeam(setup: Pick<TeamSetup, "own" | "carried" | "usual">): Team {
-  return setup.own ?? setup.carried ?? setup.usual;
+/**
+ * The team a place shows before anything is changed there: the one in force while Ruddy works,
+ * the thread's own, the one carried over, or the usual one.
+ */
+export function startingTeam(setup: Pick<TeamSetup, "now" | "own" | "carried" | "usual">): Team {
+  return setup.now ?? setup.own ?? setup.carried ?? setup.usual;
+}
+
+/**
+ * How many changes a draft makes to the team in force, as the bar that applies them counts them:
+ * an agent each, and one each for Ruddy's instructions and for whether it answers requests.
+ */
+export function changeCount(draft: Team, base: Team, ids: string[]): number {
+  const agents = ids.filter((id) => !sameMember(memberOf(draft, id), memberOf(base, id))).length;
+  return agents + Number(written(draft.instructions) !== written(base.instructions)) + Number(answersOf(draft) !== answersOf(base));
+}
+
+/** A worker at work for the thread Ruddy leads: its thread, the name Ruddy gave it, and what it runs on. */
+export interface AtWork {
+  thread: string;
+  name: string;
+  agent: string;
+  /** The model it works on, as its agent names it, or its options' one. */
+  model: string | null;
+  options: RunOptions | null;
+}
+
+/** What becomes of a worker when a change is applied: it finishes, is moved to the new options, or is stopped. */
+export type WorkerChoice = "keep" | "move" | "stop";
+
+/** As `team.rs` `ForWorker`: the user's choice for one worker. */
+export interface ForWorker {
+  thread: string;
+  to: WorkerChoice;
+}
+
+/** The workers at work for a thread Ruddy leads, from the threads it asked. */
+export function atWorkFor(threads: ThreadSummary[], lead: string): AtWork[] {
+  return threads
+    .filter((t) => t.asked?.by === lead && (t.status === "working" || t.status === "waiting"))
+    .map((t) => ({ thread: t.id, name: t.asked?.name ?? t.title, agent: t.agent, model: t.model ?? t.asked?.options?.model ?? null, options: t.asked?.options ?? null }));
+}
+
+/** Whether a change of an agent's place reaches its workers at work, as `team.rs` `touches`: taken off, or a new model, reasoning, speed or control. */
+function touches(was: TeamMember, now: TeamMember): boolean {
+  if (was.on && !now.on) return true;
+  return (
+    now.on &&
+    ((now.model ?? null) !== (was.model ?? null) || (now.effort ?? null) !== (was.effort ?? null) || isFast(now) !== isFast(was) || Boolean(now.full) !== Boolean(was.full))
+  );
+}
+
+/** Claude Code takes new options in the middle of its turn; the others start their step again. */
+export const SWITCHES = new Set(["claude"]);
+
+/**
+ * What a worker at work can be given when its agent's place changes, first the one it gets unless
+ * the user picks another. Nothing, where the change does not reach it. A permission taken away
+ * never waits: where the team now gives it a lower mode than the one it works in, it has no Let
+ * it finish (`team.rs` `fate` holds to that whatever is sent).
+ */
+export function workerChoices(worker: AtWork, was: TeamMember, now: TeamMember, lead: { agent: string; mode: string | null } | null): WorkerChoice[] {
+  if (!touches(was, now)) return [];
+  const levels = MODE_LEVELS[worker.agent] ?? {};
+  const working = levels[worker.options?.mode ?? ""];
+  const given = lead ? workerMode(lead.agent, lead.mode, worker.agent, Boolean(now.full), true) : null;
+  // On Codex, full control is every app without asking too, which its run holds from its start.
+  const appsTaken = worker.agent === "codex" && Boolean(was.full) && !now.full;
+  const taken = appsTaken || (working !== undefined && given !== null && (levels[given] ?? working) < working);
+  const other: WorkerChoice = now.on ? "move" : "stop";
+  return taken ? [other] : ["keep", other];
+}
+
+/** The name of the model a member is given, short: "Opus 5.5", or Default. */
+export function givenModel(member: TeamMember, offered: AgentOptions | null | undefined): string {
+  if (!member.model) return "Default";
+  return offered?.models.find((model) => model.value === member.model)?.name ?? member.model;
 }
 
 /**
@@ -486,7 +590,10 @@ export function startingTeam(setup: Pick<TeamSetup, "own" | "carried" | "usual">
  * What was changed stays with the thread, as its model does, unless it is for `once` this message.
  */
 export function outgoingTeam(setup: TeamSetup, draft: Team | null, once: boolean): Outgoing {
-  const base = setup.own ?? setup.usual;
+  // While Ruddy works, what is in force is the team of its turn, also one changed for that turn only.
+  // Nothing changed then, a message takes no team along: it would undo a change for this turn only.
+  if (setup.now && !draft) return { how: {} };
+  const base = setup.now ?? setup.own ?? setup.usual;
   // A team carried over from the project's newest thread goes as a change of this thread's own.
   const edited = tidy(draft ?? startingTeam(setup));
   const changed = !sameTeam(edited, base);

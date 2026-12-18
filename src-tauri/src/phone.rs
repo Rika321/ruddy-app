@@ -36,7 +36,7 @@ use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-/// What the user turned on, kept in the app data folder (`phone.json`).
+/// What the user turned on, kept in Ruddy’s folder (`~/.ruddy`) (`phone.json`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prefs {

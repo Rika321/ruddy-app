@@ -8,6 +8,7 @@ import type { Answer, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
+import { musingFor } from "../lib/musings";
 import { copiedMessage, keptOf } from "../lib/kept";
 import { CommandIcon, Sent } from "./CommandMenu";
 import { CopyButton } from "./CopyButton";
@@ -20,7 +21,7 @@ import type { IconName } from "./Icon";
 import { Markdown } from "./Markdown";
 import { WithMedia } from "./Media";
 import { Tiles } from "./Pictures";
-import { AskedCard, AskedCards, ByRuddy, TeamReport, TurnNotes, WithRuddy } from "./TeamCards";
+import { AskedCard, AskedCards, ByRuddy, TeamChange, TeamReport, TurnNotes, WithRuddy } from "./TeamCards";
 import { BackgroundCard, BackgroundCards } from "./BackgroundCard";
 
 interface Props {
@@ -833,7 +834,7 @@ function Working({ since, compacting }: { since: number; compacting?: number | n
   return (
     // The count is not read out each second; the reply is announced when it lands.
     <div className="working" aria-live="off">
-      <span className="shine">{compacting ? `Compacting for ${elapsed(now - compacting)}` : `Working for ${elapsed(now - since)}`}</span>
+      <span className="shine">{compacting ? `Compacting for ${elapsed(now - compacting)}` : `${musingFor(since)} for ${elapsed(now - since)}`}</span>
     </div>
   );
 }
@@ -906,6 +907,7 @@ export function TurnView(props: Props) {
             if (item.kind === "checklist") return props.checklistOverBox ? null : <ChecklistRow key={row.key} steps={item.steps} />;
             if (item.kind === "asked") return <AskedCard key={row.key} item={item} />;
             if (item.kind === "background") return <BackgroundCard key={row.key} item={item} onStop={props.onStopBackground} />;
+            if (item.kind === "user" && item.by === "change") return <TeamChange key={row.key} item={item} />;
             return null;
           })}
         </div>

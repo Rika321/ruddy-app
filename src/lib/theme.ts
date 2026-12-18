@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
+import { prefs } from "./prefs";
 
 export type Theme = "light" | "dark";
 
@@ -10,7 +11,7 @@ const DARK = "(prefers-color-scheme: dark)";
 /** The theme the user switched to, or null while Ruddy follows the system. */
 export function storedTheme(): Theme | null {
   try {
-    const saved = localStorage.getItem(KEY);
+    const saved = prefs.getItem(KEY);
     return saved === "light" || saved === "dark" ? saved : null;
   } catch {
     return null;
@@ -46,8 +47,8 @@ export function useTheme(): [Theme, () => void, Theme | null, (choice: Theme | n
   const theme = choice ?? system;
   function choose(next: Theme | null) {
     try {
-      if (next) localStorage.setItem(KEY, next);
-      else localStorage.removeItem(KEY);
+      if (next) prefs.setItem(KEY, next);
+      else prefs.removeItem(KEY);
     } catch {
       // The choice still applies for this run.
     }

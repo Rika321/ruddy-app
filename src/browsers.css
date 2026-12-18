@@ -1,0 +1,240 @@
+/* The hidden browsers that are open: the line over the projects' foot, the list it opens, and
+   the same list in Settings (components/Browsers.tsx). */
+
+.hb-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin: 4px 8px 0;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.hb-line:hover {
+  border-color: var(--line);
+}
+
+.hb-line[aria-expanded="true"] {
+  background: var(--active);
+  border-color: var(--active);
+}
+
+.hb-line .words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hb-line .mem {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.hb-pop {
+  position: fixed;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  width: min(432px, calc(100vw - 16px));
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+}
+
+.hb-head {
+  flex: none;
+  padding: 5px 10px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.hb-list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* One browser: whose it is, the page it is on, what it holds, Close. */
+.hb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 6px 6px 6px 10px;
+}
+
+.hb-row + .hb-row {
+  border-top: 1.5px solid var(--line-soft);
+}
+
+.hb-row .face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: var(--band3);
+  border-radius: 9px;
+}
+
+.hb-names {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.hb-names b {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hb-sub {
+  display: flex;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The page gives way first: how it stands is always whole. */
+.hb-sub .at {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hb-sub .how {
+  flex: none;
+}
+
+.hb-sub .at + .how::before {
+  content: "· ";
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.hb-sub .now {
+  color: var(--good-text);
+  font-weight: 600;
+}
+
+.hb-sub .ask {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+.hb-mem {
+  flex: none;
+  min-width: 56px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.hb-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hb-close:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+.hb-close:disabled {
+  color: var(--text-2);
+}
+
+.hb-close.sure {
+  border-color: var(--bad);
+  color: var(--bad-text);
+}
+
+.hb-close.quiet {
+  padding: 0 8px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.hb-row.gone {
+  color: var(--text-2);
+}
+
+.hb-row.gone .face {
+  opacity: 0.5;
+}
+
+.hb-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 8px 6px 4px 10px;
+  border-top: 2px solid var(--line-soft);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.hb-foot .bad,
+.hb-error {
+  color: var(--bad-text);
+}
+
+/* In Settings */
+.hb-total {
+  font-variant-numeric: tabular-nums;
+}
+
+.hb-error {
+  font-size: 13px;
+}
+
+.hb-set .hb-row {
+  min-height: 60px;
+  padding: 8px 12px 8px 22px;
+}
+
+.hb-set .hb-row + .hb-row {
+  border-top: 2px solid var(--line-soft);
+}
+
+.hb-set .hb-row .face {
+  width: 30px;
+  height: 30px;
+}

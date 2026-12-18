@@ -17,6 +17,7 @@ import type { MediaSort, Spot } from "../lib/gallery";
 import { Gallery } from "./Gallery";
 import type { GalleryActions } from "./Gallery";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
+import { prefs } from "../lib/prefs";
 
 interface Props {
   review: Review | null;
@@ -127,7 +128,7 @@ function packageWords(folders: PackageFolder[], more: boolean): string {
 
 function stored(key: string, fallback: string): string {
   try {
-    return localStorage.getItem(key) ?? fallback;
+    return prefs.getItem(key) ?? fallback;
   } catch {
     return fallback;
   }
@@ -135,7 +136,7 @@ function stored(key: string, fallback: string): string {
 
 function store(key: string, value: string) {
   try {
-    localStorage.setItem(key, value);
+    prefs.setItem(key, value);
   } catch {
     // Remembering is a nicety; the switch still works for this run.
   }

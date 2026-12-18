@@ -1,11 +1,13 @@
 // Kinds of work and Assemble, in the Team panel's Workers head. A kind is picked in Start from: a
 // ready-made one, one you wrote before, or one you write there. Picking it puts in its own team.
 // Assemble has the manager pick the workers again, for the kind, the message in the box and the
-// project; a kind you wrote keeps the manager's last pick as its own team.
+// project; a kind with no team yet keeps the manager's pick as its own. Save keeps the team you
+// have in a kind (yours over a ready-made one), in ~/.ruddy/kinds.json.
 
-import { PRESETS, memberOf, modelsFor, sameTeam, withPreset } from "./team";
+import { PRESETS, memberOf, modelsFor, sameTeam, sameWorkers, withPreset } from "./team";
 import type { Offered, Preset } from "./team";
 import type { Team, TeamMember } from "./types";
+import { keepKinds, keptKinds, prefs } from "./prefs";
 
 /** What the manager is asked, as `team_assemble` takes it. */
 export interface AssembleAsk {
@@ -57,20 +59,36 @@ export interface Lead {
   name: string;
 }
 
-/** A kind of work you wrote, and the team the manager last gave it. */
-export interface OwnKind {
-  name: string;
-  team: Team | null;
+/** What a kind of work keeps of a worker: whether it is asked, for what and on what. Its texts stay the team's. */
+export type KindMember = Pick<TeamMember, "on" | "tags" | "model" | "effort" | "full" | "speed">;
+
+/** The team a kind keeps. */
+export interface KindTeam {
+  members: Record<string, KindMember>;
 }
 
-const KINDS = "ruddy:kinds";
+/** A kind of work you wrote, and the team kept for it: none yet, until you keep one or Assemble gives it one. */
+export interface OwnKind {
+  name: string;
+  team: KindTeam | null;
+}
+
+/**
+ * The kinds you kept, as ~/.ruddy/kinds.json has them: your own team for a ready-made kind, by
+ * its id, and the kinds you wrote, the latest first.
+ */
+export interface Kinds {
+  mine: Record<string, KindTeam>;
+  own: OwnKind[];
+}
+
 const PLACES = "ruddy:kind-at";
-/** How many kinds you wrote are kept, the latest first. */
+/** How many kinds you wrote with no team yet are kept, the latest first. One with a team is never let go. */
 const KEPT = 12;
 
 function read<T>(key: string, fallback: T): T {
   try {
-    const text = localStorage.getItem(key);
+    const text = prefs.getItem(key);
     return text ? (JSON.parse(text) as T) : fallback;
   } catch {
     return fallback;
@@ -78,32 +96,102 @@ function read<T>(key: string, fallback: T): T {
 }
 
 function write(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // A full or closed store: the kind is kept for this window only.
+  prefs.setItem(key, JSON.stringify(value));
+}
+
+const isTeam = (team: unknown): team is KindTeam =>
+  Boolean(team) && typeof team === "object" && Boolean((team as KindTeam).members) && typeof (team as KindTeam).members === "object";
+
+/** The kinds you kept. */
+export function readKinds(): Kinds {
+  const kept = keptKinds() as Partial<Kinds> | null;
+  const own = (Array.isArray(kept?.own) ? kept.own : [])
+    .filter((k): k is OwnKind => Boolean(k) && typeof k.name === "string" && Boolean(k.name.trim()))
+    .map((k) => ({ name: k.name, team: isTeam(k.team) ? k.team : null }));
+  const mine = Object.fromEntries(Object.entries(kept?.mine && typeof kept.mine === "object" ? kept.mine : {}).filter(([, team]) => isTeam(team)));
+  return { mine, own };
+}
+
+function keep(kinds: Kinds): Kinds {
+  let empty = 0;
+  const next = { mine: kinds.mine, own: kinds.own.filter((k) => k.team || ++empty <= KEPT) };
+  keepKinds(next);
+  return next;
+}
+
+/** The team as a kind keeps it. */
+export function kindTeamOf(team: Team): KindTeam {
+  const members: Record<string, KindMember> = {};
+  for (const [id, m] of Object.entries(team.members)) {
+    members[id] = { on: m.on, tags: [...m.tags], model: m.model ?? null, effort: m.effort ?? null, full: Boolean(m.full), speed: m.speed ?? null };
   }
+  return { members };
 }
 
-/** The kinds you wrote, the latest first. */
-export function ownKinds(): OwnKind[] {
-  const kept = read<OwnKind[]>(KINDS, []);
-  return Array.isArray(kept) ? kept.filter((k) => k && typeof k.name === "string" && k.name.trim()) : [];
+/** Keeps a kind you wrote, first in the list, with the team given (or, with none, the one it had). */
+export function keepKind(name: string, team: Team | null): Kinds {
+  const kinds = readKinds();
+  const was = kinds.own.find((k) => sameName(k.name, name));
+  const own = [{ name: was?.name ?? name, team: team ? kindTeamOf(team) : (was?.team ?? null) }, ...kinds.own.filter((k) => k !== was)];
+  return keep({ ...kinds, own });
 }
 
-/** Keeps a kind you wrote, first in the list, with the team it was given (or none yet). */
-export function keepKind(name: string, team: Team | null): OwnKind[] {
-  const others = ownKinds().filter((k) => !sameName(k.name, name));
-  const was = ownKinds().find((k) => sameName(k.name, name));
-  const next = [{ name, team: team ?? was?.team ?? null }, ...others].slice(0, KEPT);
-  write(KINDS, next);
-  return next;
+/** Keeps the team for a kind, where it is in the list: your own team for a ready-made one. */
+export function keepTeamIn(name: string, team: Team): Kinds {
+  const kinds = readKinds();
+  const preset = presetNamed(name);
+  if (preset) return keep({ ...kinds, mine: { ...kinds.mine, [preset.id]: kindTeamOf(team) } });
+  if (!kinds.own.some((k) => sameName(k.name, name))) return keepKind(name, team);
+  return keep({ ...kinds, own: kinds.own.map((k) => (sameName(k.name, name) ? { ...k, team: kindTeamOf(team) } : k)) });
 }
 
-export function forgetKind(name: string): OwnKind[] {
-  const next = ownKinds().filter((k) => !sameName(k.name, name));
-  write(KINDS, next);
-  return next;
+/** Forgets your own team for a ready-made kind: picking it puts in Ruddy's again. */
+export function forgetMine(preset: Preset): Kinds {
+  const kinds = readKinds();
+  const { [preset.id]: _gone, ...mine } = kinds.mine;
+  return keep({ ...kinds, mine });
+}
+
+export function forgetKind(name: string): Kinds {
+  const kinds = readKinds();
+  return keep({ ...kinds, own: kinds.own.filter((k) => !sameName(k.name, name)) });
+}
+
+/** Puts a kind you deleted back where it was. */
+export function restoreKind(kind: OwnKind, at: number): Kinds {
+  const kinds = readKinds();
+  const own = kinds.own.filter((k) => !sameName(k.name, kind.name));
+  own.splice(Math.min(at, own.length), 0, kind);
+  return keep({ ...kinds, own });
+}
+
+/** Whether a name is a kind's already, Ruddy's or yours (other than `but`). */
+export function nameTaken(name: string, kinds: Kinds, but?: string): boolean {
+  return Boolean(presetNamed(name)) || kinds.own.some((k) => sameName(k.name, name) && !(but && sameName(k.name, but)));
+}
+
+/** Gives a kind you wrote another name; null where the name is taken or empty. */
+export function renameKind(from: string, to: string): Kinds | null {
+  const name = kindOf(to);
+  const kinds = readKinds();
+  if (!name || nameTaken(name, kinds, from)) return null;
+  return keep({ ...kinds, own: kinds.own.map((k) => (sameName(k.name, from) ? { ...k, name } : k)) });
+}
+
+/** A copy of a kind, kept first in your list under the next free name: Movie maker 2, Movie3. */
+export function copyKind(name: string, team: Team): { kinds: Kinds; name: string } {
+  const kinds = readKinds();
+  const copy = nextName(name, kinds);
+  return { kinds: keep({ ...kinds, own: [{ name: copy, team: kindTeamOf(team) }, ...kinds.own] }), name: copy };
+}
+
+/** The next free name after a kind's: "Movie maker" → "Movie maker 2", "Movie2" → "Movie3". */
+export function nextName(name: string, kinds: Kinds): string {
+  const [, stem, space, number] = /^(.*?)(\s?)(\d+)$/.exec(name) ?? [name, name, " ", "1"];
+  for (let n = Number(number) + 1; ; n += 1) {
+    const next = `${stem}${space}${n}`;
+    if (!nameTaken(next, kinds)) return next;
+  }
 }
 
 export function sameName(a: string, b: string): boolean {
@@ -137,16 +225,42 @@ export function presetNamed(name: string | null): Preset | null {
   return name ? (PRESETS.find((p) => sameName(p.name, name)) ?? null) : null;
 }
 
-/**
- * A kind's own team: a ready-made one over the team as it is (each worker keeps its model unless
- * the kind names one), or what a kind you wrote was given last. Null for one never given a team.
- */
-export function kindTeam(name: string, team: Team, ids: string[], offered: Offered, kinds: OwnKind[]): Team | null {
+/** The team a kind keeps, where it keeps one: yours for a ready-made kind, or what a kind you wrote was given. */
+export function keptTeam(name: string, kinds: Kinds): KindTeam | null {
   const preset = presetNamed(name);
-  if (preset) return withPreset(team, preset, ids, offered);
-  const own = kinds.find((k) => sameName(k.name, name))?.team;
-  // A team kept for a kind keeps today's texts and who answers requests.
-  return own ? { ...team, members: { ...team.members, ...own.members } } : null;
+  if (preset) return kinds.mine[preset.id] ?? null;
+  return kinds.own.find((k) => sameName(k.name, name))?.team ?? null;
+}
+
+/** A kept team over the team as it is: each worker keeps its texts. An agent the kind never knew is not asked. */
+function withKept(team: Team, kept: KindTeam, ids: string[]): Team {
+  const members = { ...team.members };
+  for (const id of new Set([...ids, ...Object.keys(kept.members)])) {
+    const wants = kept.members[id];
+    members[id] = wants ? { ...memberOf(team, id), ...wants, tags: [...wants.tags] } : { ...memberOf(team, id), on: false, full: false };
+  }
+  return { ...team, members };
+}
+
+/**
+ * A kind's own team: the one you kept for it, else a ready-made one over the team as it is (each
+ * worker keeps its model unless the kind names one). Null for a kind you wrote that has none yet.
+ */
+export function kindTeam(name: string, team: Team, ids: string[], offered: Offered, kinds: Kinds): Team | null {
+  const kept = keptTeam(name, kinds);
+  if (kept) return withKept(team, kept, ids);
+  const preset = presetNamed(name);
+  return preset ? withPreset(team, preset, ids, offered) : null;
+}
+
+/** The kind the workers are, yours before Ruddy's: what Start from is named after when none was picked. */
+export function kindMatching(team: Team, ids: string[], offered: Offered, kinds: Kinds): string | null {
+  if (ids.length === 0) return null;
+  for (const preset of PRESETS) {
+    const own = kindTeam(preset.name, team, ids, offered, kinds);
+    if (own && sameWorkers(team, own, ids)) return preset.name;
+  }
+  return kinds.own.find((k) => k.team && sameWorkers(team, withKept(team, k.team, ids), ids))?.name ?? null;
 }
 
 /** What the manager is told of each worker that can be asked: its place now and its models. */

@@ -727,14 +727,14 @@ struct Known {
 /// Held while the harness is asked, so two askers share one answer.
 static KNOWN: LazyLock<Mutex<Option<Known>>> = LazyLock::new(Default::default);
 
-/// What the harness can run on. It is asked again when its sign-in file has changed, and now and then.
-fn listing(launch: &Launch) -> Result<Listing, String> {
+/// What the harness can run on. Check again asks it even if the list is recent and the sign-in file is unchanged.
+fn listing(launch: &Launch, fresh: bool) -> Result<Listing, String> {
     let sign_in = sign_in_file();
     let mut known = KNOWN.lock().unwrap();
     if let Some(known) = known.as_ref() {
         let sure = known.listing.as_ref().is_ok_and(|listing| listing.account);
-        let fresh = known.at.elapsed() < if sure { LISTED_FOR } else { UNSURE_FOR };
-        if fresh && known.bin == launch.bin && known.sign_in == sign_in {
+        let keep_for = if sure { LISTED_FOR } else { UNSURE_FOR };
+        if !fresh && known.at.elapsed() < keep_for && known.bin == launch.bin && known.sign_in == sign_in {
             return known.listing.clone();
         }
     }
@@ -770,7 +770,7 @@ pub fn status() -> AgentStatus {
     status.path = Some(agents::short_path(&launch.bin));
     let exported = std::env::var_os(KEY).is_some_and(|key| !key.is_empty());
     // With no sign-in file and no key there is nothing to ask the harness about.
-    let listed = (exported || sign_in_file().is_some_and(|(_, length)| length > 4)).then(|| listing(&launch));
+    let listed = (exported || sign_in_file().is_some_and(|(_, length)| length > 4)).then(|| listing(&launch, false));
     let (signed_in, plan, key_source) = match listed {
         Some(Ok(listing)) if listing.account => (Some(true), Some("DeepSeek account".to_string()), None),
         _ if exported => (Some(true), Some("API key".to_string()), Some(KEY.to_string())),
@@ -830,10 +830,16 @@ pub fn windows_install() -> Option<PathBuf> {
     [noted, usual].into_iter().flatten().find(|dir| dir.join(WINDOWS_EXE).is_file())
 }
 
-/// The models, thinking levels and modes to offer, as the harness lists them.
+/// The usual list for tests that run the harness.
+#[cfg(test)]
 pub fn options() -> Result<Options, String> {
+    options_with_refresh(false)
+}
+
+/// The models, thinking levels and modes to offer, as the harness lists them.
+pub fn options_with_refresh(fresh: bool) -> Result<Options, String> {
     let launch = Launch::found()?;
-    Ok(offered(&listing(&launch)?))
+    Ok(offered(&listing(&launch, fresh)?))
 }
 
 fn offered(listing: &Listing) -> Options {

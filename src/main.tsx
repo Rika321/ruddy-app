@@ -7,18 +7,25 @@ import "@fontsource/jetbrains-mono/latin-700.css";
 import "./styles.css";
 import "./picker.css";
 import "./composer.css";
-import App from "./App";
-import { setUpWindowChrome } from "./lib/chrome";
-import { restoreWidths } from "./lib/panels";
-import { applyTheme, storedTheme } from "./lib/theme";
+import { loadKept } from "./lib/prefs";
 
-// All before the first paint, so the window never flashes the wrong theme or layout.
-applyTheme(storedTheme());
-setUpWindowChrome();
-restoreWidths();
+// What the window kept (~/.ruddy) is read first, and only then is the rest of the app loaded: its
+// modules read it as they start. The theme and widths go on before the first paint, so the
+// window never flashes the wrong theme or layout.
+void loadKept().then(async () => {
+  const [{ default: App }, { setUpWindowChrome }, { restoreWidths }, { applyTheme, storedTheme }] = await Promise.all([
+    import("./App"),
+    import("./lib/chrome"),
+    import("./lib/panels"),
+    import("./lib/theme"),
+  ]);
+  applyTheme(storedTheme());
+  setUpWindowChrome();
+  restoreWidths();
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+});

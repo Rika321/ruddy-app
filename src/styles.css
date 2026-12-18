@@ -323,11 +323,24 @@ p {
 }
 
 /* The projects and the review take the widths they were dragged to (--side-w,
-   --review-w), within limits that lib/panels.ts keeps too: change one, change both. */
+   --review-w), within limits that lib/panels.ts keeps too: change one, change both.
+   While a drag is under way its width is in --side-drag or --review-drag, on the
+   panel's box and the panel alone (ResizeHandle.tsx). They are not inherited, so a
+   move restyles those two and not every element in the window, as the root's would. */
+@property --side-drag {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --review-drag {
+  syntax: "*";
+  inherits: false;
+}
+
 .body {
   display: grid;
   flex: 1;
-  grid-template-columns: clamp(200px, var(--side-w, 264px), 100% - 480px) minmax(0, 1fr);
+  grid-template-columns: clamp(200px, var(--side-drag, var(--side-w, 264px)), 100% - 480px) minmax(0, 1fr);
   min-height: 0;
   padding: 8px 8px 8px 0;
 }
@@ -371,7 +384,7 @@ p {
 }
 
 .card.with-review {
-  grid-template-columns: minmax(0, 1fr) clamp(320px, var(--review-w, 420px), 100% - 400px);
+  grid-template-columns: minmax(0, 1fr) clamp(320px, var(--review-drag, var(--review-w, 420px)), 100% - 400px);
 }
 
 .col {
@@ -2544,7 +2557,7 @@ button.title-btn[aria-expanded="true"] {
 
 @media (max-width: 1099px) {
   .body {
-    grid-template-columns: clamp(200px, var(--side-w, 228px), 100% - 480px) minmax(0, 1fr);
+    grid-template-columns: clamp(200px, var(--side-drag, var(--side-w, 228px)), 100% - 480px) minmax(0, 1fr);
   }
 
   .card.with-review {
@@ -2555,7 +2568,7 @@ button.title-btn[aria-expanded="true"] {
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 5;
-    width: min(var(--review-w, 440px), 100%);
+    width: min(var(--review-drag, var(--review-w, 440px)), 100%);
     border-left-color: var(--line);
   }
 

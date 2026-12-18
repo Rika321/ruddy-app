@@ -1,5 +1,6 @@
 import { fit, modelKey } from "./options";
 import type { AgentOptions, RunOptions } from "./types";
+import { prefs } from "./prefs";
 
 /**
  * What stays as you move between threads and models (candidate A of the box mocks, "Picks that stay").
@@ -20,7 +21,7 @@ const MENDED = "ruddy:asked-picks-mended";
 
 function read(key: string): Record<string, unknown> {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    const saved: unknown = JSON.parse(prefs.getItem(key) ?? "null");
     return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
   } catch {
     // Unreadable is the same as nothing kept.
@@ -30,7 +31,7 @@ function read(key: string): Record<string, unknown> {
 
 function write(key: string, value: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    prefs.setItem(key, JSON.stringify(value));
   } catch {
     // Keeping them is a nicety; carry on without it.
   }
@@ -126,7 +127,7 @@ export function threadOptions(
  */
 export function askedPicksMended(): boolean {
   try {
-    return localStorage.getItem(MENDED) === "yes";
+    return prefs.getItem(MENDED) === "yes";
   } catch {
     return true;
   }
@@ -134,7 +135,7 @@ export function askedPicksMended(): boolean {
 
 export function markAskedPicksMended() {
   try {
-    localStorage.setItem(MENDED, "yes");
+    prefs.setItem(MENDED, "yes");
   } catch {
     // As above: a nicety.
   }

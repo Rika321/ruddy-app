@@ -16,6 +16,7 @@ import { ContextCard, ContextNote, ContextRing, autoWindowOf } from "./component
 import type { ReportAsked } from "./components/RunStrip";
 import { copy } from "./components/CopyButton";
 import { Settings } from "./components/Settings";
+import type { SettingsPage } from "./lib/settingsPages";
 import { EdgeStrip } from "./components/ResizeHandle";
 import type { Showing } from "./components/ResizeHandle";
 import { SavedLine } from "./components/SavedLine";
@@ -42,7 +43,7 @@ import { usePhone } from "./lib/phone";
 import { onPiChanged, openPiProviders } from "./lib/pi";
 import { onSignInDone } from "./lib/signin";
 import { answering, asMessage, canAnswerAside, unseen, useSideChats, useSideSeen } from "./lib/side";
-import { askable, sameTeam, withRuddy } from "./lib/team";
+import { askable, atWorkFor, sameTeam, withRuddy } from "./lib/team";
 import type { TeamSetup } from "./lib/team";
 import { useTheme } from "./lib/theme";
 import { setUpdateBusy, startUpdateChecks } from "./lib/updates";
@@ -63,6 +64,7 @@ import type {
   ThreadSummary,
 } from "./lib/types";
 import { isMac, keys, menuKeyOf } from "./lib/platform";
+import { prefs } from "./lib/prefs";
 
 const LAST_PROJECT = "ruddy:last-project";
 const SIDEBAR = "ruddy:sidebar";
@@ -70,7 +72,7 @@ const REVIEW = "ruddy:review";
 
 function remembered(): string | null {
   try {
-    return localStorage.getItem(LAST_PROJECT);
+    return prefs.getItem(LAST_PROJECT);
   } catch {
     return null;
   }
@@ -79,7 +81,7 @@ function remembered(): string | null {
 /** A remembered on/off switch, or `fallback` if there is none. */
 function rememberedSwitch(key: string, fallback: boolean): boolean {
   try {
-    const saved = localStorage.getItem(key);
+    const saved = prefs.getItem(key);
     return saved === null ? fallback : saved === "on";
   } catch {
     return fallback;
@@ -88,7 +90,7 @@ function rememberedSwitch(key: string, fallback: boolean): boolean {
 
 function rememberSwitch(key: string, on: boolean) {
   try {
-    localStorage.setItem(key, on ? "on" : "off");
+    prefs.setItem(key, on ? "on" : "off");
   } catch {
     // Remembering is a nicety; the switch still works for this run.
   }
@@ -126,11 +128,8 @@ export default function App() {
   const [agentsOff, setAgentsOff] = useState<string[]>(storedOff);
   /** Settings takes the card, in place of the project's home or a thread. */
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** Where Settings opens, when it opens somewhere other than its top. */
-  const [settingsAt, setSettingsAt] = useState<"apps" | "phone" | null>(null);
-  useEffect(() => {
-    if (!settingsOpen) setSettingsAt(null);
-  }, [settingsOpen]);
+  /** The page of Settings on show. It stays as it was left, unless Settings is opened at a page. */
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>("agents");
   /** What the pickers can offer for each agent, once it has listed it. Null for one that did not answer. */
   const [offered, setOffered] = useState<Record<string, AgentOptions | null>>({});
   /** Each agent's model, thinking level and mode for the next message, in any project. */
@@ -256,12 +255,12 @@ export default function App() {
   }, [fail]);
 
   const askingOptions = useRef(new Map<string, Promise<AgentOptions>>());
-  const refreshOptions = useCallback(async (agent: string, serverChanged = false) => {
-    if (!serverChanged && askingOptions.current.has(agent)) return;
-    const request = api.agentOptions(agent);
+  const refreshOptions = useCallback(async (agent: string, fresh = false) => {
+    if (!fresh && askingOptions.current.has(agent)) return;
+    const request = api.agentOptions(agent, fresh);
     askingOptions.current.set(agent, request);
     const next = await request.catch(() => null);
-    // An answer from before a server switch must not replace the new server's models.
+    // An answer from before Check again or a server switch must not replace the new models.
     if (askingOptions.current.get(agent) !== request) return;
     askingOptions.current.delete(agent);
     setOffered((was) => ({ ...was, [agent]: next }));
@@ -344,7 +343,7 @@ export default function App() {
     reviewLimit.current = NEW_FILES_AT_ONCE;
     if (!projectId) return;
     try {
-      localStorage.setItem(LAST_PROJECT, projectId);
+      prefs.setItem(LAST_PROJECT, projectId);
     } catch {
       // Remembering the last project is a nicety; carry on without it.
     }
@@ -1294,6 +1293,7 @@ export default function App() {
         onClick={() => {
           // An agent that runs on providers is put right on their page.
           if (lack === "out" && agentStatus?.providers) openPiProviders();
+          setSettingsPage("agents");
           setSettingsOpen(true);
         }}
       >
@@ -1357,7 +1357,10 @@ export default function App() {
         startsNewThread={picked !== null}
         onPick={pick}
         onStay={stay}
-        onSettings={() => setSettingsOpen(true)}
+        onSettings={() => {
+          setSettingsPage("agents");
+          setSettingsOpen(true);
+        }}
       />
     </>
   ) : null;
@@ -1373,6 +1376,8 @@ export default function App() {
   // message only. Save as usual keeps it for the project or for every project.
   // A fork that is being written starts from its thread's team, and carries none. The team shows in
   // the model picker's Ruddy tab also before Ruddy leads, and goes with a message only once it does.
+  // While Ruddy works in the thread, a change can be put in force at once, for its next hand-offs.
+  const ruddyWorks = Boolean(inThread && threadId && threadLed && hasActiveRun);
   const teamSetup: TeamSetup | null =
     ready && team && teamWords && !draft
       ? {
@@ -1382,6 +1387,11 @@ export default function App() {
           usual: (projectId ? projectTeams[projectId] : undefined) ?? team,
           project: project ? { id: project.id, name: project.name } : null,
           own: inThread ? (openLoaded?.team?.own ?? null) : null,
+          ...(ruddyWorks && threadId && {
+            now: openLoaded?.team?.now ?? null,
+            atWork: atWorkFor(allThreads, threadId),
+            onApply: (t, scope, note, shown, workers) => api.teamApply(threadId, t, scope, note, shown, workers),
+          }),
           carried: !inThread && carried?.project === projectId ? carried.team : null,
           words: teamWords,
           agents: askable(agents, agentsOff),
@@ -1532,9 +1542,11 @@ export default function App() {
         onTheme={chooseTheme}
         onCheck={(fresh) => {
           refreshAgents(fresh);
-          for (const a of agents ?? []) if (a.supported && a.signedIn !== false) refreshOptions(a.id);
+          for (const a of agents ?? []) if (a.supported && a.signedIn !== false) refreshOptions(a.id, fresh);
         }}
-        focus={settingsAt}
+        page={settingsPage}
+        onPage={setSettingsPage}
+        tabs={!(sidebarDrag ?? sidebarOpen)}
       />
     );
   } else if (!project) {
@@ -1762,6 +1774,9 @@ export default function App() {
             off={agentsOff}
             theme={theme}
             settingsOpen={settingsOpen}
+            settingsPage={settingsPage}
+            onSettingsPage={setSettingsPage}
+            onCloseSettings={() => setSettingsOpen(false)}
             forkDraft={draft ? { parentId: draft.parentId } : null}
             onNew={newThread}
             onSelect={selectProject}
@@ -1770,7 +1785,7 @@ export default function App() {
             onToggleTheme={toggleTheme}
             onSettings={() => setSettingsOpen((was) => !was)}
             onPhone={() => {
-              setSettingsAt("phone");
+              setSettingsPage("phone");
               setSettingsOpen(true);
             }}
             onRowAction={(action, ids) => void rowAction(action, ids)}
@@ -1796,7 +1811,7 @@ export default function App() {
             onNew={newThread}
             onOpenThread={(id) => summaries[id] && visit({ projectId: summaries[id].projectId, threadId: id })}
             onAlwaysApps={() => {
-              setSettingsAt("apps");
+              setSettingsPage("apps");
               setSettingsOpen(true);
             }}
             paneButton={reviewShown ? null : paneButton}

@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { TeamSetup } from "./team";
+import type { ForWorker, TeamSetup } from "./team";
 import type { Team } from "./types";
 
 /**
@@ -17,6 +17,8 @@ export interface TeamBox {
   message?: string;
   onDraft(team: Team | null): void;
   onOnce(once: boolean): void;
+  /** While Ruddy works: puts what was changed in force now, and the box is back to the team in force. */
+  onApply?(workers: ForWorker[]): Promise<boolean>;
 }
 
 export const TeamBoxContext = createContext<TeamBox | null>(null);
