@@ -815,6 +815,9 @@ export function Composer(props: Props) {
       } else if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "u" && !blocked) {
         event.preventDefault();
         void chooseFiles();
+      } else if (mod && !(event.metaKey && event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s" && !blocked) {
+        event.preventDefault();
+        void takeScreenshot();
       } else if (listening && event.key === "Escape") {
         event.preventDefault();
         cancelDictation();
@@ -929,6 +932,7 @@ export function Composer(props: Props) {
               <button type="button" role="menuitem" title="Pick a window or drag over an area" onClick={() => void takeScreenshot()}>
                 <Icon name="screenshot" />
                 <span className="add-label">Screenshot</span>
+                <kbd>{keys("⌘S")}</kbd>
               </button>
               <button type="button" role="menuitem" title="Adds @path for the agent to read" onClick={() => void mention()}>
                 <Icon name="mention" />

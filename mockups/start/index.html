@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy · Start (mockups)</title>
+<style>
+@font-face{font-family:"Baloo 2";font-weight:600;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-600-normal.woff2") format("woff2");}
+@font-face{font-family:"Baloo 2";font-weight:800;font-display:swap;src:url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-800-normal.woff2") format("woff2");}
+:root{--page:#fff8e8;--surface:#fffdf7;--active:#f8e9bf;--line:#9a825f;--line-soft:#decfaf;--primary:#e9b949;--primary-deep:#d9a82e;--text:#33271b;--text-1:#4c3d2c;--text-2:#725f48;--good:#2f6b42;--bad:#b43c2a;--display:"Baloo 2","Arial Rounded MT Bold",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:24px 32px 56px;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+h1{font-family:var(--display);font-weight:800;font-size:28px;margin:0 0 16px;display:flex;align-items:center;gap:10px;line-height:1.1}
+h2{font-family:var(--display);font-weight:800;font-size:21px;margin:40px 0 10px}
+.found{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:18px}
+.found div{padding:10px 14px 12px;background:var(--surface);border:2px solid var(--line-soft);border-radius:14px}
+.found b{display:block;font-family:var(--display);font-weight:800;font-size:22px;line-height:1.2}
+.found span{display:block;font-size:13px;color:var(--text-2);line-height:1.45}
+.tabs{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;margin:0 -32px 18px;padding:10px 32px;background:color-mix(in srgb,var(--page) 94%,transparent)}
+.seg{display:inline-flex;gap:2px;padding:3px;background:var(--active);border-radius:999px;flex-wrap:wrap}
+.seg button{height:30px;padding:0 13px;border-radius:999px;color:var(--text-1);font-size:13px;font-weight:700;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--primary);color:var(--text)}
+.tabs .note{font-size:12.5px;color:var(--text-2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:28px}
+figure{margin:0;min-width:0;scroll-margin-top:66px}
+.frame{position:relative;width:100%;aspect-ratio:1180/804;border:2px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.frame iframe{position:absolute;left:0;top:0;width:1180px;height:804px;border:0;transform-origin:0 0}
+.grid.one figure{display:none}.grid.one figure.big{display:block;grid-column:1/-1;width:min(100%,1180px);margin:0 auto}
+figcaption{margin-top:10px;color:var(--text-2);font-size:13.5px}
+figcaption p{margin:4px 0 0;color:var(--text-1);max-width:62ch}
+.top{display:flex;align-items:center;gap:8px}
+.top b{font-family:var(--display);font-weight:800;font-size:18px;color:var(--text);margin-right:auto}
+.btn{display:inline-flex;align-items:center;height:28px;padding:0 11px;border:2px solid var(--line-soft);border-radius:999px;background:var(--surface);font-size:12px;font-weight:700;color:var(--text-1);text-decoration:none;white-space:nowrap}
+.btn:hover{border-color:var(--line)}
+.pick{display:inline-block;margin-left:6px;padding:1px 9px;border-radius:999px;background:var(--primary);font:700 11.5px/1.7 -apple-system,system-ui,sans-serif;vertical-align:2px}
+.wrap{overflow-x:auto;border:2px solid var(--line-soft);border-radius:14px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:13.5px}
+th,td{padding:9px 14px;text-align:left;vertical-align:top}
+th{font-size:12.5px;color:var(--text-2);font-weight:600}
+tr+tr td,thead+tbody tr:first-child td{border-top:1.5px solid var(--line-soft)}
+td:first-child{font-weight:600}
+a{color:#1f5f86}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px;margin:0;padding:0;list-style:none;font-size:13.5px;color:var(--text-1)}
+.rules li{padding:6px 0;border-top:1.5px solid var(--line-soft)}
+.rules b{color:var(--text)}
+td small{color:var(--text-2)}
+
+.rules{margin:0;padding-left:18px;color:var(--text-1)}.rules li{margin:3px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:9px 14px;text-align:left;border-bottom:1.5px solid var(--line-soft);vertical-align:top}th{color:var(--text-2);font-weight:600}tr:last-child td{border:0}small{color:var(--text-2)}a{color:#1f5f86}
+</style>
+</head>
+<body>
+<h1><svg class="duck"  viewBox="0 0 20 16" width="40" height="32" shape-rendering="crispEdges" aria-hidden="true"><path fill="#4d3a2e" d="M5 0h2v1h-2zM4 1h2v1h-2zM3 2h1v1h-1z"/><path fill="#2e211a" d="M7 0h3v1h-3zM6 1h6v1h-6zM4 2h8v1h-8zM3 3h9v1h-9zM9 4h3v1h-3zM10 5h2v1h-2zM11 6h1v1h-1zM11 7h1v1h-1z"/><path fill="#3a261d" d="M18 1h2v1h-2zM17 2h2v1h-2zM17 3h1v1h-1zM19 3h1v1h-1zM16 4h2v1h-2zM16 5h1v1h-1zM18 5h1v1h-1zM15 6h2v1h-2zM15 7h1v1h-1zM17 7h1v1h-1z"/><path fill="#4c2d21" d="M19 2h1v1h-1zM18 3h1v1h-1zM18 4h1v1h-1zM17 5h1v1h-1zM17 6h1v1h-1zM16 7h1v1h-1zM16 8h2v1h-2zM11 9h9v1h-9zM11 10h1v1h-1zM15 10h4v1h-4z"/><path fill="#b9d7f0" d="M1 4h3v1h-3z"/><path fill="#fdf5e8" d="M4 4h1v1h-1zM6 4h3v1h-3zM4 5h6v1h-6zM4 6h6v1h-6zM5 7h5v1h-5z"/><path fill="#120c09" d="M5 4h1v1h-1z"/><path fill="#8db9df" d="M0 5h4v1h-4z"/><path fill="#3d3d42" d="M0 6h1v1h-1z"/><path fill="#6b98c4" d="M1 6h3v1h-3z"/><path fill="#e6d7c1" d="M10 6h1v1h-1zM4 7h1v1h-1zM10 7h1v1h-1z"/><path fill="#c9542f" d="M3 8h2v1h-2zM2 9h2v1h-2zM1 10h2v1h-2zM1 11h1v1h-1z"/><path fill="#ad3b1f" d="M5 8h6v1h-6zM4 9h7v1h-7zM3 10h8v1h-8zM2 11h17v1h-17zM1 12h17v1h-17zM2 13h14v1h-14zM5 14h9v1h-9z"/><path fill="#6a4433" d="M11 8h5v1h-5z"/><path fill="#a57a57" d="M12 10h3v1h-3z"/><path fill="#86301a" d="M18 12h1v1h-1zM16 13h2v1h-2zM3 14h2v1h-2zM14 14h3v1h-3zM5 15h10v1h-10z"/></svg> Start</h1>
+<div class="found">
+  <div><b>Title = button</b><span>"Add a project folder" twice.</span></div>
+  <div><b>One way in</b><span>No drop, no ⌘O, no recent folders.</span></div>
+  <div><b>Claude Code only</b><span>Ruddy drives 5 agents. Shows none of them.</span></div>
+</div>
+<div class="tabs"><div class="seg" id="tabs"><button data-go="all" aria-pressed="true">All</button><button data-go="a" aria-pressed="false">A Drop</button><button data-go="b" aria-pressed="false">B Welcome</button><button data-go="c" aria-pressed="false">C Steps</button><button data-go="d" aria-pressed="false">D Ask first</button><button data-go="today" aria-pressed="false">Today</button></div><span class="note">Clickable. D: try the folder chip.</span></div>
+<div class="grid" id="grid">
+  <figure id="a"><div class="frame"><iframe src="app.html#a" title="A, drop a folder"></iframe></div><figcaption><div class="top"><b>A · Drop a folder</b><button class="btn" data-go="a">Larger</button><a class="btn" href="app.html?over#a" target="_blank">Hover state ↗</a></div><p>Finder-style target. Cheapest.</p></figcaption></figure>
+  <figure id="b"><div class="frame"><iframe src="app.html#b" title="B, welcome window"></iframe></div><figcaption><div class="top"><b>B · Welcome window<span class="pick">Suggested</span></b><button class="btn" data-go="b">Larger</button><a class="btn" href="app.html#b" target="_blank">Open ↗</a></div><p>Like Xcode, VS Code, Zed. Recent folders read from Claude Code / Codex history.</p></figcaption></figure>
+  <figure id="c"><div class="frame"><iframe src="app.html#c" title="C, steps"></iframe></div><figcaption><div class="top"><b>C · Steps</b><button class="btn" data-go="c">Larger</button><a class="btn" href="app.html#c" target="_blank">Open ↗</a></div><p>Like Linear, Raycast onboarding. Agent shown done.</p></figcaption></figure>
+  <figure id="d"><div class="frame"><iframe src="app.html#d" title="D, ask first"></iframe></div><figcaption><div class="top"><b>D · Ask first</b><button class="btn" data-go="d">Larger</button><a class="btn" href="app.html?open#d" target="_blank">Chip open ↗</a></div><p>Like Claude, ChatGPT, Codex apps. Folder is a chip in the composer.</p></figcaption></figure>
+  <figure id="today"><div class="frame"><iframe src="app.html#today" title="Today"></iframe></div><figcaption><div class="top"><b>Today</b><button class="btn" data-go="today">Larger</button></div></figcaption></figure>
+</div>
+<h2>Same in A–D</h2>
+<ul class="rules">
+  <li><b>⌘O</b> · opens the folder picker anywhere</li>
+  <li><b>Drop</b> · a folder on the window or Dock icon adds it</li>
+  <li><b>Agents</b> · found ones shown as chips, not a sentence</li>
+  <li><b>No body copy</b></li>
+</ul>
+<h2>What others do</h2>
+<div class="wrap"><table><thead><tr><th>Source</th><th>Rule / pattern</th><th>Like</th></tr></thead><tbody>
+<tr><td>NN/g, empty states <a href="https://www.nngroup.com/articles/empty-state-interface-design/">↗</a></td><td>Show status, teach, give a direct path to the key task</td><td>All</td></tr>
+<tr><td>Carbon, empty states <a href="https://carbondesignsystem.com/patterns/empty-states-pattern/">↗</a></td><td>First use: image, title, short body, one action</td><td>Today, A</td></tr>
+<tr><td>Apple HIG, drag and drop <a href="https://developer.apple.com/design/human-interface-guidelines/drag-and-drop">↗</a></td><td>Highlight the drop target while held over</td><td>A</td></tr>
+<tr><td>Xcode, VS Code, Zed, Cursor <small>(from memory)</small></td><td>Open / Clone / New left, recent projects right</td><td>B</td></tr>
+<tr><td>Linear, Raycast <small>(from memory)</small></td><td>Numbered setup list, done steps ticked</td><td>C</td></tr>
+<tr><td>Claude, ChatGPT, Codex apps <small>(from memory)</small></td><td>Composer first, folder or project as a chip</td><td>D</td></tr>
+</tbody></table></div>
+<script>
+const grid = document.getElementById("grid");
+const fit = () => document.querySelectorAll(".frame iframe").forEach((f) => { f.style.transform = "scale(" + f.parentElement.clientWidth / 1180 + ")"; });
+document.addEventListener("click", (e) => { const go = e.target.closest("[data-go]")?.dataset.go; if (!go) return; grid.classList.toggle("one", go !== "all"); document.querySelectorAll("figure").forEach((f) => f.classList.toggle("big", f.id === go)); document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.go === go)); fit(); });
+addEventListener("resize", fit); fit();
+</script>
+</body>
+</html>

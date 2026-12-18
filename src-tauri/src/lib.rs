@@ -7,6 +7,7 @@ mod attach;
 mod browser;
 mod chrome;
 mod codex;
+mod commit;
 mod context;
 mod dictation;
 mod drafts;
@@ -25,6 +26,7 @@ mod outputs;
 mod pane;
 mod phone;
 mod pictures;
+mod recent;
 mod report;
 mod runner;
 mod sent_files;
@@ -39,6 +41,7 @@ mod strays;
 mod sys;
 mod threads;
 mod titlebar;
+mod touched;
 
 #[cfg(test)]
 mod e2e;
@@ -96,11 +99,25 @@ pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, chang
         if save {
             store.save();
         }
-        ThreadEvent {
-            summary: summarize(&thread, &store.data.threads),
-            thread,
-        }
+        // Which files the turn changed is noted once the store is free (`touched.rs`).
+        let now_busy = busy(&thread);
+        let turn = (was_busy != now_busy)
+            .then(|| store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| (now_busy, p.path.clone())))
+            .flatten();
+        (
+            ThreadEvent {
+                summary: summarize(&thread, &store.data.threads),
+                thread,
+            },
+            turn,
+        )
     };
+    let (event, turn) = event;
+    match turn {
+        Some((true, cwd)) => touched::begin(id, &cwd),
+        Some((false, _)) => touched::end(id),
+        None => {}
+    }
     let _ = app.emit("ruddy:thread", event);
 }
 
@@ -521,6 +538,7 @@ fn dispatch_as<R: Runtime>(
 
     let _ = app.emit("ruddy:thread", event);
     if let Some(start) = start {
+        touched::begin(&thread_id, &start.cwd);
         if let Err(err) = runner::start(app, start) {
             update_thread(app, &thread_id, true, |thread| {
                 thread.status = Status::Failed;
@@ -997,7 +1015,64 @@ fn project_path(state: &AppState, project_id: &str) -> Result<String, String> {
 #[tauri::command(async)]
 fn review(state: tauri::State<AppState>, project_id: String, limit: Option<u32>) -> Result<git::Review, String> {
     let own = limit.map_or(git::NEW_FILES_AT_ONCE, |n| n as usize);
-    Ok(git::review(&project_path(&state, &project_id)?, own))
+    let dir = project_path(&state, &project_id)?;
+    let mut review = git::review(&dir, own);
+    if review.is_repo {
+        review.state = Some(commit::state(&dir));
+        let threads: Vec<String> = {
+            let store = state.store.lock().unwrap();
+            store.data.threads.iter().filter(|t| t.project_id == project_id).map(|t| t.id.clone()).collect()
+        };
+        let threads: Vec<&str> = threads.iter().map(String::as_str).collect();
+        let paths: Vec<&str> = review.files.iter().map(|f| f.path.as_str()).collect();
+        review.owners = touched::owners(&dir, &paths, &threads);
+    }
+    Ok(review)
+}
+
+/// Commits the files ticked in the commit card, and nothing else; on a new branch first
+/// when one is named. Gives the commit's short hash.
+#[tauri::command(async)]
+fn git_commit(
+    state: tauri::State<AppState>,
+    project_id: String,
+    paths: Vec<String>,
+    message: String,
+    branch: Option<String>,
+) -> Result<String, String> {
+    let dir = project_path(&state, &project_id)?;
+    commit::repo(&dir)?;
+    commit::commit(&dir, &paths, &message, branch.as_deref().filter(|b| !b.trim().is_empty()))
+}
+
+/// Pushes the project's branch.
+#[tauri::command(async)]
+fn git_push(state: tauri::State<AppState>, project_id: String) -> Result<(), String> {
+    let dir = project_path(&state, &project_id)?;
+    commit::repo(&dir)?;
+    commit::push(&dir)
+}
+
+/// Opens a pull request for the project's branch. Gives its address.
+#[tauri::command(async)]
+fn git_create_pr(state: tauri::State<AppState>, project_id: String) -> Result<String, String> {
+    let dir = project_path(&state, &project_id)?;
+    commit::repo(&dir)?;
+    commit::create_pr(&dir)
+}
+
+/// The pull request of the project's branch, if it has one.
+#[tauri::command(async)]
+fn git_pr(state: tauri::State<AppState>, project_id: String) -> Result<Option<commit::PullRequest>, String> {
+    Ok(commit::pr(&project_path(&state, &project_id)?))
+}
+
+/// Takes back the commit the card made, while it is the last and no remote has it. Gives its message.
+#[tauri::command(async)]
+fn git_undo_commit(state: tauri::State<AppState>, project_id: String, hash: String) -> Result<String, String> {
+    let dir = project_path(&state, &project_id)?;
+    commit::repo(&dir)?;
+    commit::undo(&dir, &hash)
 }
 
 /// The new files of one installed package, read when its row in Review is opened.
@@ -1307,6 +1382,7 @@ pub fn run() {
             browser::open::close_browser,
             browser::open::close_browsers_after,
             add_project,
+            recent::recent_folders,
             remove_project,
             get_thread,
             send,
@@ -1339,6 +1415,11 @@ pub fn run() {
             review_package,
             review_lines,
             review_image,
+            git_commit,
+            git_push,
+            git_create_pr,
+            git_pr,
+            git_undo_commit,
             read_attachment,
             message_attachments,
             apps::always_apps,

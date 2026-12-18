@@ -1,0 +1,188 @@
+/* The start screen (Start.tsx, candidate D of the start mocks): the folder is a chip in the box's row. */
+
+.st-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 10px 0 9px;
+  background: var(--active);
+  border: 2px dashed var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.st-fold.set {
+  background: var(--surface);
+  border-style: solid;
+  border-color: var(--line-soft);
+}
+
+.st-fold:hover,
+.st-fold[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.st-fold-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A letter in the project's square, as on the mocks. */
+.side-sq.st-sq {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.st-fold .side-sq.st-sq {
+  width: 18px;
+  height: 18px;
+  font-size: 10.5px;
+}
+
+.mode-menu.st-menu {
+  width: 300px;
+  max-height: min(420px, 60vh);
+  overflow: auto;
+}
+
+.st-menu hr {
+  flex: none;
+  width: calc(100% - 12px);
+  height: 1.5px;
+  margin: 4px 6px;
+  background: var(--line-soft);
+  border: 0;
+}
+
+.st-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 10px 4px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text);
+  text-align: left;
+}
+
+.st-item:hover,
+.st-item:focus-visible {
+  background: var(--band3);
+  outline: none;
+}
+
+.st-item .side-sq.st-sq {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.st-other {
+  min-height: 38px;
+}
+
+.st-other > .i {
+  width: 26px;
+  color: var(--text-1);
+}
+
+.st-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.st-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-path {
+  overflow: hidden;
+  color: var(--text-2);
+  font: 11.5px/1.4 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-item kbd {
+  flex: none;
+  padding: 1px 6px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-2);
+  font: 600 11.5px/1.5 var(--sans);
+}
+
+/* Recent folders under the box: one click picks one. */
+.st-quick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.st-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 5px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.st-chip:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* The start box is wider than a project's, so the folder chip leaves the model its whole name.
+   In a narrow window the chip gives way with the rest of the row (giveWay.ts): its arrow, then
+   "Choose folder" becomes "Folder" (and a long folder name is cut). */
+.start .home-lane {
+  max-width: 720px;
+}
+
+.composer .controls.give-1 .st-fold > .i:last-child {
+  display: none;
+}
+
+.composer .controls.give-3 .st-fold-name {
+  max-width: 96px;
+}
+
+.st-fold-short,
+.composer .controls.give-3 .st-fold-long {
+  display: none;
+}
+
+.composer .controls.give-3 .st-fold-short {
+  display: inline;
+}

@@ -750,24 +750,17 @@
   background: color-mix(in srgb, var(--band3) 55%, var(--surface));
 }
 
-/* Signing out: the last row under an agent, in red, and it asks first. */
+/* Signing out: the last row under an agent, a red pill in line with the words above, and it asks first. */
 .set-act {
   display: flex;
   align-items: center;
-  width: 100%;
-  min-height: 46px;
-  padding: 0 14px 0 64px;
-  background: transparent;
-  border: 0;
-  color: var(--bad-text);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-align: left;
+  min-height: 50px;
+  padding: 8px 14px 8px 64px;
 }
 
-.set-act:hover {
-  background: color-mix(in srgb, var(--del-bg) 60%, transparent);
+/* The pill's own padding would push its words past the column; pull it back. */
+.set-act > .set-btn {
+  margin-left: -8px;
 }
 
 /* A row that is a button: Add a phone. */

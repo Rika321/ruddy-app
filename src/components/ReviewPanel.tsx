@@ -18,6 +18,8 @@ import { Gallery } from "./Gallery";
 import type { GalleryActions } from "./Gallery";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
 import { prefs } from "../lib/prefs";
+import { CommitFoot } from "./CommitFoot";
+import type { SendTarget, ToastAct } from "./CommitFoot";
 
 interface Props {
   review: Review | null;
@@ -41,6 +43,20 @@ interface Props {
   onMore?(): void;
   /** Sends the comments as one message. Resolves to whether it went. */
   onSendComments?(text: string): Promise<boolean>;
+  /** The commit card's side of things: whose files are whose, and where a message to commit goes. */
+  commit?: CommitTo;
+  /** Reads the review again, after git changed what it shows. */
+  onRefresh?(): void;
+}
+
+/** What the commit card needs from the app (CommitFoot). */
+export interface CommitTo {
+  ours: string[];
+  oursName: string | null;
+  target: SendTarget;
+  about: string | null;
+  onSend(text: string): Promise<boolean>;
+  onView?(): void;
 }
 
 /** A note on one line, sent to the agent with the others. */
@@ -927,7 +943,8 @@ export function ReviewPanel(props: Props) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sending, setSending] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToastWords] = useState<{ words: string; act?: ToastAct } | null>(null);
+  const setToast = useCallback((words: string | null, act?: ToastAct) => setToastWords(words === null ? null : { words, act }), []);
   const [current, setCurrent] = useState<string | null>(null);
   const [roomy, setRoomy] = useState(false);
   /** Folders of installed packages opened, by path. They start folded. */
@@ -1171,7 +1188,7 @@ export function ReviewPanel(props: Props) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4000);
+    const timer = window.setTimeout(() => setToast(null), toast.act ? 6000 : 4000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -1735,7 +1752,19 @@ export function ReviewPanel(props: Props) {
   const toastNote = toast && (
     <div className="rv-toast" role="status">
       <Icon name="check" small />
-      {toast}
+      {toast.words}
+      {toast.act && (
+        <button
+          type="button"
+          className="rv-toast-act"
+          onClick={() => {
+            toast.act?.run();
+            setToast(null);
+          }}
+        >
+          {toast.act.name}
+        </button>
+      )}
     </div>
   );
 
@@ -1760,24 +1789,30 @@ export function ReviewPanel(props: Props) {
     </div>
   );
 
-  const foot = (
-    <div className="rv-foot">
-      <span className="rv-branch" title={review?.branch ? `On ${review.branch}` : undefined}>
-        {review?.branch && (
-          <>
-            <Icon name="branch" small />
-            {review.branch}
-          </>
-        )}
-      </span>
-      <button type="button" className="pill" disabled title="Not built yet">
-        Commit
-      </button>
-      <button type="button" className="pill primary" disabled title="Not built yet">
-        Create PR
-      </button>
-    </div>
-  );
+  const branchState = review?.state;
+  /** The foot shows while there is something to commit, push, open or undo. */
+  const footWanted =
+    !!review?.isRepo &&
+    ((review.files?.length ?? 0) > 0 ||
+      (branchState?.ahead ?? 0) > 0 ||
+      (!!review.branch && review.branch !== (branchState?.main ?? "main") && !!branchState?.upstream));
+  const foot =
+    review && props.commit && footWanted ? (
+      <CommitFoot
+        projectId={projectId}
+        review={review}
+        files={files}
+        packages={packages}
+        ours={props.commit.ours}
+        oursName={props.commit.oursName}
+        target={props.commit.target}
+        about={props.commit.about}
+        onSend={props.commit.onSend}
+        onView={props.commit.onView}
+        onRefresh={() => props.onRefresh?.()}
+        onToast={setToast}
+      />
+    ) : null;
 
   if (wide) {
     return (
@@ -1934,8 +1969,8 @@ export function ReviewPanel(props: Props) {
         {cards}
         {toastNote}
       </div>
-      {/* Commit and Create PR are for code: the media side gives that row to the gallery. */}
-      {tray || (hasChanges && side === "code" && foot)}
+      {/* The commit foot sits under the code. With only media changed, it sits under the gallery. */}
+      {tray || ((!hasChanges || side === "code" || code.length === 0) && foot)}
       {jumpOpen && (
         <div className="rv-pop rv-jump" role="dialog" aria-label="Go to a changed file">
           {find}

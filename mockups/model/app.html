@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy · model picker (mockup)</title>
+<!-- Mockup only. #a one menu (popover) · #b one page (push) · #c in the card (inline) · #d one table · #today as it ships.
+     ?open=mgr|claude|codex|agy opens that chip first; ?dark for the dark theme.
+     The app around it is captured from the running preview (app.css, shell.js). New parts are prefixed ms-. -->
+<link rel="stylesheet" href="app.css">
+<style>
+html,body{height:100%;margin:0}
+body{overflow:hidden}
+#root{height:100%}
+.num{font-variant-numeric:tabular-nums}
+.i.xs{width:12px;height:12px}
+
+/* ── Shared: the chip. Name, a level meter (Linear's priority bars), a bolt for Fast, a red shield for Full control. ── */
+.ms-chip{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;background:var(--surface);border:2px solid var(--line);border-radius:999px;color:var(--text);font-size:12.5px;font-weight:600;white-space:nowrap}
+.ms-chip.mgr{height:30px;padding-left:8px;font-size:13px}
+.ms-chip[data-default="true"]{border-color:var(--line-soft);color:var(--text-1)}
+.ms-chip:hover{border-color:var(--line)}
+.ms-chip[aria-expanded="true"]{background:var(--active);border-color:var(--line)}
+.ms-chip .nm{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ms-chip .lv{margin-left:-2px;color:var(--text-2);font-weight:500}
+.ms-chip .agent-logo{width:14px;height:14px}
+.ms-chip > .i{color:var(--text-2)}
+.ms-meter{flex:none;display:inline-flex;align-items:flex-end;gap:2px;height:12px}
+.ms-meter i{display:block;width:3px;border-radius:1.5px;background:var(--line-soft)}
+.ms-meter i.on{background:var(--text-1)}
+.ms-bolt{flex:none;width:12px;height:12px;fill:currentColor;stroke:none}
+.ms-chip .ms-bolt{color:var(--text-1)}
+.ms-shield{flex:none;width:13px;height:13px;fill:none;stroke:var(--bad-text);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* The list of models, shared by A, B and D's menus */
+.ms-opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;width:100%;padding:6px 9px;background:none;border:0;border-radius:9px;text-align:left}
+.ms-opt:hover{background:var(--inset)}
+.ms-opt[aria-checked="true"]{background:var(--active)}
+.ms-opt .n{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;font-weight:600;line-height:1.3}
+.ms-opt .n .ms-bolt{color:var(--text-2);width:11px;height:11px}
+.ms-opt .d{grid-column:1;min-width:0;overflow:hidden;color:var(--text-2);font-size:11.5px;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}
+.ms-opt > .i{grid-row:1 / span 2;grid-column:2}
+.ms-sec{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;padding:7px 9px 3px;background:var(--surface);color:var(--text-2);font-size:11.5px;font-weight:600}
+.ms-sec .agent-logo{width:12px;height:12px}
+.ms-grp{padding:6px 9px 2px;color:var(--text-2);font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.ms-fold{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding:0 9px;background:none;border:0;border-radius:9px;color:var(--text-2);font-size:12px;font-weight:600;text-align:left}
+.ms-fold:hover{background:var(--inset);color:var(--text)}
+.ms-search{flex:none;display:flex;align-items:center;gap:7px;margin:8px 8px 2px;height:32px;padding:0 10px;border:2px solid var(--line-soft);border-radius:10px;color:var(--text-2)}
+.ms-search:focus-within{border-color:var(--line)}
+.ms-search input{flex:1;min-width:0;border:0;background:none;color:var(--text);font:13px var(--sans);outline:none}
+.ms-sw{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 9px;background:none;border:0;border-radius:9px;color:var(--text-1);font-size:13px;font-weight:600;text-align:left}
+.ms-sw:hover{background:var(--inset)}
+.ms-sw > span:first-of-type{flex:1}
+.ms-sw .tp-switch{display:block}
+.ms-sw.full[aria-checked="true"]{color:var(--bad-text)}
+.ms-sw.full[aria-checked="true"] .tp-switch{background:var(--bad)}
+.ms-sw .ms-shield{stroke:currentColor}
+.ms-sw:not(.full) .ms-bolt{color:var(--text-1)}
+
+/* ── A · One menu: the same popover from every chip, anchored to it ── */
+.ms-pop{position:fixed;z-index:80;width:316px;display:flex;flex-direction:column;overflow:hidden;background:var(--surface);border:2px solid var(--line);border-radius:14px;box-shadow:0 14px 34px rgba(51,39,27,.2);color:var(--text);font-size:14px;line-height:1.4}
+.ms-pop.mgr{width:330px}
+.ms-pop .ms-slider{margin:2px 0 0}
+.ms-pop .ms-list{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;gap:1px;padding:4px 5px 5px;overflow-y:auto}
+.ms-block{flex:none;padding:8px 12px 10px;border-top:2px solid var(--line-soft)}
+.ms-block-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:7px;color:var(--text-2);font-size:12px;font-weight:600}
+.ms-block-head b{color:var(--text);font-weight:700}
+.ms-none{margin:0;color:var(--text-2);font-size:12.5px}
+.ms-pop .ms-sws{padding:4px 3px}
+
+/* ── B · One page: any chip turns the panel into that agent's models ── */
+.ms-page{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.ms-page-head{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px 6px 8px;border-bottom:2px solid var(--line-soft)}
+.ms-page-head h2{margin:0;font:700 17px/1 var(--display)}
+.ms-page-head .agent-logo{width:18px;height:18px}
+.ms-page-head .of{color:var(--text-2);font-size:12.5px;font-weight:600}
+.ms-page-head .grow{flex:1}
+.ms-page-body{flex:1 1 auto;min-height:0;display:flex}
+.ms-page-list{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;padding:4px 5px 6px;overflow-y:auto}
+.ms-page-list .ms-search{margin:4px 3px 4px}
+.ms-levels{flex:none;width:172px;display:flex;flex-direction:column;gap:1px;padding:6px 5px;background:var(--band3);border-left:2px solid var(--line-soft);overflow-y:auto}
+.ms-levels h3{margin:0;padding:2px 9px 5px;color:var(--text-2);font-size:12px;font-weight:600}
+.ms-lv{display:flex;align-items:center;gap:9px;height:32px;padding:0 9px;background:none;border:2px solid transparent;border-radius:9px;color:var(--text-1);font-size:13px;text-align:left}
+.ms-lv:hover{background:var(--surface)}
+.ms-lv[aria-checked="true"]{background:var(--surface);border-color:var(--line);color:var(--text);font-weight:600}
+.ms-lv span{flex:1;white-space:nowrap}
+.ms-lv .ms-meter i.on{background:var(--text-2)}
+.ms-lv[aria-checked="true"] .ms-meter i.on{background:var(--text)}
+.ms-page-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 8px;border-top:2px solid var(--line-soft)}
+.ms-page-foot .grow{flex:1}
+.ms-page-foot .ms-sw{width:auto;height:30px}
+
+/* ── C · In the card: the row opens under its own line ── */
+.ms-inline{display:flex;flex-direction:column;gap:9px;margin:2px 0 2px 40px;padding:10px 12px 8px;background:var(--band3);border:2px solid var(--line-soft);border-radius:14px}
+.tp-manager .ms-inline{margin:6px 0 4px 0}
+.ms-tabs{display:flex;gap:4px}
+.ms-tabs button{display:grid;place-items:center;width:32px;height:28px;background:none;border:2px solid transparent;border-radius:9px}
+.ms-tabs button[aria-pressed="true"]{background:var(--surface);border-color:var(--line)}
+.ms-tabs .agent-logo{width:16px;height:16px}
+.ms-pills{display:flex;flex-wrap:wrap;gap:5px}
+.ms-pill{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;background:var(--surface);border:2px solid var(--line-soft);border-radius:999px;color:var(--text-1);font-size:12.5px;font-weight:600;white-space:nowrap}
+.ms-pill:hover{border-color:var(--line)}
+.ms-pill[aria-checked="true"]{background:var(--active);border-color:var(--line);color:var(--text)}
+.ms-pill.more{border-style:dashed;color:var(--text-2)}
+.ms-pill .ms-bolt{width:10px;height:10px;color:var(--text-2)}
+.ms-desc{margin:-3px 0 0 2px;color:var(--text-2);font-size:12px}
+.ms-slide-row{display:flex;align-items:flex-start;gap:12px}
+.ms-slide-row > .lab{flex:none;width:64px;padding-top:2px;color:var(--text-2);font-size:12px;font-weight:600}
+.ms-slide-row > .ms-none{padding-top:1px}
+.ms-slider{position:relative;flex:1;display:grid;grid-template-columns:repeat(var(--n),1fr);padding-top:2px}
+.ms-slider::before,.ms-slider .fill{content:"";position:absolute;top:9px;height:4px;border-radius:2px}
+.ms-slider::before{left:calc(50% / var(--n));right:calc(50% / var(--n));background:var(--line-soft)}
+.ms-slider .fill{left:calc(50% / var(--n));width:calc((100% - 100% / var(--n)) * var(--at) / (var(--n) - 1));background:var(--text-1)}
+.ms-tick{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:5px;padding:0;background:none;border:0;color:var(--text-2);font-size:11px;font-weight:600}
+.ms-tick i{display:block;width:10px;height:10px;margin-top:2px;border-radius:50%;background:var(--surface);border:2px solid var(--line-soft)}
+.ms-tick.done i{border-color:var(--text-1);background:var(--text-1)}
+.ms-tick[aria-checked="true"]{color:var(--text)}
+.ms-tick[aria-checked="true"] i{width:18px;height:18px;margin-top:-2px;margin-bottom:-4px;background:var(--surface);border:2px solid var(--line);box-shadow:0 1px 0 var(--line-soft)}
+.ms-tick:hover i{border-color:var(--line)}
+.ms-slider.auto .fill{display:none}
+.ms-inline-sws{display:flex;gap:4px;margin:0 -6px}
+.ms-inline-sws .ms-sw{width:auto;height:28px}
+
+/* ── D · One table: every agent's model on one screen ── */
+.ms-view{margin-left:4px}
+.ms-table{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 0 6px}
+.ms-tr{display:grid;grid-template-columns:132px minmax(0,1fr) 158px 28px 28px;align-items:center;column-gap:8px;min-height:44px;padding:4px 10px 4px 14px}
+.ms-tr + .ms-tr{border-top:2px solid var(--line-soft)}
+.ms-th{min-height:26px;padding-top:0;padding-bottom:2px;color:var(--text-2);font-size:11.5px;font-weight:600}
+.ms-th + .ms-tr{border-top:0}
+.ms-th > span:nth-child(n+4){display:grid;place-items:center}
+.ms-th .ms-shield{stroke:var(--text-2)}
+.ms-th .ms-bolt{color:var(--text-2)}
+.ms-tr.mgr{background:var(--band3)}
+.ms-who{display:flex;align-items:center;gap:8px;min-width:0;font-size:13.5px;font-weight:600}
+.ms-who > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-who small{color:var(--text-2);font-size:11.5px;font-weight:600}
+.ms-tr[data-on="false"]{color:var(--text-2)}
+.ms-tr[data-on="false"] .ms-who{font-weight:500}
+.ms-pu{display:flex;align-items:center;gap:6px;width:100%;min-width:0;height:30px;padding:0 6px 0 9px;background:var(--surface);border:2px solid var(--line-soft);border-radius:9px;font-size:12.5px;font-weight:600;text-align:left}
+.ms-pu:hover,.ms-pu[aria-expanded="true"]{border-color:var(--line)}
+.ms-pu[data-default="true"]{color:var(--text-1);font-weight:500}
+.ms-pu .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-pu .agent-logo{width:14px;height:14px}
+.ms-pu .ud{flex:none;width:12px;height:14px;fill:none;stroke:var(--text-2);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.ms-step{display:flex;align-items:center;gap:6px}
+.ms-step .pm{display:grid;place-items:center;width:24px;height:24px;padding:0;background:var(--surface);border:2px solid var(--line-soft);border-radius:7px;color:var(--text-1);font:700 14px/1 var(--sans)}
+.ms-step .pm:hover:not(:disabled){border-color:var(--line)}
+.ms-step .pm:disabled{opacity:.4}
+.ms-step .ms-meter{height:14px}
+.ms-step .ms-meter i{width:4px}
+.ms-step .w{min-width:0;overflow:hidden;color:var(--text-1);font-size:12px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.ms-tog{display:grid;place-items:center;width:28px;height:28px;padding:0;background:none;border:2px solid transparent;border-radius:8px;color:var(--text-2)}
+.ms-tog:hover{border-color:var(--line-soft)}
+.ms-tog[aria-pressed="true"]{background:var(--active);border-color:var(--line);color:var(--text)}
+.ms-tog.full .ms-shield{stroke:var(--text-2)}
+.ms-tog.full[aria-pressed="true"]{background:color-mix(in srgb,var(--bad) 14%,transparent);border-color:var(--bad)}
+.ms-tog.full[aria-pressed="true"] .ms-shield{stroke:var(--bad-text)}
+.ms-dash{display:grid;place-items:center;color:var(--line-soft);font-weight:700}
+.ms-menu{position:fixed;z-index:80;min-width:220px;max-height:330px;display:flex;flex-direction:column;gap:1px;padding:5px;overflow-y:auto;background:var(--surface);border:2px solid var(--line);border-radius:12px;box-shadow:0 14px 34px rgba(51,39,27,.2);color:var(--text);font-size:13px;line-height:1.4}
+.ms-mi{display:flex;align-items:center;gap:7px;height:28px;padding:0 10px 0 6px;background:none;border:0;border-radius:7px;text-align:left;white-space:nowrap}
+.ms-mi:hover{background:var(--active)}
+.ms-mi .ck{display:grid;place-items:center;width:16px}
+.ms-mi .nm{flex:1}
+.ms-mi .ms-bolt{color:var(--text-2);width:11px;height:11px}
+.ms-mi.more{color:var(--text-2);font-weight:600}
+.ms-menu hr{width:100%;height:2px;margin:3px 0;border:0;background:var(--line-soft)}
+.ms-menu .ms-grp{padding:5px 8px 1px 29px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="../settings/shell.js"></script>
+<script src="shell.js"></script>
+<script>
+"use strict";
+const qs = (s, r = document) => r.querySelector(s), qa = (s, r = document) => [...r.querySelectorAll(s)];
+const params = new URLSearchParams(location.search);
+if (params.has("dark")) document.documentElement.dataset.theme = "dark";
+const MODE = (location.hash.slice(1) || "a").toLowerCase();
+document.getElementById("root").innerHTML = window.APP;
+
+// ── What each agent lists, as the demo has it (src/lib/demo.ts, demoAgy.ts) ──
+const L5 = ["low", "medium", "high", "xhigh", "max"], C6 = [...L5, "ultra"], F4 = ["low", "medium", "high", "xhigh"], T3 = ["low", "medium", "high"], D4 = ["off", "low", "high", "max"], O4 = ["low", "medium", "high", "max"];
+const NAME = { off: "Off", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
+const SHORT = { off: "Off", low: "Low", medium: "Med", high: "High", xhigh: "XHigh", max: "Max", ultra: "Ultra" };
+const m = (v, n, d, e, f = false, o = false, g = null) => ({ v, n, d, e, f, o, g });
+const AG = {
+  claude: { name: "Claude Code", label: "Claude Code", models: [
+    m(null, "Default", "Your Claude Code setting", L5, true),
+    m("opus", "Opus 5.5", "Best for everyday, complex tasks", L5, true),
+    m("sonnet", "Sonnet 5.5", "Efficient for routine tasks", L5),
+    m("fable", "Fable 5.1", "Most capable for the hardest, longest tasks", L5),
+    m("haiku", "Haiku 4.5", "Fastest for quick answers", []),
+    m("opus-5", "Opus 5", "", L5, true, true), m("sonnet-5", "Sonnet 5", "", L5, false, true), m("fable-5", "Fable 5", "", L5, false, true),
+    m("opus-4-8", "Opus 4.8", "", L5, true, true), m("opus-4-7", "Opus 4.7", "", L5, false, true), m("opus-4-6", "Opus 4.6", "", O4, false, true), m("sonnet-4-6", "Sonnet 4.6", "", O4, false, true),
+  ] },
+  codex: { name: "Codex", label: "Codex", models: [
+    m(null, "Default", "Your Codex setting", C6, true),
+    m("gpt-6.2-sol", "GPT-6.2-Sol", "Fast, go-to model for coding and everyday work", C6, true),
+    m("gpt-6.2-astra", "GPT-6.2-Astra", "Most capable for complex coding and professional work", C6, true),
+    m("gpt-6.1-terra", "GPT-6.1 Terra", "Visual understanding and computer use", C6),
+    m("gpt-6-luna", "GPT-6-Luna", "Fast and affordable for easier tasks", L5),
+    m("gpt-6.1-sol", "GPT-6.1-Sol", "", C6, false, true), m("gpt-6-astra", "GPT-6-Astra", "", C6, false, true), m("gpt-6-sol", "GPT-6-Sol", "", C6, false, true),
+  ] },
+  agy: { name: "Antigravity", label: "Antigravity", models: [
+    m(null, "Default", "Your Antigravity setting", F4),
+    m("gemini-4-neon", "Gemini 4 Neon", "", F4, false, false, "Gemini"), m("gemini-4-carbon", "Gemini 4 Carbon", "", T3, false, false, "Gemini"), m("gemini-4-hydrogen", "Gemini 4 Hydrogen", "", F4, false, false, "Gemini"),
+    m("claude-opus-5-5", "Claude Opus 5.5", "", T3, false, false, "Claude"), m("claude-sonnet-5-5", "Claude Sonnet 5.5", "", T3, false, false, "Claude"),
+    m("orch-neon", "Orchestrator (Neon)", "", [], false, false, "Orchestrator"), m("orch-carbon", "Orchestrator (Carbon)", "", [], false, false, "Orchestrator"), m("orch-argon", "Orchestrator (Argon)", "", [], false, false, "Orchestrator"),
+  ] },
+  dsh: { name: "DeepSeek Harness", label: "DeepSeek Harness", models: [
+    m(null, "Default", "Your DeepSeek Harness setting", D4),
+    m("ds-flash", "DeepSeek-V4.1-Flash", "", D4), m("ds-pro", "DeepSeek-V4-Pro", "", D4),
+  ] },
+};
+const LEADS = ["claude", "codex", "agy", "dsh"];
+
+// ── Who is on what: the manager on Opus 5.5 · Extra high, one worker on Default, one Fast, one with Full control ──
+const S = {
+  mgr: { a: "claude", v: "opus", e: "xhigh", f: false },
+  w: {
+    claude: { on: true, v: null, e: null, f: false, full: false },
+    codex: { on: true, v: "gpt-6.2-sol", e: "high", f: true, full: false },
+    agy: { on: true, v: "gemini-4-neon", e: "high", f: false, full: true },
+    dsh: { on: false, v: null, e: null, f: false, full: false },
+  },
+  open: params.get("open") ?? (MODE === "today" || MODE === "d" ? null : "codex"),
+  older: false, q: "", tab: null, view: "models", menu: params.get("menu"),
+};
+const st = (t) => (t === "mgr" ? S.mgr : S.w[t]);
+const agentOf = (t) => (t === "mgr" ? S.mgr.a : t);
+const modelOf = (a, v) => AG[a].models.find((x) => x.v === v) ?? AG[a].models[0];
+const cur = (t) => modelOf(agentOf(t), st(t).v);
+
+// ── Parts taken from the captured app, so the marks are the app's own ──
+const railSvg = (label) => qs(`.mp-rail [aria-label="${label}"] svg`)?.outerHTML ?? "";
+const LOGO = { claude: railSvg("Claude Code"), codex: railSvg("Codex"), agy: railSvg("Antigravity"), dsh: railSvg("DeepSeek Harness"), pi: railSvg("Pi") };
+const DUCK = qs(".tp-manager .tp-line > svg")?.outerHTML ?? "";
+const CHEV = (qs(".tp-model svg")?.outerHTML ?? "").replace('class="i', 'class="i');
+const icon = (n, cls = "i small") => (window.SHELL.icons[n] || "").replace("<svg", `<svg class="${cls}"`);
+const CHECK = icon("check"), SEARCH = icon("search"), BACK = icon("back"), PLUS = icon("plus", "i xs"), DOWN = icon("down", "i xs"), UP = icon("up", "i xs");
+const BOLT = `<svg class="ms-bolt" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>`;
+const SHIELD = `<svg class="ms-shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6zM3 3l18 18"/></svg>`;
+const UD = `<svg class="ud" viewBox="0 0 12 16" aria-hidden="true"><path d="m3 6 3-3 3 3M3 10l3 3 3-3"/></svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+/** Bars for a model's levels, filled up to the one picked. "Off" is no bar. */
+function meter(levels, e) {
+  const bars = levels.filter((l) => l !== "off");
+  if (!bars.length) return "";
+  const at = bars.indexOf(e), n = bars.length;
+  return `<span class="ms-meter" aria-hidden="true">${bars.map((_, k) => `<i class="${k <= at ? "on" : ""}" style="height:${Math.round(4 + (8 * k) / Math.max(1, n - 1))}px"></i>`).join("")}</span>`;
+}
+function words(t) {
+  const s = st(t), md = cur(t);
+  return [md.n, s.e ? NAME[s.e] : null, s.f ? "Fast" : null, s.full ? "Full control" : null].filter(Boolean).join(" · ");
+}
+
+/** The chip, the same for the manager and every worker. */
+function chip(t) {
+  const s = st(t), md = cur(t);
+  return `<button type="button" class="ms-chip${t === "mgr" ? " mgr" : ""}" data-open="${t}" data-default="${!s.v}" aria-expanded="${S.open === t}" aria-haspopup="dialog" title="${esc(words(t))}">${t === "mgr" ? LOGO[s.a] : ""}<span class="nm">${esc(md.n)}</span>${s.e ? `${meter(md.e, s.e)}<span class="lv">${SHORT[s.e]}</span>` : ""}${s.f ? BOLT : ""}${s.full ? SHIELD : ""}${CHEV}</button>`;
+}
+
+// ── Picking ──
+function pickModel(t, a, v) {
+  const s = st(t), md = modelOf(a, v);
+  if (t === "mgr") s.a = a;
+  s.v = v;
+  if (v === null) s.e = null;
+  else s.e = md.e.includes(s.e) ? s.e : md.e.includes("high") ? "high" : md.e[Math.floor(md.e.length / 2)] ?? null;
+  if (!md.f) s.f = false;
+}
+function pickLevel(t, l) {
+  const s = st(t);
+  s.e = s.e === l && !s.v ? null : l;
+}
+function step(t, by) {
+  const s = st(t), lv = cur(t).e;
+  if (!lv.length) return;
+  const at = lv.indexOf(s.e);
+  s.e = lv[Math.min(lv.length - 1, Math.max(0, (at < 0 ? (by > 0 ? -1 : lv.length) : at) + by))];
+}
+
+// ── The list of models (A, B) ──
+function optHTML(a, md, on) {
+  return `<button type="button" role="radio" class="ms-opt" aria-checked="${on}" data-a="${a}" data-v="${md.v ?? ""}" title="${esc(md.d)}"><span class="n">${esc(md.n)}${md.f ? BOLT : ""}</span>${md.d ? `<span class="d">${esc(md.d)}</span>` : ""}${on ? CHECK : ""}</button>`;
+}
+function listHTML(t) {
+  const agents = t === "mgr" ? LEADS : [t], s = st(t), at = agentOf(t), q = S.q.trim().toLowerCase();
+  let html = "";
+  for (const a of agents) {
+    const all = AG[a].models.filter((md) => !q || md.n.toLowerCase().includes(q) || AG[a].name.toLowerCase().includes(q));
+    if (!all.length) continue;
+    const older = all.filter((md) => md.o), shownOlder = S.older || q ? older : older.filter((md) => a === at && md.v === s.v);
+    if (t === "mgr") html += `<div class="ms-sec">${LOGO[a]}${AG[a].name}</div>`;
+    let group = null;
+    for (const md of [...all.filter((x) => !x.o), ...shownOlder]) {
+      if (md.g && md.g !== group) { group = md.g; html += `<div class="ms-grp">${esc(md.g)}</div>`; }
+      html += optHTML(a, md, a === at && md.v === s.v);
+    }
+    const hidden = older.length - shownOlder.length;
+    if (older.length && !q) html += `<button type="button" class="ms-fold" data-older>${S.older ? UP : DOWN}${S.older ? "Hide older" : `${hidden} older`}</button>`;
+  }
+  return html || `<p class="ms-none" style="padding:6px 9px">No match</p>`;
+}
+function searchHTML() {
+  return `<label class="ms-search">${SEARCH}<input type="text" placeholder="Search models" value="${esc(S.q)}" data-search></label>`;
+}
+function switchesHTML(t) {
+  const s = st(t), md = cur(t);
+  let h = "";
+  if (md.f) h += `<button type="button" class="ms-sw" role="switch" aria-checked="${s.f}" data-fast>${BOLT}<span>Fast</span><span class="tp-switch" aria-checked="${s.f}"></span></button>`;
+  if (t !== "mgr") h += `<button type="button" class="ms-sw full" role="switch" aria-checked="${s.full}" data-full>${SHIELD}<span>Full control</span><span class="tp-switch" aria-checked="${s.full}"></span></button>`;
+  return h;
+}
+
+// ── A · the popover ──
+function popA(t) {
+  const s = st(t), md = cur(t), lv = md.e;
+  const seg = lv.length ? sliderHTML(t) : `<p class="ms-none">None for ${esc(md.n)}</p>`;
+  const sw = switchesHTML(t);
+  return `<div class="ms-pop${t === "mgr" ? " mgr" : ""}" role="dialog" data-pop>
+    ${t === "mgr" ? searchHTML() : ""}
+    <div class="ms-list" role="radiogroup" aria-label="Model">${listHTML(t)}</div>
+    <div class="ms-block"><div class="ms-block-head"><span>Reasoning</span><b>${lv.length ? (s.e ? NAME[s.e] : "Default") : ""}</b></div>${seg}</div>
+    ${sw ? `<div class="ms-block ms-sws">${sw}</div>` : ""}
+  </div>`;
+}
+function placeFixed(el, anchor, alignRight = true) {
+  const r = anchor.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth, gap = 6, vh = innerHeight, vw = innerWidth;
+  const below = vh - r.bottom - gap - 8, above = r.top - gap - 8;
+  let top;
+  if (h <= below || below >= above) { top = r.bottom + gap; el.style.maxHeight = `${below}px`; }
+  else { top = Math.max(8, r.top - gap - Math.min(h, above)); el.style.maxHeight = `${above}px`; }
+  let left = alignRight ? r.right - w : r.left;
+  left = Math.max(8, Math.min(vw - w - 8, left));
+  el.style.top = `${top}px`;
+  el.style.left = `${left}px`;
+}
+
+// ── B · the page ──
+function pageB(t) {
+  const s = st(t), md = cur(t), lv = md.e;
+  const title = t === "mgr" ? `${DUCK}<h2>Manager</h2>` : `${LOGO[t]}<h2>${AG[t].name}</h2>`;
+  const levels = lv.length
+    ? `${!s.v ? `<button type="button" class="ms-lv" role="radio" aria-checked="${!s.e}" data-level="">${meter(lv, null)}<span>Default</span>${!s.e ? CHECK : ""}</button>` : ""}${lv.map((l) => `<button type="button" class="ms-lv" role="radio" aria-checked="${s.e === l}" data-level="${l}">${meter(lv, l)}<span>${NAME[l]}</span>${s.e === l ? CHECK : ""}</button>`).join("")}`
+    : `<p class="ms-none" style="padding:0 9px">None</p>`;
+  const fast = md.f ? `<div class="mp-speed" role="group" aria-label="Speed"><button type="button" aria-pressed="${!s.f}" data-speed="std">Standard</button><button type="button" aria-pressed="${s.f}" data-speed="fast">${BOLT}Fast</button></div>` : "";
+  const full = t !== "mgr" ? `<button type="button" class="ms-sw full" role="switch" aria-checked="${s.full}" data-full>${SHIELD}<span>Full control</span><span class="tp-switch" aria-checked="${s.full}"></span></button>` : "";
+  return `<div class="ms-page" data-page>
+    <div class="ms-page-head"><button type="button" class="mp-back" data-back aria-label="Back" title="Back">${BACK}</button>${title}<span class="grow"></span><span class="of">${esc(words(t))}</span></div>
+    <div class="ms-page-body">
+      <div class="ms-page-list" role="radiogroup" aria-label="Model">${t === "mgr" ? searchHTML() : ""}${listHTML(t)}</div>
+      <div class="ms-levels" role="radiogroup" aria-label="Reasoning"><h3>Reasoning</h3>${levels}</div>
+    </div>
+    <div class="ms-page-foot">${fast}<span class="grow"></span>${full}</div>
+  </div>`;
+}
+
+/** A stepped slider: one tick per level, filled up to the pick (C, and A's reasoning). */
+function sliderHTML(t) {
+  const s = st(t), lv = cur(t).e, n = lv.length, idx = lv.indexOf(s.e);
+  if (!n) return `<p class="ms-none">None</p>`;
+  return `<div class="ms-slider${idx < 0 ? " auto" : ""}" style="--n:${n};--at:${Math.max(0, idx)}" role="radiogroup" aria-label="Reasoning"><span class="fill"></span>${lv.map((l, k) => `<button type="button" role="radio" class="ms-tick${k < idx ? " done" : ""}" aria-checked="${k === idx}" data-level="${l}" title="${NAME[l]}"><i></i>${SHORT[l]}</button>`).join("")}</div>`;
+}
+
+// ── C · in the card ──
+function inlineC(t) {
+  const s = st(t), at = S.tab && t === "mgr" ? S.tab : agentOf(t), md = cur(t), lv = md.e;
+  const all = AG[at].models, older = all.filter((x) => x.o);
+  const shown = [...all.filter((x) => !x.o), ...(S.older ? older : older.filter((x) => at === agentOf(t) && x.v === s.v))];
+  const on = (x) => at === agentOf(t) && x.v === s.v;
+  const tabs = t === "mgr" ? `<div class="ms-tabs" role="tablist" aria-label="Agent">${LEADS.map((a) => `<button type="button" role="tab" aria-pressed="${a === at}" data-tab="${a}" title="${AG[a].name}">${LOGO[a]}</button>`).join("")}</div>` : "";
+  const pills = shown.map((x) => `<button type="button" role="radio" class="ms-pill" aria-checked="${on(x)}" data-a="${at}" data-v="${x.v ?? ""}" title="${esc(x.d)}">${esc(x.n)}${x.f ? BOLT : ""}</button>`).join("")
+    + (older.length ? `<button type="button" class="ms-pill more" data-older>${S.older ? "Hide older" : `+${older.length - shown.filter((x) => x.o).length} older`}</button>` : "");
+  const desc = at === agentOf(t) ? md.d : "";
+  const slider = sliderHTML(t);
+  const sw = switchesHTML(t);
+  return `<div class="ms-inline" data-inline>
+    ${tabs}
+    <div class="ms-pills" role="radiogroup" aria-label="Model">${pills}</div>
+    ${desc ? `<p class="ms-desc">${esc(desc)}</p>` : ""}
+    <div class="ms-slide-row"><span class="lab">Reasoning</span>${slider}</div>
+    ${sw ? `<div class="ms-inline-sws">${sw}</div>` : ""}
+  </div>`;
+}
+
+// ── D · the table ──
+function rowD(t) {
+  const s = st(t), md = cur(t), lv = md.e, on = t === "mgr" || s.on;
+  const who = t === "mgr" ? `${DUCK}<span>Ruddy</span>` : `${LOGO[t]}<span>${AG[t].name}</span>`;
+  if (!on) return `<div class="ms-tr" data-on="false"><span class="ms-who">${who}</span><span>—</span><span></span><span></span><span></span></div>`;
+  const at = lv.indexOf(s.e);
+  const stepper = lv.length
+    ? `<span class="ms-step"><button type="button" class="pm" data-step="-1" data-t="${t}" aria-label="Less reasoning" ${at === 0 ? "disabled" : ""}>−</button>${meter(lv, s.e)}<button type="button" class="pm" data-step="1" data-t="${t}" aria-label="More reasoning" ${at === lv.length - 1 ? "disabled" : ""}>+</button><span class="w">${s.e ? NAME[s.e] : "Default"}</span></span>`
+    : `<span class="ms-step"><span class="w" style="color:var(--text-2)">None</span></span>`;
+  return `<div class="ms-tr${t === "mgr" ? " mgr" : ""}" data-on="true">
+    <span class="ms-who">${who}</span>
+    <button type="button" class="ms-pu" data-menu="${t}" data-default="${!s.v}" aria-haspopup="menu" aria-expanded="${S.menu === t}">${t === "mgr" ? LOGO[s.a] : ""}<span class="nm">${esc(md.n)}</span>${UD}</button>
+    ${stepper}
+    ${md.f ? `<button type="button" class="ms-tog" aria-pressed="${s.f}" data-fast data-t="${t}" title="Fast">${BOLT}</button>` : `<span class="ms-dash">–</span>`}
+    ${t !== "mgr" ? `<button type="button" class="ms-tog full" aria-pressed="${s.full}" data-full data-t="${t}" title="Full control">${SHIELD}</button>` : `<span class="ms-dash">–</span>`}
+  </div>`;
+}
+function tableD() {
+  return `<div class="ms-table" data-table role="grid">
+    <div class="ms-tr ms-th"><span></span><span>Model</span><span>Reasoning</span><span title="Fast">${BOLT}</span><span title="Full control">${SHIELD}</span></div>
+    ${rowD("mgr")}${Object.keys(S.w).map(rowD).join("")}
+  </div>`;
+}
+function menuD(t) {
+  const s = st(t), agents = t === "mgr" ? LEADS : [t], at = agentOf(t);
+  let h = "";
+  agents.forEach((a, i) => {
+    if (t === "mgr") h += `${i ? "<hr>" : ""}<div class="ms-grp" style="padding-left:9px;display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0">${LOGO[a]}${AG[a].name}</div>`;
+    let group = null;
+    const all = AG[a].models, older = all.filter((x) => x.o);
+    const shown = [...all.filter((x) => !x.o), ...(S.older ? older : older.filter((x) => a === at && x.v === s.v))];
+    shown.forEach((x) => {
+      if (x.g && x.g !== group) { group = x.g; h += `<div class="ms-grp">${esc(x.g)}</div>`; }
+      const on = a === at && x.v === s.v;
+      h += `<button type="button" class="ms-mi" role="menuitemradio" aria-checked="${on}" data-a="${a}" data-v="${x.v ?? ""}"><span class="ck">${on ? CHECK : ""}</span><span class="nm">${esc(x.n)}</span>${x.f ? BOLT : ""}</button>`;
+      if (x.v === null && t !== "mgr") h += "<hr>";
+    });
+    if (older.length) h += `<button type="button" class="ms-mi more" data-older><span class="ck"></span><span class="nm">${S.older ? "Hide older" : `${older.length} older`}</span>${S.older ? UP : DOWN}</button>`;
+  });
+  return `<div class="ms-menu" role="menu" data-pop>${h}</div>`;
+}
+
+// ── Today, as it ships: the same seeds in today's chips and menu ──
+function todayChip(t) {
+  const s = st(t), md = cur(t);
+  if (t === "mgr") return `<button type="button" class="mp-mgr" data-picked="true" data-open="mgr">${LOGO[s.a]}<span class="mp-mgr-name">${esc(md.n)}</span>${s.e ? `<span class="level">${NAME[s.e]}</span>` : ""}${CHEV}</button>`;
+  const w = !s.v ? (s.e ? `Default · ${NAME[s.e]}` : s.f ? "Default · Fast" : null) : [md.n, s.e && NAME[s.e], s.f && "Fast"].filter(Boolean).join(" · ");
+  return `<button type="button" class="tp-model" data-picked="${w !== null}" data-open="${t}" aria-expanded="${S.open === t}">${s.full ? `<svg class="tp-full-mark" viewBox="0 0 24 24" width="13" height="13"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6zM3 3l18 18"/></svg>` : ""}<span>${esc(w ?? "Default")}</span>${CHEV}</button>`;
+}
+function todayMenu(t) {
+  const s = st(t), md = cur(t), all = AG[t].models.filter((x) => x.v !== null), older = all.filter((x) => x.o);
+  const check = `<svg class="tp-mark" viewBox="0 0 24 24" width="14" height="14"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
+  const models = `<button type="button" role="radio" aria-checked="${!s.v}" data-a="${t}" data-v=""><span>Default</span>${!s.v ? check : ""}</button>` + all.filter((x) => !x.o).map((x) => `<button type="button" role="radio" aria-checked="${s.v === x.v}" data-a="${t}" data-v="${x.v}"><span>${esc(x.n)}</span>${s.v === x.v ? check : ""}</button>`).join("") + (older.length ? `<button type="button" class="tp-older">Show ${older.length} older models</button>` : "");
+  const levels = md.e.map((l) => `<button type="button" role="radio" aria-checked="${!!s.v && s.e === l}" data-level="${l}"><span>${NAME[l]}</span>${s.v && s.e === l ? check : ""}</button>`).join("") || "<p>None</p>";
+  const speed = md.f ? `<div class="tp-speed" role="group"><button type="button" aria-pressed="${!s.f}" data-speed="std">Standard</button><button type="button" aria-pressed="${s.f}" data-speed="fast">${BOLT}Fast</button></div>` : "";
+  return `<div class="tp-menu tp-float" role="dialog" data-pop style="width:330px"><div class="tp-cols"><div class="tp-models" role="radiogroup">${models}</div><div class="tp-levels" role="radiogroup"><h3>Reasoning</h3>${levels}</div></div><div class="tp-foot">${speed}<div class="tp-access"><button type="button" role="switch" class="tp-full" aria-checked="${s.full}" data-full><span class="tp-switch" aria-hidden="true"></span><span>Full control</span></button></div></div></div>`;
+}
+
+// ── Set up the captured panel once: slots for the chips, the DeepSeek row off ──
+const tp = qs(".mp .tp");
+const mgrSlot = document.createElement("span");
+mgrSlot.style.display = "contents";
+qs(".mp-mgr").replaceWith(mgrSlot);
+const ROWS = {};
+for (const row of qa(".tp-row")) {
+  const name = qs(".tp-name", row)?.textContent.trim();
+  const id = Object.keys(AG).find((a) => AG[a].name === name) ?? (name === "Pi" ? "pi" : null);
+  if (!id) continue;
+  ROWS[id] = row;
+  const slot = document.createElement("span");
+  slot.style.display = "contents";
+  slot.dataset.slot = id;
+  const btn = qs(".tp-model", row);
+  if (btn) btn.replaceWith(slot); else qs(".tp-line", row).append(slot);
+}
+// DeepSeek Harness off, as in the shot: 3 of 5.
+if (ROWS.dsh) {
+  ROWS.dsh.dataset.on = "false";
+  qs(".tp-switch", ROWS.dsh).setAttribute("aria-checked", "false");
+  qs(".tp-tags", ROWS.dsh)?.remove();
+}
+qs(".tp-count").textContent = "3 of 5";
+// The composer's chip names the manager's model.
+const label = qs(".mp-chip .label");
+if (label) label.textContent = "Opus 5.5";
+// The foot's lone Fast is the manager's: in the candidates it lives in the manager's menu.
+const footFast = qs(".mp-foot .mp-fast");
+if (MODE !== "today") footFast?.remove();
+// D · a switch between the tags and the models.
+if (MODE === "d") {
+  const seg = document.createElement("div");
+  seg.className = "mp-speed ms-view";
+  seg.setAttribute("role", "group");
+  seg.setAttribute("aria-label", "Show");
+  qs(".tp-count").after(seg);
+}
+
+function render() {
+  qa("[data-pop],[data-page],[data-inline],[data-table]").forEach((el) => el.remove());
+  const isToday = MODE === "today";
+  mgrSlot.innerHTML = isToday ? todayChip("mgr") : chip("mgr");
+  for (const id of Object.keys(S.w)) {
+    const slot = qs(`[data-slot="${id}"]`);
+    if (slot) slot.innerHTML = S.w[id].on ? (isToday ? todayChip(id) : chip(id)) : "";
+  }
+  const sections = [qs(".tp-manager"), qs(".tp-workers"), qs(".tp-rows")];
+  sections.forEach((el) => el && (el.style.display = ""));
+
+  if (MODE === "a" || isToday) {
+    if (S.open) {
+      const anchor = qs(`[data-open="${S.open}"]`);
+      if (anchor && (!isToday || S.open !== "mgr")) {
+        document.body.insertAdjacentHTML("beforeend", isToday ? todayMenu(S.open) : popA(S.open));
+        const pop = qs("[data-pop]");
+        if (isToday) {
+          // Today it floats over the page, over the chip where it fits there.
+          const r = anchor.getBoundingClientRect();
+          pop.style.left = `${Math.min(innerWidth - 338, r.right - 330)}px`;
+          pop.style.top = `${Math.max(8, r.top - pop.offsetHeight - 6)}px`;
+        } else placeFixed(pop, anchor);
+        qs('[aria-checked="true"]', pop)?.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+  if (MODE === "b" && S.open) {
+    sections.forEach((el) => el && (el.style.display = "none"));
+    tp.insertAdjacentHTML("beforeend", pageB(S.open));
+    qs('.ms-page-list [aria-checked="true"]')?.scrollIntoView({ block: "nearest" });
+  }
+  if (MODE === "c" && S.open) {
+    const line = S.open === "mgr" ? qs(".tp-manager .tp-line") : qs(".tp-line", ROWS[S.open]);
+    line.insertAdjacentHTML("afterend", inlineC(S.open));
+    // The open row comes to the top of the list.
+    const rows = qs(".tp-rows"), row = ROWS[S.open];
+    if (row) rows.scrollTop = row.offsetTop - rows.firstElementChild.offsetTop;
+  }
+  if (MODE === "d") {
+    qs(".ms-view").innerHTML = `<button type="button" aria-pressed="${S.view === "tags"}" data-view="tags">Tags</button><button type="button" aria-pressed="${S.view === "models"}" data-view="models">Models</button>`;
+    if (S.view === "models") {
+      mgrSlot.innerHTML = "";
+      qs(".tp-rows").style.display = "none";
+      qs(".tp-workers").insertAdjacentHTML("afterend", tableD());
+      if (S.menu) {
+        document.body.insertAdjacentHTML("beforeend", menuD(S.menu));
+        const pop = qs("[data-pop]"), anchor = qs(`[data-menu="${S.menu}"]`);
+        pop.style.minWidth = `${anchor.offsetWidth + 40}px`;
+        placeFixed(pop, anchor, false);
+      }
+    }
+  }
+}
+
+// ── Clicks ──
+document.addEventListener("click", (event) => {
+  const el = event.target.closest("button, [data-search]");
+  const inPop = event.target.closest("[data-pop]");
+  if (!el) {
+    if (!inPop && !event.target.closest("[data-page],[data-inline]") && (MODE === "a" || MODE === "today")) { S.open = null; render(); }
+    if (!inPop && MODE === "d" && S.menu) { S.menu = null; render(); }
+    return;
+  }
+  const d = el.dataset, t = d.t ?? S.open ?? S.menu;
+  if (d.open !== undefined) {
+    if (MODE === "d") { S.view = "models"; S.menu = d.open; }
+    else { S.open = S.open === d.open ? null : d.open; S.older = false; S.q = ""; S.tab = null; }
+  } else if (d.menu !== undefined) { S.menu = S.menu === d.menu ? null : d.menu; S.older = false; }
+  else if (d.view) { S.view = d.view; S.menu = null; }
+  else if (d.back !== undefined) { S.open = null; S.q = ""; }
+  else if (d.older !== undefined) S.older = !S.older;
+  else if (d.tab) { S.tab = d.tab; S.older = false; }
+  else if (d.step) step(d.t, Number(d.step));
+  else if (d.a && d.v !== undefined && t) { pickModel(t, d.a, d.v || null); if (MODE === "d") S.menu = null; S.tab = null; }
+  else if (d.level !== undefined && t) { if (d.level === "") st(t).e = null; else pickLevel(t, d.level); }
+  else if (d.fast !== undefined && t) st(t).f = !st(t).f;
+  else if (d.speed && t) st(t).f = d.speed === "fast";
+  else if (d.full !== undefined && t) st(t).full = !st(t).full;
+  else return;
+  render();
+});
+document.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-search]")) return;
+  S.q = event.target.value;
+  const box = event.target.closest("[data-pop],[data-page]");
+  const list = qs(".ms-list, .ms-page-list", box);
+  // Only the list is drawn again, so the field keeps its caret.
+  const keep = qs(".ms-search", list);
+  list.innerHTML = listHTML(S.open);
+  if (keep) list.prepend(keep);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (S.menu) S.menu = null; else S.open = null;
+  render();
+});
+render();
+</script>
+</body>
+</html>

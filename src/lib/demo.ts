@@ -26,6 +26,7 @@ import type {
   Item,
   Project,
   Ran,
+  PullRequest,
   Review,
   SignInEvent,
   Thread,
@@ -1325,6 +1326,48 @@ const demoPackages = Object.entries(DEMO_PACKAGES).map(([name, { version, files 
   added: Object.values(files).reduce((sum, lines) => sum + lines.length, 0),
 }));
 
+/** The sample's git, as the commit card changes it while the preview is open. */
+const demoGit = {
+  committed: new Set<string>(),
+  branch: "main",
+  upstream: "origin/main" as string | null,
+  ahead: 0,
+  pr: null as PullRequest | null,
+  last: null as { hash: string; subject: string; message: string; paths: string[] } | null,
+};
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** The sample review, less what the commit card committed, with the branch where it stands. */
+function demoReview(): Review {
+  return {
+    ...review,
+    branch: demoGit.branch,
+    files: review.files.filter((file) => !demoGit.committed.has(file.path)),
+    state: {
+      upstream: demoGit.upstream,
+      ahead: demoGit.ahead,
+      remote: "origin",
+      main: "main",
+      last: demoGit.last && { hash: demoGit.last.hash, subject: demoGit.last.subject },
+    },
+    // Router rules changed these; the rest came from elsewhere.
+    owners: { "router/rules.rs": ["t-rules"], "router/config.rs": ["t-rules"], "docs/routing.md": ["t-rules"] },
+  };
+}
+
+/** Duck Dash: only pictures changed, two of them by the team's art worker. */
+function duckReview(): Review {
+  const files = ["assets/app-icon.png", "assets/review-panel.png", "assets/old-logo.png"].filter((path) => !demoGit.committed.has(path));
+  return {
+    isRepo: true,
+    branch: "main",
+    files: files.map((path) => reviewFile(path, path.includes("old") ? "deleted" : path.includes("panel") ? "added" : "modified", [], { binary: true })),
+    state: { upstream: "origin/main", ahead: 0, remote: "origin", main: "main", last: null },
+    owners: { "assets/app-icon.png": ["t-duck-art"], "assets/review-panel.png": ["t-duck-art"] },
+  };
+}
+
 const review: Review = {
   isRepo: true,
   branch: "main",
@@ -1932,13 +1975,18 @@ function keepDemoDrafts(all: Record<string, KeptDraft>) {
 
 /** The sample projects' own usual teams, as Settings or the Team panel saved them. */
 const demoProjectTeams: Record<string, import("./types").Team> = {};
+const startEmpty = typeof location !== "undefined" && new URLSearchParams(location.search).has("start");
+/** Projects added on the start screen (?start). */
+const added: Project[] = [];
+
 /** Whether a usual team for every project was saved: until then a new thread starts from the newest one's. */
 let demoTeamSaved = false;
 
 export const demoApi: Api = {
   ...demoPiApi,
   ...demoAgyApi,
-  load: async () => ({ projects, threads: threads.map(summarize), team: demoTeam, projectTeams: { ...demoProjectTeams }, teamWords: demoTeamWords }),
+  // ?start opens on the start screen: no projects yet.
+  load: async () => (startEmpty ? { projects: [...added], threads: [], team: demoTeam, projectTeams: {}, teamWords: demoTeamWords } : { projects, threads: threads.map(summarize), team: demoTeam, projectTeams: { ...demoProjectTeams }, teamWords: demoTeamWords }),
   async setTeam(team, project) {
     if (!project) {
       if (team) [demoTeam, demoTeamSaved] = [team, true];
@@ -2075,6 +2123,21 @@ export const demoApi: Api = {
     return () => signInHearers.delete(handler);
   },
   pickProject: async () => null,
+  chooseFolder: async () => "/Users/you/code/new-idea",
+  async addProject(path) {
+    const known = [...projects, ...added].find((p) => p.path === path);
+    if (known) return structuredClone(known);
+    const made: Project = { id: id(), name: path.split("/").filter(Boolean).pop() ?? path, path, addedAt: Date.now() };
+    (startEmpty ? added : projects).push(made);
+    return structuredClone(made);
+  },
+  recentFolders: async () => [
+    { path: "/Users/you/code/ruddy-app", name: "ruddy-app", at: now - 3_600_000 },
+    { path: "/Users/you/code/blog", name: "blog", at: now - 2 * 86_400_000 },
+    { path: "/Users/you/work/api-server", name: "api-server", at: now - 7 * 86_400_000 },
+    { path: "/Users/you/dotfiles", name: "dotfiles", at: now - 21 * 86_400_000 },
+    { path: "/Users/you/Documents/thesis", name: "thesis", at: now - 30 * 86_400_000 },
+  ],
   removeProject: async () => false,
   getThread: async (threadId) => structuredClone(find(threadId)),
   async threadDo(threadId, action) {
@@ -2465,7 +2528,43 @@ export const demoApi: Api = {
     changed(target);
     askedSample.stopped(target);
   },
-  review: async (projectId) => (projectId === "p-ruddy" ? review : { isRepo: true, branch: "main", files: [] }),
+  review: async (projectId) =>
+    projectId === "p-ruddy" ? demoReview() : projectId === "p-duck" ? duckReview() : { isRepo: true, branch: "main", files: [] },
+  // The commit card's git, played out on the sample: nothing is written anywhere.
+  async gitCommit(_projectId, paths, message, branch) {
+    await pause(700);
+    if (branch) {
+      demoGit.branch = branch;
+      demoGit.upstream = null;
+      demoGit.ahead = 0;
+    }
+    const hash = Math.random().toString(16).slice(2, 9);
+    paths.forEach((path) => demoGit.committed.add(path));
+    if (demoGit.branch !== "main" || !demoGit.pr) demoGit.ahead += 1;
+    demoGit.last = { hash, subject: message.split("\n")[0], message, paths };
+    return hash;
+  },
+  async gitPush() {
+    await pause(900);
+    demoGit.ahead = 0;
+    demoGit.last = null;
+    demoGit.upstream = `origin/${demoGit.branch}`;
+  },
+  async gitCreatePr() {
+    await pause(1100);
+    if (demoGit.branch === "main") throw new Error("A pull request needs a branch other than main.");
+    demoGit.pr = { number: 128, url: "https://github.com/you/ruddy-app/pull/128", state: "OPEN" };
+    return demoGit.pr.url;
+  },
+  gitPr: async () => demoGit.pr,
+  async gitUndoCommit(_projectId, hash) {
+    const last = demoGit.last;
+    if (!last || last.hash !== hash) throw new Error("Another commit came after it, so it was left as it is.");
+    last.paths.forEach((path) => demoGit.committed.delete(path));
+    demoGit.ahead = Math.max(0, demoGit.ahead - 1);
+    demoGit.last = null;
+    return last.message;
+  },
   reviewPackage: async (_projectId, _folder, name) => ({ files: packageFiles(name), more: 0 }),
   reviewLines: async (_projectId, path, start, end) => (DEMO_NOW[path] ?? []).slice(Math.max(start, 1) - 1, end),
   async reviewImage(_projectId, path, before) {

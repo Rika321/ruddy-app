@@ -4,11 +4,13 @@ import { CardHead } from "./components/CardHead";
 import { PaneButton } from "./components/PaneButton";
 import type { OpenThread } from "./components/CardHead";
 import { Home } from "./components/Home";
+import { Start } from "./components/Start";
 import { Icon } from "./components/Icon";
 import { ModelPicker } from "./components/ModelPicker";
 import { ModeButton } from "./components/ModeButton";
 import { PagePane } from "./components/PagePane";
 import { ReviewPanel } from "./components/ReviewPanel";
+import type { CommitTo } from "./components/ReviewPanel";
 import type { RowAction } from "./components/RowMenu";
 import { NEW_FILES_AT_ONCE } from "./lib/diff";
 import { ReportCard } from "./components/RunStrip";
@@ -768,6 +770,22 @@ export default function App() {
     if (question) api.sideAsk(at, question).then(putSide, fail);
   }
 
+  /** A message to a thread other than the one on screen: the team's manager, from a worker. */
+  async function sendTo(id: string, text: string): Promise<boolean> {
+    const to = summariesRef.current[id];
+    if (!to) return false;
+    setError(null);
+    try {
+      const options = threadPicks[id] ?? { ...NOTHING_PICKED, agent: to.agent, ...(to.ruddy ? { ruddy: true } : {}) };
+      const sent = await api.reply(id, text, options);
+      keepSent(sent.threadId);
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
   /** Comments from the review go to the open thread, or start a new one from a project's home. */
   function sendComments(text: string): Promise<boolean> {
     if (draft) return sendFork(text, []);
@@ -814,6 +832,22 @@ export default function App() {
       const sent = await api.send(projectId, text, outgoing, attachments, how);
       keepSent(sent.threadId);
       visit({ projectId, threadId: sent.threadId });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
+  /** From the start screen: adds the folder as a project and starts its first thread there. */
+  async function startIn(path: string, text: string, attachments: Attachment[], how?: How): Promise<boolean> {
+    setError(null);
+    try {
+      const added = await api.addProject(path);
+      setProjects((prev) => (prev.some((p) => p.id === added.id) ? prev : [...prev, added]));
+      const sent = await api.send(added.id, text, outgoing, attachments, how);
+      keepSent(sent.threadId);
+      visit({ projectId: added.id, threadId: sent.threadId });
       return true;
     } catch (err) {
       fail(err);
@@ -1499,6 +1533,35 @@ export default function App() {
   // A thread Ruddy asked for: what it goes by, and the thread that asked while it is still here.
   const askedOpen = openSummary?.asked ?? openLoaded?.asked ?? null;
   const asker = askedOpen ? summaries[askedOpen.by] : undefined;
+  // The commit card: a message to commit goes to the open thread, in a team to its manager,
+  // and from a project's home to a new thread. The files of the whole team count as its own.
+  const manager = asker ?? (openSummary?.ruddy ? openSummary : undefined);
+  const commitTo: CommitTo | undefined = !projectId
+    ? undefined
+    : manager
+      ? {
+          ours: [manager.id, ...Object.values(summaries).filter((t) => t.asked?.by === manager.id).map((t) => t.id)],
+          oursName: "This team",
+          target: { name: manager.title, agent: manager.agent, lead: true, away: manager.id !== threadId },
+          about: manager.title,
+          onSend: (text) => (manager.id === threadId ? sendComments(text) : sendTo(manager.id, text)),
+          onView: () => visit({ projectId, threadId: manager.id }),
+        }
+      : threadId && !draft
+        ? {
+            ours: [threadId],
+            oursName: "This thread",
+            target: { name: openSummary?.title ?? openLoaded?.title ?? "This thread", agent: threadAgent ?? agent, lead: false, away: false },
+            about: openSummary?.title ?? openLoaded?.title ?? null,
+            onSend: sendComments,
+          }
+        : {
+            ours: [],
+            oursName: null,
+            target: { name: "New thread", agent, lead: !!outgoing.ruddy, away: false },
+            about: null,
+            onSend: sendComments,
+          };
   const openThread: OpenThread | null =
     threadId && (openLoaded || openSummary)
       ? {
@@ -1550,22 +1613,18 @@ export default function App() {
       />
     );
   } else if (!project) {
-    main = (
-      <main className="col main">
-        {loaded && (
-          <div className="empty">
-            <h2>Add a project folder</h2>
-            <p>
-              Ruddy gives each folder one place to ask for work, and drives the Claude Code you are already signed in
-              to. There is nothing else to set up.
-            </p>
-            {alert}
-            <button type="button" className="pill primary tap" onClick={addProject}>
-              Add a project folder
-            </button>
-          </div>
-        )}
-      </main>
+    main = loaded ? (
+      <Start
+        ready={ready}
+        blocked={`${lack === "off" ? "Switch on" : lack === "out" ? "Sign in to" : "Install"} ${agentName} to start`}
+        error={alert}
+        controls={controls}
+        teamSetup={teamSetup}
+        onStart={startIn}
+        agentName={agentName}
+      />
+    ) : (
+      <main className="col main" />
     );
   } else if (threadId) {
     main = thread ? (
@@ -1872,6 +1931,8 @@ export default function App() {
               onClose={() => settleReview(false)}
               onMore={showMoreFiles}
               onSendComments={sendComments}
+              commit={commitTo}
+              onRefresh={refreshReview}
             />
           )}
         </div>

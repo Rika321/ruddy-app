@@ -70,12 +70,12 @@ export function storeAgent(agent: string) {
   }
 }
 
-/** Whether the model picked last was picked for Ruddy to lead with. A new thread starts the same way. */
+/** Whether the model picked last was picked for Ruddy to lead with. A new thread starts the same way. Until a pick is made, Ruddy leads. */
 export function storedRuddy(): boolean {
   try {
-    return prefs.getItem(RUDDY_KEY) === "on";
+    return prefs.getItem(RUDDY_KEY) !== "off";
   } catch {
-    return false;
+    return true;
   }
 }
 

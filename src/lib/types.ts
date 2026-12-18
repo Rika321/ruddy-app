@@ -9,6 +9,13 @@ export interface Project {
   addedAt: number;
 }
 
+/** A folder the user has run Claude Code in, offered on the start screen. `at` is when, in ms (0 if not known). */
+export interface RecentFolder {
+  path: string;
+  name: string;
+  at: number;
+}
+
 /** `elsewhere`: answered on the phone, which was asked as well. */
 export type ApprovalState = "pending" | "allowed" | "alwaysAllowed" | "denied" | "expired" | "elsewhere";
 /** How something the agent left running in the background stands. */
@@ -746,6 +753,32 @@ export interface Review {
   more?: LeftOut | null;
   /** Folders of installed packages, one row each after the project's own files. Older backends leave it out. */
   packages?: PackageFolder[];
+  /** Where the branch stands against its remote, for the commit card. */
+  state?: BranchState | null;
+  /** The threads that changed each file, by path. Files no thread changed are left out. */
+  owners?: Record<string, string[]>;
+}
+
+/** Where a project's branch stands, for the review's foot (commit.rs). */
+export interface BranchState {
+  /** The branch it pushes to, e.g. `origin/main`; null before its first push. */
+  upstream?: string | null;
+  /** Commits on no remote yet: what Push would send. */
+  ahead: number;
+  /** The remote a push goes to; null when the repository has none. */
+  remote?: string | null;
+  /** The repository's main branch. */
+  main?: string | null;
+  /** The last commit, while no remote has it and it can be undone. */
+  last?: { hash: string; subject: string } | null;
+}
+
+/** A branch's pull request, as gh tells it. */
+export interface PullRequest {
+  number: number;
+  url: string;
+  /** OPEN, CLOSED or MERGED. */
+  state: string;
 }
 
 /** New files left out of the review, and the folder holding more than half of them. */

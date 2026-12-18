@@ -3,7 +3,7 @@
 
 use crate::{agents, attach};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -37,6 +37,12 @@ pub struct Review {
     pub more: Option<LeftOut>,
     /// Folders of installed packages, each folded into one row after the project's own files.
     pub packages: Vec<PackageFolder>,
+    /// Where the branch stands against its remote, for the commit card (`commit.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<crate::commit::BranchState>,
+    /// The threads that changed each file, by path (`touched.rs`). Files no thread changed are left out.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub owners: BTreeMap<String, Vec<String>>,
 }
 
 /// New files left out of the review, and the folder holding most of them.
@@ -256,7 +262,27 @@ fn review_with(dir: &str, limits: &Limits) -> Review {
         files,
         more,
         packages,
+        state: None,
+        owners: BTreeMap::new(),
     }
+}
+
+/// Every changed file the review would show, by path from `dir`: edited, removed and new,
+/// leaving out folders of installed packages. None outside a repository.
+pub fn changed_paths(dir: &str) -> Option<Vec<String>> {
+    let has_head = git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).is_some();
+    let base = if has_head { "HEAD" } else { "--cached" };
+    let edited = git(dir, &["diff", "--name-only", "-z", "--no-renames", "--relative", base])?;
+    let mut paths: Vec<String> = edited.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect();
+    let untracked = git(dir, &["ls-files", "-z", "--others", "--exclude-standard"]).unwrap_or_default();
+    let root = Path::new(dir);
+    let mut venvs = HashMap::new();
+    for path in untracked.split('\0').filter(|p| !p.is_empty()) {
+        if package_root(root, path, &mut venvs).is_none() {
+            paths.push(path.to_string());
+        }
+    }
+    Some(paths)
 }
 
 /// How many new files were left out, and the folder holding more than half of them.

@@ -793,9 +793,11 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
             {running > 0 ? `${running} running ${running === 1 ? "thread" : "threads"} will stop · also in your terminal` : "Also in your terminal"}
           </Detail>
         ) : (
-          <button type="button" className="set-act" onClick={() => setAsking(true)}>
-            Sign out of {agent.name}…
-          </button>
+          <div className="set-act">
+            <button type="button" className="set-btn quiet bad" onClick={() => setAsking(true)}>
+              Sign out of {agent.name}…
+            </button>
+          </div>
         )}
       </>
     );

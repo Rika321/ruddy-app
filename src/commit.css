@@ -1,0 +1,519 @@
+/* The review's foot and its commit card (CommitFoot.tsx), from mockups/git D: the card is
+   built like the model picker, with who does it on the rail, what to say, the files ticked,
+   and a trail from the branch as far as it should go. */
+
+.cf {
+  display: contents;
+}
+
+.cf-bar .rv-branch {
+  flex: 0 1 auto;
+  min-width: 54px;
+}
+
+.cf-bar .rv-branch span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cf-state {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.cf-state .words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cf-state b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cf-state .cf-error {
+  color: var(--bad-text);
+}
+
+.cf-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-soft);
+  border-top-color: var(--text-1);
+  border-radius: 50%;
+  animation: cf-spin 0.8s linear infinite;
+}
+
+@keyframes cf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-spin {
+    animation: none;
+    border-style: dotted;
+  }
+}
+
+/* The next step and, beside it, the rest of git's steps. */
+.cf-split {
+  display: inline-flex;
+  flex: none;
+}
+
+.cf-split .cf-go {
+  padding: 0 12px 0 16px;
+  border-right-width: 0;
+  border-radius: 999px 0 0 999px;
+}
+
+.cf-split .cf-caret {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 9px 0 7px;
+  border-radius: 0 999px 999px 0;
+}
+
+.cf-split .cf-caret[aria-expanded="true"] {
+  background: var(--surface);
+}
+
+/* The menu over the foot */
+.cf-menu {
+  right: 10px;
+  bottom: 66px;
+  z-index: 30;
+  min-width: 236px;
+  padding: 6px;
+  border-radius: 16px;
+}
+
+.cf-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cf-menu button:hover:not(:disabled) {
+  background: var(--active);
+}
+
+.cf-menu button:disabled {
+  color: var(--text-2);
+}
+
+.cf-menu small {
+  display: inline-flex;
+  margin-left: auto;
+  padding-left: 14px;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.cf-menu hr {
+  height: 2px;
+  margin: 5px 4px;
+  background: var(--line-soft);
+  border: 0;
+}
+
+/* The card */
+.cf-card {
+  position: absolute;
+  right: 10px;
+  bottom: 66px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100% - 20px));
+  max-height: calc(100% - 132px);
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.cf-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.cf-card .mp-agent .logo {
+  width: 22px;
+  height: 18px;
+}
+
+.cf-card .mp-agent .agent-logo {
+  width: 18px;
+  height: 18px;
+}
+
+.cf-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cf-say {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin: 8px 8px 4px;
+  padding: 8px 10px 6px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.cf-say:focus-within {
+  border-color: var(--line);
+}
+
+.cf-say textarea {
+  flex: 1;
+  min-width: 0;
+  height: 60px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  resize: none;
+  color: var(--text);
+  font: 12.5px/1.55 var(--mono);
+}
+
+.cf-say textarea::placeholder {
+  color: var(--text-2);
+}
+
+.cf-say.to {
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cf-say.to textarea {
+  height: 42px;
+}
+
+.cf-caret {
+  color: var(--text-2);
+  font: 12.5px/1.55 var(--mono);
+}
+
+.cf-ask {
+  display: flex;
+  gap: 8px;
+}
+
+.cf-to {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 10px 0 7px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.cf-to b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-to svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.cf-to svg.logo,
+.cf-foot .pill svg.logo {
+  width: 17px;
+  height: 14px;
+}
+
+.cf-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: 236px;
+  padding: 0 6px 8px;
+  overflow-y: auto;
+}
+
+.cf-sec {
+  gap: 9px;
+  padding-left: 10px;
+  cursor: pointer;
+}
+
+.cf-check {
+  appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cf-sec .cf-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+}
+
+.cf-check:checked,
+.cf-check:indeterminate {
+  background: var(--primary);
+}
+
+.cf-check:checked::after {
+  width: 9px;
+  height: 5px;
+  border-bottom: 2.5px solid var(--on-primary);
+  border-left: 2.5px solid var(--on-primary);
+  content: "";
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.cf-check:indeterminate::after {
+  width: 8px;
+  border-bottom: 2.5px solid var(--on-primary);
+  content: "";
+}
+
+.cf-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 4px 0 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.cf-row:hover {
+  background: var(--inset);
+}
+
+.cf-row .rv-badge {
+  width: 24px;
+  height: 24px;
+}
+
+.cf-row .rv-badge .i {
+  width: 14px;
+  height: 14px;
+}
+
+.cf-row .name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-row .dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-row.off .name {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.cf-row.off .rv-badge {
+  opacity: 0.5;
+}
+
+.cf-row.still {
+  cursor: default;
+}
+
+.cf-row.still:hover {
+  background: none;
+}
+
+.cf-nobox {
+  flex: none;
+  width: 18px;
+}
+
+/* The trail: from the branch, as far as it should go. */
+.cf-trail {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 9px 10px;
+  background: var(--band3);
+  border-top: 2px solid var(--line-soft);
+}
+
+.cf-stop-at {
+  display: contents;
+}
+
+.cf-branch {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 11px 0 8px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font: 600 12.5px/1 var(--mono);
+}
+
+.cf-branch span {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-branch.new {
+  border-style: dashed;
+}
+
+.cf-branch:disabled {
+  opacity: 1;
+}
+
+.cf-branch:hover:not(:disabled) {
+  background: var(--active);
+}
+
+.cf-link {
+  flex: 1 0 10px;
+  height: 0;
+  border-top: 2px solid var(--line);
+}
+
+.cf-link.off {
+  border-top: 2px dashed var(--line-soft);
+}
+
+.cf-stop {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 26px;
+}
+
+.cf-stop:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.cf-stop.on {
+  background: var(--primary);
+  border-color: var(--line);
+  color: var(--on-primary);
+}
+
+.cf-stop.done {
+  background: var(--add-bg);
+  border-color: var(--good);
+  color: var(--good-text);
+}
+
+.cf-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.cf-foot .cf-n {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.cf-foot .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 16px;
+}
+
+.cf-foot .pill .agent-logo {
+  width: 14px;
+  height: 14px;
+}
+
+/* A toast's action: Undo, View. */
+.rv-toast .rv-toast-act {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}

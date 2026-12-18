@@ -29,6 +29,7 @@ import type {
   ForkDraft,
   Picture,
   PackageFiles,
+  PullRequest,
   Project,
   Report,
   Review,
@@ -121,6 +122,12 @@ export interface Api {
   onPhone(handler: (view: PhoneView) => void): () => void;
   /** Asks for a folder and adds it. Resolves to null if the user cancels. */
   pickProject(): Promise<Project | null>;
+  /** Asks for a folder without adding it. Resolves to null if the user cancels. */
+  chooseFolder(): Promise<string | null>;
+  /** Adds a folder as a project, or gives the one it already is. */
+  addProject(path: string): Promise<Project>;
+  /** Folders Claude Code has run in, newest first. */
+  recentFolders(): Promise<import("./types").RecentFolder[]>;
   /** Asks first. Resolves to whether the project was removed. */
   removeProject(project: Project): Promise<boolean>;
   getThread(threadId: string): Promise<Thread>;
@@ -212,6 +219,15 @@ export interface Api {
   reviewImage(projectId: string, path: string, before: boolean): Promise<string>;
   /** Where a changed sound or video plays from: as it is now, or as it was at the last commit. `version` changes with the file. */
   reviewMediaUrl(projectId: string, path: string, before: boolean, version: string): string;
+  /** Commits `paths` and nothing else, on a new branch first when `branch` is given. Gives the short hash. */
+  gitCommit(projectId: string, paths: string[], message: string, branch?: string | null): Promise<string>;
+  gitPush(projectId: string): Promise<void>;
+  /** Opens a pull request for the branch with gh. Gives its address. */
+  gitCreatePr(projectId: string): Promise<string>;
+  /** The branch's pull request, if gh finds one. */
+  gitPr(projectId: string): Promise<PullRequest | null>;
+  /** Takes back the commit the card made, `hash`, while it is the last and no remote has it. Gives its message. */
+  gitUndoCommit(projectId: string, hash: string): Promise<string>;
   /** Shows a file in Finder. */
   revealFile(path: string): Promise<void>;
   /** Where the window loads a picture from, one that a step in this thread returned. */
@@ -333,9 +349,15 @@ const tauriApi: Api = {
   phoneUpdateServer: () => invoke("phone_update_server"),
   onPhone: (handler) => subscribe("ruddy:phone", handler),
   async pickProject() {
-    const path = await open({ directory: true, multiple: false, title: "Add a project folder" });
-    return typeof path === "string" ? invoke<Project>("add_project", { path }) : null;
+    const path = await tauriApi.chooseFolder();
+    return path ? tauriApi.addProject(path) : null;
   },
+  async chooseFolder() {
+    const path = await open({ directory: true, multiple: false, title: "Choose a project folder" });
+    return typeof path === "string" ? path : null;
+  },
+  addProject: (path) => invoke<Project>("add_project", { path }),
+  recentFolders: () => invoke("recent_folders"),
   async removeProject(project) {
     const yes = await ask(
       `Ruddy will forget ${project.name} and its threads. The folder and its files stay as they are.`,
@@ -438,6 +460,11 @@ const tauriApi: Api = {
   // The same scheme as a reply's media (media.rs); `before` asks for the last commit's copy.
   reviewMediaUrl: (projectId, path, before, version) =>
     `${convertFileSrc(`${projectId}/${path}`, "ruddymedia")}?v=${encodeURIComponent(version)}${before ? "&before" : ""}`,
+  gitCommit: (projectId, paths, message, branch) => invoke("git_commit", { projectId, paths, message, branch: branch ?? null }),
+  gitPush: (projectId) => invoke("git_push", { projectId }),
+  gitCreatePr: (projectId) => invoke("git_create_pr", { projectId }),
+  gitPr: (projectId) => invoke("git_pr", { projectId }),
+  gitUndoCommit: (projectId, hash) => invoke("git_undo_commit", { projectId, hash }),
   revealFile: (path) => revealItemInDir(path),
   // The backend serves kept pictures under a scheme of its own (pictures.rs): `<thread>~<file>`.
   pictureUrl: (threadId, picture) => convertFileSrc(`${threadId}~${picture.file}`, "ruddypic"),
