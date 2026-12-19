@@ -1022,8 +1022,20 @@ button.title-btn[aria-expanded="true"] {
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  padding: 10px 8px 12px;
+  padding: 10px 10px 12px 8px;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+/* The projects keep 8px from the window's edge and 10px from the chat, the gap the
+   right pane keeps on the chat's other side (SEAM_GAP in lib/panels.ts): New thread,
+   the list and the browsers line all end on that line. The list has no scrollbar, whose
+   strip widened the gap to 18px; it scrolls by trackpad, wheel and keys, and fades at
+   its foot while more lies below. */
+.side-body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* More projects below: their lower edge fades out rather than ending in a hard cut
@@ -1221,7 +1233,7 @@ button.title-btn[aria-expanded="true"] {
   flex: none;
   align-items: center;
   gap: 2px;
-  padding: 6px 6px 4px 6px;
+  padding: 6px 8px 4px 6px;
 }
 
 .side-agents {
@@ -2590,8 +2602,11 @@ button.title-btn[aria-expanded="true"] {
 }
 
 /* Resizing: the projects' right edge and the review's left edge can be dragged
-   (components/ResizeHandle.tsx). Each handle is a 10px strip over the 2px border
-   it moves: 3px left of it, where a scrollbar may sit, and 5px right of it. */
+   (components/ResizeHandle.tsx). Where a handle sits in the 10px gap between two cards
+   (the projects always, the right pane while it is its own card, seam.css) it fills the
+   gap and 1px of each rim, and its mark is a short grip in the gap's middle. The review
+   lying over the conversation (narrow windows) has a 10px strip over the 2px border it
+   moves, marked with a line. */
 
 .sidebar {
   position: relative;
@@ -2632,7 +2647,8 @@ button.title-btn[aria-expanded="true"] {
 }
 
 .sidebar > .resize {
-  right: -7px;
+  right: -1px;
+  width: 12px;
 }
 
 .review > .resize {
@@ -2653,10 +2669,26 @@ button.title-btn[aria-expanded="true"] {
   content: "";
 }
 
-/* The card's corners are round; the line runs where its edge is straight. */
+/* The projects' grip, the same as the right pane's (seam.css): faint under the
+   pointer, mustard while held or moved with the arrow keys. */
 .sidebar > .resize::after {
-  top: 22px;
-  bottom: 22px;
+  top: calc(50% - 22px);
+  bottom: auto;
+  left: 4px;
+  height: 44px;
+  background: var(--line);
+  border-radius: 4px;
+}
+
+.sidebar > .resize:hover::after {
+  opacity: 0.55;
+}
+
+.sidebar > .resize.dragging::after,
+.sidebar > .resize:focus-visible::after,
+.edge-strip.dragging ~ .sidebar > .resize::after {
+  background: var(--primary);
+  opacity: 1;
 }
 
 .resize:hover::after {
@@ -2755,7 +2787,7 @@ button.title-btn[aria-expanded="true"] {
 /* New thread, under the duck's row and above the projects. It opens the open project's home. */
 .side-new {
   flex: none;
-  padding: 2px 8px 0;
+  padding: 2px 10px 0 8px;
 }
 
 .new-thread {

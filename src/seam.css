@@ -43,9 +43,10 @@
     clip-path: inset(0 0 0 -12px round 0 22px 22px 0);
   }
 
-  /* The handle fills the gap; its mark is a short grip in the middle of it, not a line. */
+  /* The handle fills the gap and 1px of each rim, as the projects' does; its mark is a
+     short grip in the gap's middle, not a line. Left is from inside the pane's 2px rim. */
   .card.with-review:not(.review-wide) > .review > .resize {
-    left: -11px;
+    left: -13px;
     width: 12px;
   }
 
