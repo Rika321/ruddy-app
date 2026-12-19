@@ -1,0 +1,433 @@
+# What a manager thread is told
+
+Everything Ruddy writes to the agent that leads a thread in manager mode, word for word, with examples.
+The source is `src-tauri/src/team.rs` (the words) and `src-tauri/src/lib.rs:470–490` (where they are put).
+
+Parts in `{braces}` are filled in. `{call}` is the command with its pass:
+
+```
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass}
+```
+
+(On Windows, for an agent that runs PowerShell, it starts with `& `.)
+
+---
+
+## At a glance
+
+| # | Message | When it arrives | Starts a turn? |
+|---|---------|-----------------|----------------|
+| 1 | Turn start (preamble) | Every message that starts a turn: the user's, and a report or request that wakes an idle manager | it goes in front of that message |
+| 2 | Fork note | First message in a fork, after 1 | part of the user's message |
+| 3 | Reports held while stopped | The user's message after they pressed Stop, after 1–2 | part of the user's message |
+| 4 | Report from a worker | A worker's turn ends | yes, if the manager is idle (with 1 in front) |
+| 5 | Request from a worker | A worker wants a step allowed (only if Ruddy answers for the team) | yes if idle (with 1 in front); if working, read after the current step, without 1 |
+| 6 | Team changed | The user changes the team while the manager works | no, read after the current step |
+| 7 | Command replies | Each time it runs `{call} …` | no, it is the command's output |
+
+**What is not in any of them:** a list of the workers that already exist. The team list names *agents* (claude, codex, agy…), not worker threads. The manager learns its workers from `list`, from its own earlier `spawn` calls in the conversation, and from reports.
+
+---
+
+## 1. Turn start (preamble)
+
+Put in front of every message that starts a turn: the user's, and also a report or request from Ruddy that wakes an idle manager (4, 5). Not before a command like `/compact`, which goes as typed; the block then waits for the next message. A message read in the middle of a turn (a follow-up, a request, a team change) gets no block.
+
+### Template
+
+```
+[From Ruddy, the app this thread runs in. The user's message follows.]
+{instructions}
+
+The team for this turn:
+{one line per agent that is on}
+
+The command, one call each time, with the brief or message in single quotes and nothing else on the line:
+{call} agents
+{call} spawn --agent <id> --name <short-name> '<brief>'
+{call} list
+{call} wait [--timeout <seconds>] [<name> …]
+{call} read <name>
+{call} send <name> '<message>'
+{call} stop <name>
+{call} allow <name>                ← only when Ruddy answers for the team
+{call} deny <name> '<why>'          ← only when Ruddy answers for the team
+`spawn` returns at once: the agent works in a thread of its own, in this folder, and its report reaches you as a message when its turn ends. Workers with different names can run in parallel on the same agent.{answering}
+
+{the user's message}
+```
+
+**`{instructions}`**: what the user wrote in Settings, or else:
+
+```
+Do the work yourself unless the team list gives a part to another agent, or the user names one.
+Hand a part off with the command below and a brief that names its files.
+When two agents fit, ask the user.
+```
+
+**Each team line**:
+
+```
+- {id}: {name}{ (model, effort, fast, full control)}: {what it does}
+```
+
+- The bracket shows only what is set. "fast" only when speed is fast; "full control" only when on.
+- `{what it does}`: the "Ruddy reads" line if the user wrote one, else the tags joined with ` · `, else `nothing said`.
+- If nobody is on: `nobody: do the work yourself.`
+
+**`{answering}`**: only when Ruddy answers for the team (on unless the user turned it off):
+
+```
+ When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it.
+```
+
+### Example A: the starter team, Ruddy answers (what this thread got)
+
+```
+[From Ruddy, the app this thread runs in. The user's message follows.]
+Do the work yourself unless the team list gives a part to another agent, or the user names one.
+Hand a part off with the command below and a brief that names its files.
+When two agents fit, ask the user.
+
+The team for this turn:
+- claude: Claude Code: writes code
+- codex: Codex: writes code · makes pictures
+- agy: Antigravity: writes code · writes articles · writes docs · searches the web · reads long files · makes pictures
+
+The command, one call each time, with the brief or message in single quotes and nothing else on the line:
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} agents
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} spawn --agent <id> --name <short-name> '<brief>'
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} list
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} wait [--timeout <seconds>] [<name> …]
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} read <name>
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} send <name> '<message>'
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} stop <name>
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} allow <name>
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} deny <name> '<why>'
+`spawn` returns at once: … on the same agent. When one of them asks to be allowed a step, … and can answer it.
+
+Can you write down the complete message the manager will receive?
+```
+
+### Example B: a team with models, own instructions, Ruddy does not answer
+
+Settings: Claude on Opus 5.5 at max; Codex fast with full control and a "Ruddy reads" line; Antigravity off; own instructions; "Ruddy answers requests" off.
+
+```
+[From Ruddy, the app this thread runs in. The user's message follows.]
+Always ask Codex for pictures first.
+
+The team for this turn:
+- claude: Claude Code (claude-opus-5-5, max): writes code
+- codex: Codex (gpt-6.2-astra, xhigh, fast, full control): draws sprites and icons for the game
+
+The command, one call each time, with the brief or message in single quotes and nothing else on the line:
+{call} agents
+{call} spawn --agent <id> --name <short-name> '<brief>'
+{call} list
+{call} wait [--timeout <seconds>] [<name> …]
+{call} read <name>
+{call} send <name> '<message>'
+{call} stop <name>
+`spawn` returns at once: the agent works in a thread of its own, in this folder, and its report reaches you as a message when its turn ends. Workers with different names can run in parallel on the same agent.
+
+Make a title screen with a duck on it.
+```
+
+No `allow`/`deny` lines and no answering paragraph.
+
+---
+
+## 2. Fork note
+
+Only in the **first** message of a fork that Ruddy leads, right after the preamble and before the user's words.
+
+### Template
+
+```
+[This thread is a fork. The conversation before this message was copied from the thread it was forked from, which goes on by itself.]
+The agents asked there ({names, at most 12, then "and N more"}) work for that thread: you cannot reach them, and their reports go there. Work asked for there and not finished is being done there: leave it. Do what the user's message below asks, and ask agents only for that.
+```
+
+The sentence about agents is left out when the original thread asked nobody.
+
+### Example
+
+```
+[This thread is a fork. The conversation before this message was copied from the thread it was forked from, which goes on by itself.]
+The agents asked there (art, sfx, levels) work for that thread: you cannot reach them, and their reports go there. Work asked for there and not finished is being done there: leave it. Do what the user's message below asks, and ask agents only for that.
+
+Try a darker palette instead.
+```
+
+---
+
+## 3. Reports held while stopped
+
+When the user presses Stop on the manager, workers' reports don't start a turn. They wait for the user's next message, after the preamble (and fork note), before the user's words.
+
+### Template
+
+```
+The user stopped this thread's last turn. What the team reported since:
+
+{report}
+
+{report}
+
+{the user's message}
+```
+
+### Example
+
+```
+The user stopped this thread's last turn. What the team reported since:
+
+[Report from art, on Codex: stopped by the user after 1m 12s, 6 steps.]
+Drew 3 of 6 sprites in assets/sprites/.
+
+OK, just keep the three sprites and move on.
+```
+
+---
+
+## 4. Report from a worker
+
+Sent when a worker's turn ends. If the manager is idle, it starts a new turn on its own, and the turn-start block (1) goes in front of it, as for a message of the user's. If a `wait` is running, `wait` prints it instead. Several reports at once are joined with a blank line.
+
+### Template
+
+```
+[Report from {name}, on {agent name}: {how}{ after {time}}, {N} steps{, N left running in the background}{why}.]
+{the worker's last words, or "It said nothing at the end."}
+```
+
+- `{how}`: `finished`, `failed`, `stopped by the user`, `stopped by you`, `stopped`, `cut off`
+- `{why}` only when cut off: `. Ruddy was closed while it worked, so its work may be unfinished`
+- times read `45s` or `2m 05s`
+
+### Examples
+
+```
+[Report from art, on Codex: finished after 2m 05s, 14 steps.]
+Made assets/duck.png and assets/title-bg.png.
+Files: assets/duck.png, assets/title-bg.png
+```
+
+```
+[Report from tests, on Claude Code: finished after 48s, 7 steps, 1 left running in the background.]
+Started the dev server on :5173; the e2e run is still going.
+```
+
+```
+[Report from docs, on Antigravity: cut off after 3m 40s, 22 steps. Ruddy was closed while it worked, so its work may be unfinished.]
+It said nothing at the end.
+```
+
+---
+
+## 5. Request from a worker
+
+Only when Ruddy answers for the team. A worker asks to be allowed a step (a plan is never passed on: that is the user's). If a `wait` is running, `wait` prints it. Otherwise it comes as a message: it starts a turn if the manager is idle, or is read after the step it is on if it is working (not on DeepSeek Harness, which can't read in the middle of a turn).
+
+### Template
+
+```
+[Request from {name}, on {agent name}: {title}]
+{detail, at most 2000 characters}
+Answer with the command: `allow {name}`, or `deny {name} '<why>'`. Left alone, it waits for the user.
+```
+
+### Example
+
+```
+[Request from art, on Codex: Run a command]
+npm install sharp
+Answer with the command: `allow art`, or `deny art '<why>'`. Left alone, it waits for the user.
+```
+
+Reports and requests can come in one message, reports first.
+
+---
+
+## 6. Team changed while it works
+
+When the user changes the team (Apply now in the picker, or a message sent mid-turn that carries a team). It is read after the step the manager is on, and starts no turn.
+On a message sent to be read now, these words go in front of the user's words instead. On DeepSeek Harness, they come at the top of whatever its next `{call} …` prints.
+
+### Template
+
+```
+[From Ruddy: the user changed your team while you work. It is in force now: every hand-off from here on is checked against it.]
+The team now:
+{team lines, as in 1}
+
+Your instructions now:                       ← only if they changed
+{instructions}
+
+You may answer for the team now:             ← only if answering was turned on
+{call} allow <name>
+{call} deny <name> '<why>'
+When one of them asks … and can answer it.
+
+The user answers what the team asks to be allowed from now on: leave every request to them.   ← only if turned off
+
+At work: {one sentence per worker whose agent changed}   ← only if any
+
+This is no new task: go on with what you were doing.
+```
+
+Each worker's sentence, by what the user chose:
+
+| What happens | Sentence |
+|---|---|
+| keeps, agent taken off | `{name} finishes what it is on, and reports; nothing more goes to it.` |
+| keeps | `{name} finishes on what it started with, and reports.` |
+| stopped | `{name} was stopped: its report says so.` |
+| switched live (Claude Code) | `{name} goes on, on {model, effort, fast}, from its next step.` |
+| restarted on new settings | `{name} starts its step again, on {model, effort, fast}, in the same conversation, and reports as usual.` |
+
+### Example
+
+The user takes Codex off and moves Claude to Sonnet while `art` (Codex) and `ui` (Claude) work:
+
+```
+[From Ruddy: the user changed your team while you work. It is in force now: every hand-off from here on is checked against it.]
+The team now:
+- claude: Claude Code (claude-sonnet-5-5, high): writes code
+- agy: Antigravity: writes code · writes articles · writes docs · searches the web · reads long files · makes pictures
+
+At work: art finishes what it is on, and reports; nothing more goes to it. ui goes on, on claude-sonnet-5-5, high, from its next step.
+
+This is no new task: go on with what you were doing.
+```
+
+---
+
+## 7. What each command prints
+
+### `agents`
+The team lines, as in 1:
+```
+- claude: Claude Code: writes code
+- codex: Codex: writes code · makes pictures
+```
+
+### `spawn --agent <id> --name <short-name> '<brief>'`
+```
+art started on Codex. Its report reaches you as a message when its turn ends.
+```
+Errors:
+```
+Say which agent: --agent <id>. `agents` lists them.
+“pi” is not on the team now. Who is:
+- claude: Claude Code: writes code
+Give it a short name: --name <short-name>.
+The name takes letters, digits and hyphens.
+“art” is taken. `send art '<message>'` carries that one on, or pick another name.
+The brief is missing: what to do, in which files, and what to end with.
+One brief, in single quotes.
+```
+(The name is lowercased, cut to letters, digits and hyphens, at most 24.)
+
+### `list`  ← the only way to see existing workers
+```
+Nobody has been asked yet.
+```
+or one line per worker, oldest first: `{name} · {agent name} · {state}`
+```
+art · Codex · done in 2m 05s
+ui · Claude Code · working for 1m 10s, now: Edit src/Title.tsx
+sfx · Codex · waiting for an answer: Run a command
+tests · Claude Code · done in 48s, 1 left running in the background
+docs · Antigravity · cut off after 3m 40s when Ruddy was closed
+old · Codex · failed
+moved · Claude Code · starting its step again, on claude-sonnet-5-5, high
+```
+
+### `wait [--timeout <seconds>] [<name> …]`
+Waits up to 30 s by default, at most 90. It returns:
+- reports and/or requests (as in 4 and 5), as soon as there are any;
+- `Nobody is at work, and no report is waiting.`;
+- after the timeout, or as soon as the user writes or changes the team:
+  ```
+  Nothing to report yet.
+  ui · Claude Code · working for 1m 40s, now: Bash npm test
+  ```
+- errors: `Nobody has been asked yet.` / `Nobody here goes by that name. `list` names them.`
+
+### `read <name>`
+```
+ui · Claude Code · working for 1m 10s, now: Edit src/Title.tsx
+
+Steps:
+- Read src/App.tsx
+- Edit src/Title.tsx
+
+Said last:
+nothing yet
+```
+At most the last 20 steps; earlier ones show as `(N earlier steps)`.
+
+### `send <name> '<message>'`
+```
+Sent to ui. Its report reaches you when its turn ends.
+```
+If that worker's agent is off the team now:
+```
+art works on Codex, which is off the team now: nothing more goes to it. Its report still reaches you. Who is on the team:
+- claude: Claude Code: writes code
+```
+
+### `stop <name>`
+```
+Stopped ui.
+ui is not at work.
+```
+
+### `allow <name>` / `deny <name> '<why>'`
+```
+Allowed: Run a command. sfx goes on.
+Denied: Run a command. sfx was told.
+sfx is not asking for anything.
+The user answers what the team asks to be allowed. Leave this one to them.
+```
+A denial with a reason also sends the worker `That was denied: {why}`.
+
+### Errors any command can print
+```
+Use one of: agents, spawn --agent <id> --name <short-name> '<brief>', list, wait [--timeout <seconds>] [<name> …], read <name>, send <name> '<message>', stop <name>, allow <name>, deny <name> '<why>'.
+Nobody here is called “x”. `list` names them.
+Ruddy does not know this thread by that command any more. Use the command from the latest message.
+The user stopped this thread. Do nothing more until they write again.   ← spawn, send, wait, allow, deny after Stop
+```
+
+---
+
+## For comparison: what a worker is told
+
+Not the manager's, but it shows the other end. The worker's first message:
+
+```
+[Asked by Ruddy, for the thread “{manager thread's title}”. Other agents may be at work in this folder.]
+{the user's brief start for this agent, or the default}
+
+{the brief the manager wrote}
+```
+
+The default brief start is
+`Keep to the files named in the brief.\nEnd with what you changed and what you did not check.`
+for every agent except Codex, which gets
+`Keep to the files named in the brief.\nEnd with the list of files you made or changed.`
+
+A worker moved to new settings gets:
+```
+[From Ruddy: the user moved you to {model, effort, fast}, and the step you were on was stopped for it.]
+Go on where you left off.
+```
+
+---
+
+## Gap worth deciding on
+
+**Existing workers are not in the preamble.** A manager that starts a new turn knows its workers only if it remembers its `spawn` calls or runs `list`. A "Workers so far" section built from `list` would fix that.
