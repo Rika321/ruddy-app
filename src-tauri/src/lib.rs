@@ -918,6 +918,14 @@ fn answer_approval<R: Runtime>(
     Ok(())
 }
 
+/// The user answered an agent's questions on their card: one answer per question, in order.
+#[tauri::command]
+fn answer_questions<R: Runtime>(app: AppHandle<R>, thread_id: String, approval_id: String, answers: Vec<String>) -> Result<(), String> {
+    runner::answer_questions(&app, &thread_id, &approval_id, answers)?;
+    team::answered_by_user(&app, &thread_id, &approval_id, true);
+    Ok(())
+}
+
 #[tauri::command]
 fn stop<R: Runtime>(app: AppHandle<R>, thread_id: String) {
     // First, so that nothing its agents report starts its next turn: the user's next message does.
@@ -1408,6 +1416,7 @@ pub fn run() {
             fork_draft,
             fork,
             answer_approval,
+            answer_questions,
             stop,
             thread_do,
             step_output,

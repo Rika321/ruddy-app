@@ -209,6 +209,8 @@ export interface Api {
   onFileDrag(handler: (event: FileDrag) => void): () => void;
   openPrivacySettings(pane: "microphone" | "screen"): Promise<void>;
   answerApproval(threadId: string, approvalId: string, answer: Answer): Promise<void>;
+  /** Answers an agent's questions: one answer per question, in order. */
+  answerQuestions(threadId: string, approvalId: string, answers: string[]): Promise<void>;
   stop(threadId: string): Promise<void>;
   /** What changed in a project. `limit` is how many of its own new files to list (500 when left out). */
   review(projectId: string, limit?: number): Promise<Review>;
@@ -455,6 +457,7 @@ const tauriApi: Api = {
   openPrivacySettings: (pane) => invoke("open_privacy_settings", { pane }),
   answerApproval: (threadId, approvalId, answer) =>
     invoke("answer_approval", { threadId, approvalId, answer }),
+  answerQuestions: (threadId, approvalId, answers) => invoke("answer_questions", { threadId, approvalId, answers }),
   stop: (threadId) => invoke("stop", { threadId }),
   review: (projectId, limit) => invoke("review", { projectId, limit: limit ?? null }),
   reviewPackage: (projectId, folder, name) => invoke("review_package", { projectId, folder, name }),

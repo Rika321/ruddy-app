@@ -669,6 +669,52 @@ const threads: Thread[] = [
     ],
   }),
   thread({
+    id: "t-ask",
+    projectId: "p-ruddy",
+    title: "Sticker icons in the picker",
+    status: "waiting",
+    lastActiveAt: now - 20_000,
+    items: [
+      { kind: "user", id: id(), at: now - 2 * MIN, text: "Make the manager picker's icons match the rest of the app." },
+      { kind: "tool", id: id(), at: now - 100_000, name: "Read", summary: "Read src/components/Icon.tsx", state: "ok" },
+      { kind: "tool", id: id(), at: now - 30_000, name: "AskUserQuestion", summary: "Asked you", state: "running" },
+      {
+        kind: "approval",
+        id: id(),
+        at: now - 20_000,
+        tool: "AskUserQuestion",
+        title: "Claude Code asks",
+        detail: "Which icons should be redrawn?\nWhere should they go?",
+        canAlways: false,
+        plan: false,
+        ask: {
+          questions: [
+            {
+              question: "Which icons should be redrawn?",
+              header: "Icons",
+              multiSelect: false,
+              options: [
+                { label: "Button and row icons", description: "Search, back, check, gauge, bolt, bubble, wand, plus, carets." },
+                { label: "Only the chips", description: "Leave the rows as they are." },
+              ],
+            },
+            {
+              question: "Where should they go?",
+              header: "Where",
+              multiSelect: true,
+              options: [
+                { label: "Manager tab", description: "" },
+                { label: "Model picker", description: "" },
+                { label: "Settings", description: "" },
+              ],
+            },
+          ],
+        },
+        state: "pending",
+      },
+    ],
+  }),
+  thread({
     id: "t-window",
     projectId: "p-ruddy",
     title: "Router rules · 10 min window",
@@ -2811,6 +2857,17 @@ export const demoApi: Api = {
     // A thread Ruddy asked for carries on, ends its turn and reports to the thread that asked.
     if (askedSample.answered(target, answer, item)) return;
     readFollowUps(target);
+    target.status = "idle";
+    target.items.push({ kind: "notice", id: id(), at: Date.now(), text: PREVIEW_NOTE });
+    changed(target);
+  },
+  async answerQuestions(threadId, approvalId, answers) {
+    const target = find(threadId);
+    const item = target.items.find((i) => i.id === approvalId);
+    if (item?.kind !== "approval" || !item.ask) return;
+    item.ask = { ...item.ask, answers };
+    item.state = "allowed";
+    for (const step of target.items) if (step.kind === "tool" && step.name === "AskUserQuestion") step.state = "ok";
     target.status = "idle";
     target.items.push({ kind: "notice", id: id(), at: Date.now(), text: PREVIEW_NOTE });
     changed(target);

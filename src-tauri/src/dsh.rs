@@ -2220,6 +2220,7 @@ impl Run {
             always_note: None,
             note: Some(wanted.note),
             app: None,
+            ask: None,
             state: ApprovalState::Pending,
         };
         vec![change(true, move |thread| {

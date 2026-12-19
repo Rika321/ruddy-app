@@ -1341,6 +1341,7 @@ impl Run {
             always_note: None,
             note: (!browsers).then(|| "Pi does not ask by itself: Ruddy asks for it, a step at a time.".to_string()),
             app: None,
+            ask: None,
             state: ApprovalState::Pending,
         };
         // What the agent said before it asked stands above the question.

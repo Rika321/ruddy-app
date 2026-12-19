@@ -304,6 +304,7 @@ export function ThreadView(props: Props) {
                     open={opened[turn.key] ?? false}
                     onToggle={() => setOpened((was) => ({ ...was, [turn.key]: !was[turn.key] }))}
                     onAnswer={props.onAnswer}
+                    onAnswerQuestions={draft ? undefined : (approvalId, answers) => api.answerQuestions(thread.id, approvalId, answers)}
                     answeredByRuddy={thread.asked?.ruddy}
                     withRuddy={withRuddy}
                     forks={asked && !draft ? forksAt[asked.id] : undefined}
