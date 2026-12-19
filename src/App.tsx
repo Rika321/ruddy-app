@@ -37,7 +37,7 @@ import { discardDraft, flushDrafts, loadDrafts, restoreDraft } from "./lib/draft
 import { api, inApp, openLink } from "./lib/api";
 import { showSidebarInMenu } from "./lib/chrome";
 import { AGENT_NAMES, isBusy } from "./lib/format";
-import { askedPicksMended, keepLevel, levelFor, markAskedPicksMended, storeThreadPicks, storedThreadPicks, threadOptions } from "./lib/keep";
+import { askedPicksMended, keepLevel, levelFor, markAskedPicksMended, storeHomePicks, storeThreadPicks, storedHomePicks, storedThreadPicks, threadOptions } from "./lib/keep";
 import type { Kept } from "./lib/keep";
 import { NOTHING_PICKED, fit, modelName, storeAgent, storeOptions, storeRuddy, storedAgent, storedOptions, storedRuddy } from "./lib/options";
 import { newestPublished, onShowPage, pagesOf, setShowing, showPage } from "./lib/pages";
@@ -151,11 +151,13 @@ export default function App() {
   const [ruddyPicked, setRuddyPicked] = useState<boolean>(storedRuddy);
   /** Each thread's own model, level, speed and mode, by thread id: a thread keeps what it was given. */
   const [threadPicks, setThreadPicks] = useState<Record<string, Kept>>(storedThreadPicks);
+  /** Where a pick was made at a project's home since its newest thread began: that thread's id, by project. */
+  const [homePicked, setHomePicked] = useState<Record<string, string>>(storedHomePicks);
   /** The usual team, as Settings has it, and Ruddy's usual words. Null until they have loaded. */
   const [team, setTeam] = useState<Team | null>(null);
   /** The projects with a usual team of their own, by project id. */
   const [projectTeams, setProjectTeams] = useState<Record<string, Team>>({});
-  /** The team a new thread in a project starts from, where no usual team was saved, as the app last said. */
+  /** The team a new thread in a project starts from, its newest thread's own, as the app last said. */
   const [carried, setCarried] = useState<{ project: string; team: Team | null } | null>(null);
   const [teamWords, setTeamWords] = useState<TeamWords | null>(null);
   /** A model picked to start a separate thread, on another agent or as a lead from a worker thread. */
@@ -497,6 +499,21 @@ export default function App() {
   function pick(forAgent: string, next: RunOptions, chose: boolean) {
     // Whether Ruddy leads comes with the pick; it is not one of the agent's own settings.
     const { ruddy, ...asked } = next;
+    // A pick at a project's home makes what it showed, its newest thread's, the last pick first.
+    if (!threadId && homeStart && projectId) {
+      const { agent: startAgent, ruddy: startLed, thread: newest, ...startOptions } = homeStart;
+      setPicks((all) => ({ ...all, [startAgent]: startOptions }));
+      storeOptions(startOptions, startAgent);
+      setAgentPicked(startAgent);
+      storeAgent(startAgent);
+      setRuddyPicked(Boolean(startLed));
+      storeRuddy(Boolean(startLed));
+      setHomePicked((all) => {
+        const next = { ...all, [projectId]: newest };
+        storeHomePicks(next);
+        return next;
+      });
+    }
     // The level goes with the model: the model left keeps its level, and a model come back to gets its own.
     const was = shownPicks[forAgent] ?? NOTHING_PICKED;
     let options: RunOptions = asked;
@@ -1162,10 +1179,26 @@ export default function App() {
     const status = agents.find((a) => a.id === id);
     return Boolean(status?.supported && status.installed && status.signedIn !== false);
   };
+  // A project's home starts from its newest thread of its own, Ruddy's workers left out: its agent,
+  // whether Ruddy leads, its model, level and mode (the user, 2026-12-18). A pick made at the home
+  // since that thread began goes before it, as does a project with no thread yet.
+  const newestHere = projectId
+    ? allThreads.filter((t) => t.projectId === projectId && !t.asked).reduce<ThreadSummary | null>((a, t) => (!a || t.createdAt > a.createdAt ? t : a), null)
+    : null;
+  const newestKept = newestHere ? threadPicks[newestHere.id] : undefined;
+  const homeStart: (Kept & { thread: string }) | null =
+    newestHere && newestKept && projectId && homePicked[projectId] !== newestHere.id && canUse(newestKept.agent)
+      ? {
+          ...(offered[newestKept.agent] ? fit(newestKept, offered[newestKept.agent]!) : newestKept),
+          agent: newestKept.agent,
+          ruddy: Boolean(newestKept.ruddy || newestHere.ruddy),
+          thread: newestHere.id,
+        }
+      : null;
   // The agent the next message goes to. In a thread it is the thread's own, unless a model of
-  // another agent was picked for it. At a project's home it is the one picked last, or one
-  // that is ready when that one is not.
-  const homeAgent = canUse(agentPicked) ? agentPicked : (agents?.find((a) => canUse(a.id))?.id ?? agentPicked);
+  // another agent was picked for it. At a project's home it is the newest thread's, else the one
+  // picked last, or one that is ready when that one is not.
+  const homeAgent = homeStart?.agent ?? (canUse(agentPicked) ? agentPicked : (agents?.find((a) => canUse(a.id))?.id ?? agentPicked));
   const picked = threadId && elsewhere?.threadId === threadId ? elsewhere.agent : null;
   const agent = threadId ? (picked ?? threadAgent ?? homeAgent) : homeAgent;
   /** Ruddy leads the open thread. */
@@ -1173,7 +1206,7 @@ export default function App() {
   const threadPick = threadId ? threadPicks[threadId] : undefined;
   // A same-agent Ruddy pick takes effect when a message starts a run.
   const ledHere = threadLed || (!threadAsked && threadPick?.agent === threadAgent && threadPick?.ruddy === true);
-  const led = threadId ? (picked ? Boolean(elsewhere?.ruddy) : ledHere) : ruddyPicked;
+  const led = threadId ? (picked ? Boolean(elsewhere?.ruddy) : ledHere) : homeStart ? Boolean(homeStart.ruddy) : ruddyPicked;
   const agentStatus = agents?.find((a) => a.id === agent);
   const agentName = agentStatus?.name ?? AGENT_NAMES[agent] ?? agent;
   const ready = canUse(agent);
@@ -1194,7 +1227,9 @@ export default function App() {
           threadAsked?.options,
         )
       : null;
-  const shownPicks: Record<string, RunOptions> = ownPicks && threadAgent ? { ...picks, [threadAgent]: ownPicks } : picks;
+  const homeOwn: RunOptions | null = !threadId && homeStart ? { model: homeStart.model, effort: homeStart.effort, mode: homeStart.mode, speed: homeStart.speed } : null;
+  const shownPicks: Record<string, RunOptions> =
+    ownPicks && threadAgent ? { ...picks, [threadAgent]: ownPicks } : homeOwn && homeStart ? { ...picks, [homeStart.agent]: homeOwn } : picks;
   /** What goes with a message: the agent in use, and what is picked for it. */
   const outgoing: RunOptions = { ...(shownPicks[agent] ?? NOTHING_PICKED), agent, ...(led ? { ruddy: true } : {}) };
 
@@ -1261,8 +1296,8 @@ export default function App() {
   /** A thread is open and the next message goes to it: not a fork being written, nor a message for another agent. */
   const inThread = Boolean(threadId) && !draft && !picked;
 
-  // A new thread starts from the team the project's newest thread kept, until a usual team is
-  // saved: asked again each time a new thread is being written, so a thread just started counts.
+  // A new thread starts from the team the project's newest thread kept, also where a usual team
+  // is saved: asked again each time a new thread is being written, so a thread just started counts.
   useEffect(() => {
     if (!loaded || !projectId || inThread) return;
     let current = true;

@@ -247,8 +247,8 @@ export interface TeamSetup {
   /** False where Ruddy's turn had ended: nothing was changed, and the next message takes it along. */
   onApply?(team: Team, scope: string, note: string[], shown: TeamShown[], workers: ForWorker[]): Promise<boolean>;
   /**
-   * For a new thread, where no usual team was saved: the team the project's newest thread kept,
-   * which it starts from as if picked again. Reset still goes back to the usual one.
+   * For a new thread: the team the project's newest thread kept, also where a usual team was
+   * saved, which it starts from as if picked again. Reset still goes back to the usual one.
    */
   carried?: Team | null;
   /** Ruddy's usual words: what a text is until the user writes one. */

@@ -59,7 +59,7 @@ export interface Api {
    * project, that project's own; null for a project takes its own away.
    */
   setTeam(team: import("./types").Team | null, project?: string | null): Promise<void>;
-  /** The team a new thread in the project starts from where no usual team was saved: its newest thread's own. */
+  /** The team a new thread in the project starts from: its newest thread's own. */
   teamCarried(project: string): Promise<import("./types").Team | null>;
   /** Puts a team in force for the turn under way in a thread Ruddy leads, and tells Ruddy (`team.rs` `team_apply`). False where that turn had ended: nothing was changed. */
   teamApply(threadId: string, team: import("./types").Team, scope: string, note: string[], shown: import("./types").TeamShown[], workers: { thread: string; to: string }[]): Promise<boolean>;

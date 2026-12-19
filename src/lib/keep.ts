@@ -140,3 +140,23 @@ export function markAskedPicksMended() {
     // As above: a nicety.
   }
 }
+
+const HOME = "ruddy:home-picked";
+
+/**
+ * A project's home starts from its newest thread's picks (the user, 2026-12-18), until a pick is
+ * made there: by project id, the newest thread at the time of that pick. A thread started after it
+ * is where the home starts from again.
+ */
+export function storedHomePicks(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [project, value] of Object.entries(read(HOME))) {
+    const id = text(value);
+    if (id) out[project] = id;
+  }
+  return out;
+}
+
+export function storeHomePicks(all: Record<string, string>) {
+  write(HOME, all);
+}
