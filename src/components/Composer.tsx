@@ -120,6 +120,36 @@ function sheetLabel(card: Card): string {
   return ext && ext.length <= 4 ? ext.toUpperCase() : "TXT";
 }
 
+/** A box nobody sees, in which the height of the words is measured. */
+let sizer: HTMLTextAreaElement | null = null;
+const SIZED_BY = ["font", "letterSpacing", "wordSpacing", "lineHeight", "padding", "border", "boxSizing", "whiteSpace", "wordBreak", "overflowWrap", "tabSize", "textIndent", "textTransform"] as const;
+
+/**
+ * How tall the box must be for its words. Measured apart, never by letting the box itself fall
+ * to one line for a moment: the thread over it would be given that room, and WebKit cuts a
+ * view at the thread's end back by as much at once. The thread then jumped at every letter typed.
+ */
+function heightFor(el: HTMLTextAreaElement): number {
+  const style = getComputedStyle(el);
+  // Not laid out (no width to wrap in): the box's own measure, as before.
+  if (!el.offsetWidth) {
+    el.style.height = "auto";
+    return el.scrollHeight;
+  }
+  if (!sizer) {
+    sizer = document.createElement("textarea");
+    sizer.rows = 1;
+    sizer.tabIndex = -1;
+    sizer.setAttribute("aria-hidden", "true");
+    Object.assign(sizer.style, { position: "fixed", top: "0", left: "-9999px", height: "0", minHeight: "0", maxHeight: "none", visibility: "hidden", overflow: "hidden", pointerEvents: "none", resize: "none" });
+  }
+  if (!sizer.isConnected) document.body.appendChild(sizer);
+  for (const key of SIZED_BY) sizer.style[key] = style[key];
+  sizer.style.width = style.width;
+  sizer.value = el.value;
+  return sizer.scrollHeight;
+}
+
 export function Composer(props: Props) {
   const { label, disabled, initialText, initialAttachments, canFork, controls, projectPath, onSend, onStop, commands, agentName, onSide, onDo } = props;
   const { midTurn, onEditEnd, onEditCancel } = props;
@@ -283,8 +313,8 @@ export function Composer(props: Props) {
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    const height = `${heightFor(el)}px`;
+    if (el.style.height !== height) el.style.height = height;
   }, [text, listening]);
 
   // The recorder's clock.

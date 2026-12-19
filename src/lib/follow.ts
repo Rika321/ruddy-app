@@ -273,7 +273,12 @@ export function useFollow(
       const top = box.scrollTop;
       const up = top < st.lastTop;
       st.lastTop = top;
-      if (!st.holding && performance.now() - st.userAt > 250) return;
+      if (!st.holding && performance.now() - st.userAt > 250) {
+        // Not the reader's scroll, and not this one's: the page moved the view (a window that
+        // grew for a moment cuts it back). It is looked at again.
+        if (!st.frame && Math.abs(top - st.at) >= 1) kick();
+        return;
+      }
       st.at = top;
       const tail = end.current;
       if (!tail) return;
