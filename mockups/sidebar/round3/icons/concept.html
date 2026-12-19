@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ruddy Project Icon Concepts</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #fff8e8;
+      color: #33271b;
+      font: 14px system-ui, sans-serif;
+    }
+
+    main {
+      width: min(720px, calc(100% - 48px));
+      margin: 32px auto;
+    }
+
+    h1, h2 {
+      margin: 0;
+      font-family: ui-rounded, system-ui, sans-serif;
+    }
+
+    h1 {
+      margin-bottom: 20px;
+      font-size: clamp(28px, 5vw, 38px);
+      font-weight: 850;
+      letter-spacing: -.045em;
+      line-height: 1.1;
+    }
+
+    h2 {
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .panel {
+      padding: 14px 20px 16px;
+      border: 1.5px solid currentColor;
+      border-radius: 22px;
+      background: #fffdf6;
+    }
+
+    .panel + .panel {
+      margin-top: 14px;
+    }
+
+    .icons {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px 4px;
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .sample {
+      display: grid;
+      justify-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 550;
+    }
+
+    .tile {
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--icon-fill) 52%, #fffdf6);
+    }
+
+    .panel[data-size="40"] .tile {
+      /* The same tile at the 40 px preview scale. */
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+    }
+
+    .panel[data-size="40"] .i {
+      width: 40px;
+      height: 40px;
+    }
+
+    @media (max-width: 540px) {
+      main {
+        width: calc(100% - 32px);
+        margin-block: 24px;
+      }
+
+      .icons {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Project icon concepts</h1>
+    <section class="panel" data-size="18" aria-labelledby="sidebar-size">
+      <h2 id="sidebar-size">18 px</h2>
+      <ul class="icons" role="list"></ul>
+    </section>
+    <section class="panel" data-size="40" aria-labelledby="detail-size">
+      <h2 id="detail-size">40 px</h2>
+      <ul class="icons" role="list"></ul>
+    </section>
+  </main>
+  <template id="sample">
+    <li class="sample">
+      <span class="tile">
+        <svg class="i" aria-hidden="true"></svg>
+      </span>
+      <span class="name"></span>
+    </li>
+  </template>
+  <!-- Embedded from concept.json so this sheet opens from disk. -->
+  <script type="application/json" id="icon-data">
+{
+  "viewBox": "0 0 24 24",
+  "icons": {
+    "nest": "<path d=\"M3.1 13.4q1.6-2.4 5.2-3.1m7.4 0q3.7.7 5.2 3.1\" stroke-width=\"2.05\"/><path class=\"f\" d=\"M7.2 12.7c0-3.6 2.3-9.3 5.1-9.3 2.6 0 4.5 5.6 4.5 9.1 0 3-1.9 4.8-4.8 4.8-3 0-4.8-1.7-4.8-4.6Z\"/><path class=\"f\" d=\"M2.8 13.6q-.1-1.5 1.6-.7c4 2.4 11.2 2.4 15.2 0q1.7-.8 1.6.7C20.5 18.2 17 21 12 21s-8.5-2.8-9.2-7.4Z\"/><path d=\"M7.8 17.5q2.6 1.7 7.4.6\" stroke-width=\"1.8\"/>",
+    "pond": "<ellipse class=\"f\" cx=\"12\" cy=\"11.9\" rx=\"9.85\" ry=\"8.1\"/><path class=\"f\" d=\"M15.8 7.7c-2.6-.9-5.6.3-6 2.7-.4 2.3 1.7 4.1 4.4 4.1 2.8 0 4.7-2 4.1-4.3l-4.2 1Z\" stroke-width=\"1.8\"/><path d=\"M5.7 13.3q1.2 2.8 4.8 3.5\" stroke-width=\"1.85\"/>",
+    "coop": "<path class=\"f\" d=\"M4.6 9h14.8v8.7q0 4-4 4H8.6q-4 0-4-4Z\"/><path class=\"f\" d=\"M2.5 9.5C3.7 5.1 7.3 2.8 12 2.8s8.3 2.3 9.5 6.7q.2.8-.8.8H3.3q-1 0-.8-.8Z\"/><circle cx=\"12\" cy=\"16\" r=\"3.05\" stroke-width=\"2.05\"/>",
+    "basket": "<path d=\"M6.2 10.8c0-4.8 2.3-7.4 5.8-7.4s5.8 2.6 5.8 7.4\"/><path class=\"f\" d=\"M2.9 12.1q-.5-1.5 1.1-1.5h16q1.6 0 1.1 1.5l-2.2 5.8q-1.1 3-4.5 3H9.6q-3.4 0-4.5-3Z\"/><path d=\"M4.6 15.7q7.4 1.4 14.8 0m-10.5-5.1.5 5.7m5.3.1-.5 4.5\" stroke-width=\"1.85\"/>",
+    "folder2": "<path class=\"f\" d=\"M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z\"/>",
+    "folder": "<path class=\"f\" d=\"M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z\"/><path d=\"M9 13.1q3 2.8 6 0\" stroke-width=\"2.05\"/>"
+  }
+}
+  </script>
+  <script>
+    const { viewBox, icons } = JSON.parse(document.querySelector("#icon-data").textContent);
+    const sample = document.querySelector("#sample");
+
+    for (const list of document.querySelectorAll(".icons")) {
+      for (const [name, drawing] of Object.entries(icons)) {
+        const item = sample.content.cloneNode(true);
+        const svg = item.querySelector("svg");
+        svg.setAttribute("viewBox", viewBox);
+        svg.innerHTML = drawing;
+        item.querySelector(".name").textContent = name;
+        list.append(item);
+      }
+    }
+  </script>
+</body>
+</html>

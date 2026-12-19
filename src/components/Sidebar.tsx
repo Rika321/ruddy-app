@@ -122,7 +122,7 @@ function span(ms: number): string {
   return `${Math.floor(seconds / 3600)} h`;
 }
 
-/** How many soft colours a project's square picks from (.side-sq.c0 to .c4 in sections.css). */
+/** How many soft colours a project's folder picks from (.side-folder.c0 to .c4 in sections.css). */
 const TINTS = 5;
 
 function dotClass(thread: ThreadSummary): string {
@@ -546,7 +546,16 @@ function Status({ agents, off, onOpen }: { agents: AgentStatus[] | null; off: st
   );
 }
 
-/** The arrow at the start of a project's header: it points down while the project is open. */
+/** A project's folder, in a soft colour picked from its name (mockups/sidebar/round3, the plain folder). */
+function Folder({ tint }: { tint: number }) {
+  return (
+    <svg className={`side-folder c${tint}`} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z" />
+    </svg>
+  );
+}
+
+/** The arrow that takes the folder's place under the pointer: it points down while the project is open. */
 function Caret() {
   return (
     <svg className="caret" viewBox="0 0 12 12" aria-hidden="true">
@@ -752,8 +761,10 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
           onContextMenu={openMenu}
           title={project.name}
         >
-          {empty ? <span className="caret" aria-hidden="true" /> : <Caret />}
-          <span className={`side-sq c${hash(project.name) % TINTS}`} aria-hidden="true" />
+          <span className="side-lead" aria-hidden="true">
+            <Folder tint={hash(project.name) % TINTS} />
+            {!empty && <Caret />}
+          </span>
           <span className="name">{projectLabel(project.name)}</span>
           {draftsInside > 0 && (
             <DraftMark title={draftsInside === 1 ? "1 draft" : `${draftsInside} drafts`} said={draftsInside === 1 ? "1 draft" : `${draftsInside} drafts`} />

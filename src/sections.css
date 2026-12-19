@@ -82,23 +82,28 @@
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--line) 45%, transparent);
 }
 
-.side-sq.c0 {
+.side-sq.c0,
+.side-folder.c0 {
   --sq: var(--del-bg);
 }
 
-.side-sq.c1 {
+.side-sq.c1,
+.side-folder.c1 {
   --sq: var(--warn-bg);
 }
 
-.side-sq.c2 {
+.side-sq.c2,
+.side-folder.c2 {
   --sq: var(--tile-d);
 }
 
-.side-sq.c3 {
+.side-sq.c3,
+.side-folder.c3 {
   --sq: var(--tile-c);
 }
 
-.side-sq.c4 {
+.side-sq.c4,
+.side-folder.c4 {
   --sq: var(--tile-b);
 }
 
@@ -352,6 +357,96 @@
   .side-thread .side-fork-count,
   .side-fold .caret,
   .side-sec-head .caret {
+    transition: none;
+  }
+}
+
+/* Projects as cards (mockups/sidebar/round3, C1 with the plain folder): each project is a white card
+   holding its threads, its header a folder in the project's colour. Under the pointer, or with the
+   header focused, the folder gives way to the arrow that folds the card, as in the Codex app. */
+.side-sec {
+  margin-top: 8px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 14px;
+}
+
+.side-head + .side-sec {
+  margin-top: 4px;
+}
+
+.side-sec-line,
+.side-sec-head {
+  border-radius: 11px;
+}
+
+.side-sec-head {
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px 0 9px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.side-sec-head .count {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* Inside the card the rows reach only to its padding. */
+.side-sec-rows {
+  margin: 0 -3px;
+  padding: 0 3px;
+}
+
+.side-sec-rows::after {
+  height: 2px;
+}
+
+.side-lead {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+}
+
+.side-folder {
+  width: 19px;
+  height: 19px;
+  fill: var(--sq);
+  stroke: var(--text-1);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  transition: opacity 0.12s;
+}
+
+.side-sec-head .side-lead .caret {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: 0;
+  color: var(--text-1);
+  opacity: 0;
+  transition: opacity 0.12s, transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+.side-sec-line:hover .side-lead:has(.caret) .side-folder,
+.side-sec-head:focus-visible .side-lead:has(.caret) .side-folder {
+  opacity: 0;
+}
+
+.side-sec-line:hover .side-lead .caret,
+.side-sec-head:focus-visible .side-lead .caret {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-folder,
+  .side-sec-head .side-lead .caret {
     transition: none;
   }
 }
