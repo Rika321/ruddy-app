@@ -1919,14 +1919,11 @@ pub fn set_usual(data: &mut crate::store::Data, team: Option<Team>, project: Opt
     }
 }
 
-/// The team a new thread in a project starts from where no usual team was saved, for it or for
-/// every project: the one the newest thread Ruddy leads there kept of its own, so who is on and
-/// each one's model and level carry over (the user, 2026-12-15). None where a usual team was
-/// saved, or where that thread follows the usual one.
+/// The team a new thread in a project starts from: the one the newest thread Ruddy leads there
+/// kept of its own, so who is on and each one's model and level carry over (the user, 2026-12-15),
+/// also where a usual team was saved (the user, 2026-12-18). None where that thread follows the
+/// usual one: then the usual one is where a new thread starts, as Reset goes back to.
 pub fn carried(data: &crate::store::Data, project: &str) -> Option<Team> {
-    if data.team.is_some() || data.project_teams.contains_key(project) {
-        return None;
-    }
     let newest = data.threads.iter().filter(|t| t.project_id == project && t.team.is_some()).max_by_key(|t| t.created_at)?;
     let mut team = newest.team.as_ref()?.own.clone()?;
     add_new_agents(&mut team);
@@ -2288,7 +2285,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_thread_starts_from_the_team_the_newest_thread_kept_while_no_usual_one_is_saved() {
+    fn a_new_thread_starts_from_the_team_the_newest_thread_kept() {
         let mut data = crate::store::Data::default();
         assert_eq!(carried(&data, "p"), None);
         // The newest thread Ruddy leads in the project kept its own: DeepSeek off, Codex on Max.
@@ -2311,13 +2308,15 @@ mod tests {
         data.threads.push(a_thread(json!({ "id": "e", "createdAt": 5, "team": { "own": null, "pass": "w" } })));
         assert_eq!(carried(&data, "p"), None);
         data.threads.pop();
-        // A usual team saved, for the project or for every one, is what a new thread starts from.
+        // A usual team saved, for the project or for every one, does not stop it carrying over.
         set_usual(&mut data, Some(starter()), None);
-        assert_eq!(carried(&data, "p"), None);
-        data.team = None;
+        assert!(!carried(&data, "p").unwrap().members["dsh"].on);
         let mut game = starter();
         game.answers = false;
         set_usual(&mut data, Some(game), Some("p"));
+        assert!(!carried(&data, "p").unwrap().members["dsh"].on);
+        // Only a newest thread that follows the usual one leaves a new thread on it.
+        data.threads.push(a_thread(json!({ "id": "e", "createdAt": 5, "team": { "own": null, "pass": "w" } })));
         assert_eq!(carried(&data, "p"), None);
     }
 

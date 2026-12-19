@@ -2278,8 +2278,6 @@ const startEmpty = typeof location !== "undefined" && new URLSearchParams(locati
 const added: Project[] = [];
 
 /** Whether a usual team for every project was saved: until then a new thread starts from the newest one's. */
-let demoTeamSaved = false;
-
 export const demoApi: Api = {
   ...demoPiApi,
   ...demoAgyApi,
@@ -2287,7 +2285,7 @@ export const demoApi: Api = {
   load: async () => (startEmpty ? { projects: [...added], threads: [], team: demoTeam, projectTeams: {}, teamWords: demoTeamWords } : { projects, threads: threads.map(summarize), team: demoTeam, projectTeams: { ...demoProjectTeams }, teamWords: demoTeamWords }),
   async setTeam(team, project) {
     if (!project) {
-      if (team) [demoTeam, demoTeamSaved] = [team, true];
+      if (team) demoTeam = team;
     } else if (team) demoProjectTeams[project] = team;
     else delete demoProjectTeams[project];
   },
@@ -2297,9 +2295,8 @@ export const demoApi: Api = {
     askedSample.applied(lead, team, scope, note, shown, workers);
     return true;
   },
-  // As in the app: the newest thread Ruddy leads in the project, while no usual team was saved.
+  // As in the app: the newest thread Ruddy leads in the project, also where a usual team was saved.
   async teamCarried(project) {
-    if (demoTeamSaved || demoProjectTeams[project]) return null;
     const newest = threads.filter((t) => t.projectId === project && t.team).sort((a, b) => b.createdAt - a.createdAt)[0];
     return newest?.team?.own ? structuredClone(newest.team.own) : null;
   },
