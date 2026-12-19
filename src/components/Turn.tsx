@@ -348,6 +348,39 @@ function useCutShort(ref: RefObject<HTMLElement | null>, text: string): boolean 
   return cut;
 }
 
+/**
+ * A card opened under a step low in a scrolling list of steps is brought into sight, in that list
+ * only: the list moves just far enough, and never so far that the step's own line leaves it.
+ * It follows the card as its content lands, for a moment, and lets go once the list is scrolled by hand.
+ */
+function useCardInSight(under: RefObject<HTMLElement | null>, shown: boolean) {
+  useLayoutEffect(() => {
+    const card = under.current;
+    const line = card?.previousElementSibling;
+    const list = card?.closest<HTMLElement>(".note-list.all");
+    if (!shown || !line || !card || !list) return;
+    const reveal = () => {
+      const frame = list.getBoundingClientRect();
+      const below = card.getBoundingClientRect().bottom - frame.bottom;
+      const room = line.getBoundingClientRect().top - frame.top;
+      if (below > 0 && room > 0) list.scrollTop += Math.min(below + 6, room);
+    };
+    reveal();
+    const watch = new ResizeObserver(reveal);
+    watch.observe(card);
+    const done = () => watch.disconnect();
+    const later = window.setTimeout(done, 1500);
+    list.addEventListener("wheel", done, { passive: true });
+    list.addEventListener("pointerdown", done);
+    return () => {
+      done();
+      window.clearTimeout(later);
+      list.removeEventListener("wheel", done);
+      list.removeEventListener("pointerdown", done);
+    };
+  }, [under, shown]);
+}
+
 /** A step's icon: the app's tile, for a step taken in an app on the computer. */
 function StepIcon({ tool }: { tool: ToolItem }) {
   return tool.app ? <AppTile name={tool.app} /> : <Icon name={iconFor(tool.name)} small />;
@@ -392,6 +425,10 @@ function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean
     toOpen.current = false;
     setOpen(true);
   }, [cut, card, detailed]);
+  // What is opened under the step sits in one box, so its height can be followed as it is read.
+  const under = useRef<HTMLDivElement>(null);
+  const shown = (card && carded) || (detailed && open);
+  useCardInSight(under, shown);
   // Where Ruddy answered an agent's request, the step says the answer, not the command.
   const answer = answerStep(tool);
   if (answer) {
@@ -424,8 +461,12 @@ function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean
         <Tiles shots={shots} />
         <OpenPage tool={tool} />
       </div>
-      {card && carded && <RunCard tool={tool} />}
-      {detailed && open && <DetailCard tool={tool} step={(inner) => <Step tool={inner} />} />}
+      {shown && (
+        <div ref={under} className="step-under">
+          {card && carded && <RunCard tool={tool} />}
+          {detailed && open && <DetailCard tool={tool} step={(inner) => <Step tool={inner} />} />}
+        </div>
+      )}
     </>
   );
 }

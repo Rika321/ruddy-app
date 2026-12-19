@@ -59,6 +59,17 @@
   overflow-y: auto;
 }
 
+/* In a list long enough to scroll, an opened step's card keeps its height: left to shrink,
+   one that clips its own content is squeezed to its border, a bar under the step. */
+.note-list > * {
+  flex: none;
+}
+
+/* What is opened under a step (Turn.tsx Step). */
+.step-under {
+  min-width: 0;
+}
+
 .note-list .step {
   min-height: 24px;
   font-size: 13px;
