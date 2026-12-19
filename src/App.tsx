@@ -69,6 +69,7 @@ import type {
 } from "./lib/types";
 import { isMac, keys, menuKeyOf } from "./lib/platform";
 import { prefs } from "./lib/prefs";
+import { kindAt, setKindAt } from "./lib/assemble";
 
 const LAST_PROJECT = "ruddy:last-project";
 const SIDEBAR = "ruddy:sidebar";
@@ -826,6 +827,17 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  /**
+   * A new thread keeps the kind of work picked where it was written (`new:<project>`), also where a
+   * model or agent was changed on top of it: the box lets go of it once sent (Composer), the thread has it.
+   */
+  function carryKind(to: string) {
+    const from = teamSetup?.key;
+    if (!from?.startsWith("new:") || !teamSetup?.leads) return;
+    const kind = kindAt(from);
+    if (kind) setKindAt(to, kind);
+  }
+
   /** A message from a project's home starts a new thread, and the view opens it. */
   async function send(text: string, attachments: Attachment[], how?: How): Promise<boolean> {
     if (!projectId) return false;
@@ -833,6 +845,7 @@ export default function App() {
     try {
       const sent = await api.send(projectId, text, outgoing, attachments, how);
       keepSent(sent.threadId);
+      carryKind(sent.threadId);
       visit({ projectId, threadId: sent.threadId });
       return true;
     } catch (err) {
@@ -849,6 +862,7 @@ export default function App() {
       setProjects((prev) => (prev.some((p) => p.id === added.id) ? prev : [...prev, added]));
       const sent = await api.send(added.id, text, outgoing, attachments, how);
       keepSent(sent.threadId);
+      carryKind(sent.threadId);
       visit({ projectId: added.id, threadId: sent.threadId });
       return true;
     } catch (err) {

@@ -1,24 +1,39 @@
 import drawn from "../assets/loading-icons.json";
 
 /**
- * The little pictures beside the live line under a running turn ("Treading softly for 6m"):
- * Codex's Critters set, after the phrases' stars, roads, ships, candles and teacups.
+ * The little pictures beside the live line under a running turn ("Hammering upon the anvil for 6m"):
+ * one for each craft's tool, paired with its phrases in musings.ts.
  */
+export type LoadingIconName =
+  | "anvil"
+  | "ember"
+  | "loom"
+  | "pottery"
+  | "gear"
+  | "key"
+  | "blueprint"
+  | "keystone"
+  | "die"
+  | "pawn"
+  | "crown"
+  | "chest"
+  | "clapper"
+  | "reel"
+  | "lantern"
+  | "mask"
+  | "quill"
+  | "inkwell"
+  | "book"
+  | "seal"
+  | "spyglass"
+  | "compass"
+  | "lamp"
+  | "ledger"
+  | "scales"
+  | "loupe"
+  | "plumb"
+  | "bell";
+
 export const LOADING_VIEWBOX: string = drawn.viewBox;
-export const LOADING_ICONS: Record<string, string> = drawn.icons;
-
-const names = Object.keys(LOADING_ICONS);
-const picked = new Map<number, string>();
-
-/** One drawn at random for a turn, kept for it by when it began; never the same twice in a row. */
-export function loadingIconFor(since: number): string {
-  const kept = picked.get(since);
-  if (kept) return kept;
-  const last = [...picked.values()].pop();
-  let name: string;
-  do name = names[Math.floor(Math.random() * names.length)];
-  while (name === last && names.length > 1);
-  picked.set(since, name);
-  if (picked.size > 64) picked.delete(picked.keys().next().value!);
-  return name;
-}
+/** By name. Typed loosely: the drawn set is read as it is, and a missing one falls back (Turn.tsx). */
+export const LOADING_ICONS: Partial<Record<LoadingIconName, string>> & Record<string, string> = drawn.icons;

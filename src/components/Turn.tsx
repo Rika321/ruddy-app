@@ -8,11 +8,12 @@ import type { Answer, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
 import "../notes.css";
-import { LOADING_ICONS, LOADING_VIEWBOX, loadingIconFor } from "../lib/loadingIcons";
+import { LOADING_ICONS, LOADING_VIEWBOX } from "../lib/loadingIcons";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
 import { DetailCard, StepMarks, ThoughtLine } from "./StepDetail";
 import { musingFor } from "../lib/musings";
+import type { MusingKind } from "../lib/musings";
 import { copiedMessage, keptOf } from "../lib/kept";
 import { CommandIcon, Sent } from "./CommandMenu";
 import { CopyButton } from "./CopyButton";
@@ -37,6 +38,8 @@ interface Props {
   working: boolean;
   /** Since when the agent has been compacting the conversation, while it does. */
   compacting?: number | null;
+  /** Which phrases the live line draws from: the thread's kind of work. Left out, the old crafts. */
+  musingKind?: MusingKind;
   /** The thread stopped with an error on this turn. */
   failed: boolean;
   /** Whether a finished turn's steps are shown. */
@@ -852,7 +855,7 @@ function Reply({ items, sentPaths }: { items: TextItem[]; sentPaths?: string[] }
 }
 
 /** The live line under a running turn. It ticks on its own, so the thread does not redraw each second. */
-function Working({ since, compacting }: { since: number; compacting?: number | null }) {
+function Working({ since, compacting, musingKind }: { since: number; compacting?: number | null; musingKind?: MusingKind }) {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
@@ -860,21 +863,24 @@ function Working({ since, compacting }: { since: number; compacting?: number | n
     return () => window.clearInterval(tick);
   }, []);
 
+  // The phrase and its picture go together, kept for the turn.
+  const musing = musingFor(since, musingKind);
   return (
     // The count is not read out each second; the reply is announced when it lands.
     <div className="working" aria-live="off">
-      <LoadingIcon since={since} />
-      <span className="shine">{compacting ? `Compacting for ${elapsed(now - compacting)}` : `${musingFor(since)} for ${elapsed(now - since)}`}</span>
+      <LoadingIcon name={musing.icon} />
+      <span className="shine">{compacting ? `Compacting for ${elapsed(now - compacting)}` : `${musing.text} for ${elapsed(now - since)}`}</span>
     </div>
   );
 }
 
-/** A little picture beside the live line, drawn at random for the turn. */
-function LoadingIcon({ since }: { since: number }) {
-  const name = loadingIconFor(since);
+/** The little picture beside the live line: the phrase's tool. One the drawn set lacks falls back to its first. */
+function LoadingIcon({ name }: { name: string }) {
+  const drawn = LOADING_ICONS[name] ?? Object.values(LOADING_ICONS)[0];
+  if (!drawn) return null;
   return (
     <span className="load-icon" aria-hidden="true">
-      <svg viewBox={LOADING_VIEWBOX} dangerouslySetInnerHTML={{ __html: LOADING_ICONS[name] }} />
+      <svg viewBox={LOADING_VIEWBOX} dangerouslySetInnerHTML={{ __html: drawn }} />
     </span>
   );
 }
@@ -1006,7 +1012,7 @@ export function TurnView(props: Props) {
         <Notice key={item.id} item={item} bad={props.failed && index === turn.tail.length - 1} />
       ))}
 
-      {working && <Working since={turn.since} compacting={props.compacting} />}
+      {working && <Working since={turn.since} compacting={props.compacting} musingKind={props.musingKind} />}
     </section>
   );
 }

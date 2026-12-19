@@ -28,6 +28,8 @@ import { Icon } from "./Icon";
 import { OpenedWith } from "./Said";
 import { StepLine, TurnView, UserMessage } from "./Turn";
 import { WaitingTray } from "./WaitingTray";
+import { kindAt, kindMatching, readKinds } from "../lib/assemble";
+import { musingKindFor } from "../lib/musings";
 
 interface Props {
   project: Project;
@@ -254,6 +256,19 @@ export function ThreadView(props: Props) {
   }, [draft, thread.id, thread.items, summaries, modelLabel, onAnswerIn, onOpenThread, onStop]);
   /** Ruddy leads this thread: it may have asked other agents, which the tray over the box counts. */
   const led = !draft && Boolean(thread.team || summaries[thread.id]?.ruddy);
+  // The live line's phrases follow the thread's kind of work: the one picked for it, or for the
+  // thread that asked for it, else the one its team is, else what its workers are asked for.
+  // The usual team counts only where Ruddy leads: a thread of one agent keeps the old crafts.
+  const { teamSetup } = props;
+  const musingKind = useMemo(() => {
+    let name = kindAt(thread.id) ?? (thread.asked?.by ? kindAt(thread.asked.by) : null);
+    const activeTeam = thread.team?.now ?? thread.team?.own ?? (led ? teamSetup?.usual : null) ?? null;
+    if (!name && activeTeam && teamSetup?.agents) {
+      name = kindMatching(activeTeam, teamSetup.agents.map((a) => a.id), teamSetup.offered, readKinds());
+    }
+    return musingKindFor(name, activeTeam);
+    // Read again as the thread runs: a kind picked, or a team changed, shows on its next turn's line.
+  }, [thread.id, thread.asked?.by, thread.team, led, teamSetup?.usual, teamSetup?.agents, teamSetup?.offered, thread.status]);
   // Of a thread Ruddy asked for: the request that is with Ruddy now, as its card says too.
   const own = summaries[thread.id];
   const withRuddy = own && own.status === "waiting" && own.wants?.with === "ruddy" ? own.wants.id : null;
@@ -284,6 +299,7 @@ export function ThreadView(props: Props) {
                     working={!draft && turn.live && index === turns.length - 1 && thread.status === "working"}
                     failed={!draft && thread.status === "failed" && index === turns.length - 1}
                     compacting={draft ? null : thread.compacting}
+                    musingKind={musingKind}
                     open={opened[turn.key] ?? false}
                     onToggle={() => setOpened((was) => ({ ...was, [turn.key]: !was[turn.key] }))}
                     onAnswer={props.onAnswer}
