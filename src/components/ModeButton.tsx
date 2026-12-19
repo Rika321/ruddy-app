@@ -62,6 +62,7 @@ export function ModeButton({ offered, picked, agentName, onMode }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${asks}: ${mode.name}`}
+        title={mode.name}
         onClick={() => setOpen(!open)}
       >
         <ModeIcon mode={mode} small />

@@ -34,6 +34,7 @@ import { LanguageButton } from "./LangMark";
 import { PasteCard } from "./PasteCard";
 import { TextSheet } from "./TextSheet";
 import "../waiting.css";
+import "../boxlook.css";
 import { isMac, keys, SYSTEM_SETTINGS } from "../lib/platform";
 
 interface Props {
@@ -1092,9 +1093,6 @@ export function Composer(props: Props) {
             </>
           ) : (
             <>
-              <span className="caret" aria-hidden="true">
-                &gt;
-              </span>
               <div className="box-wrap">
                 <textarea
                   ref={box}

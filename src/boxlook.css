@@ -1,0 +1,147 @@
+/* The box's look, A4 of the reply-box mocks (mockups/composer) on today's cream: a soft card with a
+   faint gold rim and no shadow, words in the plain face with no ">" before them, the app's sticker
+   icons, the mode as its icon alone, the workers as small stacked faces, and today's yellow Send.
+   Loaded from Composer.tsx; "div.composer" outranks the older rules in styles.css and boxrow.css. */
+
+:root {
+  --box-rim: #ecdcb4;
+  --box-rim-focus: #d9c391;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --box-rim: #3d3220;
+    --box-rim-focus: #5a4826;
+  }
+}
+
+:root[data-theme="dark"] {
+  --box-rim: #3d3220;
+  --box-rim-focus: #5a4826;
+}
+
+div.composer {
+  gap: 4px;
+  padding: 8px 8px 8px 10px;
+  background: var(--inset);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 22px;
+}
+
+div.composer:focus-within {
+  border-color: var(--box-rim-focus);
+}
+
+div.composer .entry {
+  padding: 0 8px;
+}
+
+/* The words: the plain face, a little larger than the code face was. The command tint over them and
+   the words heard while dictating keep the same face and lines, so they sit exactly on the box's. */
+div.composer textarea,
+div.composer .cmd-mirror,
+div.composer .live {
+  font-family: var(--sans);
+  font-size: 14.5px;
+  line-height: 22px;
+}
+
+div.composer textarea::placeholder {
+  color: color-mix(in srgb, var(--text-2) 80%, transparent);
+}
+
+div.composer .cmd-note {
+  padding-left: 8px;
+}
+
+/* + and the mic: quiet icons. */
+div.composer .round.plain {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: var(--text-1);
+}
+
+div.composer .round.plain:hover:not(:disabled),
+div.composer .add[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* The mode: its icon alone, its name in the tooltip (red while it may do anything). */
+div.composer .mode-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 11px;
+}
+
+div.composer .mode-btn .mode-name,
+div.composer .mode-btn > .i:last-child {
+  display: none;
+}
+
+div.composer .mode-btn > .i:first-child {
+  width: 18px;
+  height: 18px;
+}
+
+/* The model as plain words; the workers after it as small faces that overlap. */
+div.composer .controls .mp-chip {
+  border-radius: 11px;
+}
+
+div.composer .controls .mp-chip > .i {
+  color: var(--text-2);
+}
+
+div.composer .mp-marks {
+  gap: 0;
+  padding-left: 4px;
+  border-left: 0;
+}
+
+div.composer .mp-marks > .agent-logo {
+  box-sizing: content-box;
+  padding: 3px;
+  background: var(--surface);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--inset),
+    0 0 0 2.5px var(--line-soft);
+}
+
+div.composer .mp-marks > .agent-logo + .agent-logo {
+  margin-left: -5px;
+}
+
+div.composer .mp-count {
+  margin-left: 5px;
+}
+
+/* Send keeps today's yellow with the ink rim; with nothing to send it rests in a pale yellow. */
+div.composer .round.send {
+  width: 36px;
+  height: 36px;
+}
+
+div.composer .round.send:disabled {
+  opacity: 1;
+  background: var(--band2);
+  border-color: var(--line-soft);
+  color: var(--text-2);
+}
+
+div.composer .round.send:disabled .i {
+  --icon-fill: var(--band2);
+}
+
+div.composer .round.send.halt {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+div.composer .queue-btn,
+div.composer .save-btn {
+  border-radius: 11px;
+}
