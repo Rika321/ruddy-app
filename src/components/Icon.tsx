@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 const SHAPES = {
-  plus: <path d="M4.5 12h15M12 4.5v15" strokeWidth="2.9" />,
-  back: <path d="M20 12H4.4M10.6 5.8l-5.4 5.1q-1.2 1.1 0 2.2l5.4 5.1" strokeWidth="2.9" />,
+  plus: <path d="M4 12h16M12 4v16" strokeWidth="2.95" />,
+  back: <path d="M20.6 12H3.6M10.7 5.1l-6.4 5.6q-1.5 1.3 0 2.6l6.4 5.6" strokeWidth="2.9" />,
   forward: <path d="M4 12h15.6M13.4 5.8l5.4 5.1q1.2 1.1 0 2.2l-5.4 5.1" strokeWidth="2.9" />,
   sidebar: (
     <>
@@ -46,10 +46,10 @@ const SHAPES = {
       <circle className="f" cx="6" cy="18" r="3.35" />
     </>
   ),
-  check: <path d="M3.9 12.4 8 16.6q1.1 1.1 2.2-.1L20 6.3" strokeWidth="2.9" />,
-  down: <path d="m5.8 9 4.9 5a1.8 1.8 0 0 0 2.6 0l4.9-5" strokeWidth="2.9" />,
-  up: <path d="m5.8 15 4.9-5a1.8 1.8 0 0 1 2.6 0l4.9 5" strokeWidth="2.9" />,
-  right: <path d="m9 5.8 5 4.9a1.8 1.8 0 0 1 0 2.6l-5 4.9" strokeWidth="2.9" />,
+  check: <path d="M3.5 12.1 8 17q1 1.1 2 0L20.5 6.4" strokeWidth="3.15" />,
+  down: <path d="m5.1 8.8 5.5 5.4q1.4 1.4 2.8 0l5.5-5.4" strokeWidth="2.9" />,
+  up: <path d="m5.1 15.2 5.5-5.4q1.4-1.4 2.8 0l5.5 5.4" strokeWidth="2.9" />,
+  right: <path d="m8.8 5.1 5.4 5.5q1.4 1.4 0 2.8l-5.4 5.5" strokeWidth="2.9" />,
   copy: (
     <>
       <path d="M5 15.4c-1.6-.6-2.2-1.8-2.2-4.2V7.4c0-3.2 1.4-4.6 4.6-4.6h3.8c2.4 0 3.6.6 4.2 2.2" />
@@ -99,8 +99,9 @@ const SHAPES = {
   ),
   search: (
     <>
-      <path d="m15.7 15.7 5 5" strokeWidth="3.3" />
-      <circle className="f" cx="10.4" cy="10.4" r="7.45" strokeWidth="2.6" />
+      <path d="M15.6 15.6 20.8 20.8" strokeWidth="3.65" />
+      <path d="M2.95 10.2a7.25 7.25 0 1 0 14.5 0a7.25 7.25 0 1 0 -14.5 0Z" strokeWidth="2.8" className="f" />
+      <path d="M7.1 9.5q.4-1.8 2.3-2.3" strokeWidth="1.85" />
     </>
   ),
   globe: (
@@ -132,7 +133,7 @@ const SHAPES = {
       <circle cx="12" cy="16.6" r="1.45" fill="currentColor" stroke="none" />
     </>
   ),
-  close: <path d="m6 6 12 12M18 6 6 18" strokeWidth="2.9" />,
+  close: <path d="m5.5 5.5 13 13m0-13-13 13" strokeWidth="2.9" />,
   sun: (
     <>
       <circle className="f" cx="12" cy="12" r="4.7" strokeWidth="2.35" />
@@ -265,13 +266,7 @@ const SHAPES = {
       <path className="f" d="M2.5 9.1c0-3.6 2.5-5.8 7.1-5.8 4.5 0 7 2.2 7 5.8 0 3.4-2.5 5.7-7 5.7l-1.8-.1-4 2 .6-3.6a5.2 5.2 0 0 1-1.9-4Z" strokeWidth="2.3" />
     </>
   ),
-  more: (
-    <>
-      <circle cx="4.7" cy="12" r="2.15" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="12" r="2.15" fill="currentColor" stroke="none" />
-      <circle cx="19.3" cy="12" r="2.15" fill="currentColor" stroke="none" />
-    </>
-  ),
+  more: <path d="M2 12a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0ZM9.6 12a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0ZM17.2 12a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z" fill="currentColor" stroke="none" />,
   unfold: <path d="m6.9 8.7 4-4.1q1.1-1.1 2.2 0l4 4.1M6.9 15.3l4 4.1q1.1 1.1 2.2 0l4-4.1" strokeWidth="2.7" />,
   fold: <path d="m6.9 4 4 4.1q1.1 1.1 2.2 0l4-4.1M6.9 20l4-4.1q1.1-1.1 2.2 0l4 4.1" strokeWidth="2.7" />,
   others: <path d="M3.6 5.8h16.8M9.2 12h11.2M9.2 18.2h11.2" strokeWidth="2.75" />,
@@ -301,9 +296,9 @@ const SHAPES = {
   ),
   lock: (
     <>
-      <path d="M7.4 10V7.3a4.6 4.6 0 0 1 9.2 0V10" />
-      <rect className="f" x="4.2" y="10" width="15.6" height="11.4" rx="3.8" />
-      <path d="M12 14.5v2.4" strokeWidth="2.7" />
+      <path d="M7.2 10V7.4a4.8 4.8 0 1 1 9.6 0V10" strokeWidth="2.8" />
+      <path d="M3.8 14.6q0-5 4.9-5h6.6q4.9 0 4.9 5v1.8q0 5-4.9 5H8.7q-4.9 0-4.9-5Z" strokeWidth="2.65" className="f" />
+      <path d="M12 14.3v2.4" strokeWidth="2.9" />
     </>
   ),
   unlock: (
@@ -315,9 +310,9 @@ const SHAPES = {
   ),
   ask: (
     <>
-      <path className="f" d="M2.5 10.6c0-5.2 3.4-8.2 9.5-8.2s9.5 3 9.5 8.2c0 5.3-3.4 8.9-9.5 8.9h-1.9L5 21.8l.6-4.4c-2-1.6-3.1-3.8-3.1-6.8Z" strokeWidth="2.3" />
-      <path d="M9.3 8.5c.2-1.4 1.5-2.2 3.1-2.2 1.7 0 2.8.9 2.8 2.3 0 2.1-3.2 2-3.2 3.6" strokeWidth="2.15" />
-      <circle cx="12" cy="15.9" r="1.21" fill="currentColor" stroke="none" />
+      <path d="M12 2.4c6 0 9.8 3.2 9.8 8.4s-3.8 8.6-9.8 8.6l-1.9-.1L5.5 21.6q-1.4.7-1.1-1l.7-3.9a7.8 7.8 0 0 1-2.9-5.9C2.2 5.6 6 2.4 12 2.4Z" strokeWidth="2.45" className="f" />
+      <path d="M9.1 8.3c.4-1.2 1.5-1.9 3-1.9 1.8 0 3 .9 3 2.3 0 1.9-3.1 1.9-3.1 3.1" strokeWidth="2.25" />
+      <path d="M10.65 15.55a1.35 1.35 0 1 0 2.7 0a1.35 1.35 0 1 0 -2.7 0Z" fill="currentColor" stroke="none" />
     </>
   ),
   plan: (
@@ -428,9 +423,33 @@ const SHAPES = {
       <path d="M7.3 10.4h6.2m-3.1-3.1v6.2" strokeWidth="2.25" />
     </>
   ),
+  // The model picker and Team panel (Codex, 2026-12-19).
+  star: <path d="M10.5 3.9q1.5-3.1 3 0l2.1 4.3 4.6.6c1.8.2 2.3 1.6 1 2.9l-3.4 3.2.9 4.6q.5 3.1-2.4 1.6L12 18.8l-4.3 2.3q-2.9 1.5-2.4-1.6l.9-4.6-3.4-3.2c-1.3-1.3-.8-2.7 1-2.9l4.6-.6Z" strokeWidth="2.45" className="f" />,
+  gauge: (
+    <>
+      <path d="M2.4 14.4a9.6 9.6 0 0 1 19.2 0c0 3.5-1 4.6-3.5 4.6H5.9c-2.5 0-3.5-1.1-3.5-4.6Z" strokeWidth="2.6" className="f" />
+      <path d="M11.8 14.3 16 10" strokeWidth="2.7" />
+      <path d="M9.65 14.2a2.05 2.05 0 1 0 4.1 0a2.05 2.05 0 1 0 -4.1 0Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  bolt: <path d="M14 2.8C14.8 2 16 2.4 15.7 4l-1.4 6h4.5q2 0 .7 1.7L10 21.2c-.9.9-2 .4-1.7-1l1.4-6.3H5.1q-2 0-.6-1.7Z" strokeWidth="2.55" className="f" />,
+  wand: (
+    <>
+      <path d="M3.3 16.8 11 9.1a2.75 2.75 0 0 1 3.9 3.9l-7.7 7.7a2.75 2.75 0 0 1-3.9-3.9Z" strokeWidth="2.45" className="f" />
+      <path d="m8.9 11.4 3.7 3.7" strokeWidth="2.05" />
+      <path d="M17.5 1.9q.5-1.7 1 0c.6 2.3 1.1 2.8 3.5 3.5q1.8.5 0 1c-2.4.7-2.9 1.2-3.5 3.5q-.5 1.8-1 0c-.6-2.3-1.1-2.8-3.5-3.5q-1.8-.5 0-1c2.4-.7 2.9-1.2 3.5-3.5Z" fill="currentColor" stroke="none" />
+      <path d="M6 2.6v4M4 4.6h4" strokeWidth="2.05" />
+    </>
+  ),
+  reset: <path d="M3.5 4.1v4.7Q3.5 10 4.7 10h4.7M3.9 9.8a8.6 8.6 0 1 1 1.3 7.4" strokeWidth="2.8" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof SHAPES;
+
+/** An icon's parts, for an svg drawn at its own size. */
+export function iconShape(name: IconName): ReactNode {
+  return SHAPES[name];
+}
 
 /**
  * Decorative sticker icon: an ink outline, and parts with className "f" filled with --icon-fill.

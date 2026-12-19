@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent } from "react";
 import { AGENT_NAMES } from "../lib/format";
 import {
   EFFORT_NAMES,
@@ -14,15 +14,16 @@ import {
   toggleStarred,
 } from "../lib/options";
 import { openPiProviders } from "../lib/pi";
-import { ANSWERS_TITLE, answersOf, memberOf, sameTeam, startingTeam } from "../lib/team";
+import { memberOf, sameTeam, startingTeam } from "../lib/team";
 import { TeamBoxContext } from "../lib/teamBox";
 import type { AgentOptions, AgentStatus, ModelOption, RunOptions } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
-import { Icon } from "./Icon";
+import { Icon, iconShape } from "./Icon";
 import { ModeIcon } from "./ModeIcon";
 import { Logo } from "./Logo";
 import { TeamControl } from "./TeamPanel";
 import "../manager.css";
+import "../pickerlook.css";
 import { keys } from "../lib/platform";
 
 /** Shown until Ruddy knows which agents are on this Mac. */
@@ -82,31 +83,11 @@ type Menu = "access" | "reasoning";
 
 type GlyphName = "star" | "bolt" | "gauge";
 
+/** The picker's sticker icons at a size of their own; `filled` paints the sticker's paper in ink (a starred model, Fast). */
 function Glyph({ name, size = 16, filled }: { name: GlyphName; size?: number; filled?: boolean }) {
-  const shapes: Record<GlyphName, ReactNode> = {
-    star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
-    bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
-    gauge: (
-      <>
-        <path d="M4 17a8 8 0 1 1 16 0" />
-        <path d="m12 17 3.5-4.5" />
-      </>
-    ),
-  };
   return (
-    <svg
-      className="glyph"
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill={filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {shapes[name]}
+    <svg className={filled ? "glyph i solid" : "glyph i"} viewBox="0 0 24 24" style={{ width: size, height: size }} aria-hidden="true">
+      {iconShape(name)}
     </svg>
   );
 }
@@ -689,18 +670,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                     <Icon name="back" small />
                   </button>
                   <Logo cell={1} />
-                  <h2>Manager</h2>
-                  <span className="mp-fill" />
-                  <label className="mp-answers" title={ANSWERS_TITLE}>
-                    <button
-                      type="button"
-                      role="switch"
-                      className="tp-switch"
-                      aria-checked={answersOf(team)}
-                      onClick={() => teamBox.onDraft({ ...team, answers: !answersOf(team) })}
-                    />
-                    Answers requests
-                  </label>
+                  <h2>Manager’s model</h2>
                 </div>
               )}
               <label className={q ? "mp-search on" : "mp-search"}>

@@ -61,7 +61,7 @@ import { FullMark, ModelMenuBody } from "./TeamModel";
 import { CapGroups, capSearch } from "./CapGroups";
 import { CapIcon } from "./CapIcon";
 import { Mark } from "./Mark";
-import { BIN, COPY, Drawing, EVERY, FOLDER, MORE, RENAME, UNDO, YOURS } from "./Drawing";
+import { BIN, COPY, Drawing, EVERY, FOLDER, MORE, RENAME, YOURS } from "./Drawing";
 import { capIcon, capLook } from "../lib/teamNote";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import { useEditor, useTextFiles } from "../lib/textFiles";
@@ -106,7 +106,6 @@ type View = "rows" | "add" | "words";
 const RUDDY = "ruddy";
 
 /** Assemble's wand. */
-const WAND = "M4 20 15 9M18 3v4M16 5h4M20 11v3M18.5 12.5h3";
 /** Open large, and open in the code editor. */
 const EXPAND = "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7";
 const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4";
@@ -938,7 +937,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
             onDraft(sameTeam(usual, base) ? null : usual);
           }}
         >
-          <Drawing d={UNDO} size={14} />
+          <Icon name="reset" small />
         </button>
       )}
       {saveButton}
@@ -1093,7 +1092,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
             <div className="tp-kind-gone" role="status">
               <span>{gone.kind.name} is deleted</span>
               <button type="button" onClick={undoDelete}>
-                <Drawing d={UNDO} size={13} />
+                <Icon name="reset" small />
                 Undo
               </button>
             </div>
@@ -1225,7 +1224,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
           <div className="tp-kind-acts" role="group" aria-label={`What to do with ${name}`}>
             {preset && yours && (
               <button type="button" role="menuitem" title={`Ruddy’s ${preset.name}:\n${presetTitle(preset)}`} onClick={() => backToRuddys(preset)}>
-                <Drawing d={UNDO} size={13} />
+                <Icon name="reset" small />
                 Back to Ruddy’s
               </button>
             )}
@@ -1279,7 +1278,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
       }
       onClick={() => void assemble()}
     >
-      {busy ? <span className="tp-spin" aria-hidden="true" /> : <Drawing d={WAND} size={14} className="tp-wand" />}
+      {busy ? <span className="tp-spin" aria-hidden="true" /> : <Icon name="wand" small />}
       <span className="tp-assemble-label">Assemble</span>
     </button>
   );

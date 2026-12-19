@@ -1,0 +1,281 @@
+/* The model picker, A of the manager-picker mocks (mockups/manager-picker): every tab one frame,
+   600 × 372, and one look. Rows like the model rows, headings like the model list's small grey ones,
+   chips like the foot's, toggles in the foot as chips. Loaded from ModelPicker.tsx after manager.css;
+   ".mp section.tp" outranks team.css, manager.css and teamlook.css. */
+
+/* One frame: the same width and height on every tab; a longer list scrolls inside it. */
+.mp,
+.mp.setup {
+  width: 600px;
+}
+
+.mp > .mp-body,
+.mp.setup > .mp-body {
+  flex: 0 1 324px;
+}
+
+.mp.setup.narrow {
+  width: 100%;
+}
+
+/* The manager: a small grey heading over one row of the duck, Ruddy, its model and Answers requests. */
+.mp section.tp .tp-manager {
+  position: relative;
+  padding: 30px 12px 2px 14px;
+  border-bottom: 0;
+}
+
+.mp section.tp .tp-manager h3 {
+  position: absolute;
+  top: 9px;
+  left: 18px;
+  width: auto;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mp section.tp .tp-manager .tp-line {
+  gap: 8px;
+  min-height: 40px;
+}
+
+.mp section.tp .tp-manager-face {
+  width: 26px;
+  height: 26px;
+}
+
+.mp section.tp .tp-manager-name {
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* The manager's model: quiet words, like a worker's, butter under the pointer. */
+.mp section.tp .mp-mgr {
+  order: 0;
+  height: 26px;
+  padding: 0 4px 0 6px;
+  gap: 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mp section.tp .mp-mgr:hover,
+.mp section.tp .mp-mgr[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.mp section.tp .mp-mgr[data-picked="false"] {
+  color: var(--text-2);
+}
+
+/* The model sits by the name; the fill pushes Answers requests to the end. */
+.mp section.tp .tp-manager .tp-fill {
+  order: 1;
+}
+
+.mp section.tp .tp-manager .tp-answers {
+  order: 2;
+  font-size: 12.5px;
+}
+
+/* Workers: the same small grey heading, the count, then Start from and the wand at the end. */
+.mp section.tp .tp-workers {
+  min-height: 34px;
+  padding: 6px 12px 2px 18px;
+  gap: 6px;
+  border-bottom: 0;
+}
+
+.mp section.tp .tp-workers h2 {
+  flex: none;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mp section.tp .tp-workers .tp-count {
+  margin-right: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mp section.tp .tp-workers .tp-start-wrap {
+  margin-left: auto;
+}
+
+.mp section.tp .tp-workers > .tp-fill {
+  display: none;
+}
+
+.mp section.tp .tp-start,
+.mp section.tp .tp-save {
+  height: 26px;
+  padding: 0 7px 0 10px;
+  font-size: 12.5px;
+}
+
+.mp section.tp .tp-assemble,
+.mp section.tp .tp-reset-icon {
+  width: 26px;
+  height: 26px;
+}
+
+/* A worker: one row of 40, like a model row. */
+.mp section.tp .tp-rows > .tp-row,
+.mp section.tp .tp-rows > .tp-row:first-child {
+  gap: 4px;
+  margin: 0 6px;
+  padding: 3px 6px 3px 12px;
+  border: 0;
+  border-radius: 10px;
+}
+
+.mp section.tp .tp-rows > .tp-row:hover {
+  background: color-mix(in srgb, var(--active) 45%, transparent);
+}
+
+.mp section.tp .tp-row > .tp-line {
+  flex-wrap: nowrap;
+  gap: 9px;
+  min-height: 34px;
+}
+
+.mp section.tp .tp-face {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.mp section.tp .tp-face .agent-logo {
+  width: 15px;
+  height: 15px;
+}
+
+/* Name and model on one line. */
+.mp section.tp .tp-who {
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.mp section.tp .tp-name {
+  flex: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.mp section.tp .tp-model {
+  flex: 0 1 auto;
+  min-width: 52px;
+  height: 24px;
+  margin-left: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mp section.tp .tp-off {
+  font-size: 13px;
+}
+
+/* The shelf: smaller tiles, on the same line, from the right. */
+.mp section.tp .tp-tags {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.mp section.tp .tp-tag,
+.mp section.tp .tp-sugg {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.mp section.tp .tp-more {
+  width: 22px;
+  height: 22px;
+}
+
+.mp section.tp .tp-at-work {
+  margin-left: 74px;
+}
+
+/* A narrow composer: the shelf stays on the row while it fits, and goes under it when not. */
+.mp section.tp.narrow .tp-row > .tp-line {
+  flex-wrap: wrap;
+}
+
+.mp section.tp.narrow .tp-tags {
+  flex-basis: auto;
+  padding-left: 0;
+}
+
+/* The foot: Only this message and Advanced as chips that stay pressed, like Fast. */
+.mp .mp-slot > label.tp-adv {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  margin: 0;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mp .mp-slot > label.tp-adv:hover {
+  border-color: var(--line);
+}
+
+.mp .mp-slot > label.tp-adv:has(.tp-switch[aria-checked="true"]) {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.mp .mp-slot > label.tp-adv:has(.tp-switch:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* The switch still does the work and is still what a screen reader reads; it is only not drawn. */
+.mp .mp-slot > label.tp-adv > .tp-switch {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  background: transparent;
+  border-radius: inherit;
+  opacity: 0;
+}
+
+.mp .mp-slot > label.tp-adv + label.tp-adv {
+  margin-left: 6px;
+}
+
+/* The manager's own list: Back, the duck, its name; like a model row. */
+.mp .mp-lead-head {
+  min-height: 40px;
+  padding: 4px 10px 2px 6px;
+  border-bottom: 0;
+}

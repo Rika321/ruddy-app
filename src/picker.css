@@ -67,6 +67,10 @@
   flex: none;
 }
 
+.glyph.solid {
+  --icon-fill: currentColor;
+}
+
 .mp {
   position: absolute;
   z-index: 30;

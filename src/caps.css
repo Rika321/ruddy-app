@@ -66,5 +66,9 @@
 .cap-icon {
   display: block;
   flex: none;
-  shape-rendering: crispEdges;
+  overflow: visible;
+}
+
+.cap-icon .f {
+  fill: var(--icon-fill);
 }
