@@ -212,6 +212,10 @@ export interface Api {
   stop(threadId: string): Promise<void>;
   /** What changed in a project. `limit` is how many of its own new files to list (500 when left out). */
   review(projectId: string, limit?: number): Promise<Review>;
+  /** Watches the project's folder (watch.rs), in place of the one watched; null stops. */
+  watchProject(projectId: string | null): Promise<void>;
+  /** A file was saved in the watched project's folder: the project's id. */
+  onFiles(handler: (projectId: string) => void): () => void;
   /** The new files of one installed package, for its opened row in Review. */
   reviewPackage(projectId: string, folder: string, name: string): Promise<PackageFiles>;
   /** Lines `start..=end` of a changed file as it is now, for the unchanged lines a diff leaves out. */
@@ -457,6 +461,10 @@ const tauriApi: Api = {
     invoke("answer_approval", { threadId, approvalId, answer }),
   stop: (threadId) => invoke("stop", { threadId }),
   review: (projectId, limit) => invoke("review", { projectId, limit: limit ?? null }),
+  // An app that was not restarted since this was added has no such command: Review then
+  // refreshes as before, on a thread's events and on focus.
+  watchProject: (projectId) => invoke<void>("watch_project", { projectId }).catch(() => {}),
+  onFiles: (handler) => subscribe("ruddy:files", handler),
   reviewPackage: (projectId, folder, name) => invoke("review_package", { projectId, folder, name }),
   reviewLines: (projectId, path, start, end) => invoke("review_lines", { projectId, path, start, end }),
   reviewImage: (projectId, path, before) => invoke("review_image", { projectId, path, before }),

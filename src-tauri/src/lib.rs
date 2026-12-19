@@ -43,6 +43,7 @@ mod sys;
 mod threads;
 mod titlebar;
 mod touched;
+mod watch;
 
 #[cfg(test)]
 mod e2e;
@@ -1104,6 +1105,17 @@ fn review_package(
     git::package_files(&project_path(&state, &project_id)?, &folder, &name)
 }
 
+/// Watches the open project's folder, so Review reads it again when a file is saved there
+/// (watch.rs); with no project, stops watching.
+#[tauri::command(async)]
+fn watch_project(app: tauri::AppHandle, state: tauri::State<AppState>, project_id: Option<String>) -> Result<(), String> {
+    let dir = match &project_id {
+        Some(id) => Some(project_path(&state, id)?),
+        None => None,
+    };
+    watch::watch(&app, project_id, dir)
+}
+
 /// Unchanged lines of a changed file, for the Review panel's "⋯ 12 unmodified lines".
 #[tauri::command(async)]
 fn review_lines(
@@ -1431,6 +1443,7 @@ pub fn run() {
             threads::open_in_terminal,
             threads::thread_menu,
             review,
+            watch_project,
             review_package,
             review_lines,
             review_image,

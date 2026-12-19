@@ -57,6 +57,7 @@
     "allow-open-in-terminal",
     "allow-thread-menu",
     "allow-review",
+    "allow-watch-project",
     "allow-review-package",
     "allow-review-lines",
     "allow-review-image",

@@ -2939,6 +2939,8 @@ export const demoApi: Api = {
     return app.opens ? { how: "app" as const, app: app.app } : { how: "finder" as const, app: null };
   },
   linkReveal: async () => {},
+  watchProject: async () => {},
+  onFiles: () => () => {},
   onThread(handler) {
     listeners.add(handler);
     return () => listeners.delete(handler);

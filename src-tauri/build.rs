@@ -52,6 +52,7 @@ fn main() {
             "open_in_terminal",
             "thread_menu",
             "review",
+            "watch_project",
             "review_package",
             "review_lines",
             "review_image",

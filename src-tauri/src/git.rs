@@ -129,6 +129,11 @@ pub struct FileDiff {
     /// git, where Review lists the folder's media by time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modified: Option<u64>,
+    /// The file's modified time and size, "<ms>-<bytes>", in a repository. A picture, song or
+    /// video changed again has no new lines to tell it apart, so the page puts this in its
+    /// address: a new copy is read, not the one WebKit kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -266,6 +271,11 @@ fn review_with(dir: &str, limits: &Limits) -> Review {
         files.push(new_file(dir, path, &mut budget));
     }
     let more = left_out(&own[listed..]);
+    for file in &mut files {
+        if file.status != FileStatus::Deleted {
+            file.stamp = stamp(&root.join(&file.path));
+        }
+    }
     found.sort_by(|a, b| a.0.cmp(b.0));
     let mut read = limits.package_read;
     let packages = found
@@ -285,6 +295,13 @@ fn review_with(dir: &str, limits: &Limits) -> Review {
         state: None,
         owners: BTreeMap::new(),
     }
+}
+
+/// "<modified ms>-<size>" of a file on disk; None when it cannot be read.
+fn stamp(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    Some(format!("{at}-{}", meta.len()))
 }
 
 /// What a file on a gallery shelf is, by its ending, as `src/lib/gallery.ts` shelves it.
@@ -1044,6 +1061,30 @@ index 7777777..8888888 100644
         let full = dir.join(path);
         fs::create_dir_all(full.parent().unwrap()).unwrap();
         fs::write(full, contents).unwrap();
+    }
+
+    #[test]
+    fn a_song_changed_again_gets_a_new_stamp() {
+        let dir = repo("ruddy-stamp");
+        let root = dir.to_str().unwrap();
+        put(&dir, "song.mp3", [0u8, 1, 2, 3]);
+        assert!(git(root, &["add", "."]).is_some());
+        assert!(git(root, &["commit", "-q", "-m", "song"]).is_some());
+        let stamp_of = |path: &str| {
+            let review = review(root, 50);
+            review.files.iter().find(|f| f.path == path).and_then(|f| f.stamp.clone())
+        };
+        put(&dir, "song.mp3", [9u8, 9, 9, 9, 9]);
+        put(&dir, "clip.mp4", [1u8, 2]);
+        let first = stamp_of("song.mp3").expect("a changed song has a stamp");
+        assert!(stamp_of("clip.mp4").is_some(), "a new video has a stamp");
+        // Changed again: the same lines (none), another size and time.
+        put(&dir, "song.mp3", [7u8; 12]);
+        let second = stamp_of("song.mp3").unwrap();
+        assert_ne!(first, second);
+        fs::remove_file(dir.join("song.mp3")).unwrap();
+        assert_eq!(stamp_of("song.mp3"), None, "a deleted file has none");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn owned(name: &str, version: Option<&str>) -> (String, Option<String>) {

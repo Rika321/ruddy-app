@@ -757,6 +757,8 @@ export interface FileDiff {
   lines: DiffLine[];
   /** When it last changed, in milliseconds since the epoch: only in a folder without git (git.rs folder_review). */
   modified?: number | null;
+  /** In a repository, "<modified ms>-<size>" of the file on disk (git.rs stamp). */
+  stamp?: string | null;
 }
 
 export interface Review {

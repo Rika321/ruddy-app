@@ -313,6 +313,18 @@ export default function App() {
   }, [fail, refreshAgents, refreshOptions]);
 
   useEffect(() => {
+    // Agents change files as they go, and so do people and other apps; refresh the review, at
+    // most about once a second.
+    const soon = () => {
+      if (reviewTimer.current !== undefined) return;
+      reviewTimer.current = window.setTimeout(() => {
+        reviewTimer.current = undefined;
+        refreshReview();
+      }, 900);
+    };
+    const offFiles = api.onFiles((id) => {
+      if (id === projectIdRef.current) soon();
+    });
     const offThread = api.onThread(({ summary, thread: next }) => {
       const before = summariesRef.current[summary.id];
       const settled = (status: string | undefined) => status === "idle" || status === "failed";
@@ -324,13 +336,7 @@ export default function App() {
       const seen = summary.id === threadIdRef.current || (!!summary.asked && summary.asked.by === threadIdRef.current);
       if (ended && !ownDoing && !seen && !summary.unread) api.markUnread([summary.id], true).catch(() => {});
       if (next.id === threadIdRef.current) setThread(next);
-      // Agents change files as they go; refresh the review, at most about once a second.
-      if (summary.projectId === projectIdRef.current && reviewTimer.current === undefined) {
-        reviewTimer.current = window.setTimeout(() => {
-          reviewTimer.current = undefined;
-          refreshReview();
-        }, 900);
-      }
+      if (summary.projectId === projectIdRef.current) soon();
     });
     const onFocus = () => {
       refreshAgents();
@@ -338,6 +344,7 @@ export default function App() {
     };
     window.addEventListener("focus", onFocus);
     return () => {
+      offFiles();
       offThread();
       window.removeEventListener("focus", onFocus);
       window.clearTimeout(reviewTimer.current);
@@ -349,6 +356,8 @@ export default function App() {
     setReview(null);
     setReviewWide(false);
     reviewLimit.current = NEW_FILES_AT_ONCE;
+    // Review follows this project's folder: a file saved there by anyone reads it again.
+    void api.watchProject(projectId);
     if (!projectId) return;
     try {
       prefs.setItem(LAST_PROJECT, projectId);

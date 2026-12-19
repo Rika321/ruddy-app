@@ -391,5 +391,8 @@ export function lineKey(row: LineRow): string {
 /** Changes the file's rows when its diff changes, so fetched lines from an older version are dropped. */
 export function signature(file: ChangedFile): string {
   const first = file.lines[0];
-  return [file.path, file.added, file.removed, file.lines.length, file.linesNow ?? "", first?.old ?? "", first?.new ?? ""].join(":");
+  // A picture, song or video has no lines, so only the file's time and size tell a new copy
+  // from the last one: without them its address stays the same and the old copy is shown.
+  const when = file.stamp ?? file.modified ?? "";
+  return [file.path, file.added, file.removed, file.lines.length, file.linesNow ?? "", first?.old ?? "", first?.new ?? "", when].join(":");
 }

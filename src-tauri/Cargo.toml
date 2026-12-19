@@ -30,6 +30,8 @@ plist = "1"
 serde_json = "1"
 # Real paths without Windows' `\\?\` prefix, which the window would show and nothing else writes.
 dunce = "1"
+# Review follows the open project's folder (watch.rs).
+notify = "8"
 uuid = { version = "1", features = ["v4"] }
 # DeepSeek Harness keeps each session as zstd frames. A fork reads and writes them (src/dsh/record.rs).
 zstd = "0.14"
