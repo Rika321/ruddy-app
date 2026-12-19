@@ -6,7 +6,7 @@ import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
 import "../browsers.css";
 
-/** One hidden browser: whose it is, the page it is on, what it holds in memory, and Close. */
+/** One hidden browser: whose it is with a dot for how it stands, its page, what it holds, and Close under the pointer. */
 function BrowserRow({ one, now, onClose }: { one: ListedBrowser; now: number; onClose(): void }) {
   // Closing one that waits for a yes takes the page the user is asked about away: it asks first.
   const [asking, setAsking] = useState(false);
@@ -14,9 +14,11 @@ function BrowserRow({ one, now, onClose }: { one: ListedBrowser; now: number; on
   useEffect(() => {
     if (!waits) setAsking(false);
   }, [waits]);
+  const { dot, words, tip } = standing(one, now);
   const face = (
     <span className="face" aria-hidden="true">
-      <AgentLogo agent={one.agent} size={14} />
+      <AgentLogo agent={one.agent} size={15} />
+      {!one.gone && <i className={`dot ${dot}`} title={tip} />}
     </span>
   );
 
@@ -31,44 +33,47 @@ function BrowserRow({ one, now, onClose }: { one: ListedBrowser; now: number; on
         {one.mb !== null && <span className="hb-mem">{memory(one.mb)} freed</span>}
       </li>
     );
-  if (asking)
-    return (
-      <li className="hb-row">
-        {face}
-        <span className="hb-names">
-          <b>{one.name}</b>
-          <span className="hb-sub">It asks you about this page</span>
-        </span>
-        <button type="button" className="hb-close quiet" autoFocus onClick={() => setAsking(false)}>
-          Keep
-        </button>
-        <button type="button" className="hb-close sure" onClick={onClose}>
-          Close anyway
-        </button>
-      </li>
-    );
-  const { words, tone } = standing(one, now);
   return (
-    <li className="hb-row">
+    <li className={asking ? "hb-row asking" : "hb-row"}>
       {face}
       <span className="hb-names">
         <b>{one.name}</b>
-        <span className="hb-sub" title={one.address ?? undefined}>
-          {one.address && <span className="at">{one.address}</span>}
-          <span className={tone ? `how ${tone}` : "how"}>{words}</span>
+        <span className="hb-sub" title={one.address ? `${one.address} · ${tip}` : tip}>
+          {dot === "ask" ? (
+            <span className="how ask">{words}</span>
+          ) : (
+            <>
+              {one.address && <span className="at">{one.address}</span>}
+              {words && <span className="how">{words}</span>}
+            </>
+          )}
         </span>
       </span>
-      {one.mb !== null && <span className="hb-mem">{memory(one.mb)}</span>}
-      <button
-        type="button"
-        className="hb-close"
-        disabled={one.closing}
-        aria-label={`Close the browser of ${one.name}`}
-        title="Opens again if the agent needs it"
-        onClick={() => (waits ? setAsking(true) : onClose())}
-      >
-        {one.closing ? "Closing" : "Close"}
-      </button>
+      {asking ? (
+        <>
+          <button type="button" className="hb-keep" autoFocus onClick={() => setAsking(false)}>
+            Keep
+          </button>
+          <button type="button" className="hb-sure" title="It asks you about this page" onClick={onClose}>
+            Close
+          </button>
+        </>
+      ) : one.closing ? (
+        <span className="hb-mem">Closing</span>
+      ) : (
+        <>
+          {one.mb !== null && <span className="hb-mem">{memory(one.mb)}</span>}
+          <button
+            type="button"
+            className="hb-x"
+            aria-label={`Close the browser of ${one.name}`}
+            title="Close · opens again if the agent needs it"
+            onClick={() => (waits ? setAsking(true) : onClose())}
+          >
+            <Icon name="close" small />
+          </button>
+        </>
+      )}
     </li>
   );
 }
@@ -117,6 +122,13 @@ export function BrowsersLine() {
       >
         <Icon name="globe" small />
         <span className="words">{browsers.open.length ? browsersWords(browsers.open.length) : "Browsers closed"}</span>
+        {browsers.open.length > 0 && (
+          <span className="dots" aria-hidden="true">
+            {browsers.open.slice(0, 6).map((one) => (
+              <i key={one.id} className={`dot ${standing(one, Date.now()).dot}`} />
+            ))}
+          </span>
+        )}
         {held && <span className="mem">{held}</span>}
       </button>
       {open && <BrowsersList browsers={browsers} line={line.current} onClose={() => setOpen(false)} />}
@@ -128,6 +140,9 @@ export function BrowsersLine() {
 function BrowsersList({ browsers, line, onClose }: { browsers: Browsers; line: HTMLElement | null; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; bottom: number; maxHeight: number } | null>(null);
+  // The time after which unused ones close, picked in the foot.
+  const [picking, setPicking] = useState(false);
+  const held = heldTogether(browsers.open);
 
   useLayoutEffect(() => {
     const put = () => {
@@ -163,18 +178,48 @@ function BrowsersList({ browsers, line, onClose }: { browsers: Browsers; line: H
 
   return createPortal(
     <div ref={box} className="hb-pop" role="dialog" aria-label="Hidden browsers" style={place ?? { visibility: "hidden" }}>
-      <div className="hb-head">Hidden browsers</div>
+      <div className="hb-head">
+        <span className="ttl">Browsers</span>
+        {browsers.open.length > 0 && <span className="n">{browsers.open.length}</span>}
+        {held && <span className="sum">{held}</span>}
+      </div>
       <Rows browsers={browsers} />
       <div className="hb-foot">
-        {browsers.error ? (
+        {picking ? (
+          <div className="hb-after" role="radiogroup" aria-label="Close unused ones after">
+            {CLOSE_AFTER.map(({ seconds, words }) => (
+              <button
+                key={seconds}
+                type="button"
+                role="radio"
+                aria-checked={browsers.closeAfter === seconds}
+                onClick={() => {
+                  browsers.setCloseAfter(seconds);
+                  setPicking(false);
+                }}
+              >
+                {words}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="hb-chip"
+            title={`Unused ones close after ${closeAfterWords(browsers.closeAfter)}`}
+            onClick={() => setPicking(true)}
+          >
+            <Icon name="clock" small />
+            {closeAfterWords(browsers.closeAfter)}
+          </button>
+        )}
+        {browsers.error && (
           <span className="bad" role="alert">
             {browsers.error}
           </span>
-        ) : (
-          <span>Unused ones close after {closeAfterWords(browsers.closeAfter)}</span>
         )}
-        {browsers.unused.length > 0 && (
-          <button type="button" className="hb-close" onClick={browsers.closeUnused}>
+        {!picking && browsers.unused.length > 0 && (
+          <button type="button" className="hb-all" onClick={browsers.closeUnused}>
             Close {browsers.unused.length} unused
           </button>
         )}

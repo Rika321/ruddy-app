@@ -141,14 +141,20 @@ export function heldTogether(open: OpenBrowser[]): string | null {
 /** "5 min", as the time in Settings is called. */
 export const closeAfterWords = (seconds: number) => CLOSE_AFTER.find((one) => one.seconds === seconds)?.words ?? `${Math.round(seconds / 60)} min`;
 
-/** How a browser stands, in a few words, and whether they are good news or a question for the user. */
-export function standing(one: OpenBrowser, now: number): { words: string; tone?: "now" | "ask" } {
-  if (one.closing) return { words: one.doing === "step" ? "closes after this step" : "closing" };
-  if (one.doing === "waiting") return { words: "waiting for you", tone: "ask" };
-  if (one.doing === "step" || one.doing === "used") return { words: "in use", tone: "now" };
+/**
+ * How a browser stands: the dot on its face, the few words beside its page (none when the dot
+ * says it all), and the whole of it for the tooltip.
+ */
+export function standing(one: OpenBrowser, now: number): { dot: "now" | "ask" | "idle"; words: string | null; tip: string } {
+  if (one.closing) {
+    const words = one.doing === "step" ? "closes after this step" : "closing";
+    return { dot: one.doing === "step" ? "now" : "idle", words, tip: words };
+  }
+  if (one.doing === "waiting") return { dot: "ask", words: "Waiting for you", tip: "Waiting for you" };
+  if (one.doing === "step" || one.doing === "used") return { dot: "now", words: null, tip: "In use" };
   const minutes = Math.floor((now - one.used) / MIN);
   const since = minutes < 1 ? null : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`;
-  if (one.held === "download") return { words: "downloading" };
-  if (one.held === "text") return { words: since ? `has typed text · ${since}` : "has typed text" };
-  return { words: since ? `not used for ${since}` : "not used now" };
+  if (one.held === "download") return { dot: "now", words: "downloading", tip: "Downloading" };
+  if (one.held === "text") return { dot: "idle", words: since ? `typed text · ${since}` : "typed text", tip: since ? `Has typed text, not used for ${since}` : "Has typed text" };
+  return { dot: "idle", words: since, tip: since ? `Not used for ${since}` : "Not used now" };
 }
