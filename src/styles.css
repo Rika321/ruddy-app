@@ -1321,9 +1321,10 @@ button.title-btn[aria-expanded="true"] {
   overflow-y: auto;
 }
 
-/* What is in a thread is placed from its top (follow.ts). */
+/* What is in a thread is placed from its top, and only the reader and follow.ts move its view. */
 .conversation .scroll {
   position: relative;
+  overflow-anchor: none;
 }
 
 /* Thread: one centred lane, about as wide as a comfortable line of text. */

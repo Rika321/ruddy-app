@@ -11,7 +11,7 @@ import { PictureAccessContext, threadShots } from "../lib/pictures";
 import { StepOutputContext } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
 import type { PictureAccess } from "../lib/pictures";
-import { FollowContext, useFollow } from "../lib/follow";
+import { BeforeRedraw, FollowContext, useFollow } from "../lib/follow";
 import { isChange, isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
 import type { UserItem } from "../lib/turns";
 import { readBox, type Command } from "../lib/commands";
@@ -283,6 +283,7 @@ export function ThreadView(props: Props) {
       <FollowContext.Provider value={follow}>
       <OpenedWith.Provider value={openedWith}>
       <main className="col main conversation">
+        <BeforeRedraw follow={follow} />
         <div className="scroll" ref={scroller} data-follow="">
           <div className="items" ref={list} aria-live="polite">
             {turns.map((turn, index) => {
