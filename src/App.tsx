@@ -40,7 +40,7 @@ import { AGENT_NAMES, isBusy } from "./lib/format";
 import { askedPicksMended, keepLevel, levelFor, markAskedPicksMended, storeThreadPicks, storedThreadPicks, threadOptions } from "./lib/keep";
 import type { Kept } from "./lib/keep";
 import { NOTHING_PICKED, fit, modelName, storeAgent, storeOptions, storeRuddy, storedAgent, storedOptions, storedRuddy } from "./lib/options";
-import { newestPublished, onShowPage, setShowing, showPage } from "./lib/pages";
+import { newestPublished, onShowPage, pagesOf, setShowing, showPage } from "./lib/pages";
 import type { PageTarget } from "./lib/pages";
 import { NARROW, REVIEW as REVIEW_PANEL, SIDEBAR as SIDEBAR_PANEL } from "./lib/panels";
 import { usePhone } from "./lib/phone";
@@ -1721,7 +1721,11 @@ export default function App() {
   const showSideTab = Boolean(showReview && sideWanted);
   // Check before mounting: changing projects used to open the previous thread's
   // native page again in the new project before the thread effect cleared it.
-  const showPageTab = showReview && !showSideTab && pageAt?.projectId === projectId && pageAt.threadId === threadId;
+  // The Page tab shows only once there is a page: one open, or one the thread made or linked.
+  const threadPages = useMemo(() => pagesOf(openLoaded), [openLoaded]);
+  const pageHere = Boolean(page) || threadPages.length > 0;
+  const showPageTab =
+    showReview && !showSideTab && pageHere && pageAt?.projectId === projectId && pageAt.threadId === threadId;
   const hereSide = threadId ? sideChats[threadId] : undefined;
   const hereFresh = threadId ? unseen(hereSide, sideSeen[threadId]) : false;
   const rightWide = showPageTab ? pageWide : showSideTab ? false : reviewWide;
@@ -1758,6 +1762,7 @@ export default function App() {
   const folderCount =
     review && !review.isRepo && project ? spanCounts(review.files, Date.now(), turnAt)[spanShown(spanPicked.get(project.id), turnAt)] : undefined;
   const changed = review ? (folderCount ?? review.files.length + (review.more?.count ?? 0)) : 0;
+  const committed = Boolean(review?.isRepo && changed === 0 && !review.packages?.length);
   const tabs = (
     <div className="pane-tabs" role="tablist" aria-label="Right pane">
       <button
@@ -1769,16 +1774,24 @@ export default function App() {
       >
         Review
         {changed > 0 && <span className="pane-count">{changed.toLocaleString()}</span>}
+        {committed && (
+          <span className="pane-tick" title="All committed">
+            <Icon name="check" small />
+            <span className="sr-only">, all committed</span>
+          </span>
+        )}
       </button>
-      <button
-        type="button"
-        role="tab"
-        className="pane-tab"
-        aria-selected={showPageTab}
-        onClick={() => paneTo("page")}
-      >
-        Page
-      </button>
+      {pageHere && (
+        <button
+          type="button"
+          role="tab"
+          className="pane-tab"
+          aria-selected={showPageTab}
+          onClick={() => paneTo("page")}
+        >
+          Page
+        </button>
+      )}
       {sideHere && (
         <button
           type="button"

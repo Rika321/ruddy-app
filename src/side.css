@@ -50,20 +50,20 @@
   margin-top: auto;
 }
 
-.sp-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: auto;
-  color: var(--text-2);
-  font-size: 13px;
+/* Nothing asked yet: the box sits at the top, under the tabs, and answers come below it.
+   Order only, so the box keeps its focus when the first question moves it down. */
+.side-pane.sp-none > .rv-head {
+  order: -2;
 }
 
-.sp-empty .i {
-  width: 28px;
-  height: 28px;
-  stroke-width: 1.6;
+/* Open as a thread and Clear have nothing to act on yet. */
+.side-pane.sp-none .sp-tools {
+  visibility: hidden;
+}
+
+.side-pane.sp-none > .sp-box {
+  order: -1;
+  margin-top: 6px;
 }
 
 .sp-ex {

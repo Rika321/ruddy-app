@@ -49,6 +49,12 @@
   text-align: center;
 }
 
+/* Review with nothing to commit: a tick where the count would be. */
+.pane-tick {
+  display: inline-flex;
+  color: var(--good-text);
+}
+
 .pane-tab[aria-selected="true"] .pane-count {
   background: var(--primary);
   color: var(--on-primary);

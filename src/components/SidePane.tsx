@@ -97,7 +97,7 @@ export function SidePane(props: Props) {
   }
 
   return (
-    <aside className="col review side-pane" aria-label="Side chat" onKeyDown={onKey}>
+    <aside className={exchanges.length ? "col review side-pane" : "col review side-pane sp-none"} aria-label="Side chat" onKeyDown={onKey}>
       <ResizeHandle panel={REVIEW} edge="left" label="Resize the side chat" showing={props.showing} />
       <div className="rv-head">
         {props.lead}
@@ -130,12 +130,6 @@ export function SidePane(props: Props) {
         )}
       </div>
       <div className="sp-log" ref={log} role="log" aria-live="polite" aria-label="Side answers">
-        {exchanges.length === 0 && (
-          <p className="sp-empty">
-            <Icon name="side" />
-            <span>Nothing asked yet</span>
-          </p>
-        )}
         {exchanges.map((exchange) => (
           <div className="sp-ex" key={exchange.id}>
             <p className="sp-q">{exchange.question}</p>

@@ -1548,7 +1548,8 @@ export function ReviewPanel(props: Props) {
   let notice = null;
   if (review === null) notice = "Checking for changes…";
   else if (!review.isRepo && !folderMode) notice = "This folder is not a git repository, so there are no changes to review.";
-  else if (!hasChanges) notice = "No changes since the last commit.";
+  // Nothing to review in a repository: one quiet line, the branch beside it.
+  const clean = review !== null && review.isRepo && !hasChanges;
 
   function cardFor(file: ChangedFile, open: boolean) {
     const version = signature(file);
@@ -1753,6 +1754,13 @@ export function ReviewPanel(props: Props) {
     ) : (
       <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scroller}>
         {notice && <p className="rv-note">{notice}</p>}
+        {clean && (
+          <p className="rv-clean" role="status" title="No changes since the last commit">
+            <Icon name="check" small />
+            <span>All committed</span>
+            {review.branch && <span className="rv-clean-branch">{review.branch}</span>}
+          </p>
+        )}
         {deck.map((file) => cardFor(file, isOpen(file)))}
         {moreLine}
         {groups}

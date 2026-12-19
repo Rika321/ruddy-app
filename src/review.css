@@ -421,6 +421,33 @@
   font-size: 14px;
 }
 
+/* Nothing changed since the last commit: one green pill, the branch beside its words. */
+.rv-clean {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 4px 2px;
+  padding: 8px 14px;
+  background: var(--add-bg);
+  border-radius: 999px;
+  color: var(--good-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rv-clean-branch {
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rv-file {
   flex: none;
   background: var(--surface);
