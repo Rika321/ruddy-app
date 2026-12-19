@@ -53,6 +53,7 @@ import {
 } from "../lib/assemble";
 import type { Kinds, Lead, OwnKind } from "../lib/assemble";
 import "../team.css";
+import "../teamlook.css";
 import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
@@ -139,6 +140,9 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const panel = useRef<HTMLElement>(null);
+  /** The capability under the pointer or the keys: its name, and × to take it off, in a tip under it. */
+  const [tip, setTip] = useState<{ agent: string; tag: string; top: number; right: number } | null>(null);
+  const tipTimer = useRef<number | undefined>(undefined);
   const menuBox = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   /** How tall Start from's menu may be, in the room on the side it opens to. */
@@ -281,11 +285,13 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
 
   // An agent's model menu is drawn over the page, not inside the picker, which would cut it to the
   // room left under its chip: over the chip, onto the thread, where the whole menu fits, else under it.
+  // The chip sits under the agent's name, so the menu lines up with its left edge.
   const menuPlace = useFloatPlace(
     menu && shown === "rows" ? menu : null,
     () => panel.current?.querySelector<HTMLElement>(`[data-model="${menu}"]`),
     menuBox,
     "up",
+    "left",
   );
 
   // The menu stays by its chip: the rows scrolling under it, or a new window size, closes it. A
@@ -398,6 +404,49 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
 
   const tabStop = (on: boolean) => (on ? undefined : -1);
 
+  /** The tip goes under the capability, its right edge on the capability's, so it never runs off the panel. */
+  function showTip(agent: string, tag: string, at: HTMLElement) {
+    window.clearTimeout(tipTimer.current);
+    const box = panel.current?.getBoundingClientRect();
+    if (!box) return;
+    const r = at.getBoundingClientRect();
+    setTip({ agent, tag, top: r.bottom - box.top + 7, right: box.right - r.right });
+  }
+
+  function hideTip() {
+    window.clearTimeout(tipTimer.current);
+    tipTimer.current = window.setTimeout(() => setTip(null), 140);
+  }
+
+  useEffect(() => () => window.clearTimeout(tipTimer.current), []);
+
+  const tipped = tip && memberOf(team, tip.agent).on && memberOf(team, tip.agent).tags.includes(tip.tag) ? tip : null;
+  const tipBox = tipped && (
+    <span
+      className="tp-tip"
+      data-look={capLook(tipped.tag)}
+      style={{ top: tipped.top, right: tipped.right }}
+      onMouseEnter={() => window.clearTimeout(tipTimer.current)}
+      onMouseLeave={hideTip}
+    >
+      <CapIcon name={capIcon(tipped.tag)} size={11} />
+      {tipped.tag}
+      <button
+        type="button"
+        className="tp-x"
+        tabIndex={-1}
+        aria-label={`Remove ${tipped.tag}`}
+        onClick={() => {
+          const m = memberOf(team, tipped.agent);
+          setTip(null);
+          change(tipped.agent, { tags: m.tags.filter((t) => t !== tipped.tag) });
+        }}
+      >
+        <Mark name="close" size={9} />
+      </button>
+    </span>
+  );
+
   /** One agent: whether it is asked, on which model, and for what. */
   const rows = agents.map((a) => {
     const member = memberOf(team, a.id);
@@ -416,80 +465,97 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
             aria-label={`Ask ${a.name}`}
             onClick={() => {
               setMenu(null);
+              setTip(null);
               change(a.id, { on: !member.on });
             }}
           />
-          <AgentLogo agent={a.id} size={16} />
-          {/* The manager's reason for this worker, while its pick is in. */}
-          <span className="tp-name" title={pick?.why[a.id] || undefined}>
-            {a.name}
+          <span className="tp-face">
+            <AgentLogo agent={a.id} size={18} />
           </span>
-          {member.on && (
-            <button
-              type="button"
-              className="tp-model"
-              data-model={a.id}
-              data-picked={words !== null}
-              aria-haspopup="dialog"
-              aria-expanded={menu === a.id}
-              aria-label={`Model and reasoning for ${a.name}: ${words ?? "Default"}${member.full ? ", full control" : ""}`}
-              title="Model and reasoning"
-              onClick={() => setMenu(menu === a.id ? null : a.id)}
-            >
-              {member.full && <FullMark />}
-              <span>{words ?? "Default"}</span>
-              <Icon name="down" small />
-            </button>
-          )}
-        </div>
-        {member.on && (
-          <div className="tp-tags">
-            {member.tags.map((tag) => (
-              <span className="tp-tag" key={tag} data-new={!usualTags.includes(tag)} data-look={capLook(tag)}>
-                <CapIcon name={capIcon(tag)} />
-                {tag}
-                <button
-                  type="button"
-                  className="tp-x"
-                  aria-label={`Remove ${tag} from ${a.name}`}
-                  onClick={() => change(a.id, { tags: member.tags.filter((t) => t !== tag) })}
-                >
-                  <Mark name="close" size={10} />
-                </button>
-              </span>
-            ))}
-            {dropped.map((tag) => (
+          <span className="tp-who">
+            {/* The manager's reason for this worker, while its pick is in. */}
+            <span className="tp-name" title={pick?.why[a.id] || undefined}>
+              {a.name}
+            </span>
+            {member.on ? (
               <button
                 type="button"
-                className="tp-sugg"
-                key={tag}
-                data-look={capLook(tag)}
-                title="Add back"
-                onClick={() => change(a.id, { tags: [...member.tags, tag] })}
+                className="tp-model"
+                data-model={a.id}
+                data-picked={words !== null}
+                aria-haspopup="dialog"
+                aria-expanded={menu === a.id}
+                aria-label={`Model and reasoning for ${a.name}: ${words ?? "Default"}${member.full ? ", full control" : ""}`}
+                title="Model and reasoning"
+                onClick={() => setMenu(menu === a.id ? null : a.id)}
               >
-                <Mark name="plus" size={11} />
-                <CapIcon name={capIcon(tag)} />
-                {tag}
+                {member.full && <FullMark />}
+                <span>{words ?? "Default"}</span>
+                <Icon name="down" small />
               </button>
-            ))}
-            <button
-              type="button"
-              className="tp-more"
-              data-more={a.id}
-              aria-label={`More for ${a.name}`}
-              title="More"
-              onClick={() => {
-                setMenu(null);
-                setSaveMenu(false);
-                setDrill(a.id);
-                setQuery("");
-                setView("add");
-              }}
-            >
-              <Mark name="plus" size={15} />
-            </button>
-          </div>
-        )}
+            ) : (
+              <span className="tp-off">Off</span>
+            )}
+          </span>
+          {member.on && (
+            <div className="tp-tags">
+              {member.tags.map((tag) => (
+                <span
+                  className="tp-tag"
+                  key={tag}
+                  role="img"
+                  tabIndex={0}
+                  aria-label={`${tag}. Delete takes it off.`}
+                  data-new={!usualTags.includes(tag)}
+                  data-look={capLook(tag)}
+                  data-tipped={tip?.agent === a.id && tip.tag === tag ? true : undefined}
+                  onMouseEnter={(event) => showTip(a.id, tag, event.currentTarget)}
+                  onMouseLeave={hideTip}
+                  onFocus={(event) => showTip(a.id, tag, event.currentTarget)}
+                  onBlur={hideTip}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Delete" && event.key !== "Backspace") return;
+                    event.preventDefault();
+                    setTip(null);
+                    change(a.id, { tags: member.tags.filter((t) => t !== tag) });
+                  }}
+                >
+                  <CapIcon name={capIcon(tag)} size={14} />
+                </span>
+              ))}
+              {dropped.map((tag) => (
+                <button
+                  type="button"
+                  className="tp-sugg"
+                  key={tag}
+                  data-look={capLook(tag)}
+                  aria-label={`Add back ${tag}`}
+                  title={`Add back: ${tag}`}
+                  onClick={() => change(a.id, { tags: [...member.tags, tag] })}
+                >
+                  <CapIcon name={capIcon(tag)} size={14} />
+                </button>
+              ))}
+              <button
+                type="button"
+                className="tp-more"
+                data-more={a.id}
+                aria-label={`More for ${a.name}`}
+                title="More"
+                onClick={() => {
+                  setMenu(null);
+                  setTip(null);
+                  setSaveMenu(false);
+                  setDrill(a.id);
+                  setQuery("");
+                  setView("add");
+                }}
+              >
+                <Mark name="plus" size={13} />
+              </button>
+            </div>
+          )}
+        </div>
         {reached
           .filter(({ worker }) => worker.agent === a.id)
           .map(({ worker, choices, to }) => (
@@ -862,7 +928,8 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
       {changed && (
         <button
           type="button"
-          className="tp-reset"
+          className="tp-reset tp-reset-icon"
+          aria-label="Reset"
           title="Back to your usual team"
           onClick={() => {
             setMenu(null);
@@ -871,7 +938,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
             onDraft(sameTeam(usual, base) ? null : usual);
           }}
         >
-          Reset
+          <Drawing d={UNDO} size={14} />
         </button>
       )}
       {saveButton}
@@ -1218,7 +1285,10 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
   );
 
   const rowsBlock = shown === "rows" && (
-    <div className="tp-rows" data-asking={busy || undefined} onScroll={() => menu && setMenu(null)}>
+    <div className="tp-rows" data-asking={busy || undefined} onScroll={() => {
+        if (menu) setMenu(null);
+        if (tip) setTip(null);
+      }}>
       {rows}
       {setup.agents === null && <p className="tp-empty">Asking the agents who is signed in</p>}
       {setup.agents?.length === 0 && <p className="tp-empty">No agent is signed in and switched on.</p>}
@@ -1335,18 +1405,22 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
         <>
           <div className="tp-manager">
             <div className="tp-line">
-              <h3>Manager</h3>
-              <Logo cell={1} />
-              <span className="tp-manager-name">Ruddy</span>
-              {manager}
+              <span className="tp-manager-face">
+                <Logo cell={1.4} />
+              </span>
+              <span className="tp-manager-who">
+                <h3>Manager</h3>
+                <span className="tp-manager-name">Ruddy</span>
+              </span>
               <span className="tp-fill" />
+              {manager}
               {answersSwitch}
             </div>
           </div>
           <div className="tp-head tp-workers">
             <h2>Workers</h2>
             <span className="tp-count">
-              {asked.length} of {agents.length}
+              {asked.length}/{agents.length}
             </span>
             {startFrom}
             {assembleButton}
@@ -1378,6 +1452,7 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
             </div>
           )}
           {modelMenu}
+          {tipBox}
           {sheetView}
         </>
       )}

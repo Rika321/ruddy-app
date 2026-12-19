@@ -1,0 +1,373 @@
+/* The Team panel's look, T1 of the team-panel mocks (mockups/team-panel/today-style.html): the icon
+   shelf (B) drawn with the app's own buttons. The manager on one line, the duck bare; chips like the
+   picker's (2px soft rim, round); picked things butter with a 2px rim; Save the yellow main button;
+   Reset a quiet icon on butter; each worker one line, its capabilities as tinted tiles with their
+   names in a tip under the pointer, × in the tip. Loaded from TeamPanel.tsx; "section.tp" outranks
+   the older rules in team.css and manager.css. */
+
+/* The manager: the duck, "Manager" over "Ruddy", its model, Answers requests. */
+section.tp .tp-manager {
+  padding: 8px 12px 9px 14px;
+}
+
+section.tp .tp-manager .tp-line {
+  gap: 10px;
+}
+
+.tp-manager-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+
+.tp-manager-who {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+section.tp .tp-manager h3 {
+  width: auto;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+section.tp .tp-manager-name {
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+section.tp .mp-mgr {
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border-color: var(--line-soft);
+}
+
+section.tp .mp-mgr:hover {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+section.tp .tp-answers {
+  font-size: 12.5px;
+}
+
+/* The Workers head: its title in the display face, the count, the kind and the wand as chips. */
+section.tp .tp-workers {
+  min-height: 48px;
+  padding: 8px 12px 4px 16px;
+  gap: 6px 8px;
+}
+
+section.tp .tp-workers h2 {
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+section.tp .tp-workers .tp-count {
+  margin-right: 4px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+section.tp .tp-start {
+  height: 32px;
+  padding: 0 8px 0 11px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+section.tp .tp-start[data-preset] {
+  padding-left: 9px;
+}
+
+section.tp .tp-start[aria-expanded="true"] {
+  background: var(--active);
+}
+
+/* Assemble: the wand alone, named in its tooltip. */
+section.tp .tp-assemble {
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: var(--surface);
+  border-radius: 50%;
+}
+
+section.tp .tp-assemble-label {
+  display: none;
+}
+
+section.tp .tp-assemble[aria-pressed="true"],
+section.tp .tp-assemble[aria-busy="true"] {
+  background: var(--active);
+}
+
+section.tp .tp-assemble[data-wants="true"] {
+  background: var(--primary);
+}
+
+/* Reset: a quiet icon on butter. */
+section.tp .tp-reset-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: var(--active);
+  border-radius: 50%;
+  color: var(--text-1);
+}
+
+section.tp .tp-reset-icon:hover {
+  background: var(--band2);
+  color: var(--text);
+}
+
+section.tp .tp-reset-icon .tp-mark {
+  stroke-width: 2.4;
+}
+
+/* Save shows only once there is something to keep: the main button. */
+section.tp .tp-save {
+  height: 32px;
+  padding: 0 9px 0 13px;
+  background: var(--primary);
+  border-color: var(--line);
+  color: var(--on-primary);
+  font-size: 13px;
+}
+
+section.tp .tp-save:hover,
+section.tp .tp-save[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--primary) 86%, var(--text));
+}
+
+/* A worker: one line of switch, face, name over model, and its shelf. */
+section.tp .tp-row {
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+}
+
+section.tp .tp-rows > .tp-row:first-child {
+  padding-top: 8px;
+}
+
+section.tp .tp-row > .tp-line {
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.tp-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--band3);
+  border-radius: 10px;
+}
+
+:root[data-theme="dark"] .tp-face {
+  background: var(--active);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tp-face {
+    background: var(--active);
+  }
+}
+
+section.tp .tp-row[data-on="false"] .tp-face > * {
+  opacity: 0.5;
+  filter: grayscale(1);
+}
+
+.tp-who {
+  display: flex;
+  flex: 0 1 150px;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 96px;
+  line-height: 1.25;
+}
+
+section.tp .tp-name {
+  flex: none;
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* The model under the name: quiet words, butter under the pointer or while its menu is open. */
+section.tp .tp-model {
+  max-width: 100%;
+  height: 21px;
+  margin-left: -6px;
+  padding: 0 4px 0 6px;
+  gap: 3px;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+section.tp .tp-model[data-picked="true"] {
+  color: var(--text-1);
+}
+
+section.tp .tp-model:hover,
+section.tp .tp-model[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.tp-off {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* The shelf: tiles from the right, wrapping under themselves. */
+section.tp .tp-tags {
+  flex: 1 1 200px;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  padding-left: 0;
+}
+
+section.tp .tp-tag {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: var(--look-bg, var(--active));
+  border: 0;
+  border-radius: 10px;
+  color: var(--look-fg, var(--text));
+  cursor: default;
+  outline: none;
+}
+
+section.tp .tp-tag .cap-icon {
+  margin: 0;
+}
+
+/* Not one of its usual ones: a dot in its own colour. */
+section.tp .tp-tag[data-new="true"]::after {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  background: var(--look-fg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--page);
+  content: "";
+}
+
+section.tp .tp-tag[data-tipped="true"],
+section.tp .tp-tag:focus-visible {
+  box-shadow: 0 0 0 2px var(--line);
+}
+
+/* A usual one that was taken off, to put back: dashed, in its own colour. */
+section.tp .tp-sugg {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 10px;
+}
+
+section.tp .tp-more {
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 50%;
+}
+
+section.tp .tp-more:hover {
+  background: var(--inset);
+  border-color: var(--line);
+}
+
+/* The tip: the capability's name, and × to take it off. Over the panel, so the rows' scroll never cuts it. */
+.tp-tip {
+  position: absolute;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 5px 4px 9px;
+  background: var(--text);
+  border-radius: 9px;
+  color: var(--page);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.45);
+}
+
+.tp-tip::before {
+  position: absolute;
+  right: 10px;
+  bottom: 100%;
+  border: 5px solid transparent;
+  border-bottom-color: var(--text);
+  content: "";
+}
+
+/* A bridge over the gap, so the pointer can reach × without the tip closing. */
+.tp-tip::after {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  width: 40px;
+  height: 9px;
+  content: "";
+}
+
+.tp-tip .tp-x {
+  width: 16px;
+  height: 16px;
+  background: color-mix(in srgb, var(--page) 20%, transparent);
+  border-radius: 5px;
+  color: var(--page);
+  opacity: 1;
+}
+
+.tp-tip .tp-x:hover {
+  background: color-mix(in srgb, var(--page) 35%, transparent);
+  color: var(--page);
+}
+
+/* A worker at work: under the name, not under the switch. */
+section.tp .tp-at-work {
+  margin-left: 84px;
+}
+
+/* A narrow composer: the shelf under the name. */
+section.tp.narrow .tp-tags {
+  flex-basis: 100%;
+  justify-content: flex-start;
+  padding-left: 84px;
+}
+
+section.tp.narrow .tp-at-work {
+  margin-left: 0;
+}
