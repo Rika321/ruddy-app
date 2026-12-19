@@ -42,6 +42,8 @@ const CARD_MIN = 480;
 const REVIEW_MIN = 320;
 /** The conversation beside the review keeps at least this much. */
 const CONVERSATION_MIN = 400;
+/** The gap between the conversation's card and the pane's beside it (seam.css). */
+const SEAM_GAP = 10;
 
 /** The width inside a box's padding, which is what percentages in its grid columns are of. */
 function inner(box: HTMLElement): number {
@@ -65,7 +67,7 @@ export const REVIEW: Panel = {
   // On a narrow window the review lies over the conversation, so it may cover all of it.
   limits: (card) => ({
     min: REVIEW_MIN,
-    max: inner(card) - (window.matchMedia(NARROW).matches ? 0 : CONVERSATION_MIN),
+    max: inner(card) - (window.matchMedia(NARROW).matches ? 0 : CONVERSATION_MIN + SEAM_GAP),
   }),
 };
 

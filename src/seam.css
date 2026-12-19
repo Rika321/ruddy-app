@@ -1,0 +1,83 @@
+/* The conversation and the right pane as two cards with a gap between them, as the
+   projects already sit apart (A of the pane seam mocks, after Arc and Material 3's
+   supporting pane). The card itself goes clear and unbordered: its ::before paints the
+   conversation's card under the head and the conversation, and the pane wears its own
+   rim. A pane that lies over the conversation (narrow windows) or fills the card
+   (the wide review) stays as it was. SEAM_GAP in lib/panels.ts keeps the gap's width. */
+
+@media (min-width: 1100px) {
+  .card.with-review:not(.review-wide) {
+    grid-template-columns: minmax(0, 1fr) clamp(320px, var(--review-drag, var(--review-w, 420px)), 100% - 410px);
+    column-gap: 10px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .card.with-review:not(.review-wide)::before {
+    grid-row: 1 / -1;
+    grid-column: 1;
+    background: var(--surface);
+    border: 2px solid var(--line-soft);
+    border-radius: 22px;
+    content: "";
+  }
+
+  /* Inside the painted rim, where the card's own border used to hold them. */
+  .card.with-review:not(.review-wide) > .card-head {
+    margin: 2px 2px 0;
+  }
+
+  .card.with-review:not(.review-wide) > .main {
+    margin: 0 2px 2px;
+    overflow: hidden;
+    border-radius: 0 0 20px 20px;
+  }
+
+  /* The pane's corners are its own now. The clip reaches 12px out on the left, into
+     the gap, where the resize handle sits. */
+  .card.with-review:not(.review-wide) > .review {
+    background: var(--surface);
+    border: 2px solid var(--line-soft);
+    border-radius: 22px;
+    clip-path: inset(0 0 0 -12px round 0 22px 22px 0);
+  }
+
+  /* The handle fills the gap; its mark is a short grip in the middle of it, not a line. */
+  .card.with-review:not(.review-wide) > .review > .resize {
+    left: -11px;
+    width: 12px;
+  }
+
+  .card.with-review:not(.review-wide) > .review > .resize::after {
+    top: calc(50% - 22px);
+    bottom: auto;
+    left: 4px;
+    width: 4px;
+    height: 44px;
+    background: var(--line);
+    border-radius: 4px;
+  }
+
+  .card.with-review:not(.review-wide) > .review > .resize:hover::after {
+    opacity: 0.55;
+  }
+
+  .card.with-review:not(.review-wide) > .review > .resize.dragging::after,
+  .card.with-review:not(.review-wide) > .review > .resize:focus-visible::after,
+  .card.with-review:not(.review-wide) > .edge-strip.dragging ~ .review > .resize::after {
+    background: var(--primary);
+    opacity: 1;
+  }
+}
+
+/* The page is a native view laid over its slot, square and beyond the reach of CSS
+   clipping, so in its own card it keeps 6px off the sides and the bottom: there its
+   corners stay inside the card's rounded rim. */
+@media (min-width: 1100px) {
+  .card.with-review:not(.review-wide) > .review .pg-slot {
+    margin: 0 6px 6px;
+    overflow: hidden;
+    border-radius: 14px;
+  }
+}

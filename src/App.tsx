@@ -70,6 +70,7 @@ import type {
 import { isMac, keys, menuKeyOf } from "./lib/platform";
 import { prefs } from "./lib/prefs";
 import { kindAt, setKindAt } from "./lib/assemble";
+import "./seam.css";
 
 const LAST_PROJECT = "ruddy:last-project";
 const SIDEBAR = "ruddy:sidebar";
