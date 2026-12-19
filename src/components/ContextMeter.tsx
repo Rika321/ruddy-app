@@ -10,7 +10,6 @@ import {
   FULL_AT,
   WARN_AT,
   cardSentence,
-  compactWords,
   contextText,
   ringLabel,
   stretches,
@@ -101,17 +100,26 @@ function ContextPop(props: { ring: RefObject<HTMLElement | null>; button: RefObj
   );
 }
 
+/** Compact on the ring, near the end: now, or (while the agent works) queued for the end of the turn. */
+export interface RingCompact {
+  busy: boolean;
+  queued: boolean;
+  onCompact(): void;
+}
+
 /**
  * How full the thread's context is, beside the mic, as Claude Code's own app has it: quiet until
- * it matters. The percentage is written from 75%, when the ring turns amber; from 90% it is red.
+ * it matters. The percentage is written from 75%, when the ring turns amber; from 90% it is red
+ * and the ring becomes a pill with Compact on it (candidate C of mockups/context-warning).
  * Pointed at, it says the tokens and when the agent compacts; pressed, it opens the card, which
  * floats over the thread like the model's panel.
  */
-export function ContextRing(props: { count: ContextCount; agentName: string; named: boolean; open: boolean; onToggle(): void; card?: ReactNode; onClose?(): void }) {
-  const { count } = props;
+export function ContextRing(props: { count: ContextCount; agentName: string; named: boolean; open: boolean; onToggle(): void; card?: ReactNode; onClose?(): void; compact?: RingCompact }) {
+  const { count, compact } = props;
   const ring = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const written = !count.recounting && count.percent >= WARN_AT;
+  const nearEnd = Boolean(compact) && !count.recounting && count.percent >= FULL_AT;
   const lines = tipLines(count, props.agentName);
   return (
     <>
@@ -121,7 +129,7 @@ export function ContextRing(props: { count: ContextCount; agentName: string; nam
           {props.card}
         </ContextPop>
       )}
-      <span ref={ring} className={`ctx-ring ${count.tone}${count.recounting ? " recounting" : ""}${props.open ? " open" : ""}`}>
+      <span ref={ring} className={`ctx-ring ${count.tone}${count.recounting ? " recounting" : ""}${props.open ? " open" : ""}${nearEnd ? " near-end" : ""}`}>
         <button
           ref={button}
           type="button"
@@ -134,6 +142,19 @@ export function ContextRing(props: { count: ContextCount; agentName: string; nam
           <Ring count={count} />
           {written && <span className="ctx-pct">{count.percent}%</span>}
         </button>
+        {nearEnd && compact && (
+          <button
+            type="button"
+            className="ctx-ring-compact"
+            aria-label={compact.queued ? "Compact queued" : "Compact"}
+            disabled={compact.queued}
+            title={compact.queued ? "Sent when this turn ends" : compact.busy ? "After this turn" : undefined}
+            onClick={compact.onCompact}
+          >
+            <CommandIcon name="compact" />
+            <span className="ctx-ring-compact-word">{compact.queued ? "Queued" : "Compact"}</span>
+          </button>
+        )}
         <span className="ctx-tip" aria-hidden="true">
           <strong>{lines[0]}</strong>
           {lines.slice(1).map((line) => (
@@ -148,30 +169,9 @@ export function ContextRing(props: { count: ContextCount; agentName: string; nam
   );
 }
 
-/** Compact's button: now, or (while the agent works) queued for the end of the turn. */
+/** The card's Compact: now, or (while the agent works) queued for the end of the turn. */
 function compactLabel(busy: boolean, queued: boolean): string {
   return queued ? "Compact queued" : busy ? "Compact after this turn" : "Compact now";
-}
-
-/** Close to the point where the agent compacts by itself: one line under the box, with Compact now. */
-export function ContextNote(props: { count: ContextCount; agentName: string; canCompact: boolean; busy: boolean; queued: boolean; onCompact(): void }) {
-  const { count } = props;
-  if (count.recounting || count.percent < FULL_AT) return null;
-  return (
-    <p className="ctx-note" role="status">
-      <svg className="ctx-warn" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 3.5 2.8 19.5h18.4L12 3.5ZM12 10v4.5M12 17h.01" />
-      </svg>
-      <span className="ctx-note-words">
-        <strong>{count.percent}% of the context used.</strong> {compactWords(count, props.agentName)}.
-      </span>
-      {props.canCompact && (
-        <button type="button" className="ctx-note-act" disabled={props.queued} title={props.busy ? "Sent when this turn ends" : undefined} onClick={props.onCompact}>
-          {compactLabel(props.busy, props.queued)}
-        </button>
-      )}
-    </p>
-  );
 }
 
 /** Claude Code's auto-compact window, as Claude's app offers it in its Context card. */

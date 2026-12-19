@@ -64,9 +64,8 @@ interface Props {
   commandWords?: ReadonlySet<string>;
   /** A card to show over the composer: the status or the usage that was asked for. `id` tells one asking from the next. */
   card?: { id: number; node: ReactNode } | null;
-  /** How full the thread's context is: the ring beside the mic, and the line under the box near the end. */
+  /** How full the thread's context is: the ring beside the mic, with Compact on it near the end. */
   meter?: ReactNode;
-  meterNote?: ReactNode;
   /** `/btw` or `/side`: a question for the thread's side chat, or none to open it. */
   onSide?(question: string): void;
   /** Every thread's summary, by id: a thread Ruddy leads draws the threads it asked from theirs. */
@@ -405,7 +404,6 @@ export function ThreadView(props: Props) {
             onDo={props.onDo}
             meter={draft ? undefined : props.meter}
           />
-          {!draft && props.meterNote}
         </div>
       </main>
       </OpenedWith.Provider>

@@ -16,7 +16,7 @@ import { NEW_FILES_AT_ONCE } from "./lib/diff";
 import { spanCounts, spanPicked, spanShown } from "./lib/gallery";
 import { toTurns } from "./lib/turns";
 import { ReportCard } from "./components/RunStrip";
-import { ContextCard, ContextNote, ContextRing, autoWindowOf } from "./components/ContextMeter";
+import { ContextCard, ContextRing, autoWindowOf } from "./components/ContextMeter";
 import type { ReportAsked } from "./components/RunStrip";
 import { copy } from "./components/CopyButton";
 import { Settings } from "./components/Settings";
@@ -1560,8 +1560,6 @@ export default function App() {
           void reply(`/autocompact ${value}`, [], false);
         })
       : null;
-  const meterNote =
-    counted && threadAgent ? <ContextNote count={counted} agentName={threadAgentName} canCompact={compactable} busy={threadBusy} queued={compactQueued} onCompact={compactNow} /> : null;
   const reportCard =
     card &&
     (card.kind === "context" && counted ? (
@@ -1597,6 +1595,7 @@ export default function App() {
         onToggle={() => (contextOpen ? setCard(null) : openReport("context"))}
         card={contextPops ? reportCard : null}
         onClose={() => setCard(null)}
+        compact={compactable ? { busy: threadBusy, queued: compactQueued, onCompact: compactNow } : undefined}
       />
     ) : null;
 
@@ -1728,7 +1727,6 @@ export default function App() {
         onDo={threadDo}
         card={card && reportCard && !contextPops ? { id: card.id, node: reportCard } : null}
         meter={meter}
-        meterNote={meterNote}
         onSide={askSide}
       />
     ) : (
