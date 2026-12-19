@@ -1026,6 +1026,13 @@ button.title-btn[aria-expanded="true"] {
   overflow-y: auto;
 }
 
+/* More projects below: their lower edge fades out rather than ending in a hard cut
+   on top of the pill and the foot (data-more from lib/moreBelow.ts). */
+.side-body[data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+}
+
 .side-head {
   display: flex;
   align-items: center;
