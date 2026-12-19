@@ -3175,7 +3175,7 @@ dependencies = [
 
 [[package]]
 name = "ruddy"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "dirs",
  "dunce",
