@@ -44,7 +44,7 @@ Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP serve
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> Screenshots
 
-<img src="docs/images/hero.png" alt="Ruddy: a dev-movie thread led by Claude, with Codex and Claude Code workers, in light and dark" />
+<img src="docs/images/hero.png" alt="Ruddy: a game jam thread, Pond Quest, where Ruddy on Opus 5.5 leads twelve workers on Claude Code, Codex, Antigravity, Pi and DeepSeek Harness; one asks to run a command; light and dark" />
 
 <details>
 <summary><b>More:</b> projects, model picker, commands, review, dark mode, settings</summary>

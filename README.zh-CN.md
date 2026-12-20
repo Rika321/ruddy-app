@@ -44,7 +44,7 @@ Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。�
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> 截图
 
-<img src="docs/images/hero.png" alt="Ruddy：Claude 主导的开发短片对话，Codex 和 Claude Code 当帮手，浅色与深色" />
+<img src="docs/images/hero.png" alt="Ruddy：游戏开发对话 Pond Quest，Ruddy（Opus 5.5）带着 12 个帮手，分布在 Claude Code、Codex、Antigravity、Pi 和 DeepSeek Harness 上；其中一个请示运行命令；浅色与深色" />
 
 <details>
 <summary><b>更多：</b>项目、模型选择器、命令、审阅、深色模式、设置</summary>
