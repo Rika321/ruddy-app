@@ -453,11 +453,7 @@ fn blocks(messages: &[Message], images: bool) -> Result<Vec<Value>, String> {
                 }
                 AttachmentKind::Image => prompt.push(json!({ "type": "image", "data": file.data, "mimeType": file.media_type })),
                 // The harness joins text that follows text, so each piece ends its own paragraph.
-                _ => prompt.push(text_block(&format!(
-                    "<attachment name=\"{}\">\n{}\n</attachment>\n\n",
-                    file.name.replace('"', "'"),
-                    file.data
-                ))),
+                _ => prompt.push(text_block(&format!("{}\n\n", attach::as_text(file)))),
             }
         }
         if !message.text.is_empty() {
@@ -2302,7 +2298,7 @@ fn plan_line(messages: &[Message]) -> String {
             parts.push(message.text.trim().to_string());
         }
         for file in message.attachments.iter().filter(|file| file.kind != AttachmentKind::Image) {
-            parts.push(format!("<attachment name=\"{}\">\n{}\n</attachment>", file.name.replace('"', "'"), file.data));
+            parts.push(attach::as_text(file));
         }
     }
     if parts.is_empty() {

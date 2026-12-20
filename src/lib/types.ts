@@ -35,7 +35,8 @@ export type ApprovalState = "pending" | "allowed" | "alwaysAllowed" | "denied" |
 /** How something the agent left running in the background stands. */
 export type BackgroundState = "running" | "done" | "failed" | "stopped";
 
-export type AttachmentKind = "image" | "pdf" | "text";
+/** `file` goes by its path (a song, a video, a file too big to send): the agent opens it from disk. */
+export type AttachmentKind = "image" | "pdf" | "text" | "file";
 
 /** A file sent along with a message. */
 export interface Attachment {
@@ -43,7 +44,7 @@ export interface Attachment {
   name: string;
   /** `image/png`, `application/pdf`, `text/plain` and so on. */
   mediaType: string;
-  /** Base64 for images and PDFs; the text itself for text. */
+  /** Base64 for images and PDFs; the text itself for text; the absolute path for a file. */
   data: string;
   /** A few words for the card, e.g. "3 pages". */
   detail: string;

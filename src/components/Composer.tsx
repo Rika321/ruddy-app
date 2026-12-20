@@ -118,7 +118,7 @@ function clockOf(ms: number): string {
 function sheetLabel(card: Card): string {
   if (card.kind === "pdf") return "PDF";
   const ext = card.name.includes(".") ? card.name.split(".").pop() ?? "" : "";
-  return ext && ext.length <= 4 ? ext.toUpperCase() : "TXT";
+  return ext && ext.length <= 4 ? ext.toUpperCase() : card.kind === "file" ? "FILE" : "TXT";
 }
 
 /** A box nobody sees, in which the height of the words is measured. */
@@ -637,7 +637,7 @@ export function Composer(props: Props) {
   function addFiles(files: File[]) {
     void Promise.all(
       files.map((file) =>
-        fromFile(file).then(
+        fromFile(file, api.keepFile).then(
           (attachment): Loaded => ({ ok: true, attachment }),
           (error): Loaded => ({ ok: false, name: file.name, error: String(error) }),
         ),
@@ -982,7 +982,7 @@ export function Composer(props: Props) {
           <div className="drop-hint" aria-hidden="true">
             <Icon name="drop" />
             <strong>Drop to attach</strong>
-            <span>Images, PDFs and text files</span>
+            <span>Any file</span>
           </div>
         )}
 
@@ -1086,7 +1086,11 @@ export function Composer(props: Props) {
                 );
               }
               return (
-                <li key={card.id} className={picture ? "att image" : "att file"} title={card.ready?.detail || card.name}>
+                <li
+                  key={card.id}
+                  className={picture ? "att image" : "att file"}
+                  title={card.ready?.kind === "file" ? card.ready.data : card.ready?.detail || card.name}
+                >
                   {picture ? (
                     <img src={card.ready?.thumb ?? undefined} alt={card.name} />
                   ) : (

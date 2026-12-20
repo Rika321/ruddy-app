@@ -62,6 +62,7 @@ fn main() {
             "git_pr",
             "git_undo_commit",
             "read_attachment",
+            "keep_file",
             "message_attachments",
             "drafts_load",
             "always_apps",

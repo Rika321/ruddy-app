@@ -186,6 +186,8 @@ export interface Api {
   chooseFiles(): Promise<Loaded[]>;
   /** Reads files dropped on the window. */
   readFiles(paths: string[]): Promise<Loaded[]>;
+  /** Keeps a pasted file that cannot go inline (a song, a video), to send by its path. */
+  keepFile(file: File): Promise<Attachment>;
   /** What a sent message carried, read back whole: a paste to show, copy or put back in the box. */
   messageAttachments(messageId: string): Promise<Attachment[]>;
   /** What was typed in each box and not sent, kept from the last run. Those whose thread or project is gone are let go. */
@@ -427,6 +429,10 @@ const tauriApi: Api = {
     return paths ? readPaths(paths) : [];
   },
   readFiles: readPaths,
+  async keepFile(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return invoke("keep_file", bytes, { headers: { "ruddy-name": encodeURIComponent(file.name || "Pasted file") } });
+  },
   messageAttachments: (messageId) => invoke("message_attachments", { messageId }),
   draftsLoad: () => invoke("drafts_load"),
   draftSave: (key, text, attachments) => invoke("draft_save", { key, text, attachments }),

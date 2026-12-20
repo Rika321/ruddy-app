@@ -139,6 +139,9 @@ pub enum AttachmentKind {
     Image,
     Pdf,
     Text,
+    /// Anything sent by its path rather than inline (a song, a video, a file too big to send):
+    /// the agent opens it from disk.
+    File,
 }
 
 /// A file sent along with a message, as the window hands it over.
@@ -149,7 +152,7 @@ pub struct Attachment {
     pub name: String,
     /// `image/png`, `application/pdf`, `text/plain` and so on.
     pub media_type: String,
-    /// Base64 for images and PDFs; the text itself for text.
+    /// Base64 for images and PDFs; the text itself for text; the absolute path for a file.
     pub data: String,
     /// A few words for the card, e.g. "3 pages".
     #[serde(default)]

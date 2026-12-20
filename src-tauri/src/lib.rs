@@ -833,6 +833,38 @@ fn read_attachment(path: String) -> Result<Attachment, String> {
     attach::read(Path::new(&path))
 }
 
+/// A file pasted into the box that cannot go inline (a song, a video): its bytes are the request's
+/// body and its name the `ruddy-name` header, percent-encoded. Kept in Ruddy's folder, sent by path.
+#[tauri::command(async)]
+fn keep_file(state: tauri::State<AppState>, request: tauri::ipc::Request) -> Result<Attachment, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Ruddy was handed no file to keep.".into());
+    };
+    let name = request.headers().get("ruddy-name").and_then(|v| v.to_str().ok()).map(unpercent).unwrap_or_default();
+    attach::keep(&state.attachments, &name, bytes)
+}
+
+/// `encodeURIComponent` undone.
+fn unpercent(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
+        match (bytes[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+            }
+            (byte, ..) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// What a sent message carried, read back whole from where it was kept: for the
 /// window to show a paste, copy it, or put it back in the box.
 #[tauri::command(async)]
@@ -1462,6 +1494,7 @@ pub fn run() {
             git_pr,
             git_undo_commit,
             read_attachment,
+            keep_file,
             message_attachments,
             apps::always_apps,
             apps::forget_app,

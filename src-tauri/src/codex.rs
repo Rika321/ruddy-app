@@ -199,11 +199,7 @@ impl Prepared {
                     AttachmentKind::Image => {
                         json!({ "type": "image", "url": format!("data:{};base64,{}", file.media_type, file.data) })
                     }
-                    _ => text_input(&format!(
-                        "<attachment name=\"{}\">\n{}\n</attachment>",
-                        file.name.replace('"', "'"),
-                        file.data
-                    )),
+                    _ => text_input(&attach::as_text(file)),
                 });
             }
             if !message.text.is_empty() {

@@ -5,6 +5,7 @@
 use crate::model::{Attachment, AttachmentKind, AttachmentRef};
 use serde_json::{json, Value};
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 /// Claude reads images up to 5 MB; the window shrinks bigger ones before sending.
@@ -20,7 +21,8 @@ const MAX_TOTAL_BYTES: usize = 28 * 1024 * 1024;
 /// The image types Claude takes. Others are converted by the window first.
 const SENDABLE_IMAGES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-/// Reads a file the user picked or dropped, or says why it cannot be sent.
+/// Reads a file the user picked or dropped, or says why it cannot be sent. Images, PDFs and
+/// text small enough go inline; anything else (a song, a video, a big log) goes by its path.
 pub fn read(path: &Path) -> Result<Attachment, String> {
     let name = path
         .file_name()
@@ -30,11 +32,87 @@ pub fn read(path: &Path) -> Result<Attachment, String> {
         return Err(format!("{name} is a folder. Mention it with @ instead."));
     }
     let size = meta.len();
-    if size > MAX_IMAGE_FILE_BYTES {
-        return Err(format!("{name} is too big to attach ({}).", megabytes(size)));
+    let mut head = Vec::with_capacity(8192);
+    fs::File::open(path)
+        .and_then(|file| file.take(8192).read_to_end(&mut head))
+        .map_err(|_| format!("{name} could not be read."))?;
+    let inline = if image_type(&head).is_some() {
+        size <= MAX_IMAGE_FILE_BYTES
+    } else if head.starts_with(b"%PDF") {
+        size <= MAX_PDF_BYTES
+    } else {
+        !head.contains(&0) && size <= MAX_TEXT_BYTES
+    };
+    if inline {
+        let bytes = fs::read(path).map_err(|_| format!("{name} could not be read."))?;
+        if let Ok(attachment) = from_bytes(&name, &bytes) {
+            return Ok(attachment);
+        }
     }
-    let bytes = fs::read(path).map_err(|_| format!("{name} could not be read."))?;
-    from_bytes(&name, &bytes)
+    let whole = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    Ok(on_disk(&name, &whole, size))
+}
+
+/// A file the agent is to open from disk: its path, and what it is in a few words.
+fn on_disk(name: &str, path: &Path, size: u64) -> Attachment {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let (media_type, what) = match ext.as_str() {
+        "mp3" => ("audio/mpeg", "Audio"),
+        "m4a" => ("audio/mp4", "Audio"),
+        "aac" => ("audio/aac", "Audio"),
+        "wav" => ("audio/wav", "Audio"),
+        "aif" | "aiff" => ("audio/aiff", "Audio"),
+        "flac" => ("audio/flac", "Audio"),
+        "ogg" | "oga" | "opus" => ("audio/ogg", "Audio"),
+        "caf" => ("audio/x-caf", "Audio"),
+        "mid" | "midi" => ("audio/midi", "Audio"),
+        "mov" => ("video/quicktime", "Video"),
+        "mp4" => ("video/mp4", "Video"),
+        "m4v" => ("video/x-m4v", "Video"),
+        "webm" => ("video/webm", "Video"),
+        "mkv" => ("video/x-matroska", "Video"),
+        "avi" => ("video/x-msvideo", "Video"),
+        "pdf" => ("application/pdf", "PDF"),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "tif" | "tiff" | "bmp" => ("image/*", "Image"),
+        "zip" => ("application/zip", "Archive"),
+        _ => ("application/octet-stream", "File"),
+    };
+    Attachment {
+        kind: AttachmentKind::File,
+        name: name.to_string(),
+        media_type: media_type.into(),
+        data: path.to_string_lossy().into_owned(),
+        detail: format!("{what} · {}", megabytes(size)),
+        thumb: None,
+    }
+}
+
+/// Keeps a pasted file that cannot go inline in Ruddy's folder, so it can go by its path.
+pub fn keep(dir: &Path, name: &str, bytes: &[u8]) -> Result<Attachment, String> {
+    let name = Path::new(name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "Pasted file".into());
+    let folder = dir.join("files").join(crate::model::new_id());
+    let path = folder.join(&name);
+    fs::create_dir_all(&folder)
+        .and_then(|()| fs::write(&path, bytes))
+        .map_err(|err| format!("{name} could not be kept to send: {err}"))?;
+    read(&path)
+}
+
+/// An attachment as words for an agent that takes text: a text inside its tags, or where a
+/// file sent by its path is.
+pub fn as_text(file: &Attachment) -> String {
+    let name = file.name.replace('"', "'");
+    match file.kind {
+        AttachmentKind::File => format!(
+            "<attachment name=\"{name}\" type=\"{}\">\nA file on this computer ({}), not sent inline. Open it from its path:\n{}\n</attachment>",
+            file.media_type, file.detail, file.data
+        ),
+        _ => format!("<attachment name=\"{name}\">\n{}\n</attachment>", file.data),
+    }
 }
 
 /// Works out what kind of file this is from its first bytes, not its name.
@@ -87,13 +165,7 @@ pub fn from_bytes(name: &str, bytes: &[u8]) -> Result<Attachment, String> {
             });
         }
     }
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    let kind = match ext.as_str() {
-        "mov" | "mp4" | "m4v" | "avi" | "mkv" | "webm" => "videos",
-        "m4a" | "mp3" | "wav" | "aiff" | "aif" | "caf" | "flac" | "ogg" => "audio files",
-        _ => "this kind of file",
-    };
-    Err(format!("{name} can’t be sent: Claude Code can’t read {kind}. It takes images, PDFs and text."))
+    Err(format!("{name} is not an image, a PDF or text, and has no path to send it by."))
 }
 
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
@@ -194,6 +266,15 @@ pub fn check(attachments: &[Attachment]) -> Result<(), String> {
                     return Err(format!("{} is too long to attach.", a.name));
                 }
             }
+            AttachmentKind::File => {
+                let path = Path::new(&a.data);
+                if !path.is_absolute() {
+                    return Err(format!("{} has no path to send it by.", a.name));
+                }
+                if !path.exists() {
+                    return Err(format!("{} is no longer at {}. Attach it again.", a.name, a.data));
+                }
+            }
         }
     }
     if total > MAX_TOTAL_BYTES {
@@ -219,10 +300,7 @@ pub fn content(prompt: &str, attachments: &[Attachment]) -> Value {
                 "title": a.name,
                 "source": { "type": "base64", "media_type": "application/pdf", "data": a.data },
             }),
-            AttachmentKind::Text => json!({
-                "type": "text",
-                "text": format!("<attachment name=\"{}\">\n{}\n</attachment>", a.name.replace('"', "'"), a.data),
-            }),
+            AttachmentKind::Text | AttachmentKind::File => json!({ "type": "text", "text": as_text(a) }),
         })
         .collect();
     if !prompt.is_empty() {
@@ -427,8 +505,36 @@ mod tests {
         assert_eq!(heic.media_type, "image/heic");
         let text = from_bytes("error.log", b"one\ntwo\nthree\n").unwrap();
         assert_eq!((text.kind, text.detail.as_str(), text.data.as_str()), (AttachmentKind::Text, "3 lines", "one\ntwo\nthree\n"));
-        let video = from_bytes("demo.mov", b"\0\0\0\x14ftypqt  \0\0\0\0\xff\xfe").unwrap_err();
-        assert!(video.contains("can’t read videos"), "{video}");
+        assert!(from_bytes("demo.mov", b"\0\0\0\x14ftypqt  \0\0\0\0\xff\xfe").is_err());
+    }
+
+    #[test]
+    fn songs_videos_and_big_files_go_by_their_path() {
+        let dir = std::env::temp_dir().join(format!("ruddy-attach-{}", crate::model::new_id()));
+        fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("Arcadia Terr 3.m4a");
+        fs::write(&song, b"\0\0\0\x20ftypM4A \0\0\0\0\xff\xfe").unwrap();
+        let read = read(&song).unwrap();
+        assert_eq!((read.kind, read.media_type.as_str()), (AttachmentKind::File, "audio/mp4"));
+        assert!(Path::new(&read.data).is_absolute() && read.data.ends_with("Arcadia Terr 3.m4a"), "{}", read.data);
+        assert!(read.detail.starts_with("Audio · "), "{}", read.detail);
+        let said = as_text(&read);
+        assert!(said.contains("type=\"audio/mp4\"") && said.contains(&read.data), "{said}");
+        assert!(check(std::slice::from_ref(&read)).is_ok());
+
+        // Text too long to send inline goes by its path as well.
+        let log = dir.join("build.log");
+        fs::write(&log, "x\n".repeat(300_000)).unwrap();
+        assert_eq!(super::read(&log).unwrap().kind, AttachmentKind::File);
+
+        // A pasted song is kept in Ruddy's folder, and goes by that path.
+        let kept = keep(&dir.join("kept"), "../Loop.mp3", b"ID3\x04\0\0\0\0\0\0\xff\xfb").unwrap();
+        assert_eq!((kept.kind, kept.name.as_str(), kept.media_type.as_str()), (AttachmentKind::File, "Loop.mp3", "audio/mpeg"));
+        assert!(kept.data.starts_with(&*dir.join("kept").join("files").to_string_lossy()) || kept.data.contains("/kept/files/"), "{}", kept.data);
+
+        fs::remove_dir_all(&dir).unwrap();
+        // Moved since it was attached: said before anything starts.
+        assert!(check(&[read]).unwrap_err().contains("no longer at"));
     }
 
     #[test]

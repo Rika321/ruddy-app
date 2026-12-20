@@ -67,6 +67,7 @@
     "allow-git-pr",
     "allow-git-undo-commit",
     "allow-read-attachment",
+    "allow-keep-file",
     "allow-message-attachments",
     "allow-drafts-load",
     "allow-always-apps",

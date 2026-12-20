@@ -505,11 +505,7 @@ fn blocks(messages: &[Message], images: bool) -> Result<Vec<Value>, String> {
                     return Err(format!("This Antigravity cannot read pictures. Take {} off.", file.name));
                 }
                 AttachmentKind::Image => prompt.push(json!({ "type": "image", "data": file.data, "mimeType": file.media_type })),
-                _ => prompt.push(text_block(&format!(
-                    "<attachment name=\"{}\">\n{}\n</attachment>\n\n",
-                    file.name.replace('"', "'"),
-                    file.data
-                ))),
+                _ => prompt.push(text_block(&format!("{}\n\n", attach::as_text(file)))),
             }
         }
         if !message.text.is_empty() {

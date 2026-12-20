@@ -208,7 +208,7 @@ fn prompt_of(messages: &[Message], images: bool) -> Result<(String, Vec<Value>),
                     return Err(format!("This model of Pi cannot read pictures. Take {} off, or pick another model.", file.name));
                 }
                 AttachmentKind::Image => pictures.push(json!({ "type": "image", "data": file.data, "mimeType": file.media_type })),
-                _ => parts.push(format!("<attachment name=\"{}\">\n{}\n</attachment>", file.name.replace('"', "'"), file.data)),
+                _ => parts.push(attach::as_text(file)),
             }
         }
         if !message.text.is_empty() {

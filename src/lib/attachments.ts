@@ -95,8 +95,11 @@ function fromBase64(data: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** Reads a pasted file, or one picked in the browser preview. Throws why it cannot be sent. */
-export async function fromFile(file: File): Promise<Attachment> {
+/**
+ * Reads a pasted file, or one picked in the browser preview. One that cannot go inline (a song,
+ * a video) is handed to `keep`, which keeps a copy for it to go by its path. Throws why it cannot be sent.
+ */
+export async function fromFile(file: File, keep: (file: File) => Promise<Attachment>): Promise<Attachment> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const name = file.name || (file.type.startsWith("image/") ? "Pasted image.png" : "Pasted file");
   if (file.type.startsWith("image/")) {
@@ -114,12 +117,7 @@ export async function fromFile(file: File): Promise<Attachment> {
       // Not text after all.
     }
   }
-  const kind = file.type.startsWith("video/")
-    ? "videos"
-    : file.type.startsWith("audio/")
-      ? "audio files"
-      : "this kind of file";
-  throw `${name} can’t be sent: Claude Code can’t read ${kind}. It takes images, PDFs and text.`;
+  return keep(file);
 }
 
 async function decode(blob: Blob): Promise<ImageBitmap | HTMLImageElement> {

@@ -2324,6 +2324,14 @@ const startEmpty = typeof location !== "undefined" && new URLSearchParams(locati
 const added: Project[] = [];
 
 /** Whether a usual team for every project was saved: until then a new thread starts from the newest one's. */
+/** A file that would go by its path, as if the app had kept a copy of it. */
+async function demoKeep(file: File): Promise<Attachment> {
+  const what = file.type.startsWith("audio/") ? "Audio" : file.type.startsWith("video/") ? "Video" : "File";
+  const size = file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1024 / 1024).toFixed(1)} MB`;
+  const name = file.name || "Pasted file";
+  return { kind: "file", name, mediaType: file.type || "application/octet-stream", data: `/Users/you/.ruddy/attachments/files/demo/${name}`, detail: `${what} · ${size}`, thumb: null };
+}
+
 export const demoApi: Api = {
   ...demoPiApi,
   ...demoAgyApi,
@@ -3045,7 +3053,7 @@ export const demoApi: Api = {
     const files = await pickInBrowser();
     return Promise.all(
       files.map((file) =>
-        fromFile(file).then(
+        fromFile(file, demoKeep).then(
           (attachment): Loaded => ({ ok: true, attachment }),
           (error): Loaded => ({ ok: false, name: file.name, error: String(error) }),
         ),
@@ -3053,6 +3061,7 @@ export const demoApi: Api = {
     );
   },
   readFiles: async () => [],
+  keepFile: demoKeep,
   screenshot: async () => sampleScreenshot(),
   chooseProjectFiles: async (projectPath) => [`${projectPath}/src/styles.css`],
   startDictation: async (locale) => talk(locale),
