@@ -172,3 +172,28 @@ div.composer .queue-btn,
 div.composer .save-btn {
   border-radius: 11px;
 }
+
+/* While dictating, the recorder has the row to itself, with Send at the end (1 of the dictation
+   mocks): the left group, the ring, Queue and the agent's Stop step aside until listening ends, so
+   nothing is cut short and only one stop square shows. ⌘. still stops the agent. A Queue that is
+   the only way to send (.save-btn) stays. */
+div.composer .controls.controls:has(> .recorder) {
+  flex-wrap: nowrap;
+}
+
+div.composer .controls:has(> .recorder) > :is(.add, .slash, .mode-wrap, .mp-wrap, .ctl-gap, .ctx-ring, .queue-btn, .send.halt) {
+  display: none;
+}
+
+div.composer .controls > .recorder {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0;
+}
+
+div.composer .controls > .recorder .rec-bars {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
