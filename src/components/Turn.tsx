@@ -20,6 +20,7 @@ import { CopyButton } from "./CopyButton";
 import { ForkMark } from "./ForkMark";
 import { SentText } from "./PasteCard";
 import { AppTile } from "./AppTile";
+import { AskCard } from "./AskCard";
 import { ChecklistRow, DocCards } from "./Checklist";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -46,6 +47,8 @@ interface Props {
   open: boolean;
   onToggle(): void;
   onAnswer(approvalId: string, answer: Answer): void;
+  /** Answers an agent's questions: one answer per question, in order. */
+  onAnswerQuestions?(approvalId: string, answers: string[]): Promise<void>;
   /** In a thread Ruddy asked for: the requests Ruddy answered, and the one that is with it now. */
   answeredByRuddy?: string[];
   withRuddy?: string | null;
@@ -106,6 +109,7 @@ const TOOL_ICONS: Record<string, IconName> = {
   Agent: "helper",
   TodoWrite: "list",
   ExitPlanMode: "list",
+  AskUserQuestion: "ask",
   Artifact: "window",
   ToolSearch: "search",
   App: "pointer",
@@ -767,10 +771,14 @@ interface ApprovalProps {
   alsoOnPhone?: boolean;
   /** A plan's answer is over the box. */
   quiet?: boolean;
+  onAnswerQuestions?: Props["onAnswerQuestions"];
 }
 
-function Approval({ item, project, onAnswer, byRuddy, withRuddy, alsoOnPhone, quiet }: ApprovalProps) {
+function Approval({ item, project, onAnswer, byRuddy, withRuddy, alsoOnPhone, quiet, onAnswerQuestions }: ApprovalProps) {
   if (item.plan) return <PlanCard item={item} onAnswer={onAnswer} quiet={quiet} />;
+  if (item.ask) {
+    return <AskCard item={{ ...item, ask: item.ask }} onAnswer={onAnswer} onAnswerQuestions={onAnswerQuestions} withRuddy={withRuddy} alsoOnPhone={alsoOnPhone} />;
+  }
   if (item.app) return <AppAsk item={item} app={item.app} onAnswer={onAnswer} byRuddy={byRuddy} withRuddy={withRuddy} />;
 
   if (item.state !== "pending") {
@@ -1008,6 +1016,7 @@ export function TurnView(props: Props) {
                   withRuddy={props.withRuddy === item.id}
                   alsoOnPhone={props.alsoOnPhone}
                   quiet={props.planOverBox}
+                  onAnswerQuestions={props.onAnswerQuestions}
                 />
               );
             }

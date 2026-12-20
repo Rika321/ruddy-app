@@ -1513,6 +1513,7 @@ impl Run {
             always_note: None,
             note: None,
             app: None,
+            ask: None,
             state: ApprovalState::Pending,
         };
         vec![change(true, move |thread| {
@@ -1825,6 +1826,7 @@ fn present(thread: &mut Thread, plan: PlanMade) -> String {
         always_note: None,
         note: Some(CARRIES_OUT_NOTE.into()),
         app: None,
+        ask: None,
         state: ApprovalState::Pending,
     });
     thread.status = Status::Waiting;

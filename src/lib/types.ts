@@ -17,6 +17,20 @@ export interface RecentFolder {
 }
 
 /** `elsewhere`: answered on the phone, which was asked as well. */
+/** Questions an agent asks the user, and the answers once given: one per question, in order. */
+export interface Ask {
+  questions: Question[];
+  answers?: string[];
+}
+
+export interface Question {
+  question: string;
+  /** A short label for it, a word or two. */
+  header: string;
+  multiSelect: boolean;
+  options: { label: string; description: string; preview?: string }[];
+}
+
 export type ApprovalState = "pending" | "allowed" | "alwaysAllowed" | "denied" | "expired" | "elsewhere";
 /** How something the agent left running in the background stands. */
 export type BackgroundState = "running" | "done" | "failed" | "stopped";
@@ -179,6 +193,8 @@ export type Item =
       note?: string;
       /** The app on the computer it asks to use, by name: then yes lets it use the app for the thread. */
       app?: string;
+      /** Not a step to allow: questions for the user, answered by picking (Claude's AskUserQuestion). */
+      ask?: Ask;
       state: ApprovalState;
     }
   | { kind: "notice"; id: string; at: number; text: string }

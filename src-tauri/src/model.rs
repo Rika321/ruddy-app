@@ -73,6 +73,40 @@ pub enum BackgroundState {
     Stopped,
 }
 
+/// Questions an agent asks the user, each with options to pick from, and the answers once given.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ask {
+    pub questions: Vec<Question>,
+    /// One per question, in order: the picked labels, joined by ", " when several, or the user's own words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub question: String,
+    /// A short label for it, a word or two.
+    #[serde(default)]
+    pub header: String,
+    #[serde(default)]
+    pub multi_select: bool,
+    #[serde(default)]
+    pub options: Vec<Choice>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    /// What the option would look like, when the agent drew it: a mock, a snippet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ApprovalState {
@@ -348,6 +382,9 @@ pub enum Item {
         /// The app on the computer it asks to use, by name. Yes lets the thread use it, or every thread.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app: Option<String>,
+        /// Not a step to allow: questions for the user, answered by picking (Claude's `AskUserQuestion`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<Ask>,
         state: ApprovalState,
     },
     Notice {
@@ -1201,6 +1238,7 @@ mod tests {
             always_note: None,
             note: None,
             app: None,
+            ask: None,
             state: ApprovalState::Pending,
         });
         t.items.push(user("late", Some(FollowUp::NotSent)));

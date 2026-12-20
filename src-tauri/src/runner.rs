@@ -41,7 +41,7 @@
 //! Harness (`dsh.rs`) or on Pi (`pi.rs`). What starts, answers and stops a run
 //! here hands such a thread over, so callers need not tell them apart.
 
-use crate::model::{now_ms, new_id, ApprovalState, Attachment, BackgroundState, Item, Marks, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Tokens, ToolState};
 use crate::store::expire_approvals;
 use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, outputs, pane, pi, pictures, sent_files, update_thread, AppState};
 use serde::Deserialize;
@@ -60,6 +60,8 @@ struct Pending {
     /// Rules the agent offered to save if the user picks "always allow".
     rules: Vec<Value>,
     plan: bool,
+    /// Questions for the user, not a step to allow: answered with `answer_questions`.
+    ask: bool,
 }
 
 pub struct Run {
@@ -2030,6 +2032,11 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, ev
         }
         (None, None) => (approval_title(&tool), approval_detail(&tool, &input, cwd)),
     };
+    let ask = (tool == "AskUserQuestion").then(|| questions_asked(&input)).flatten();
+    let (title, detail) = match &ask {
+        Some(ask) => ("Claude Code asks".to_string(), ask.questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n")),
+        None => (title, detail),
+    };
     let item = Item::Approval {
         id: request_id.clone(),
         at: now_ms(),
@@ -2042,10 +2049,11 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, ev
         always_note: None,
         note: None,
         app: None,
+        ask: ask.clone(),
         state: ApprovalState::Pending,
     };
     if let Some(run) = state.runs.lock().unwrap().get_mut(thread_id) {
-        run.pending.insert(request_id, Pending { input, rules, plan });
+        run.pending.insert(request_id, Pending { input, rules, plan, ask: ask.is_some() });
     }
     update_thread(app, thread_id, true, |thread| {
         thread.status = Status::Waiting;
@@ -2088,6 +2096,10 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
                 "behavior": "deny",
                 "message": "The user did not approve this plan. Ask what they would change.",
             }),
+            Answer::Deny if pending.ask => json!({
+                "behavior": "deny",
+                "message": "The user skipped these questions without answering. Go by their next message.",
+            }),
             Answer::Deny => json!({ "behavior": "deny", "message": "The user denied this." }),
         };
         let reply = json!({
@@ -2106,6 +2118,79 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
                         Answer::Always => ApprovalState::AlwaysAllowed,
                         Answer::Deny => ApprovalState::Denied,
                     };
+                }
+            }
+        }
+        thread.status = if still_waiting { Status::Waiting } else { Status::Working };
+    });
+    Ok(())
+}
+
+/// The questions Claude Code's `AskUserQuestion` asks, read from its input. None when they do not
+/// read as questions with options, and then the card asks to allow the step as for any tool.
+fn questions_asked(input: &Value) -> Option<Ask> {
+    let questions: Vec<Question> = serde_json::from_value(input["questions"].clone()).ok()?;
+    let usable = !questions.is_empty() && questions.iter().all(|q| !q.question.trim().is_empty());
+    usable.then(|| Ask { questions, answers: Vec::new() })
+}
+
+/// The tool's input with the user's answers in it, as Claude Code reads them: `answers` keyed by
+/// question, and for a picked option the agent drew, its preview in `annotations`.
+fn with_answers(input: &Value, ask: &Ask, answers: &[String]) -> Value {
+    let mut said = serde_json::Map::new();
+    let mut notes = serde_json::Map::new();
+    for (question, answer) in ask.questions.iter().zip(answers) {
+        said.insert(question.question.clone(), json!(answer));
+        let preview = question.options.iter().find(|choice| &choice.label == answer).and_then(|choice| choice.preview.as_ref());
+        if let Some(preview) = preview {
+            notes.insert(question.question.clone(), json!({ "preview": preview }));
+        }
+    }
+    let mut input = input.clone();
+    if let Some(fields) = input.as_object_mut() {
+        fields.insert("answers".into(), Value::Object(said));
+        if !notes.is_empty() {
+            fields.insert("annotations".into(), Value::Object(notes));
+        }
+    }
+    input
+}
+
+/// The user answered the questions on a card: one answer per question, in order.
+pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answers: Vec<String>) -> Result<(), String> {
+    let asked = {
+        let store = app.state::<AppState>();
+        let store = store.store.lock().unwrap();
+        store.data.threads.iter().find(|thread| thread.id == thread_id).and_then(|thread| {
+            thread.items.iter().find_map(|item| match item {
+                Item::Approval { id, ask: Some(ask), state: ApprovalState::Pending, .. } if id == approval_id => Some(ask.clone()),
+                _ => None,
+            })
+        })
+    };
+    let ask = asked.ok_or("These questions were already answered.")?;
+    if answers.len() != ask.questions.len() || answers.iter().any(|answer| answer.trim().is_empty()) {
+        return Err("Answer every question first.".into());
+    }
+    let state = app.state::<AppState>();
+    let still_waiting = {
+        let mut runs = state.runs.lock().unwrap();
+        let run = runs.get_mut(thread_id).ok_or("This run has already ended.")?;
+        let pending = run.pending.remove(approval_id).ok_or("These questions were already answered.")?;
+        let response = json!({ "behavior": "allow", "updatedInput": with_answers(&pending.input, &ask, &answers) });
+        let reply = json!({
+            "type": "control_response",
+            "response": { "subtype": "success", "request_id": approval_id, "response": response },
+        });
+        write_line(run, &reply)?;
+        !run.pending.is_empty()
+    };
+    update_thread(app, thread_id, true, |thread| {
+        for item in &mut thread.items {
+            if let Item::Approval { id, ask: Some(ask), state, .. } = item {
+                if id == approval_id {
+                    ask.answers = answers.clone();
+                    *state = ApprovalState::Allowed;
                 }
             }
         }
@@ -2301,6 +2386,7 @@ pub(crate) fn tool_summary(name: &str, input: &Value, cwd: &str) -> String {
         "TodoWrite" => "Updated its task list".to_string(),
         sent_files::TOOL => "Sending files".to_string(),
         "ExitPlanMode" => "Presented a plan".to_string(),
+        "AskUserQuestion" => "Asked you".to_string(),
         // Claude Code looks up the tools of other servers, the browser's among them, before it
         // first uses one. The browser's own steps are worded in `browser.rs`.
         "ToolSearch" => "Looked up tools".to_string(),
@@ -2827,6 +2913,30 @@ mod tests {
         assert_eq!(tool_summary("Read", &outline, "/work"), "Read the page");
         let own = json!({ "file_path": "/work/browser/out/page-1.yml" });
         assert_eq!(tool_summary("Read", &own, "/work"), "Read browser/out/page-1.yml");
+    }
+
+    #[test]
+    fn questions_go_back_with_their_answers() {
+        let input = json!({ "questions": [
+            { "question": "Which icons?", "header": "Icons", "multiSelect": false, "options": [
+                { "label": "Button icons", "description": "The small ones", "preview": "<svg/>" },
+                { "label": "None", "description": "Keep them" },
+            ] },
+            { "question": "Where?", "header": "Where", "multiSelect": true, "options": [
+                { "label": "Chips", "description": "" }, { "label": "Rows", "description": "" },
+            ] },
+        ] });
+        let ask = questions_asked(&input).expect("reads as questions");
+        assert_eq!(ask.questions.len(), 2);
+        assert!(ask.questions[1].multi_select);
+        assert_eq!(ask.questions[0].options[0].preview.as_deref(), Some("<svg/>"));
+        let said = with_answers(&input, &ask, &["Button icons".into(), "Chips, Rows".into()]);
+        assert_eq!(said["answers"], json!({ "Which icons?": "Button icons", "Where?": "Chips, Rows" }));
+        assert_eq!(said["annotations"], json!({ "Which icons?": { "preview": "<svg/>" } }));
+        assert_eq!(said["questions"], input["questions"]);
+        // Not questions: the card asks to allow the step, as for any tool.
+        assert!(questions_asked(&json!({ "questions": [] })).is_none());
+        assert!(questions_asked(&json!({ "command": "ls" })).is_none());
     }
 
     #[test]
