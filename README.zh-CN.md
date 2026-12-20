@@ -30,7 +30,7 @@
 做一部 60 秒的开发短片，讲讲 Ruddy 是怎么工作的。
 ```
 
-<img src="docs/images/zh-CN/team.png" alt="主导和帮手如何来回：Ruddy 给 Codex 派画分镜、给 Claude Code 派配音，两边汇报；再派渲染，Claude Code 请示运行命令，Ruddy 批准，短片交回给你" />
+<img src="docs/images/zh-CN/team-five.png" alt="主导和帮手如何来回：Ruddy 给 Antigravity 派写脚本、给 Codex 派画分镜、给 Claude Code 派配音，各自汇报；再派渲染，Claude Code 请示运行命令，Ruddy 批准，短片交回给你" />
 
 <img src="docs/images/zh-CN/agents.png" alt="不用 MCP，不用 Skills，只要你的 CLI：claude、codex、agy、dsh、pi" />
 

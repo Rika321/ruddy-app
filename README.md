@@ -30,7 +30,7 @@ Pick **Ruddy** with **Opus 5.5** as the lead, then ask:
 Make a 60-second dev movie about how Ruddy works.
 ```
 
-<img src="docs/images/team.png" alt="How the manager and its workers talk: Ruddy spawns Codex for the frames and Claude Code for the voice, both report back, Ruddy spawns the render, Claude Code asks to run a command, Ruddy allows it, the movie comes back to you" />
+<img src="docs/images/team-five.png" alt="How the manager and its workers talk: Ruddy spawns Antigravity for the script, Codex for the frames and Claude Code for the voice, each reports back, Ruddy spawns the render, Claude Code asks to run a command, Ruddy allows it, the movie comes back to you" />
 
 <img src="docs/images/agents.png" alt="No MCP. No skills. Just your CLIs: claude, codex, agy, dsh, pi" />
 
