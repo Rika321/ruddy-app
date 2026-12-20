@@ -168,12 +168,16 @@ export function Composer(props: Props) {
   const plainNext = useRef(0);
   const [sending, setSending] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The ⌄ joined to Send while a turn runs: Send now or Queue.
+  const [sendMenu, setSendMenu] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dragging, setDragging] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const box = useRef<HTMLTextAreaElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
+  const sendList = useRef<HTMLDivElement>(null);
+  const sendMore = useRef<HTMLButtonElement>(null);
   const cardsNow = useRef(cards);
   cardsNow.current = cards;
   /** Send as soon as dictation has finished, for Send or Enter pressed while listening. */
@@ -889,6 +893,41 @@ export function Composer(props: Props) {
     }
   }
 
+  // The send menu, like the + menu: closes on a click elsewhere, takes the keyboard while open, and
+  // goes once the turn it queues behind is over.
+  const splitSend = Boolean(midTurn?.now && !edit && !queueOnly);
+  useEffect(() => {
+    if (!sendMenu) return;
+    if (!splitSend) {
+      setSendMenu(false);
+      return;
+    }
+    function away(event: MouseEvent) {
+      const target = event.target as Node;
+      if (!sendList.current?.contains(target) && !sendMore.current?.contains(target)) setSendMenu(false);
+    }
+    document.addEventListener("mousedown", away);
+    sendList.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    return () => document.removeEventListener("mousedown", away);
+  }, [sendMenu, splitSend]);
+
+  function onSendMenuKey(event: KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(sendList.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setSendMenu(false);
+      sendMore.current?.focus();
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      items[(at + 1) % items.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(at - 1 + items.length) % items.length]?.focus();
+    }
+  }
+
   // Files dragged over the window. In the app the window reports them; in a browser the box takes drag events.
   const onDrop = useRef<(paths: string[]) => void>(() => {});
   onDrop.current = (paths) => {
@@ -968,6 +1007,39 @@ export function Composer(props: Props) {
               <button type="button" role="menuitem" title="Adds @path for the agent to read" onClick={() => void mention()}>
                 <Icon name="mention" />
                 <span className="add-label">A file in this project</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {sendMenu && splitSend && (
+          <div ref={sendList} className="add-menu send-menu" role="menu" aria-label="Send" onKeyDown={onSendMenuKey}>
+            <div className="add-items">
+              <button
+                type="button"
+                role="menuitem"
+                title="The agent reads it after the step it is on"
+                onClick={() => {
+                  setSendMenu(false);
+                  sendNow();
+                }}
+              >
+                <Icon name="send" />
+                <span className="add-label">Send now</span>
+                <kbd>{keys("↩")}</kbd>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                title="Sent when this turn ends"
+                onClick={() => {
+                  setSendMenu(false);
+                  sendNow(true);
+                }}
+              >
+                <Icon name="list" />
+                <span className="add-label">Queue</span>
+                <kbd>{keys("⌘↩")}</kbd>
               </button>
             </div>
           </div>
@@ -1261,13 +1333,6 @@ export function Composer(props: Props) {
               <Icon name="mic" />
             </button>
           )}
-          {midTurn?.now && !edit && !queueOnly && (
-            <button type="button" className="queue-btn tap" title="Sent when this turn ends" disabled={!canSend} onClick={() => sendNow(true)}>
-              <Icon name="list" small />
-              Queue
-              <kbd>{keys("⌘↩")}</kbd>
-            </button>
-          )}
           {onStop && (
             <button type="button" className="round send halt tap" aria-label="Stop the agent" title={`Stop  ${keys("⌘.")}`} onClick={onStop}>
               <Icon name="stop" />
@@ -1298,6 +1363,21 @@ export function Composer(props: Props) {
               onClick={() => sendNow()}
             >
               <Icon name="send" />
+            </button>
+          )}
+          {splitSend && (
+            <button
+              ref={sendMore}
+              type="button"
+              className="send-more tap"
+              aria-label="Send now or queue"
+              aria-haspopup="menu"
+              aria-expanded={sendMenu}
+              title={`Queue  ${keys("⌘↩")}`}
+              disabled={!canSend}
+              onClick={() => setSendMenu(!sendMenu)}
+            >
+              <Icon name="down" small />
             </button>
           )}
         </div>

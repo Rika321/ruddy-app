@@ -181,7 +181,7 @@ div.composer .controls.controls:has(> .recorder) {
   flex-wrap: nowrap;
 }
 
-div.composer .controls:has(> .recorder) > :is(.add, .slash, .mode-wrap, .mp-wrap, .ctl-gap, .ctx-ring, .queue-btn, .send.halt) {
+div.composer .controls:has(> .recorder) > :is(.add, .slash, .mode-wrap, .mp-wrap, .ctl-gap, .ctx-ring, .queue-btn, .send-more, .send.halt) {
   display: none;
 }
 
@@ -196,4 +196,50 @@ div.composer .controls > .recorder .rec-bars {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+}
+
+/* While a turn runs, Queue is no button of its own but a ⌄ joined to Send (2 of the Queue mocks):
+   it opens Send now ↩ and Queue ⌘↩. */
+div.composer .round.send:has(+ .send-more) {
+  border-radius: 18px 5px 5px 18px;
+}
+
+div.composer .send-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 36px;
+  margin-left: -1px;
+  padding: 0;
+  background: var(--primary);
+  border: 2px solid var(--line);
+  border-left-width: 1px;
+  border-radius: 5px 18px 18px 5px;
+  color: var(--on-primary);
+}
+
+div.composer .send-more .i {
+  width: 13px;
+  height: 13px;
+}
+
+div.composer .send-more:disabled {
+  background: var(--band2);
+  border-color: var(--line-soft);
+  color: var(--text-2);
+}
+
+div.composer .round.send:disabled:has(+ .send-more) {
+  border-right-color: var(--line-soft);
+}
+
+div.composer .send-more[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--primary) 82%, var(--text));
+}
+
+.composer .add-menu.send-menu {
+  left: auto;
+  right: 0;
+  width: min(220px, 100%);
 }
