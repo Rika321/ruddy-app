@@ -1,0 +1,166 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Mic and agents</title><style>
+body{margin:0;padding:32px 40px 60px;background:#fffaf0;font:14px/1.4 -apple-system,system-ui,sans-serif;color:#3a2e1e}
+body.dark{background:#1d1812;color:#f1e6d2}
+h1{font:700 26px/1.2 "Baloo 2",system-ui;margin:0 0 6px}
+.key{display:flex;gap:10px;margin-bottom:8px}
+.key b{padding:2px 10px;border-radius:999px;color:#fff;font-size:12px}
+.opt{margin-top:30px;padding:18px 20px 20px;border:1.5px solid #ecdcb4;border-radius:20px;background:#fffaf0}
+body.dark .opt{border-color:#3d3220;background:#1d1812}
+.opt.pick{border:2.5px solid #e9b949}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.letter{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:700 24px/1 "Baloo 2",system-ui;background:#e9b949;color:#3a2e1e;border:2px solid #3a2e1e}
+.opt.today .letter{background:#ddd2bd}
+.head h2{font:700 20px/1.2 "Baloo 2",system-ui;margin:0}
+.star{font-size:12px;padding:2px 10px;border-radius:999px;background:#e9b949;color:#3a2e1e}
+.grid{display:grid;grid-template-columns:repeat(2,max-content);gap:14px 22px}
+.cell span{display:block;font-size:12px;opacity:.6;margin-bottom:2px}
+.cell img{display:block}
+.toggle{position:fixed;top:20px;right:24px;border:1.5px solid #d9c391;background:#fff3d6;border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
+body.dark .light-only{display:none} body:not(.dark) .dark-only{display:none}
+</style></head><body>
+<button class="toggle" onclick="document.body.classList.toggle('dark')">Light / Dark</button>
+<h1>Mic and agents</h1>
+<div class="key"><b style="background:#4a78d6">Agents</b><b style="background:#e0603f">Mic</b></div>
+<section class="opt today" id="today"><div class="head"><div class="letter">–</div><h2>Today</h2></div>
+<div class="grid light-only">
+<div class="cell"><span>Empty</span><img src="marked/today-light-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/today-light-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/today-light-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/today-light-narrow.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Empty</span><img src="marked/today-dark-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/today-dark-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/today-dark-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/today-dark-narrow.png"></div>
+</div>
+</section>
+<section class="opt " id="a"><div class="head"><div class="letter">A</div><h2>Two groups</h2></div>
+<div class="grid light-only">
+<div class="cell"><span>Empty</span><img src="marked/a-light-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/a-light-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/a-light-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/a-light-narrow.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Empty</span><img src="marked/a-dark-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/a-dark-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/a-dark-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/a-dark-narrow.png"></div>
+</div>
+</section>
+<section class="opt " id="b"><div class="head"><div class="letter">B</div><h2>Mic in Send</h2></div>
+<div class="grid light-only">
+<div class="cell"><span>Empty</span><img src="marked/b-light-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/b-light-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/b-light-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/b-light-narrow.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Empty</span><img src="marked/b-dark-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/b-dark-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/b-dark-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/b-dark-narrow.png"></div>
+</div>
+</section>
+<section class="opt  pick" id="c"><div class="head"><div class="letter">C</div><h2>Left and right</h2><span class="star">Recommended</span></div>
+<div class="grid light-only">
+<div class="cell"><span>Empty</span><img src="marked/c-light-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/c-light-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/c-light-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/c-light-narrow.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Empty</span><img src="marked/c-dark-home.png"></div>
+<div class="cell"><span>Typing</span><img src="marked/c-dark-typing.png"></div>
+<div class="cell"><span>Working</span><img src="marked/c-dark-working.png"></div>
+<div class="cell"><span>Narrow 420</span><img src="marked/c-dark-narrow.png"></div>
+</div>
+</section>
+<h1 style="margin-top:48px">While dictating</h1>
+<section class="opt today"><div class="head"><div class="letter">–</div><h2>Today, with C</h2></div>
+<div class="grid light-only"><div class="cell" style="grid-column:1/-1"><span>Your screenshot</span><img src="listening/today-yours.png" style="width:421px"></div>
+<div class="cell"><span>Home · Usual</span><img src="listening/0-light-home-full.png"></div>
+<div class="cell"><span>Home · Narrow 400</span><img src="listening/0-light-home-400.png"></div>
+<div class="cell"><span>Working · Usual</span><img src="listening/0-light-working-full.png"></div>
+<div class="cell"><span>Working · Narrow 400</span><img src="listening/0-light-working-400.png"></div>
+</div>
+<div class="grid dark-only"><div class="cell" style="grid-column:1/-1"><span>Your screenshot</span><img src="listening/today-yours.png" style="width:421px"></div>
+<div class="cell"><span>Home · Usual</span><img src="listening/0-dark-home-full.png"></div>
+<div class="cell"><span>Home · Narrow 400</span><img src="listening/0-dark-home-400.png"></div>
+<div class="cell"><span>Working · Usual</span><img src="listening/0-dark-working-full.png"></div>
+<div class="cell"><span>Working · Narrow 400</span><img src="listening/0-dark-working-400.png"></div>
+</div>
+</section>
+<section class="opt pick"><div class="head"><div class="letter">1</div><h2>Recorder fills the row</h2><span class="star">Recommended</span></div>
+<div class="grid light-only">
+<div class="cell"><span>Home · Usual</span><img src="listening/1-light-home-full.png"></div>
+<div class="cell"><span>Home · Narrow 400</span><img src="listening/1-light-home-400.png"></div>
+<div class="cell"><span>Working · Usual</span><img src="listening/1-light-working-full.png"></div>
+<div class="cell"><span>Working · Narrow 400</span><img src="listening/1-light-working-400.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Home · Usual</span><img src="listening/1-dark-home-full.png"></div>
+<div class="cell"><span>Home · Narrow 400</span><img src="listening/1-dark-home-400.png"></div>
+<div class="cell"><span>Working · Usual</span><img src="listening/1-dark-working-full.png"></div>
+<div class="cell"><span>Working · Narrow 400</span><img src="listening/1-dark-working-400.png"></div>
+</div>
+</section>
+<section class="opt"><div class="head"><div class="letter">2</div><h2>Agents fold to the duck</h2></div>
+<div class="grid light-only">
+<div class="cell"><span>Home · Usual</span><img src="listening/2-light-home-full.png"></div>
+<div class="cell"><span>Home · Narrow 400</span><img src="listening/2-light-home-400.png"></div>
+<div class="cell"><span>Working · Usual</span><img src="listening/2-light-working-full.png"></div>
+<div class="cell"><span>Working · Narrow 400</span><img src="listening/2-light-working-400.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Home · Usual</span><img src="listening/2-dark-home-full.png"></div>
+<div class="cell"><span>Home · Narrow 400</span><img src="listening/2-dark-home-400.png"></div>
+<div class="cell"><span>Working · Usual</span><img src="listening/2-dark-working-full.png"></div>
+<div class="cell"><span>Working · Narrow 400</span><img src="listening/2-dark-working-400.png"></div>
+</div>
+</section>
+<h1 id="queue" style="margin-top:48px">Queue</h1>
+<section class="opt today"><div class="head"><div class="letter">–</div><h2>Today</h2></div>
+<div class="grid light-only">
+<div class="cell"><span>Working, typed</span><img src="queue/qtoday-light-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/qtoday-light-400.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Working, typed</span><img src="queue/qtoday-dark-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/qtoday-dark-400.png"></div>
+</div>
+</section>
+<section class="opt"><div class="head"><div class="letter">1</div><h2>Small round button</h2></div>
+<div class="grid light-only">
+<div class="cell"><span>Working, typed</span><img src="queue/q1-light-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/q1-light-400.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Working, typed</span><img src="queue/q1-dark-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/q1-dark-400.png"></div>
+</div>
+</section>
+<section class="opt pick"><div class="head"><div class="letter">2</div><h2>Arrow on Send</h2><span class="star">Recommended</span></div>
+<div class="grid light-only">
+<div class="cell"><span>Working, typed</span><img src="queue/q2-light-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/q2-light-400.png"></div>
+<div class="cell"><span>Arrow opened</span><img src="queue/q2-light-menu.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Working, typed</span><img src="queue/q2-dark-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/q2-dark-400.png"></div>
+<div class="cell"><span>Arrow opened</span><img src="queue/q2-dark-menu.png"></div>
+</div>
+</section>
+<section class="opt"><div class="head"><div class="letter">3</div><h2>Keys only</h2></div>
+<div class="grid light-only">
+<div class="cell"><span>Working, typed</span><img src="queue/q3-light-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/q3-light-400.png"></div>
+</div>
+<div class="grid dark-only">
+<div class="cell"><span>Working, typed</span><img src="queue/q3-dark-full.png"></div>
+<div class="cell"><span>Narrow 400</span><img src="queue/q3-dark-400.png"></div>
+</div>
+</section>
+</body></html>
