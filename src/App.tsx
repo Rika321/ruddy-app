@@ -1435,8 +1435,9 @@ export default function App() {
   );
 
   // An agent switched off stays out of the picker; with the agent in use off there is nothing to pick.
-  // In the box's row (candidate A of the box mocks): the mode at the left after + and /, then a gap,
-  // then the model as plain words, followed by the team, the ring, the mic and send.
+  // In the box's row (C of the mic-and-agents mocks): the mode and the model with its team at the left
+  // after + and /, then a gap, then the ring, the mic and send at the right: who answers on one side,
+  // how you talk to it on the other, so the mic never sits against the agents' faces.
   const controls = !agentsOff.includes(agent) ? (
     <>
       <ModeButton
@@ -1448,7 +1449,6 @@ export default function App() {
           if (theirs) pick(agent, fit({ ...(shownPicks[agent] ?? NOTHING_PICKED), mode }, theirs), false);
         }}
       />
-      <span className="ctl-gap" aria-hidden="true" />
       <ModelPicker
         // An agent Ruddy cannot run yet has no switch; its tab stays, to say why.
         agents={agents?.filter((a) => !a.supported || !agentsOff.includes(a.id)) ?? null}
@@ -1466,6 +1466,7 @@ export default function App() {
           setSettingsOpen(true);
         }}
       />
+      <span className="ctl-gap" aria-hidden="true" />
     </>
   ) : null;
 

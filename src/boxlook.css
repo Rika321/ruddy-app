@@ -6,6 +6,8 @@
 :root {
   --box-rim: #ecdcb4;
   --box-rim-focus: #d9c391;
+  --box-pill: color-mix(in srgb, var(--text) 4%, var(--inset));
+  --box-pill-hover: color-mix(in srgb, var(--text) 8%, var(--inset));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -67,6 +69,19 @@ div.composer .add[aria-expanded="true"] {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
+/* The mic: Send's round partner at the right, a soft disc of the same size. */
+div.composer .round.plain.mic {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--box-pill);
+  color: var(--text);
+}
+
+div.composer .round.plain.mic:hover:not(:disabled) {
+  background: var(--box-pill-hover);
+}
+
 /* The mode: its icon alone, its name in the tooltip (red while it may do anything). */
 div.composer .mode-btn {
   width: 34px;
@@ -86,9 +101,21 @@ div.composer .mode-btn > .i:first-child {
   height: 18px;
 }
 
-/* The model as plain words; the workers after it as small faces that overlap. */
+/* The model and its team as one pill with an edge (C of the mic-and-agents mocks), so its faces read
+   as part of one button and not as round buttons of their own. */
 div.composer .controls .mp-chip {
-  border-radius: 11px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 8px 0 6px;
+  background: var(--box-pill);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 999px;
+}
+
+div.composer .controls .mp-chip:hover,
+div.composer .controls .mp-chip[aria-expanded="true"] {
+  background: var(--box-pill-hover);
+  border-color: var(--box-rim-focus);
 }
 
 div.composer .controls .mp-chip > .i {
@@ -107,7 +134,7 @@ div.composer .mp-marks > .agent-logo {
   background: var(--surface);
   border-radius: 50%;
   box-shadow:
-    0 0 0 1.5px var(--inset),
+    0 0 0 1.5px var(--box-pill),
     0 0 0 2.5px var(--line-soft);
 }
 
