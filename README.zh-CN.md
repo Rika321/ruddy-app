@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/zh-CN/banner.png" width="820" alt="Ruddy：所有编程 Agent，同游一方小池塘。适合电影、游戏、设计和音乐。只要 CLI，不用 MCP，不用 Skills，5 MB。" />
+  <img src="docs/images/zh-CN/banner.png" width="820" alt="Ruddy：所有 Agent，同游一方创作小池。为创作者打造的 ADE：电影、游戏、设计、音乐、3D、故事、应用和网站。只要 CLI，不用 MCP，不用 Skills，6 MB。" />
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b>，装进一个 Mac 和 Windows 都能用的应用，按项目整理。
+  为创作而生的 ADE（Agent 开发环境）：<b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b>，装进一个 Mac 和 Windows 都能用的应用。
 </p>
 
 ## 工作原理

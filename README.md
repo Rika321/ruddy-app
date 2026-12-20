@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/banner.png" width="820" alt="Ruddy: all your coding agents, one cozy pond. Made for movies, games, design and music. Just the CLIs, no MCP, no skills, 5 MB." />
+  <img src="docs/images/banner.png" width="820" alt="Ruddy: all your agents, one pond for craft. An ADE made for makers: movies, games, design, music, 3D, stories, apps and websites. Just the CLIs, no MCP, no skills, 6 MB." />
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b> in one app for Mac and Windows, organized by project.
+  An ADE (agent development environment) made for craft: <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b> in one app for Mac and Windows.
 </p>
 
 ## How it works
