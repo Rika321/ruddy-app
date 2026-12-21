@@ -55,6 +55,7 @@
 }
 
 .note-list.all {
+  position: relative;
   max-height: 24rem;
   overflow-y: auto;
 }

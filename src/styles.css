@@ -1415,6 +1415,7 @@ button.title-btn[aria-expanded="true"] {
 
 /* Small icon buttons: copy, wrap. */
 .mini {
+  position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -2215,6 +2216,7 @@ button.title-btn[aria-expanded="true"] {
 }
 
 .plan-body.clipped {
+  position: relative;
   max-height: 26rem;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 6rem), transparent);

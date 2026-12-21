@@ -86,6 +86,15 @@ interface Options {
 }
 
 /**
+ * The furthest the view may go: the thread's end (the end marker and the list's padding under
+ * it), never past it into overflow that nothing visible fills.
+ */
+function endTop(box: HTMLElement, tail: HTMLElement | null, height = box.clientHeight): number {
+  const bottom = tail ? topIn(box, tail) + UNDER : box.scrollHeight;
+  return Math.max(0, Math.min(box.scrollHeight, bottom) - height);
+}
+
+/**
  * Where an element is in the scrolling box's content, from its top. Read from the layout, not
  * from what is drawn: a row still rising into place is where it will stand.
  */
@@ -125,13 +134,14 @@ export function useFollow(
     st.last = now;
     const height = box.clientHeight;
     const bottom = topIn(box, tail) + UNDER;
+    const maxTop = Math.max(0, Math.min(box.scrollHeight, bottom) - height);
     // The reader is scrolling: the view is theirs.
     const hands = st.holding || now - st.userAt < HANDS_OFF;
 
     // Following, the view goes up only as far as the thread's end does. Moved further by the
     // page, it is put back.
     if (st.follow && !hands) {
-      const least = Math.min(st.at, box.scrollHeight - height);
+      const least = Math.min(st.at, maxTop);
       if (box.scrollTop < least - 0.5) box.scrollTop = least;
     }
 
@@ -156,7 +166,7 @@ export function useFollow(
 
     let gliding = false;
     if (st.follow && !hands) {
-      const target = box.scrollHeight - height;
+      const target = maxTop;
       const left = target - box.scrollTop;
       if (Math.abs(left) >= 1) {
         // Never less than a pixel a frame: a smaller step is rounded away, and the glide would never arrive.
@@ -191,13 +201,13 @@ export function useFollow(
     st.anchor = null;
     st.before = null;
     if (box) {
-      box.scrollTop = box.scrollHeight;
+      box.scrollTop = endTop(box, end.current);
       st.at = box.scrollTop;
     }
     awayNow.current = false;
     setAway(false);
     kick();
-  }, [threadId, scroller, kick]);
+  }, [threadId, scroller, end, kick]);
 
   // A message sent here is followed to, from wherever the reader had scrolled.
   const lastSent = useRef<{ thread: string; sent: string | null }>({ thread: threadId, sent });
@@ -229,7 +239,10 @@ export function useFollow(
         st.before = null;
         const box = scroller.current;
         const hands = st.holding || st.pressed || performance.now() - st.userAt < HANDS_OFF;
-        if (box && was !== null && !hands && box.scrollTop < was - 0.5) box.scrollTop = was;
+        if (box && was !== null && !hands) {
+          const back = Math.min(was, endTop(box, end.current));
+          if (box.scrollTop < back - 0.5) box.scrollTop = back;
+        }
       });
     }
     kick();
