@@ -1212,7 +1212,7 @@
   color: var(--on-primary);
   font-family: var(--mono);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -1244,4 +1244,20 @@
   height: 6px;
   background: var(--primary);
   border-radius: 50%;
+}
+
+/* Default, under a ready agent: the model and level it runs on with nothing picked, and where that is
+   set. Read-only, a Detail row like the others: the value in ink, where it comes from in grey. */
+.set-default-val {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.set-default-eff {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.set-default-from {
+  color: var(--text-2);
 }

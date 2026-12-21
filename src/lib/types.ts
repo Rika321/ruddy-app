@@ -662,6 +662,12 @@ export interface AgentOptions {
   defaultMode: string | null;
   /** What the agent lists that a message can ask for by name. */
   commands?: CommandOption[];
+  /** The model Default runs on: a listed model's `value` where one matches, else the id the agent gave. */
+  defaultModel?: string | null;
+  /** The reasoning level Default runs at. Left out when the agent's settings name none: it picks itself (Auto). */
+  defaultEffort?: string | null;
+  /** Where those came from, in a few words or a path: `~/.claude/settings.json`. */
+  defaultSource?: string | null;
 }
 
 /** What is left of one family of Antigravity's models, as `agy usage` says, in percent. */

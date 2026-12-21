@@ -36,6 +36,8 @@ export interface Turn {
   tail: NoticeItem[];
   /** The agent is still on this turn, or waiting on the user. */
   live: boolean;
+  /** Its message was read by a turn already under way: it is a part of the agent's turn, not the start of one. */
+  joins: boolean;
   startedAt: number;
   /**
    * When the agent's turn began. A message it read along the way is drawn as a turn of its own,
@@ -167,6 +169,7 @@ export function toTurns(thread: Thread): Turn[] {
       closing: rest.slice(start, end) as ClosingItem[],
       tail: rest.slice(end) as NoticeItem[],
       live,
+      joins,
       startedAt,
       since,
       endedAt: last ? Math.max(lastAt, thread.lastActiveAt) : lastAt,
@@ -174,9 +177,77 @@ export function toTurns(thread: Thread): Turn[] {
   });
 }
 
-export type WorkRow =
-  | { kind: "tools"; key: string; tools: ToolItem[] }
-  | { kind: "item"; key: string; item: Exclude<Item, ToolItem> };
+/**
+ * How much there has to be to read in something said along the way for it to be a reply (`sizeOf`):
+ * laid out in parts (paragraphs, a list, a table), or one plain paragraph. Agents write long working
+ * notes as plain paragraphs, so that bar is higher.
+ */
+const REPLY = { parts: 300, plain: 600 };
+/** The same for what the agent says first to a message it read mid-turn: more likely an answer. */
+const LEADING_REPLY = { parts: 200, plain: 400 };
+
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
+
+/**
+ * How much there is to read in a text, in characters. A link counts for its words, not for its
+ * address, and a Chinese, Japanese or Korean character for two: it says about twice as much.
+ */
+function sizeOf(text: string): number {
+  const read = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
+  return read.length + (read.match(CJK)?.length ?? 0);
+}
+
+/** Laid out in parts: more than one paragraph, or a heading, list, table or block of code. */
+function inParts(text: string): boolean {
+  return /\n\s*\n/.test(text) || /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|\||```)/m.test(text);
+}
+
+/**
+ * Whether something said along the way is a reply in its own right, such as a report between two
+ * rounds of work, and not a note on what comes next ("Now the tests."). The bounds come from real
+ * threads: nearly every working note is one paragraph under 400 characters, whatever the agent.
+ * `leading`: it came first after a message read mid-turn.
+ */
+export function isSubstantial(text: string, leading = false): boolean {
+  const bar = leading ? LEADING_REPLY : REPLY;
+  return sizeOf(text) >= (inParts(text) ? bar.parts : bar.plain);
+}
+
+/** What stays in sight of a finished turn's work while its steps are folded away. */
+export interface FoldedWork {
+  /**
+   * Said to a message read mid-turn before any work on it: often the end of what was under way
+   * when the message came. Drawn right under the message, before the line that opens the steps,
+   * whether they are open or not.
+   */
+  leading: TextItem[];
+  /** Replies given between steps, in order. Drawn under that line. */
+  replies: TextItem[];
+  /** The agents Ruddy asked. */
+  asked: AskedItem[];
+  /** What was left running in the background. */
+  background: BackgroundItem[];
+  /** Whether anything else is left for the fold to hide. */
+  folds: boolean;
+}
+
+/**
+ * Parts a turn's work into what stays in sight once the turn is over and what folds away. A turn's
+ * closing words are apart already (`closing`); this is for the replies that more work came after.
+ */
+export function foldWork(turn: Pick<Turn, "work" | "joins">): FoldedWork {
+  const kept: FoldedWork = { leading: [], replies: [], asked: [], background: [], folds: false };
+  let begun = !turn.joins;
+  for (const item of turn.work) {
+    // A change of the team is the user's doing, and starts no work.
+    if (item.kind !== "text" && !isChange(item)) begun = true;
+    if (item.kind === "asked") kept.asked.push(item);
+    else if (item.kind === "background") kept.background.push(item);
+    else if (item.kind === "text" && isSubstantial(item.text, !begun)) (begun ? kept.replies : kept.leading).push(item);
+    else kept.folds = true;
+  }
+  return kept;
+}
 
 function isClosing(item: Item): item is ClosingItem {
   return item.kind === "text" || item.kind === "asked" || item.kind === "background";
@@ -230,18 +301,6 @@ export function brief(ms: number): string {
  */
 export function answerStep(tool: ToolItem): RegExpExecArray | null {
   return tool.name === "Bash" ? /^(Allowed|Denied) (\S+): (.+)$/.exec(tool.summary) : null;
-}
-
-/** Steps taken one after another become a single row. An answer of Ruddy's keeps a row to itself. */
-export function groupWork(items: Item[]): WorkRow[] {
-  const rows: WorkRow[] = [];
-  for (const item of items) {
-    const previous = rows[rows.length - 1];
-    if (item.kind !== "tool") rows.push({ kind: "item", key: item.id, item });
-    else if (previous?.kind === "tools" && !answerStep(item) && !answerStep(previous.tools[previous.tools.length - 1])) previous.tools.push(item);
-    else rows.push({ kind: "tools", key: item.id, tools: [item] });
-  }
-  return rows;
 }
 
 /**

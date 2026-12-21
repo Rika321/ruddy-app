@@ -1210,6 +1210,57 @@ mod tests {
     const ARCHIVED: CleanScope = CleanScope::Archived;
 
     #[test]
+    fn only_the_main_webview_can_clean_storage() {
+        use tauri::test::{get_ipc_response, mock_builder, INVOKE_KEY};
+
+        let id = crate::model::new_id();
+        let root = std::env::temp_dir().join(format!("ruddy-storage-{id}"));
+        let mut store = Store::load(root.join("state.json"));
+        store.data.threads.push(thread(&id, 1));
+        let app = mock_builder()
+            .manage(AppState {
+                store: std::sync::Mutex::new(store),
+                runs: Default::default(),
+                dictation: Default::default(),
+                attachments: root.join("attachments"),
+                pictures: root.join("pictures"),
+                outputs: root.join("outputs"),
+                pane: Default::default(),
+                browser: Default::default(),
+            })
+            .invoke_handler(tauri::generate_handler![crate::retention::storage_clean])
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        keep_output(app.handle(), &id);
+
+        // Page tabs share the main window. Use the app's compiled ACL for both webviews.
+        let window = tauri::window::WindowBuilder::new(&app, "main").build().unwrap();
+        let clean = |label| {
+            let builder = tauri::webview::WebviewBuilder::new(label, tauri::WebviewUrl::default());
+            let view = window.add_child(builder, tauri::LogicalPosition::new(0, 0), tauri::LogicalSize::new(800, 600)).unwrap();
+            get_ipc_response(&Box::new(view), tauri::webview::InvokeRequest {
+                cmd: "storage_clean".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(serde_json::json!({
+                    "options": {"scope": "all", "outputs": true, "pictures": false, "attachments": false}
+                })),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.into(),
+            })
+        };
+        let denied = clean("page").unwrap_err();
+        assert!(denied.to_string().contains("storage_clean not allowed"), "{denied}");
+        let done = clean("main").unwrap().deserialize::<serde_json::Value>().unwrap();
+        assert_eq!(done, serde_json::json!({"threadsCleaned": 1, "bytesFreed": "printed".len()}));
+        let state = app.state::<AppState>();
+        assert!(!state.outputs.join(&id).exists());
+        assert!(state.pictures.join(&id).join("shot.png").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn clean_options_read_from_the_window() {
         let o: CleanOptions = serde_json::from_str(r#"{"scope":"all","outputs":true,"pictures":false,"attachments":true}"#).unwrap();
         assert_eq!(o, opts(ALL, true, false, true));

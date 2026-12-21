@@ -2,7 +2,7 @@
 // project or for one. A thread keeps the one it was last given, and a message can carry one for
 // its turn alone.
 
-import { EFFORT_NAMES, SECTION_AT, isOlder } from "./options";
+import { EFFORT_NAMES, SECTION_AT, isOlder, resolvePick } from "./options";
 import type { AgentOptions, AgentStatus, How, ModelOption, RunOptions, Team, TeamMember, TeamShown, TeamWords, ThreadSummary } from "./types";
 
 /** Whether the request a thread waits on is with Ruddy: it was asked to answer for its agents. */
@@ -396,9 +396,15 @@ export function foldModels(models: ModelOption[]): { newer: ModelOption[]; older
   return { newer: models.filter((model) => !older.includes(model)), older };
 }
 
-/** The reasoning levels to pick from: the given model's, or the first model's while none is given. */
-export function levelsFor(member: TeamMember, models: ModelOption[]): string[] {
-  return (models.find((model) => model.value === member.model) ?? models[0])?.efforts ?? [];
+/**
+ * The reasoning levels to pick from: the given model's, or while none is given those of the model the agent
+ * runs on by itself (its Default entry's, else the model it names), else the first model's.
+ */
+export function levelsFor(member: TeamMember, offered: AgentOptions | null | undefined): string[] {
+  const models = modelsFor(offered);
+  if (member.model) return (models.find((model) => model.value === member.model) ?? models[0])?.efforts ?? [];
+  const own = offered?.models.find((model) => model.value === null);
+  return own?.efforts ?? resolvePick({}, offered)?.model?.efforts ?? models[0]?.efforts ?? [];
 }
 
 /** Whether a member is given its agent's fast output. */
@@ -436,9 +442,24 @@ export function withModel(member: TeamMember, model: ModelOption | null, offered
   return { model: model.value, effort, ...speed };
 }
 
-/** A reasoning level for a member. With no model given yet, it comes with the agent's first. */
-export function withLevel(member: TeamMember, level: string, models: ModelOption[]): Partial<TeamMember> {
-  return { model: member.model ?? models[0]?.value ?? null, effort: level };
+/** A reasoning level for a member, in place: the model stays as it is, the agent's own while none is given. Null is Default. */
+export function withLevel(level: string | null): Partial<TeamMember> {
+  return { effort: level };
+}
+
+/** Back to the agent's own model and level: nothing is passed. Fast stays where the default model has it. */
+export function withDefault(member: TeamMember, offered: AgentOptions | null | undefined): Partial<TeamMember> {
+  return withModel(member, null, offered);
+}
+
+/**
+ * What a member's chip says: the model and level it runs on, named even when they are its agent's own
+ * ("Opus 5.5 · High"), and whether they are. Null while the agent has listed nothing.
+ */
+export function resolvedWords(member: TeamMember, offered: AgentOptions | null | undefined): { words: string; follows: boolean } | null {
+  const now = resolvePick(member, offered);
+  if (!now?.words) return null;
+  return { words: now.words + (isFast(member) ? " · Fast" : ""), follows: now.follows };
 }
 
 /** The line Ruddy reads about a member: the user's, or its tags. */

@@ -1,43 +1,28 @@
 /* The model picker, M2 · Aligned Pull-Down of the agent-config mocks (mockups/agent-config/menus.html):
    one fixed frame, 572 × 384, the same size on Solo and Team. A head of 46, a body of 296, a foot of 42.
    Every chip opens a pull-down drawn over the page beside it (.m2-float), never in place of the rows.
-   Floating surfaces: 1px hairlines and soft shadows in Ruddy's warm colours. Loaded after picker.css,
+   Ruddy's Soft A1 look throughout: warm paper, 2px ink lines, full pills, no drop shadows. Loaded after picker.css,
    manager.css and pickerlook.css; every rule here is ".mp.m2", ".m2-…" or ".m2-float", so the older
    files (and Settings, which uses team.css) are left as they were. */
 
 :root {
-  --m2-hair: rgba(154, 130, 95, 0.22);
-  --m2-hair-strong: rgba(154, 130, 95, 0.36);
   --m2-hover: rgba(154, 130, 95, 0.11);
   --m2-text-3: #a28f76;
   --m2-bad-bg: rgba(201, 70, 50, 0.1);
-  --m2-shadow-panel: 0 1px 2px rgba(51, 39, 27, 0.06), 0 12px 30px -6px rgba(68, 46, 16, 0.14), 0 24px 54px -16px rgba(68, 46, 16, 0.14);
-  --m2-shadow-menu: 0 1px 2px rgba(51, 39, 27, 0.08), 0 10px 28px -4px rgba(68, 46, 16, 0.18), 0 22px 48px -12px rgba(68, 46, 16, 0.16);
-  --m2-shadow-seg: 0 1px 2px rgba(51, 39, 27, 0.1), 0 0 0 0.5px rgba(51, 39, 27, 0.07);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --m2-hair: rgba(235, 218, 184, 0.13);
-    --m2-hair-strong: rgba(235, 218, 184, 0.25);
     --m2-hover: rgba(251, 243, 221, 0.07);
     --m2-text-3: #84755d;
     --m2-bad-bg: rgba(244, 145, 127, 0.14);
-    --m2-shadow-panel: 0 2px 4px rgba(0, 0, 0, 0.36), 0 16px 42px -6px rgba(0, 0, 0, 0.56);
-    --m2-shadow-menu: 0 2px 6px rgba(0, 0, 0, 0.44), 0 18px 46px -6px rgba(0, 0, 0, 0.68);
-    --m2-shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
   }
 }
 
 :root[data-theme="dark"] {
-  --m2-hair: rgba(235, 218, 184, 0.13);
-  --m2-hair-strong: rgba(235, 218, 184, 0.25);
   --m2-hover: rgba(251, 243, 221, 0.07);
   --m2-text-3: #84755d;
   --m2-bad-bg: rgba(244, 145, 127, 0.14);
-  --m2-shadow-panel: 0 2px 4px rgba(0, 0, 0, 0.36), 0 16px 42px -6px rgba(0, 0, 0, 0.56);
-  --m2-shadow-menu: 0 2px 6px rgba(0, 0, 0, 0.44), 0 18px 46px -6px rgba(0, 0, 0, 0.68);
-  --m2-shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
 }
 
 /* ── The frame ─────────────────────────────────────────────── */
@@ -48,9 +33,9 @@
   height: 384px;
   max-width: 100%;
   background: var(--surface);
-  border: 1px solid var(--m2-hair-strong);
-  border-radius: 16px;
-  box-shadow: var(--m2-shadow-panel);
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  box-shadow: none;
   font-size: 13px;
   animation: m2-fade 0.1s ease-out;
 }
@@ -79,7 +64,6 @@
 }
 
 .mp.m2 button {
-  font: inherit;
   cursor: pointer;
 }
 
@@ -102,7 +86,7 @@
   height: 34px;
   padding: 0 6px 0 12px;
   background: var(--warn-bg);
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 1.5px solid var(--line-soft);
   font-size: 12px;
 }
 
@@ -120,7 +104,7 @@
   padding: 0 6px;
   background: transparent;
   border: 0;
-  font-size: 12px !important;
+  font-size: 12px;
   font-weight: 600;
   text-decoration: underline;
 }
@@ -134,7 +118,7 @@
   gap: 4px;
   height: 46px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 1.5px solid var(--line-soft);
 }
 
 .m2-head-tools {
@@ -152,10 +136,11 @@
   flex: none;
   display: inline-grid;
   grid-template-columns: 1fr 1fr;
-  padding: 2px;
-  background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 10px;
+  padding: 3px;
+  background: var(--bub);
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
 }
 
 .m2-seg [role="tab"] {
@@ -163,13 +148,13 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 12px;
   background: transparent;
-  border: 0;
-  border-radius: 7px;
+  border: 2px solid transparent;
+  border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 12px !important;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -179,8 +164,9 @@
 
 .m2-seg [role="tab"][aria-selected="true"] {
   background: var(--surface);
+  border-color: var(--line);
   color: var(--text) !important;
-  box-shadow: var(--m2-shadow-seg);
+  box-shadow: none;
 }
 
 .m2-seg [role="tab"][aria-selected="false"] .agent-logo,
@@ -195,20 +181,20 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 8px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 11px;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  border: 2px solid transparent;
+  border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 12px !important;
-  font-weight: 550;
+  font-size: 12.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .m2-ibtn.sq {
-  width: 28px;
+  width: 30px;
   padding: 0;
 }
 
@@ -220,34 +206,35 @@
 
 .m2-ibtn.outlined {
   background: var(--surface);
-  border-color: var(--m2-hair);
+  border-color: var(--line-soft);
   color: var(--text-1) !important;
 }
 
 .m2-ibtn.outlined:hover,
 .m2-ibtn.outlined[aria-expanded="true"] {
-  background: var(--band3);
-  border-color: var(--m2-hair-strong);
+  background: var(--surface);
+  border-color: var(--line);
   color: var(--text) !important;
 }
 
 .m2-ibtn[aria-pressed="true"],
 .m2-ibtn.outlined[aria-pressed="true"] {
   background: var(--active);
-  border-color: var(--m2-hair-strong);
+  border-color: var(--line);
   color: var(--text) !important;
 }
 
 .m2-ibtn.primary {
   background: var(--primary);
-  border-color: transparent;
+  border: 2px solid var(--primary);
   color: var(--on-primary) !important;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .m2-ibtn.primary:hover,
 .m2-ibtn.primary[aria-expanded="true"] {
   background: color-mix(in srgb, var(--primary) 86%, var(--text));
+  border-color: color-mix(in srgb, var(--primary) 86%, var(--text));
   color: var(--on-primary) !important;
 }
 
@@ -322,7 +309,7 @@
   overflow: hidden;
 }
 
-/* ── Team: the manager's row over five rows that never move ── */
+/* ── Team: the manager's row over the workers' rows ── */
 
 .m2-team {
   flex: 1;
@@ -331,17 +318,33 @@
   flex-direction: column;
 }
 
+/* The Team side is as tall as its rows: three agents leave no empty band over the foot. Never taller than
+   Solo's body, past which the rows scroll. */
+.mp.m2.team {
+  height: auto;
+}
+
+.mp.m2.team > .m2-body {
+  flex: 0 1 auto;
+  max-height: 296px;
+}
+
+.mp.m2.team .m2-team,
+.mp.m2.team .m2-list {
+  flex: 0 1 auto;
+}
+
 .m2-mgr {
   flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 46px;
-  margin: 7px 8px 4px;
+  height: 48px;
+  margin: 8px 8px 4px;
   padding: 0 10px 0 9px;
   background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 11px;
+  border: 2px solid var(--line-soft);
+  border-radius: 14px;
 }
 
 .m2-duck {
@@ -353,8 +356,10 @@
 
 .m2-mgr-name {
   flex: none;
-  font-size: 13.5px;
-  font-weight: 650;
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .m2-count {
@@ -372,15 +377,15 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
-  max-width: 220px;
-  height: 26px;
-  padding: 0 6px 0 8px;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 7px 0 10px;
   background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 8px;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
-  font-weight: 550;
+  font-size: 12.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -412,7 +417,7 @@
 
 .m2-eff {
   color: var(--text-2);
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .m2-chip > .i.small {
@@ -449,25 +454,26 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 8px 0 6px;
+  height: 26px;
+  padding: 0 9px 0 6px;
   background: transparent;
-  border: 1px dashed var(--m2-hair-strong);
+  border: 2px dashed var(--line-soft);
   border-radius: 999px;
   color: var(--text-1) !important;
-  font-size: 11.5px !important;
-  font-weight: 550;
+  font-size: 11.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .m2-pill:hover {
   background: var(--surface);
   border-style: solid;
+  border-color: var(--line);
 }
 
 .m2-pill[aria-pressed="true"] {
   background: var(--active);
-  border: 1px solid var(--m2-hair-strong);
+  border: 2px solid var(--line);
   color: var(--text) !important;
 }
 
@@ -531,18 +537,19 @@
   opacity: 0.45;
 }
 
-/* A switch in ink, as in the mocks: grey while off, the text's colour while on; red where it is risky. */
+/* A switch as Settings and the team menus have it (.set-switch, .tp-switch): the warm line's colour while
+   off, sage green while on; red where it is risky. */
 .m2-sw {
   position: relative;
   flex: none;
   display: inline-block;
-  width: 28px;
-  height: 16px;
+  width: 32px;
+  height: 18px;
   padding: 0;
-  background: var(--m2-hair-strong);
+  background: var(--line);
   border: 0;
   border-radius: 999px;
-  transition: background 0.14s;
+  transition: background 0.15s;
 }
 
 .m2-sw::after {
@@ -550,22 +557,21 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   background: var(--surface);
   border-radius: 50%;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-  transition: transform 0.14s;
+  transition: transform 0.15s;
 }
 
 .m2-sw[aria-checked="true"],
 [aria-checked="true"] > .m2-sw {
-  background: var(--text);
+  background: var(--good);
 }
 
 .m2-sw[aria-checked="true"]::after,
 [aria-checked="true"] > .m2-sw::after {
-  transform: translateX(12px);
+  transform: translateX(14px);
 }
 
 .danger[aria-checked="true"] > .m2-sw {
@@ -585,11 +591,11 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 7px;
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
 }
 
 .m2-name {
@@ -621,12 +627,12 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   background: var(--look-bg, var(--band3));
-  border: 1px solid transparent;
-  border-radius: 8px;
+  border: 2px solid transparent;
+  border-radius: 10px;
   color: var(--look-fg, var(--text-1)) !important;
 }
 
@@ -659,26 +665,26 @@
 
 .m2-cap-more {
   width: auto;
-  min-width: 26px;
-  padding: 0 5px;
+  min-width: 28px;
+  padding: 0 6px;
   background: var(--band3);
-  border-color: var(--m2-hair);
+  border-color: var(--line-soft);
   color: var(--text-2) !important;
-  font-size: 11px !important;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .m2-cap-add {
   flex: none;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   background: transparent;
-  border: 1px dashed var(--m2-hair-strong);
-  border-radius: 8px;
-  color: var(--m2-text-3) !important;
+  border: 2px dashed var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2) !important;
 }
 
 .m2-cap-add:hover,
@@ -712,26 +718,26 @@
 .m2-scope {
   display: inline-flex;
   padding: 2px;
-  background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 8px;
+  background: var(--bub);
+  border: 0;
+  border-radius: 999px;
 }
 
 .m2-scope [role="radio"] {
-  height: 22px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 9px;
   background: transparent;
-  border: 0;
-  border-radius: 6px;
+  border: 2px solid transparent;
+  border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 11.5px !important;
-  font-weight: 550;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .m2-scope [role="radio"][aria-checked="true"] {
   background: var(--surface);
+  border-color: var(--line);
   color: var(--text) !important;
-  box-shadow: var(--m2-shadow-seg);
 }
 
 .m2-apply {
@@ -742,7 +748,7 @@
   height: 40px;
   padding: 0 10px 0 14px;
   background: var(--active);
-  border-top: 1px solid var(--m2-hair);
+  border-top: 1.5px solid var(--line-soft);
 }
 
 .m2-apply-words {
@@ -755,7 +761,7 @@
 }
 
 .m2-apply-words b {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .m2-empty {
@@ -772,7 +778,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 148px;
+  grid-template-columns: 44px minmax(0, 1fr) 160px;
 }
 
 .mp.m2.narrow .m2-solo {
@@ -789,7 +795,7 @@
   overflow-y: auto;
   scrollbar-width: none;
   background: var(--band3);
-  border-right: 1px solid var(--m2-hair);
+  border-right: 1.5px solid var(--line-soft);
 }
 
 .m2-rail-btn {
@@ -802,7 +808,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--text-2) !important;
 }
 
@@ -814,7 +820,7 @@
 .m2-rail-btn[aria-pressed="true"] {
   background: var(--surface);
   color: var(--text) !important;
-  box-shadow: var(--m2-shadow-seg);
+  box-shadow: inset 0 0 0 2px var(--line);
 }
 
 .m2-rail-btn.off .agent-logo {
@@ -846,7 +852,7 @@
   gap: 7px;
   height: 36px;
   padding: 0 8px 0 12px;
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 1.5px solid var(--line-soft);
   color: var(--text-2);
 }
 
@@ -907,7 +913,7 @@
 
 .mp.m2 .mp-row[data-cursor="true"] {
   background: var(--m2-hover);
-  box-shadow: inset 0 0 0 1px var(--m2-hair-strong);
+  box-shadow: inset 0 0 0 2px var(--line-soft);
 }
 
 .mp.m2 .mp-row[data-on="true"],
@@ -940,7 +946,7 @@
 
 .mp.m2 .mp-row[data-on="true"] .mp-name,
 .m2-float .mp-row[data-on="true"] .mp-name {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .m2-float .mp-name {
@@ -949,13 +955,13 @@
 
 .mp.m2 .mp-older,
 .m2-float .mp-older {
-  border-width: 1px;
+  border-width: 1.5px;
 }
 
 .mp.m2 .mp-sec-head {
   padding: 6px 8px 3px;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .mp.m2 .mp-fold,
@@ -963,8 +969,8 @@
   height: 28px;
   padding: 0 8px;
   border-radius: 8px;
-  font-size: 12px !important;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .mp.m2 .mp-fold:hover,
@@ -993,7 +999,7 @@
   padding: 8px 6px;
   overflow-y: auto;
   background: var(--band3);
-  border-left: 1px solid var(--m2-hair);
+  border-left: 1.5px solid var(--line-soft);
 }
 
 .m2-levels-head,
@@ -1005,7 +1011,7 @@
   padding: 3px 8px 6px;
   color: var(--text-2);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .m2-levels-head .i.small,
@@ -1026,7 +1032,7 @@
   border: 0;
   border-radius: 8px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 500;
   text-align: left;
 }
@@ -1039,8 +1045,8 @@
 .m2-lvl[aria-checked="true"] {
   background: var(--surface);
   color: var(--text) !important;
-  font-weight: 650;
-  box-shadow: var(--m2-shadow-seg);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px var(--line);
 }
 
 .m2-lvl .i.small {
@@ -1059,7 +1065,7 @@
   height: 42px;
   padding: 0 10px;
   background: var(--band3);
-  border-top: 1px solid var(--m2-hair);
+  border-top: 1.5px solid var(--line-soft);
 }
 
 .m2-fast[aria-pressed="true"] .glyph {
@@ -1079,7 +1085,7 @@
 
 .m2-access.risky {
   background: var(--m2-bad-bg) !important;
-  border-color: color-mix(in srgb, var(--bad) 40%, transparent) !important;
+  border: 2px solid var(--bad) !important;
   color: var(--bad-text) !important;
 }
 
@@ -1097,7 +1103,7 @@
   padding: 0 6px 0 12px;
   background: var(--text);
   border-radius: 999px;
-  box-shadow: var(--m2-shadow-menu);
+  box-shadow: none;
   color: var(--page);
   font-size: 12px;
   font-weight: 600;
@@ -1118,8 +1124,8 @@
   border: 0;
   border-radius: 999px;
   color: var(--page) !important;
-  font-size: 11.5px !important;
-  font-weight: 650;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .m2-toast .mp-rename {
@@ -1140,7 +1146,7 @@
 }
 
 .mp.m2.narrow .m2-chip {
-  max-width: 168px;
+  max-width: 196px;
 }
 
 .mp.m2.narrow .m2-start {
@@ -1166,7 +1172,7 @@
   }
 
   .m2-chip:not(.m2-mgr-chip) {
-    max-width: 132px !important;
+    max-width: 150px !important;
   }
 }
 
@@ -1179,9 +1185,9 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--surface);
-  border: 1px solid var(--m2-hair-strong);
-  border-radius: 13px;
-  box-shadow: var(--m2-shadow-menu);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  box-shadow: none;
   color: var(--text);
   font-size: 13px;
   line-height: 1.4;
@@ -1194,7 +1200,6 @@
 }
 
 .m2-float button {
-  font: inherit;
   color: inherit;
   cursor: pointer;
 }
@@ -1204,11 +1209,11 @@
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 196px 140px;
+  grid-template-columns: 196px 158px;
 }
 
 .m2-mm-cols.wide {
-  grid-template-columns: 236px 140px;
+  grid-template-columns: 236px 158px;
 }
 
 .m2-mm-col {
@@ -1223,7 +1228,7 @@
 
 .m2-mm-col.side {
   background: var(--band3);
-  border-left: 1px solid var(--m2-hair);
+  border-left: 1.5px solid var(--line-soft);
 }
 
 .m2-mm-item {
@@ -1237,7 +1242,7 @@
   border: 0;
   border-radius: 8px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -1251,12 +1256,12 @@
 .m2-mm-item[aria-checked="true"] {
   background: var(--active);
   color: var(--text) !important;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .m2-mm-col.side .m2-mm-item[aria-checked="true"] {
   background: var(--surface);
-  box-shadow: var(--m2-shadow-seg);
+  box-shadow: inset 0 0 0 2px var(--line);
 }
 
 .m2-mm-name {
@@ -1290,8 +1295,8 @@
   border: 0;
   border-radius: 8px;
   color: var(--text-2) !important;
-  font-size: 12px !important;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
   text-align: left;
 }
 
@@ -1307,7 +1312,7 @@
   min-height: 40px;
   padding: 0 6px 0 10px;
   background: var(--band3);
-  border-top: 1px solid var(--m2-hair);
+  border-top: 1.5px solid var(--line-soft);
 }
 
 .m2-toggle {
@@ -1321,8 +1326,8 @@
   border: 0;
   border-radius: 7px;
   color: var(--text-1) !important;
-  font-size: 12px !important;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -1342,7 +1347,7 @@
   gap: 3px;
   padding: 2px 2px 6px;
   margin-bottom: 3px;
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 1.5px solid var(--line-soft);
 }
 
 .m2-ftab {
@@ -1353,10 +1358,10 @@
   height: 24px;
   padding: 0 6px;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 2px solid transparent;
+  border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 11.5px !important;
+  font-size: 11.5px;
   font-weight: 600;
 }
 
@@ -1367,14 +1372,14 @@
 
 .m2-ftab[aria-pressed="true"] {
   background: var(--active);
-  border-color: var(--m2-hair-strong);
+  border-color: var(--line);
   color: var(--text) !important;
 }
 
 .m2-lead .mp-sec + .m2-filter {
   margin-top: 4px;
   padding-top: 6px;
-  border-top: 1px solid var(--m2-hair);
+  border-top: 1.5px solid var(--line-soft);
 }
 
 .m2-lead .m2-eff {
@@ -1394,8 +1399,8 @@
 .m2-float.tp-save-menu {
   top: auto;
   right: auto;
-  border: 1px solid var(--m2-hair-strong);
-  border-radius: 13px;
+  border: 2px solid var(--line);
+  border-radius: 16px;
 }
 
 .m2-float.tp-start-menu {
@@ -1430,9 +1435,9 @@
 .m2-float .tp-kind-field {
   height: 32px;
   margin-bottom: 3px;
-  border-width: 1px;
-  border-color: var(--m2-hair-strong);
-  border-radius: 8px;
+  border-width: 2px;
+  border-color: var(--line-soft);
+  border-radius: 999px;
 }
 
 .m2-li {
@@ -1446,7 +1451,7 @@
   border: 0;
   border-radius: 8px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -1495,20 +1500,20 @@
   padding: 5px 9px 3px;
   color: var(--text-2);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .m2-sep {
   flex: none;
-  height: 1px;
+  height: 1.5px;
   margin: 4px 6px;
-  background: var(--m2-hair);
+  background: var(--line-soft);
 }
 
 .m2-key {
   flex: none;
   padding: 0 4px;
-  border: 1px solid var(--m2-hair-strong);
+  border: 1.5px solid var(--line-soft);
   border-radius: 4px;
   color: var(--text-2);
   font-family: var(--mono);
@@ -1526,7 +1531,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px 8px 12px;
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 1.5px solid var(--line-soft);
 }
 
 .m2-cap-search {
@@ -1535,11 +1540,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 10px;
   background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 8px;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
   color: var(--text-2);
 }
 
@@ -1583,14 +1588,14 @@
   margin: 0;
   padding: 0;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .m2-cap-body .tp-cap,
 .m2-cap-body .tp-sugg {
   height: 26px;
   padding: 0 9px 0 7px;
-  border: 1px solid var(--m2-hair-strong);
+  border: 2px solid var(--line-soft);
   font-size: 12px;
 }
 
@@ -1648,4 +1653,164 @@
 
 .m2-tip-x .tp-mark {
   stroke-width: 3;
+}
+
+/* ── Default, resolved (Option 3, look A) ─────────────────────
+   Every chip names the model and level it runs on, also on Default. Following the agent's own setting
+   it is quiet: soft ink, a faint edge. Picked, it is crisp: dark ink, a stronger edge. */
+.m2-chip.rd.follow,
+.m2-mgr .m2-chip.rd.follow {
+  background: transparent;
+  border-color: var(--line-soft);
+  color: var(--text-2) !important;
+  font-weight: 500;
+}
+
+.m2-chip.rd.follow .m2-eff {
+  color: var(--m2-text-3);
+}
+
+.m2-chip.rd.own,
+.m2-mgr .m2-chip.rd.own {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text) !important;
+  font-weight: 600;
+}
+
+.m2-chip.rd.own .m2-eff {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.m2-chip.rd:hover,
+.m2-chip.rd[aria-expanded="true"] {
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.m2-chip.rd[aria-expanded="true"] {
+  background: var(--active);
+}
+
+/* The chip in the reply box: the same two looks, in its own borderless style. */
+.mp-chip.rd.follow .label {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.mp-chip.rd.follow .label .level {
+  color: var(--m2-text-3);
+}
+
+.mp-chip.rd.own .label {
+  color: var(--text);
+}
+
+/* Beside Default, in grey: what it comes to. */
+.mp-res,
+.m2-mm-res {
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-pick .mp-res {
+  margin-left: 6px;
+  flex: 0 1 auto;
+}
+
+.m2-mm-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 0;
+  line-height: 1.3;
+}
+
+.m2-mm-stack .m2-mm-res {
+  flex: none;
+}
+
+.m2-lvl {
+  justify-content: flex-start;
+}
+
+.m2-lvl > .i.small,
+.m2-mm-item > .i.small {
+  margin-left: auto;
+}
+
+.m2-lvl[aria-checked="true"] .m2-mm-res,
+.m2-mm-item[aria-checked="true"] .m2-mm-res {
+  color: var(--text-1);
+}
+
+/* Back to the agent's own setting, in one click: only while something is picked. */
+.m2-reset {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  border-top: 1.5px solid var(--line-soft);
+  color: var(--text-1) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.m2-reset:hover {
+  background: var(--m2-hover);
+  color: var(--text) !important;
+}
+
+.m2-reset > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m2-reset .m2-mm-res {
+  display: inline;
+}
+
+/* In Solo's reasoning column: at its foot, words wrapping in the narrow column. */
+.m2-reset.in-column {
+  align-items: flex-start;
+  margin-top: auto;
+  padding: 6px 8px;
+  border-top: 0;
+  border-radius: 10px;
+  line-height: 1.3;
+}
+
+.m2-reset.in-column > span {
+  white-space: normal;
+}
+
+.m2-reset.in-column .m2-mm-res {
+  white-space: normal;
+}
+
+.m2-reset .i.small {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+/* Small icons drawn at 12–13px keep Ruddy's sticker weight. */
+.mp.m2 .i.small,
+.m2-float .i.small {
+  stroke-width: 2.6;
 }

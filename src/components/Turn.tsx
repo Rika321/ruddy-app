@@ -2,8 +2,8 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../lib/pages";
 import { shotsOf } from "../lib/pictures";
-import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
-import type { ApprovalItem, AskedItem, BackgroundItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
+import { answerStep, browserStep, clock, elapsed, foldWork, groupClosing, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
+import type { ApprovalItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
 import type { Answer, Item, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
@@ -965,25 +965,30 @@ function LoadingIcon({ name }: { name: string }) {
 /** One prompt and everything the agent did about it. */
 export function TurnView(props: Props) {
   const { turn, project, working, open } = props;
-  const rows = groupWork(turn.work);
   const parts = partsOf(turn.work);
   const lastNote = parts.map((part) => part.kind).lastIndexOf("note");
   const closing = groupClosing(turn.closing);
   const replyIndex = closing.findIndex((row) => row.kind === "text");
   const sentPaths = turn.work.flatMap((item) => item.kind === "tool" ? (item.sentFiles ?? []) : []);
-  // An agent Ruddy asked along the way is not a step: folded away, the steps leave its card in sight.
-  const asked = turn.work.filter((item): item is AskedItem => item.kind === "asked");
-  // Nor is what it left running in the background: its card stays in sight too.
-  const left = turn.work.filter((item): item is BackgroundItem => item.kind === "background");
-  const folds = rows.length > asked.length + left.length;
+  // Folded away, the steps leave in sight what is no step: the agents Ruddy asked along the way, what
+  // was left running in the background, and the replies that more work came after.
+  const { leading, replies, asked, background: left, folds } = foldWork(turn);
   const shown = turn.live || open;
+  // Once the turn is over its leading reply stands over the line that opens the steps, open or not, so
+  // the line keeps its place. The other replies go back among the steps when those are open. While the
+  // steps ease shut each is in its new place already. No reply is drawn twice.
+  const moved = new Set([...(turn.live ? [] : leading), ...(shown ? [] : replies)].map((item) => item.id));
+  const drawn = parts.flatMap((part) => {
+    if (part.kind !== "note" || !part.note || !moved.has(part.note.id)) return [part];
+    return part.lines.length > 0 ? [{ ...part, note: null }] : [];
+  });
   // A turn that ends in sight folds its steps away, easing shut, under the line that says how long it took.
   const [folding, setFolding] = useState(false);
   const wasLive = useRef(turn.live);
   useLayoutEffect(() => {
-    if (wasLive.current && !turn.live && !open && !calm()) setFolding(true);
+    if (wasLive.current && !turn.live && !open && folds && !calm()) setFolding(true);
     wasLive.current = turn.live;
-  }, [turn.live, open]);
+  }, [turn.live, open, folds]);
   const work = useRef<HTMLDivElement>(null);
   const follow = useContext(FollowContext);
   useLayoutEffect(() => {
@@ -1015,6 +1020,8 @@ export function TurnView(props: Props) {
     <section className={turn.live ? "turn live" : "turn"}>
       {turn.user && <UserMessage item={turn.user} forks={props.forks} onFork={props.onFork} onOpenFork={props.onOpenFork} />}
 
+      {!turn.live && leading.map((item) => <Reply key={item.id} items={[item]} />)}
+
       {!turn.live && folds && (
         <div className="fold arrive">
           <button type="button" className="toggle" aria-expanded={open} onClick={props.onToggle}>
@@ -1026,10 +1033,10 @@ export function TurnView(props: Props) {
         </div>
       )}
 
-      {(shown || folding) && parts.length > 0 && (
+      {(shown || folding) && drawn.length > 0 && (
         // Opening a finished turn's steps should not read all of them aloud.
         <div className={shown ? "work" : "work folding"} ref={work} aria-live={turn.live ? undefined : "off"} aria-hidden={shown ? undefined : true}>
-          {parts.map((part, index) => {
+          {drawn.map((part, index) => {
             if (part.kind === "note") return <Note key={part.key} part={part} now={working && index === lastNote} />;
             const item = part.item;
             const row = part;
@@ -1063,6 +1070,7 @@ export function TurnView(props: Props) {
         <div className="notice" role="status">If Claude asks for site access, choose Allow in Chrome to continue.</div>
       )}
 
+      {!shown && replies.map((item) => <Reply key={item.id} items={[item]} />)}
       {!shown && asked.length > 0 && <AskedCards items={asked} />}
       {!shown && left.length > 0 && <BackgroundCards items={left} onStop={props.onStopBackground} />}
 

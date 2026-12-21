@@ -2163,6 +2163,9 @@ const offered: AgentOptions = {
     { value: "bypassPermissions", name: "Full access", description: "changes files and runs commands without asking", risky: true },
   ],
   defaultMode: "default",
+  defaultModel: "opus",
+  defaultEffort: "high",
+  defaultSource: "~/.claude/settings.json",
   // As Claude Code lists them: its own commands and the user's skills. Ruddy leaves some out.
   commands: [
     { name: "code-review", typed: "/code-review", description: "Review the current diff for correctness bugs", hint: "[low|medium|high] [--fix]" },
@@ -2212,6 +2215,9 @@ const codexOffered: AgentOptions = {
     { value: "full-access", name: "Full access", description: "unrestricted file and network access. Risky commands and computer use may still ask", risky: true },
   ],
   defaultMode: "auto",
+  defaultModel: "gpt-6.2-astra",
+  defaultEffort: "xhigh",
+  defaultSource: "~/.codex/config.toml",
   // Codex lists its skills, and a message asks for one with a dollar sign.
   commands: [
     { name: "goal", typed: "/goal", description: "Keep working until something is true", hint: "<what must be true>" },
@@ -2246,6 +2252,10 @@ const dshOffered: AgentOptions = {
     { value: "danger-full-access", name: "Full access", description: "changes files and runs commands anywhere without asking", risky: true },
   ],
   defaultMode: "workspace-write",
+  // The harness names no level of its own for a new session: it picks (Auto).
+  defaultModel: "deepseek-account/deepseek-flash",
+  defaultEffort: null,
+  defaultSource: "first model in account",
   // The two of its own commands a thread in Ruddy can use. The harness lists none itself.
   commands: [
     { name: "goal", typed: "/goal", description: "Keep working until something is true", hint: "<what must be true>" },

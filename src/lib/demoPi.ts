@@ -139,8 +139,14 @@ function modelsOffered(): AgentOptions["models"] {
 
 /** What Pi offers under the composer: the models of every provider that is connected, and Ruddy's three modes for it. */
 export function piOffered(): AgentOptions {
+  const models = modelsOffered();
+  const usual = models[0] ?? null;
   return {
-    models: modelsOffered(),
+    models,
+    // Pi starts on its first connected provider's first model, at Medium where that model takes levels.
+    defaultModel: usual?.value ?? null,
+    defaultEffort: usual?.efforts.includes("medium") ? "medium" : null,
+    defaultSource: usual ? "~/.pi/agent/settings.json" : null,
     modes: [
       { value: "read", name: "Read only", description: "reads and answers, changes nothing and runs no commands", risky: false },
       { value: "ask", name: "Ask first", description: "asks before changing files or running commands", risky: false },

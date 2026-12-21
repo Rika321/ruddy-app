@@ -712,6 +712,9 @@ fn the_models_offered_are_the_accounts_when_someone_is_signed_in() {
     assert_eq!(names, [("DeepSeek-V4.1-Flash", Some(FLASH)), ("DeepSeek-V4-Pro", Some(PRO))]);
     assert_eq!(offered.models[1].description, "Stronger.");
     assert_eq!(offered.models[0].resolved.as_deref(), Some(FLASH));
+    // Default is the account's first model, as a run with none picked goes on; its level is the harness's to pick.
+    assert_eq!((offered.default_model.as_deref(), offered.default_effort.as_deref()), (Some(FLASH), None));
+    assert_eq!(offered.default_source.as_deref(), Some(ACCOUNT_FIRST_FROM));
     assert!(offered.models.iter().all(|model| model.efforts == levels() && !model.fast));
     let modes: Vec<(&str, bool)> = offered.modes.iter().map(|mode| (mode.name.as_str(), mode.risky)).collect();
     assert_eq!(modes, [("Read only", false), ("This project", false), ("Plan", false), ("Full access", true)]);
@@ -726,6 +729,8 @@ fn the_models_offered_are_the_accounts_when_someone_is_signed_in() {
     let offered = super::offered(&listing);
     assert_eq!(offered.models.len(), 1);
     assert_eq!(offered.models[0].value.as_deref(), Some("deepseek-official/deepseek-v4-flash"));
+    assert_eq!(offered.default_model.as_deref(), Some("deepseek-official/deepseek-v4-flash"));
+    assert_eq!(offered.default_source.as_deref(), Some(LISTED_FIRST_FROM));
 
     // A list that is not grouped by route reads the same way, and a value that is no route is passed over.
     let flat = json!([{ "id": "model", "currentValue": "[\"a\",\"b\"]", "options": [

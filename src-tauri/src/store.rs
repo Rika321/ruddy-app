@@ -6,7 +6,7 @@
 //! Ruddy kept everything in one `state.json` before. Found with no index beside it, that file is
 //! split into the new ones once, and kept as `state.json.bak`.
 
-use crate::model::{ApprovalState, GoalState, Item, Project, Status, Thread};
+use crate::model::{ApprovalState, GoalState, Item, Project, Status, Thread, ToolState};
 use crate::retention::RetentionPolicy;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -104,6 +104,13 @@ pub struct Store {
     /// The folder the files are kept in.
     dir: PathBuf,
     pub data: Data,
+    /// Streamed changes waiting for the next periodic save. The same AppState mutex
+    /// protects these IDs and the conversations, including during a save.
+    dirty: HashSet<String>,
+    /// Shutdown has begun. Keep accepting final chunks until the desktop saves.
+    pub(crate) exiting: bool,
+    /// The desktop has made its final save. No further writes to this store.
+    pub(crate) closing: bool,
     /// A fingerprint of what each thread's file holds, as last written or read: a thread whose
     /// fingerprint has not changed is not written again.
     written: HashMap<String, u64>,
@@ -153,7 +160,16 @@ impl Store {
     /// kept in its folder, and it is read only when no `index.json` is there yet.
     pub fn load(file: PathBuf) -> Self {
         let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut store = Self { dir, data: Data::default(), written: HashMap::new(), index_written: None, damaged: false };
+        let mut store = Self {
+            dir,
+            data: Data::default(),
+            dirty: HashSet::new(),
+            exiting: false,
+            closing: false,
+            written: HashMap::new(),
+            index_written: None,
+            damaged: false,
+        };
         if store.index_file().exists() {
             store.read_split();
         } else if file.exists() {
@@ -278,6 +294,12 @@ impl Store {
         for thread in &mut data.threads {
             if matches!(thread.status, Status::Working | Status::Waiting) {
                 thread.status = Status::Idle;
+                // A checkpoint can include a tool whose process went away with Ruddy.
+                for item in &mut thread.items {
+                    if let Item::Tool { state: state @ ToolState::Running, .. } = item {
+                        *state = ToolState::Error;
+                    }
+                }
                 thread.notice(CLOSED);
             }
             expire_approvals(thread);
@@ -315,11 +337,28 @@ impl Store {
         ok
     }
 
+    /// Queue an in-progress thread once, however many chunks arrive before the next save.
+    pub(crate) fn mark_dirty(&mut self, id: &str) {
+        if !self.dirty.contains(id) {
+            self.dirty.insert(id.to_owned());
+        }
+    }
+
+    pub(crate) fn flush_dirty(&mut self) {
+        if !self.dirty.is_empty() {
+            let ids: Vec<_> = self.dirty.iter().cloned().collect();
+            self.save_threads(&ids);
+        }
+    }
+
     /// Writes what changed: each thread whose file no longer matches it, the removal of the
     /// files of threads that are gone, and the index. Threads first, so the index never lists
     /// a thread before its file is there. Every thread is serialized to see whether it changed:
     /// where the threads changed are known, `save_threads` is the cheaper call.
     pub fn save(&mut self) {
+        if self.closing {
+            return;
+        }
         for at in 0..self.data.threads.len() {
             self.write_at(at, false);
         }
@@ -329,6 +368,9 @@ impl Store {
 
     /// Writes one thread's file, if it changed, and the index, if what it lists changed.
     pub fn save_thread(&mut self, id: &str) {
+        if self.closing {
+            return;
+        }
         if let Some(at) = self.data.threads.iter().position(|t| t.id == id) {
             self.write_at(at, false);
         }
@@ -337,6 +379,9 @@ impl Store {
 
     /// Writes these threads' files, where they changed, and the index. Others are not looked at.
     pub fn save_threads(&mut self, ids: &[String]) {
+        if self.closing {
+            return;
+        }
         let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
         let places: Vec<usize> = self.data.threads.iter().enumerate().filter(|(_, t)| wanted.contains(t.id.as_str())).map(|(at, _)| at).collect();
         for at in places {
@@ -348,6 +393,9 @@ impl Store {
     /// Writes the index, if what it holds changed. For a change to the projects, the teams or
     /// the storage rules, which no thread's file holds.
     pub fn save_index(&mut self) {
+        if self.closing {
+            return;
+        }
         self.drop_gone();
         self.write_index(false);
     }
@@ -355,6 +403,7 @@ impl Store {
     /// Removes the files of threads no longer in the store.
     fn drop_gone(&mut self) {
         let live: HashSet<&str> = self.data.threads.iter().map(|t| t.id.as_str()).collect();
+        self.dirty.retain(|id| live.contains(id.as_str()));
         let gone: Vec<String> = self.written.keys().filter(|id| !live.contains(id.as_str())).cloned().collect();
         for id in gone {
             if let Some(file) = self.thread_file(&id) {
@@ -385,12 +434,15 @@ impl Store {
             }
         };
         let print = fingerprint(&bytes);
+        // All save paths come through here. Leave a failed write dirty for the next tick.
         if !force && self.written.get(id) == Some(&print) {
+            self.dirty.remove(id);
             return true;
         }
         let id = id.to_string();
         match write_atomic(&file, &bytes) {
             Ok(()) => {
+                self.dirty.remove(&id);
                 self.written.insert(id, print);
                 true
             }
@@ -629,6 +681,57 @@ mod tests {
         assert_ne!(stamp(&b), b0);
         let back = Store::load(file);
         assert!(back.data.threads.iter().all(|t| t.items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "more"))));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn dirty_threads_are_batched_and_an_immediate_save_clears_only_its_thread() {
+        let dir = root();
+        let file = old_file(&dir);
+        let mut store = Store::load(file.clone());
+        store.save();
+        for id in ["a", "b", "a"] {
+            let thread = store.data.threads.iter_mut().find(|thread| thread.id == id).unwrap();
+            thread.notice("streamed");
+            store.mark_dirty(id);
+        }
+        assert_eq!(store.dirty.len(), 2);
+        store.save_thread("b");
+        assert_eq!(store.dirty, HashSet::from(["a".to_string()]));
+        let count = || {
+            let back = Store::load(file.clone());
+            back.data.threads.iter().map(|thread| {
+                thread.items.iter().filter(|item| matches!(item, Item::Notice { text, .. } if text == "streamed")).count()
+            }).collect::<Vec<_>>()
+        };
+        assert_eq!(count(), [0, 1]);
+        store.data.threads[1].notice("streamed");
+        store.flush_dirty();
+        assert!(store.dirty.is_empty());
+        assert_eq!(count(), [2, 1], "only the pending thread was written");
+        store.mark_dirty("b");
+        store.flush_dirty();
+        assert_eq!(count(), [2, 2]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_checkpoint_retries_even_if_the_agent_has_gone_quiet() {
+        let dir = root();
+        let file = old_file(&dir);
+        let mut store = Store::load(file.clone());
+        store.data.threads[0].notice("still here");
+        store.mark_dirty("a");
+        // Prevent the atomic write, leaving the last good file in place.
+        let blocked = dir.join("threads/a.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        store.flush_dirty();
+        assert!(store.dirty.contains("a"));
+        fs::remove_dir(blocked).unwrap();
+        store.flush_dirty();
+        assert!(store.dirty.is_empty());
+        let back = Store::load(file);
+        assert!(matches!(back.data.threads[0].items.last(), Some(Item::Notice { text, .. }) if text == "still here"));
         let _ = fs::remove_dir_all(dir);
     }
 

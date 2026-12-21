@@ -3835,8 +3835,7 @@ pub fn options() -> Result<agents::Options, String> {
     // guess; without the skills, none are listed. A Codex that refuses a later question is asked
     // again without it.
     let answers = query(&questions).or_else(|_| query(&questions[..2])).or_else(|_| query(&questions[..1]))?;
-    let own_model = answers.get(1).and_then(|settings| settings["config"]["model"].as_str());
-    let mut options = parse_options(&answers[0], own_model);
+    let mut options = parse_options(&answers[0], answers.get(1).map(|settings| &settings["config"]));
     options.commands = answers.get(2).map(parse_skills).unwrap_or_default();
     options.commands.splice(0..0, own_commands());
     Ok(options)
@@ -3917,9 +3916,15 @@ pub(crate) fn parse_skills(listed: &Value) -> Vec<agents::CommandOption> {
         .collect()
 }
 
-/// Reads the models out of Codex's answer. `own_model` is the one the user's
-/// own Codex settings name, which the Default entry stands for.
-fn parse_options(listed: &Value, own_model: Option<&str>) -> agents::Options {
+/// Where Default's model and level come from: the user's own Codex settings, or Codex itself.
+pub const SETTINGS_FROM: &str = "~/.codex/config.toml";
+pub const OWN_DEFAULT_FROM: &str = "Codex\u{2019}s own default";
+
+/// Reads the models out of Codex's answer. `config` is the user's own Codex settings as
+/// `config/read` gives them, whose model and reasoning level the Default entry stands for.
+fn parse_options(listed: &Value, config: Option<&Value>) -> agents::Options {
+    let own_model = config.and_then(|config| config["model"].as_str()).filter(|model| !model.is_empty());
+    let own_effort = config.and_then(|config| config["model_reasoning_effort"].as_str()).filter(|level| !level.is_empty());
     let all: Vec<&Value> = listed["data"].as_array().into_iter().flatten().filter(|model| model["hidden"] != true).collect();
     let text = |model: &Value, key: &str| model[key].as_str().unwrap_or_default().to_string();
     let efforts = |model: &Value| -> Vec<String> {
@@ -3941,11 +3946,24 @@ fn parse_options(listed: &Value, own_model: Option<&str>) -> agents::Options {
         .iter()
         .find(|model| own_model.is_some_and(|own| id(model) == own))
         .or(all.iter().find(|model| model["isDefault"] == true));
+    let own = usual.is_some_and(|model| own_model.is_some_and(|own| id(model) == own));
+    let unlisted = own_model.filter(|_| !own);
+    // The level: the one the settings name, where the model takes it, else the one Codex gives the model.
+    let default_effort = usual.and_then(|model| {
+        own_effort
+            .filter(|level| efforts(model).iter().any(|l| l == level))
+            .or(model["defaultReasoningEffort"].as_str().filter(|level| !level.is_empty()))
+            .map(str::to_string)
+    });
+    let from_settings = own || (usual.is_some() && own_effort.is_some_and(|level| default_effort.as_deref() == Some(level)));
     let mut models = vec![agents::ModelOption {
         value: None,
         name: "Default".into(),
         description: "your Codex setting".into(),
-        resolved: None,
+        resolved: match unlisted {
+            Some(own) => Some(own.to_string()),
+            None => usual.map(|model| text(model, "model")).filter(|full| !full.is_empty()).or_else(|| usual.map(|model| id(model))),
+        },
         efforts: usual.map(|model| efforts(model)).unwrap_or_default(),
         auto_mode: true,
         fast: usual.is_some_and(|model| fast(model)),
@@ -3982,6 +4000,14 @@ fn parse_options(listed: &Value, own_model: Option<&str>) -> agents::Options {
             .collect(),
         default_mode: Some(USUAL_MODE.to_string()),
         commands: Vec::new(),
+        // A model the settings name that Codex does not list is still the one it runs on.
+        default_model: unlisted.map(str::to_string).or(usual.map(|model| id(model))),
+        default_effort: if unlisted.is_some() { own_effort.map(str::to_string) } else { default_effort },
+        default_source: if unlisted.is_some() || from_settings {
+            Some(SETTINGS_FROM.to_string())
+        } else {
+            usual.map(|_| OWN_DEFAULT_FROM.to_string())
+        },
     }
 }
 

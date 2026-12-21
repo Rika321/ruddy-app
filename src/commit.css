@@ -417,7 +417,7 @@
   border: 2px solid var(--line);
   border-radius: 999px;
   color: var(--text);
-  font: 600 12.5px/1 var(--mono);
+  font: 700 12.5px/1 var(--mono);
 }
 
 .cf-branch span {

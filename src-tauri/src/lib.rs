@@ -67,6 +67,7 @@ use model::{
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use store::Store;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
 
@@ -86,15 +87,60 @@ pub struct AppState {
     pub browser: browser::Browser,
 }
 
-/// Changes a thread and tells the window about it. `save` also writes it to disk (its own
-/// file, and the index where what it lists changed); skip that for the many small updates in
-/// the middle of a turn.
+/// One timer per desktop. A quiet turn (e.g. waiting on a command) gets its last
+/// changes saved even if the agent sends nothing else. Never sleep holding the store.
+fn start_thread_flusher<R: Runtime>(app: AppHandle<R>, interval: Duration) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        loop {
+            std::thread::sleep(interval);
+            let mut store = state.store.lock().unwrap_or_else(|e| e.into_inner());
+            if store.closing {
+                break;
+            }
+            store.flush_dirty();
+        }
+    })
+}
+
+impl AppState {
+    /// Readers may still deliver output while the runners are stopping. Do not hold
+    /// the store across stop_all, which needs the runners' own locks.
+    fn begin_exit(&self) {
+        self.store.lock().unwrap_or_else(|e| e.into_inner()).exiting = true;
+    }
+
+    fn save_on_exit(&self) {
+        let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        store.save();
+        // A late reader cannot write after this final save, even on a quick restart.
+        store.closing = true;
+    }
+}
+
+/// Changes a thread and tells the window about it. Save immediately at turn boundaries
+/// and batch the many small changes in the middle of a turn.
 pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, change: impl FnOnce(&mut Thread)) {
+    update_thread_if(app, id, save, |_| true, change);
+}
+
+/// Test the condition under the same lock as the change so shutdown cannot begin
+/// between deciding to finish a turn and marking the worker's report as owed.
+fn update_thread_if<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    save: bool,
+    allowed: impl FnOnce(&Store) -> bool,
+    change: impl FnOnce(&mut Thread),
+) -> bool {
     let state = app.state::<AppState>();
     let done = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state.store.lock().unwrap_or_else(|e| e.into_inner());
+        if store.closing || !allowed(&store) {
+            return false;
+        }
         let Some(thread) = store.data.threads.iter_mut().find(|t| t.id == id) else {
-            return;
+            return false;
         };
         let was_busy = busy(thread);
         change(thread);
@@ -103,10 +149,13 @@ pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, chang
         let thread = thread.clone();
         if save {
             store.save_thread(id);
+        } else {
+            store.mark_dirty(id);
         }
         changed(&store, was_busy, thread, save)
     };
     announce(app, done);
+    true
 }
 
 /// Changes several threads the same way, saves once, and tells the window about each. Gives
@@ -114,7 +163,10 @@ pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, chang
 pub fn update_threads<R: Runtime>(app: &AppHandle<R>, ids: &[String], mut change: impl FnMut(&mut Thread)) -> Vec<String> {
     let state = app.state::<AppState>();
     let done: Vec<Changed> = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state.store.lock().unwrap_or_else(|e| e.into_inner());
+        if store.closing {
+            return Vec::new();
+        }
         let mut touched = Vec::new();
         for id in ids {
             let Some(thread) = store.data.threads.iter_mut().find(|t| &t.id == id) else {
@@ -1500,6 +1552,7 @@ pub fn run() {
                 }
             }
             menu(app.handle())?;
+            start_thread_flusher(app.handle().clone(), Duration::from_secs(2));
             // Where the little Ruddy writes for DeepSeek Harness goes.
             dsh::settle(&data.join("dsh"));
             agy::settle(&data.join("agy"));
@@ -1675,12 +1728,16 @@ pub fn run() {
     app.run(move |app, event| {
         // Agents and the microphone must not outlive the window that shows them.
         if let RunEvent::Exit = event {
+            app.state::<AppState>().begin_exit();
             phone::quit();
             runner::stop_all(app);
             dictation::stop_all(app);
             signin::stop_all();
             cli_update::stop_all();
             pi::providers::stop_all();
+            // Finish the write after the runners release their locks and before
+            // installing an update or allowing a restart.
+            app.state::<AppState>().save_on_exit();
             // A downloaded update goes in now, for the next launch.
             app_update::install_on_exit(app);
             // Let go of the data folder before a restart into an update starts the next Ruddy.
@@ -1764,6 +1821,70 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn exit_saves_the_last_chunk_without_waiting_for_a_tick() {
+        use tauri::Manager;
+        let (app, root) = a_thread_at_work();
+        let state = app.state::<super::AppState>();
+        let reload = || super::Store::load(root.join("state.json")).data.threads.remove(0);
+        super::update_thread(&app, "t", true, |thread| thread.notice("saved"));
+        super::update_thread(&app, "t", false, |thread| {
+            thread.items.push(Item::Text { id: "last".into(), at: 10, text: "just arrived".into() });
+        });
+        assert!(!reload().items.iter().any(|item| matches!(item, Item::Text { .. })));
+        state.save_on_exit();
+        let back = reload();
+        assert_eq!(back.status, Status::Idle);
+        assert!(back.items.iter().any(|item| matches!(item, Item::Text { text, .. } if text == "just arrived")));
+        assert!(back.items.iter().any(|item| matches!(item, Item::Notice { text, .. } if text == super::store::CLOSED)));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn exit_still_saves_when_a_reader_poisoned_the_store_lock() {
+        use tauri::Manager;
+        let (app, root) = a_thread_at_work();
+        let state = app.state::<super::AppState>();
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut store = state.store.lock().unwrap();
+            store.data.threads[0].notice("last words");
+            panic!("reader stopped while holding the store");
+        }));
+        assert!(panic.is_err() && state.store.is_poisoned());
+        state.begin_exit();
+        state.save_on_exit();
+        let back = super::Store::load(root.join("state.json"));
+        assert!(back.data.threads[0].items.iter().any(|item| matches!(item, Item::Notice { text, .. } if text == "last words")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn late_readers_cannot_overwrite_the_next_desktops_thread() {
+        use tauri::Manager;
+        let (app, root) = a_thread_at_work();
+        let state = app.state::<super::AppState>();
+        state.begin_exit();
+        state.save_on_exit();
+        let file = root.join("state.json");
+        let mut next = super::Store::load(file.clone());
+        next.data.threads[0].title = "After restart".into();
+        next.save_thread("t");
+
+        super::update_thread(&app, "t", true, |thread| thread.title = "Late reply".into());
+        super::update_thread(&app, "t", false, |thread| thread.notice("Late chunk"));
+        assert!(super::update_threads(&app, &["t".into()], |thread| thread.notice("Late batch")).is_empty());
+        {
+            let mut old = state.store.lock().unwrap();
+            old.data.threads[0].title = "Late direct save".into();
+            old.save_thread("t");
+            old.flush_dirty();
+            old.save();
+        }
+        let back = super::Store::load(file);
+        assert_eq!(back.data.threads[0].title, "After restart");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1854,28 +1975,42 @@ mod tests {
     /// is refused, which nobody sees until they press the button it was for.
     #[test]
     fn every_command_is_named_handled_and_granted() {
-        let build = include_str!("../build.rs");
-        let grants = include_str!("../capabilities/default.json");
-        let handlers = include_str!("lib.rs");
-        let named = build
-            .split(".commands(&[")
-            .nth(1)
-            .and_then(|rest| rest.split("])").next())
-            .expect("build.rs lists the commands");
-        let names: Vec<&str> = named.split('"').skip(1).step_by(2).collect();
-        assert!(names.len() > 20, "found only {names:?}");
-        let handled = handlers
-            .split("generate_handler![")
-            .nth(1)
-            .and_then(|rest| rest.split(']').next())
-            .expect("lib.rs lists the handlers");
-        for name in names {
-            let grant = format!("\"allow-{}\"", name.replace('_', "-"));
-            assert!(grants.contains(&grant), "{name} is not granted in capabilities/default.json");
-            assert!(
-                handled.split(',').any(|entry| entry.trim().rsplit("::").next() == Some(name)),
-                "{name} has no handler in lib.rs"
-            );
+        use std::collections::BTreeSet;
+
+        fn entries<'a>(source: &'a str, marker: &str) -> impl Iterator<Item = &'a str> {
+            let (_, rest) = source.split_once(marker).unwrap_or_else(|| panic!("missing {marker}"));
+            let (list, _) = rest.split_once(']').expect("unterminated command list");
+            list.lines()
+                .map(|line| line.split("//").next().unwrap())
+                .flat_map(|line| line.split(','))
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
         }
+
+        let named: BTreeSet<_> = entries(include_str!("../build.rs"), ".commands(&[")
+            .map(|entry| entry.trim_matches('"'))
+            .collect();
+        let handled: BTreeSet<_> = entries(include_str!("lib.rs"), "tauri::generate_handler![")
+            .map(|entry| entry.rsplit("::").next().unwrap())
+            .collect();
+        assert!(handled.len() > 20, "found only {handled:?}");
+        let capability: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let granted: BTreeSet<_> = capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str())
+            .filter(|id| id.starts_with("allow-"))
+            .map(str::to_owned)
+            .collect();
+        let expected: BTreeSet<_> = handled.iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
+        assert!(
+            named == handled && granted == expected,
+            "build.rs missing {:?}, extra {:?}\ncapabilities/default.json missing {:?}, extra {:?}",
+            handled.difference(&named).collect::<Vec<_>>(),
+            named.difference(&handled).collect::<Vec<_>>(),
+            expected.difference(&granted).collect::<Vec<_>>(),
+            granted.difference(&expected).collect::<Vec<_>>(),
+        );
     }
 }

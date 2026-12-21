@@ -1336,11 +1336,15 @@ fn the_model_list_comes_from_codexs_own_answer() {
         { "id": "gpt-internal", "model": "gpt-internal", "displayName": "Internal", "hidden": true },
     ], "nextCursor": null });
 
-    let options = parse_options(&listed, Some("gpt-6.2-astra"));
+    let config = json!({ "model": "gpt-6.2-astra", "model_reasoning_effort": "max" });
+    let options = parse_options(&listed, Some(&config));
     let names: Vec<&str> = options.models.iter().map(|model| model.name.as_str()).collect();
     assert_eq!(names, ["Default", "GPT-6.2-Sol", "GPT-6.2-Astra"]);
     // Default passes no model, and takes its levels from the model the user's own settings name.
-    assert_eq!((options.models[0].value.as_deref(), options.models[0].resolved.as_deref()), (None, None));
+    assert_eq!((options.models[0].value.as_deref(), options.models[0].resolved.as_deref()), (None, Some("gpt-6.2-astra")));
+    // It names that model and level, and where they came from.
+    assert_eq!((options.default_model.as_deref(), options.default_effort.as_deref()), (Some("gpt-6.2-astra"), Some("max")));
+    assert_eq!(options.default_source.as_deref(), Some(SETTINGS_FROM));
     assert_eq!(options.models[0].efforts, ["low", "max"]);
     assert!(!options.models[0].fast);
     assert_eq!(options.models[1].value.as_deref(), Some("gpt-6.2-sol"));
@@ -1353,8 +1357,23 @@ fn the_model_list_comes_from_codexs_own_answer() {
     assert!(options.modes[3].risky && options.modes[..3].iter().all(|mode| !mode.risky));
     assert_eq!(options.default_mode.as_deref(), Some("auto"));
 
-    // With the settings unread, Default stands for the model Codex itself marks.
+    // With the settings unread, Default stands for the model Codex itself marks, at the level Codex gives it.
     assert_eq!(parse_options(&listed, None).models[0].efforts, ["low", "ultra"]);
+    let mut marked = listed.clone();
+    marked["data"][0]["defaultReasoningEffort"] = json!("ultra");
+    let own = parse_options(&marked, Some(&json!({ "model": null })));
+    assert_eq!((own.default_model.as_deref(), own.default_effort.as_deref()), (Some("gpt-6.2-sol"), Some("ultra")));
+    assert_eq!(own.default_source.as_deref(), Some(OWN_DEFAULT_FROM));
+    assert_eq!(parse_options(&listed, None).default_effort, None);
+    // A level alone from the settings is theirs; one the model does not take is not.
+    let level = parse_options(&marked, Some(&json!({ "model_reasoning_effort": "low" })));
+    assert_eq!((level.default_effort.as_deref(), level.default_source.as_deref()), (Some("low"), Some(SETTINGS_FROM)));
+    let odd = parse_options(&marked, Some(&json!({ "model_reasoning_effort": "max" })));
+    assert_eq!((odd.default_effort.as_deref(), odd.default_source.as_deref()), (Some("ultra"), Some(OWN_DEFAULT_FROM)));
+    // A model the settings name that Codex does not list is still named.
+    let unlisted = parse_options(&listed, Some(&json!({ "model": "gpt-7-new", "model_reasoning_effort": "high" })));
+    assert_eq!((unlisted.default_model.as_deref(), unlisted.default_effort.as_deref()), (Some("gpt-7-new"), Some("high")));
+    assert_eq!(parse_options(&json!({}), None).default_model, None);
     assert_eq!(parse_options(&json!({}), None).models.len(), 1);
     assert!(parse_options(&listed, None).commands.is_empty());
 

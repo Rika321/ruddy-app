@@ -108,7 +108,7 @@
 .hb-head .ttl {
   font-family: var(--display);
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .hb-head .n {
@@ -129,7 +129,7 @@
   margin-left: auto;
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -307,7 +307,7 @@
 .hb-sure {
   background: var(--bad);
   color: var(--surface);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .hb-row.gone {
@@ -343,7 +343,7 @@
   border-radius: 999px;
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .hb-chip:hover {
@@ -367,13 +367,13 @@
   border-radius: 999px;
   color: var(--text-2);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .hb-after button[aria-checked="true"] {
   background: var(--primary);
   color: var(--on-primary);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .hb-all {
@@ -386,7 +386,7 @@
   border-radius: 999px;
   color: var(--text);
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .hb-all:hover {

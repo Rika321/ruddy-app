@@ -228,6 +228,10 @@ fn replay(run: &mut Run, thread: &mut Thread, recorded: &[(String, Value)], wire
     user
 }
 
+fn offered_after(models: &[Listed], model: &str, level: Option<&str>) -> Options {
+    offered(models, Some(&(model.to_string(), level.map(str::to_string))))
+}
+
 #[test]
 fn models_come_in_groups_with_their_levels() {
     let printed = "Fetching available models...\n\
@@ -252,8 +256,19 @@ fn models_come_in_groups_with_their_levels() {
             ("gemini-pro-orchestrator", "Orchestrator (Carbon)", "Orchestrator", vec![]),
         ]
     );
-    let offered = offered(&models);
+    let offered = offered(&models, None);
     assert_eq!(offered.models[0].group.as_deref(), Some("Gemini"));
+    // Before a session has said what Antigravity runs on, the first model stands in, its level unknown.
+    assert_eq!((offered.default_model.as_deref(), offered.default_effort.as_deref()), (Some("gemini-4-neon"), None));
+    assert_eq!(offered.default_source.as_deref(), Some(FIRST_LISTED_FROM));
+    // What a new session opened on is Default, with its level where the model takes it.
+    let seen = offered_after(&models, "gemini-4-carbon", Some("high"));
+    assert_eq!((seen.default_model.as_deref(), seen.default_effort.as_deref(), seen.default_source.as_deref()), (Some("gemini-4-carbon"), Some("high"), Some(OWN_DEFAULT_FROM)));
+    let no_level = offered_after(&models, "gemini-pro-orchestrator", Some("high"));
+    assert_eq!((no_level.default_model.as_deref(), no_level.default_effort), (Some("gemini-pro-orchestrator"), None));
+    // A model no longer listed is not named.
+    assert_eq!(offered_after(&models, "gemini-0-gone", None).default_source.as_deref(), Some(FIRST_LISTED_FROM));
+    assert!(offered_after(&[], "gemini-0-gone", None).default_model.is_none());
     assert_eq!(offered.default_mode.as_deref(), Some("default"));
     let modes: Vec<&str> = offered.modes.iter().map(|mode| mode.name.as_str()).collect();
     assert_eq!(modes, ["Ask first", "Accept edits", "Auto", "Plan", "Full access"]);
@@ -312,6 +327,49 @@ fn what_a_command_printed_is_told_apart_from_antigravity_s_words() {
     assert_eq!((stopped.output.as_str(), stopped.code, stopped.stopped), ("", None, true));
     // Denied: the command never ran, and Antigravity's words are not its output.
     assert_eq!(printed(&json!("permission check failed for unsandboxed \"rm -rf x\": user denied")), outputs::Printed::default());
+}
+
+#[test]
+fn a_stopped_command_keeps_output_that_follows_the_stop_notification() {
+    let mut run = a_ready_run(&Wire::default());
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Go")]));
+    let input = json!({ "CommandLine": "ruddy wait" });
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c", "run_command", input.clone())));
+    run.stopped = true;
+    let mut ended = a_call_ended("c", "run_command", input, json!([]), Value::Null);
+    ended["params"]["update"]["status"] = json!("failed");
+    apply(&mut thread, run.on_message(&ended));
+    assert!(matches!(&thread.items[0], Item::Tool { run: Some(ran), .. } if ran.stopped && ran.bytes == 0));
+    apply(&mut thread, run.on_message(&json!({ "id": run.last_prompt, "result": { "stopReason": "cancelled" } })));
+    ended["params"]["update"]["rawOutput"] = json!({
+        "output": "Command was terminated by signal or canceled.\n\nCommand output:\nprogress", "exit_code": -1
+    });
+    let effects = run.on_message(&ended);
+    assert!(matches!(&effects[..], [Effect::Output { printed, .. }] if printed.output == "progress" && printed.stopped));
+    apply(&mut thread, effects);
+    assert!(matches!(&thread.items[0], Item::Tool { run: Some(ran), .. } if ran.stopped && ran.bytes == 8));
+    assert!(run.on_message(&ended).is_empty());
+}
+
+#[test]
+fn late_exit_code_does_not_erase_the_commands_stopped_mark() {
+    let mut run = a_ready_run(&Wire::default());
+    let mut thread = a_thread();
+    let input = json!({ "CommandLine": "ruddy wait" });
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c", "run_command", input.clone())));
+    run.stopped = true;
+    let mut ended = a_call_ended("c", "run_command", input, json!([]), Value::Null);
+    ended["params"]["update"]["status"] = json!("failed");
+    apply(&mut thread, run.on_message(&ended));
+    // The command's own stop survives even if the run is no longer marked stopped.
+    run.stopped = false;
+    ended["params"]["update"]["rawOutput"] = json!({
+        "output": "Command exited with code 130.\n\nCommand output:\nprogress", "exit_code": 130
+    });
+    apply(&mut thread, run.on_message(&ended));
+    assert!(matches!(&thread.items[0], Item::Tool { run: Some(ran), .. }
+        if ran.stopped && ran.code == Some(130) && ran.bytes == 8));
 }
 
 #[test]
@@ -531,6 +589,166 @@ fn piece(kind: &str, id: Option<&str>, text: &str) -> Value {
         update["messageId"] = json!(id);
     }
     json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": update } })
+}
+
+#[test]
+fn a_checkpoint_keeps_streamed_items_while_antigravity_waits() {
+    let (app, root) = app_with_a_project();
+    let state = app.state::<AppState>();
+    let mut thread = a_thread();
+    let id = thread.id.clone();
+    thread.session_id = Some("s1".into());
+    state.store.lock().unwrap().data.threads.push(thread);
+    let mut run = a_ready_run(&Wire::default());
+    let (serial, cwd) = (run.serial, run.cwd.clone());
+    let carry = |effects| {
+        for effect in effects {
+            carry_out(&app, &id, serial, &cwd, effect);
+        }
+    };
+    carry(run.prompt(&[message("m1", "Check on the team")]));
+    let reload = || crate::store::Store::load(root.join("state.json")).data.threads.remove(0);
+    let writer = crate::start_thread_flusher(app.clone(), Duration::from_millis(20));
+    let checkpoint = |reply: &str| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let back = reload();
+            if !steps(&back).is_empty() && replies(&back).last().is_some_and(|last| last == reply) {
+                return back;
+            }
+            assert!(Instant::now() < deadline, "missing checkpoint: {back:#?}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    carry(run.on_message(&piece("agent_thought_chunk", Some("r1"), "Check progress.")));
+    carry(run.on_message(&chunk("I'll ")));
+    carry(run.on_message(&chunk("wait.")));
+    carry(run.on_message(&a_call("tool_call", "wait", "run_command", json!({ "CommandLine": "ruddy wait" }))));
+    // No prompt answer or further output to trigger a save. Read only what a restart would see.
+    let back = checkpoint("I'll wait.");
+    assert_eq!(back.session_id.as_deref(), Some("s1"));
+    assert_eq!(back.status, Status::Idle);
+    assert_eq!(notices(&back), [crate::store::CLOSED]);
+    assert_eq!(thoughts(&back), ["Check progress."]);
+    assert_eq!(steps(&back)[0].2, ToolState::Error);
+    assert_eq!(steps(&current(&app, &id))[0].2, ToolState::Running);
+
+    carry(run.on_message(&a_call("tool_call_update", "wait", "run_command", json!({}))));
+    carry(run.on_message(&piece("agent_message_chunk", Some("r2"), "Still working.")));
+    let back = checkpoint("Still working.");
+    assert_eq!(replies(&back), ["I'll wait.", "Still working."]);
+    assert_eq!(steps(&back)[0].2, ToolState::Ok);
+    assert!(run.prompting);
+    state.save_on_exit();
+    writer.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_cancel_reply_during_shutdown_keeps_the_worker_busy_without_owing_a_report() {
+    let (app, root) = app_with_a_project();
+    let state = app.state::<AppState>();
+    let mut lead = a_thread();
+    lead.status = Status::Idle;
+    lead.team = Some(crate::team::Lead::new());
+    let manager = lead.id.clone();
+    let mut worker = a_thread();
+    worker.asked = Some(crate::team::Asked { by: manager.clone(), name: "worker".into(), ..Default::default() });
+    let id = worker.id.clone();
+    state.store.lock().unwrap().data.threads.extend([lead, worker]);
+
+    let mut run = a_ready_run(&Wire::default());
+    let (serial, cwd) = (run.serial, run.cwd.clone());
+    let carry = |effects| {
+        for effect in effects {
+            carry_out(&app, &id, serial, &cwd, effect);
+        }
+    };
+    carry(run.prompt(&[message("m1", "Check progress")]));
+    carry(run.on_message(&chunk("Checking ")));
+    state.begin_exit();
+    // Cancel just this test's run, as stop_all does before it releases RUNS.
+    run.stopped = true;
+    assert!(run.cancel());
+    carry(run.on_message(&chunk("now.")));
+    let effects = run.on_message(&json!({ "id": run.last_prompt, "result": { "stopReason": "cancelled" } }));
+    assert!(matches!(effects.last(), Some(Effect::TurnEnded(Outcome::Interrupted))));
+    RUNS.lock().unwrap().insert(id.clone(), run);
+    carry(effects);
+    ended(&app, &id, serial, &cwd, String::new());
+    assert!(!has_run(&id));
+    let worker = current(&app, &id);
+    assert_eq!(worker.status, Status::Working);
+    assert!(notices(&worker).is_empty());
+    assert!(!worker.asked.unwrap().owes);
+
+    state.save_on_exit();
+    *state.store.lock().unwrap() = crate::store::Store::load(root.join("state.json"));
+    let worker = current(&app, &id);
+    assert_eq!(worker.status, Status::Idle);
+    assert_eq!(replies(&worker), ["Checking now."]);
+    assert_eq!(notices(&worker), [crate::store::CLOSED]);
+    assert!(!worker.asked.unwrap().owes);
+    assert_eq!(crate::team::tick(&app), 0);
+    assert_eq!(current(&app, &manager).status, Status::Idle);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn shutdown_without_a_cancel_reply_leaves_a_waiting_worker_for_reload() {
+    let (app, root) = app_with_a_project();
+    let state = app.state::<AppState>();
+    let mut worker = a_thread();
+    worker.status = Status::Waiting;
+    worker.asked = Some(crate::team::Asked::default());
+    let id = worker.id.clone();
+    state.store.lock().unwrap().data.threads.push(worker);
+    let mut run = a_ready_run(&Wire::default());
+    let serial = run.serial;
+    state.begin_exit();
+    run.stopped = true;
+    RUNS.lock().unwrap().insert(id.clone(), run);
+    ended(&app, &id, serial, "/work/project", String::new());
+    assert!(!has_run(&id));
+    let worker = current(&app, &id);
+    assert_eq!(worker.status, Status::Waiting);
+    assert!(notices(&worker).is_empty());
+    assert!(!worker.asked.unwrap().owes);
+    state.save_on_exit();
+    let back = crate::store::Store::load(root.join("state.json"));
+    assert_eq!(notices(&back.data.threads[0]), [crate::store::CLOSED]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_reused_reply_id_cannot_move_a_new_message_back_before_a_step_or_turn() {
+    let mut run = a_ready_run(&Wire::default());
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Look at this")]));
+    apply(&mut thread, run.on_message(&chunk("Before.")));
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c", "view_file", json!({}))));
+    apply(&mut thread, run.on_message(&chunk("After.")));
+    assert!(matches!(thread.items[..], [Item::Text { .. }, Item::Tool { .. }, Item::Text { .. }]));
+    apply(&mut thread, run.on_message(&json!({ "id": run.last_prompt, "result": { "stopReason": "end_turn" } })));
+    apply(&mut thread, run.prompt(&[message("m2", "And again")]));
+    apply(&mut thread, run.on_message(&chunk("Another turn.")));
+    for (id, text) in [(None, "Without "), (Some(""), "an id.")] {
+        apply(&mut thread, run.on_message(&piece("agent_message_chunk", id, text)));
+    }
+    assert_eq!(replies(&thread), ["Before.", "After.", "Another turn.", "Without an id."]);
+}
+
+#[test]
+fn blank_thought_chunks_do_not_split_a_streaming_reply() {
+    let mut run = a_ready_run(&Wire::default());
+    let mut thread = a_thread();
+    apply(&mut thread, run.on_message(&chunk("Still ")));
+    for blank in ["", " \n\t"] {
+        apply(&mut thread, run.on_message(&piece("agent_thought_chunk", Some("r1"), blank)));
+    }
+    apply(&mut thread, run.on_message(&chunk("here.")));
+    assert_eq!(replies(&thread), ["Still here."]);
+    assert!(thoughts(&thread).is_empty());
 }
 
 #[test]
@@ -1377,6 +1595,51 @@ fn prompts_of(wire: &Wire) -> Vec<Value> {
 
 fn words(text: &str) -> Value {
     json!([{ "type": "text", "text": text }])
+}
+
+#[test]
+fn one_answer_only_acknowledges_one_steer_and_late_refusal_keeps_the_message() {
+    let mut run = a_ready_run(&Wire::default());
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Start")]));
+    let first = run.last_prompt;
+    apply(&mut thread, run.on_message(&chunk("Before.")));
+    sent_mid_turn(&mut thread, "m2", "Second");
+    assert!(run.steer(&message("m2", "Second")));
+    let second = run.last_prompt;
+    sent_mid_turn(&mut thread, "m3", "Third");
+    assert!(run.steer(&message("m3", "Third")));
+    let answer = |id| json!({ "id": id, "result": { "stopReason": "end_turn" } });
+    apply(&mut thread, run.on_message(&answer(first)));
+    assert!(read(&thread, "m2"));
+    assert!(!read(&thread, "m3"));
+    apply(&mut thread, run.on_message(&chunk("After.")));
+    assert_eq!(replies(&thread), ["Before.", "After."]);
+    // The second prompt ends at the very moment the third is sent, then the third is refused.
+    apply(&mut thread, run.on_message(&answer(second)));
+    assert!(read(&thread, "m3"));
+    assert_eq!(apply(&mut thread, run.on_message(&refused(run.last_prompt))), Some(Outcome::Completed));
+    assert!(!read(&thread, "m3"));
+    assert_eq!(thread.settle_follow_ups(true), [("m3".to_string(), "Third".to_string())]);
+}
+
+#[test]
+fn a_failed_write_leaves_the_follow_up_unread() {
+    let mut run = a_ready_run(&Wire::default());
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Start")]));
+    let first = run.last_prompt;
+    sent_mid_turn(&mut thread, "m2", "Keep me");
+    // A zero-length slice cannot accept a JSON-RPC line.
+    run.input = Some(Box::new(&mut [][..]));
+    assert!(!run.steer(&message("m2", "Keep me")));
+    assert_eq!(run.last_prompt, first);
+    let answer = json!({ "id": first, "result": { "stopReason": "end_turn" } });
+    assert_eq!(apply(&mut thread, run.on_message(&answer)), Some(Outcome::Completed));
+    assert_eq!(thread.settle_follow_ups(true), [("m2".to_string(), "Keep me".to_string())]);
+    assert!(matches!(apply(&mut thread, run.prompt(&[message("m2", "Keep me")])), Some(Outcome::Failed(_))));
+    thread.settle_follow_ups(false);
+    assert!(thread.waits("m2"));
 }
 
 #[test]

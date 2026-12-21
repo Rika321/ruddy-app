@@ -664,7 +664,7 @@
   color: #fff;
   font-size: 11.5px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 700;
   pointer-events: none;
 }
 
@@ -767,7 +767,7 @@
   border-radius: 999px;
   color: #2a2014;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1622,7 +1622,7 @@ button.gl-dot:hover,
   font-family: var(--display);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -1754,7 +1754,7 @@ button.gl-dot:hover,
   color: var(--on-primary);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: 700;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -2019,7 +2019,7 @@ button.gl-dot:hover,
   font: inherit;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -2124,7 +2124,7 @@ button.gl-dot:hover,
   color: var(--on-primary);
   font: inherit;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .gl-zcustom button:disabled {
