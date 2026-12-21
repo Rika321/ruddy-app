@@ -10,7 +10,9 @@ import { AppTile } from "./AppTile";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
+import { Broom } from "./StorageSettings";
 import "../teamcards.css";
+import "../storage.css";
 import { keys } from "../lib/platform";
 
 /** The thread on screen, as much of it as the head shows. */
@@ -33,6 +35,8 @@ export interface OpenThread {
   withRuddy?: boolean;
   /** Apps on the computer it may use without asking, allowed for it alone. */
   apps?: ComputerApp[];
+  /** Its command output and step details were removed to save space. */
+  logsCleaned?: boolean;
 }
 
 interface Props {
@@ -370,6 +374,12 @@ export function CardHead({ project, thread, sidebarOpen, settings, paneButton, .
             onFork={props.onFork}
             onNew={props.onNew}
           />
+          {thread.logsCleaned && !thread.draft && (
+            <span className="sto-head-tag" title="Command output and step details were removed to save space. The chat stays.">
+              <Broom small />
+              Logs cleaned
+            </span>
+          )}
         </>
       )}
       <span className="grow" />

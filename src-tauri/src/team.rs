@@ -2214,7 +2214,8 @@ pub fn team_set<R: Runtime>(app: AppHandle<R>, team: Option<Team>, project: Opti
     let state = app.state::<AppState>();
     let mut store = state.store.lock().unwrap();
     set_usual(&mut store.data, team, project.as_deref());
-    store.save();
+    // The usual teams are kept in the index alone.
+    store.save_index();
 }
 
 /// The command itself: `ruddy-cli team <pass> <verb> …`, run by an agent in its shell. It hands

@@ -265,6 +265,10 @@ export interface ThreadSummary {
   background?: number;
   /** Its last message came from the phone. */
   phone?: boolean;
+  /** When it was archived, in ms. */
+  archivedAt?: number | null;
+  /** Its command output and step details were removed to save space; the chat stays. */
+  logsCleaned?: boolean;
 }
 
 /** Why a thread exists, when Ruddy asked for it. */
@@ -398,6 +402,10 @@ export interface Thread {
   asked?: Asked | null;
   /** Apps on the computer its agent may use without asking, allowed for this thread. */
   apps?: ComputerApp[];
+  /** When it was archived, in ms. */
+  archivedAt?: number | null;
+  /** Its command output and step details were removed to save space; the chat stays. */
+  logsCleaned?: boolean;
 }
 
 /** An app on the computer: what the agent named it by, and its name as people know it. */
@@ -539,6 +547,8 @@ export interface How {
   teamNote?: string[];
   /** The whole of `team`, as the message shows it, when it carries a `teamNote`. */
   teamShown?: TeamShown[];
+  /** The agent no longer has the thread's session: start a new one for this message, from a summary. */
+  freshSession?: boolean;
 }
 
 /** One agent as a message's team had it: whether it was asked, for what, and on which model. */
@@ -863,3 +873,33 @@ export type DictationEvent = { session: number } & (
   | { type: "cancelled" }
   | { type: "error"; code: string; message: string }
 );
+
+/** How long before Storage's three rules act, in days. `null` is off (never, for deleting). */
+export interface RetentionPolicy {
+  autoArchiveDays: number | null;
+  cleanLogsDays: number | null;
+  autoDeleteDays: number | null;
+}
+
+/** What Ruddy keeps in ~/.ruddy, in bytes, and what the rules would do now. */
+export interface StorageStats {
+  threadsBytes: number;
+  outputsBytes: number;
+  picturesBytes: number;
+  attachmentsBytes: number;
+  activeThreads: number;
+  archivedThreads: number;
+  /** Archived threads whose logs are still there, and what removing them frees. */
+  cleanableArchivedThreads: number;
+  cleanableBytes: number;
+  policy: RetentionPolicy;
+  /** What the next tidy would archive, clean and delete under `policy`. */
+  eligibleArchive: number;
+  eligibleCleanLogs: number;
+  eligibleDelete: number;
+}
+
+export interface CleanResult {
+  threadsCleaned: number;
+  bytesFreed: number;
+}

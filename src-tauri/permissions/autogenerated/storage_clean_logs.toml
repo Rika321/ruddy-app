@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-storage-clean-logs"
+description = "Enables the storage_clean_logs command without any pre-configured scope."
+commands.allow = ["storage_clean_logs"]
+
+[[permission]]
+identifier = "deny-storage-clean-logs"
+description = "Denies the storage_clean_logs command without any pre-configured scope."
+commands.deny = ["storage_clean_logs"]

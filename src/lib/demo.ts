@@ -34,6 +34,7 @@ import type {
   Thread,
   ThreadEvent,
   ThreadSummary,
+  RetentionPolicy,
 } from "./types";
 
 const MIN = 60_000;
@@ -1166,7 +1167,57 @@ const threads: Thread[] = [
   }),
   thread({ id: "t-docs", projectId: "p-docs", title: "Fix broken anchors", lastActiveAt: now - 3 * 24 * 60 * MIN }),
   thread({ id: "t-infra", projectId: "p-infra", title: "Rotate deploy keys", lastActiveAt: now - 15 * 24 * 60 * MIN }),
+  // Archived 60 days ago, its logs cleaned 30 days later: steps keep their names, opening one shows the note.
+  thread({
+    id: "t-gutter",
+    projectId: "p-ruddy",
+    title: "Fix review gutter",
+    lastActiveAt: now - 61 * 24 * 60 * MIN,
+    archived: true,
+    archivedAt: now - 60 * 24 * 60 * MIN,
+    logsCleaned: true,
+    items: [
+      { kind: "user", id: id(), at: now - 61 * 24 * 60 * MIN, text: "The comment + sits over the line numbers in Review." },
+      { kind: "tool", id: id(), at: now - 61 * 24 * 60 * MIN + 20_000, name: "Read", summary: "Read src/review.css", state: "ok" },
+      { kind: "tool", id: id(), at: now - 61 * 24 * 60 * MIN + 40_000, name: "Edit", summary: "Edited src/components/Hunk.tsx", state: "ok" },
+      {
+        kind: "tool",
+        id: id(),
+        at: now - 61 * 24 * 60 * MIN + 60_000,
+        name: "Bash",
+        summary: "Ran npm test -- review",
+        state: "ok",
+        run: { command: "npm test -- review", bytes: 0, code: 0 },
+      },
+      { kind: "text", id: id(), at: now - 61 * 24 * 60 * MIN + 80_000, text: "Fixed. The gutter keeps its own column now and the + sits in it, so the numbers never hide behind it. Tests pass." },
+    ],
+  }),
+  // Claude Code cleared this one's session after 30 days: opening it shows the banner above the box.
+  thread({
+    id: "t-story",
+    projectId: "p-ruddy",
+    title: "Trailer storyboard",
+    lastActiveAt: now - 41 * 24 * 60 * MIN,
+    items: [
+      { kind: "user", id: id(), at: now - 41 * 24 * 60 * MIN, text: "Storyboard the 30-second trailer: six shots, one per feature." },
+      {
+        kind: "text",
+        id: id(),
+        at: now - 41 * 24 * 60 * MIN + 90_000,
+        text: "Six shots are in `trailer/storyboard.md`, each with a frame size and a line of voice-over. Shot 4 is the tightest; say if it should breathe more.",
+      },
+    ],
+  }),
 ];
+
+/** Threads whose agent no longer has their session, until a new one is started. */
+const expiredSessions = new Set(["t-story"]);
+
+/** Storage as the sample has it, in bytes, and the rules (storage.rs keeps these in the app). */
+const MB = 1_000_000;
+let demoPolicy: RetentionPolicy = { autoArchiveDays: 30, cleanLogsDays: 30, autoDeleteDays: null };
+let demoCleanable = { threads: 1348, bytes: 2_100 * MB };
+const demoSizes = { threads: 420 * MB, outputs: 500 * MB, pictures: 1_300 * MB, attachments: 480 * MB };
 
 // A thread Ruddy leads and the agents it asked, in a project of their own at the top (demoTeam.ts).
 projects.unshift(duckProject(now));
@@ -1748,6 +1799,8 @@ function summarize(t: Thread): ThreadSummary {
     preview: last && "text" in last ? last.text : "",
     pinned: t.pinned,
     archived: t.archived,
+    archivedAt: t.archivedAt ?? null,
+    logsCleaned: t.logsCleaned,
     unread: t.unread,
     // The sample threads have no session of an agent's; they act as if they had one.
     session: true,
@@ -2396,6 +2449,55 @@ export const demoApi: Api = {
     phoneListeners.add(handler);
     return () => phoneListeners.delete(handler);
   },
+  async storageStats() {
+    await pause(250);
+    const archived = threads.filter((t) => t.archived).length + 1347;
+    const active = threads.filter((t) => !t.archived).length + 190;
+    return {
+      threadsBytes: demoSizes.threads,
+      outputsBytes: demoSizes.outputs + demoCleanable.bytes,
+      picturesBytes: demoSizes.pictures,
+      attachmentsBytes: demoSizes.attachments,
+      activeThreads: active,
+      archivedThreads: archived,
+      cleanableArchivedThreads: demoCleanable.threads,
+      cleanableBytes: demoCleanable.bytes,
+      policy: { ...demoPolicy },
+      eligibleArchive: demoPolicy.autoArchiveDays === null ? 0 : demoPolicy.autoArchiveDays <= 14 ? 77 : 41,
+      eligibleCleanLogs: demoPolicy.cleanLogsDays === null ? 0 : Math.min(demoCleanable.threads, demoPolicy.cleanLogsDays <= 14 ? 1198 : 980),
+      eligibleDelete:
+        demoPolicy.autoDeleteDays === null ? 0 : demoPolicy.autoDeleteDays <= 30 ? 980 : demoPolicy.autoDeleteDays <= 90 ? 412 : 133,
+    };
+  },
+  async storageSetPolicy(policy) {
+    demoPolicy = { ...policy };
+  },
+  async storageCleanLogs() {
+    await pause(1100);
+    const done = { threadsCleaned: demoCleanable.threads, bytesFreed: demoCleanable.bytes };
+    demoCleanable = { threads: 0, bytes: 0 };
+    for (const t of threads) {
+      if (!t.archived || t.logsCleaned) continue;
+      t.logsCleaned = true;
+      changed(t);
+    }
+    return done;
+  },
+  async threadSessionExpired(threadId) {
+    return expiredSessions.has(threadId);
+  },
+  async threadResetSession(threadId, withSummary) {
+    const target = find(threadId);
+    expiredSessions.delete(threadId);
+    if (withSummary) await pause(1300);
+    target.items.push({
+      kind: "notice",
+      id: id(),
+      at: Date.now(),
+      text: withSummary ? "New Claude Code session · from a summary of the earlier chat" : "New Claude Code session",
+    });
+    changed(target);
+  },
   async forgetApp(threadId, appId) {
     if (threadId) {
       const target = find(threadId);
@@ -2769,6 +2871,8 @@ export const demoApi: Api = {
   },
   async reply(threadId, text, options, attachments = [], how) {
     const target = find(threadId);
+    // As in the app: a message sent while the session is gone goes on in a new one, from a summary.
+    if (how?.freshSession) expiredSessions.delete(threadId);
     // As in the app: a model of another agent starts a thread of its own.
     if (options.agent && options.agent !== target.agent) {
       return demoApi.send(target.projectId, text, options, attachments, how);
@@ -3012,6 +3116,8 @@ export const demoApi: Api = {
     listeners.add(handler);
     return () => listeners.delete(handler);
   },
+  // The sample never tidies by itself, so no thread is deleted behind the window's back.
+  onThreadsDeleted: () => () => {},
   // There is no page under the tab in a browser; the pane draws a stand-in and these keep it in step.
   async pageOpen(target) {
     const kind = target.kind === "artifact" ? "artifact" : "local";

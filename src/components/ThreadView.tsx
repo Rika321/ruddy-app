@@ -10,6 +10,8 @@ import type { MediaScope } from "../lib/media";
 import { PictureAccessContext, threadShots } from "../lib/pictures";
 import { StepOutputContext } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
+import { LogsCleanedContext } from "./StepDetail";
+import "../storage.css";
 import type { PictureAccess } from "../lib/pictures";
 import { BeforeRedraw, FollowContext, useFollow } from "../lib/follow";
 import { isChange, isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
@@ -203,6 +205,52 @@ export function ThreadView(props: Props) {
   function removeWaiting(item: UserItem) {
     void onRow(item, () => api.threadDo(thread.id, `waiting-drop:${item.id}`));
   }
+  // The agent may no longer have this thread's session (Claude Code clears old ones): a note over
+  // the box offers a fresh one, and a message sent meanwhile starts one from a summary.
+  const [expired, setExpired] = useState(false);
+  const [resetting, setResetting] = useState<"fresh" | "summary" | null>(null);
+  const [resetTrouble, setResetTrouble] = useState<string | null>(null);
+  useEffect(() => {
+    setExpired(false);
+    setResetting(null);
+    setResetTrouble(null);
+    if (draft) return;
+    let live = true;
+    api.threadSessionExpired(thread.id).then(
+      (gone) => live && setExpired(gone),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [thread.id, draft]);
+
+  // The thread on screen now: an answer that comes after a switch is not the new thread's.
+  const shownId = useRef(thread.id);
+  shownId.current = thread.id;
+
+  async function resetSession(withSummary: boolean) {
+    const at = thread.id;
+    setResetting(withSummary ? "summary" : "fresh");
+    setResetTrouble(null);
+    try {
+      await api.threadResetSession(at, withSummary);
+      if (shownId.current === at) setExpired(false);
+    } catch (err) {
+      if (shownId.current === at) setResetTrouble(String(err));
+    }
+    if (shownId.current === at) setResetting(null);
+  }
+
+  /** A message sent while the note shows goes on in a new session, from a summary. */
+  async function send(text: string, attachments: Attachment[], inFork: boolean, how?: How): Promise<boolean> {
+    const fresh = expired && !inFork && !draft;
+    const sentOk = await props.onReply(text, attachments, inFork, fresh ? { ...how, freshSession: true } : how);
+    if (sentOk && fresh) setExpired(false);
+    return sentOk;
+  }
+  const agentWord = AGENT_NAMES[thread.agent] ?? thread.agent;
+
   // Finished turns whose steps the user has opened, by turn.
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   // The pictures the steps returned, oldest first, and the one that is opened over the window.
@@ -276,6 +324,7 @@ export function ThreadView(props: Props) {
     <PictureAccessContext.Provider value={pictures}>
      <StepOutputContext.Provider value={readOutput}>
      <StepDetailContext.Provider value={readDetail}>
+     <LogsCleanedContext.Provider value={!draft && Boolean(thread.logsCleaned)}>
      <MediaScopeContext.Provider value={media}>
       <CommandWords.Provider value={props.commandWords ?? NO_WORDS}>
       <TeamContext.Provider value={team}>
@@ -368,6 +417,49 @@ export function ThreadView(props: Props) {
           )}
           {plan && <PlanOverBox item={plan} onAnswer={props.onAnswer} />}
           {checklist && <ChecklistOverBox steps={checklist.steps} />}
+          {expired && !draft && (
+            <div className="sto-expired" role="status">
+              <span className="sto-tile" aria-hidden="true">
+                <Icon name={resetting === "summary" ? "wand" : "clock"} />
+              </span>
+              {resetting === "summary" ? (
+                <div className="sto-words">
+                  <b>
+                    Writing a summary{" "}
+                    <span className="set-dots" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  </b>
+                  <span>From Ruddy’s copy of the chat</span>
+                </div>
+              ) : (
+                <div className="sto-words">
+                  <b>{agentWord} no longer has this session</b>
+                  <span
+                    title={
+                      thread.agent === "claude"
+                        ? "Claude Code removes sessions older than 30 days (cleanupPeriodDays in its settings). Ruddy keeps its own copy of the chat."
+                        : "Ruddy keeps its own copy of the chat."
+                    }
+                  >
+                    {resetTrouble ?? (thread.agent === "claude" ? "It clears sessions after 30 days" : "Ruddy still has the chat")}
+                  </span>
+                </div>
+              )}
+              {resetting !== "summary" && (
+                <div className="sto-acts">
+                  <button type="button" className="set-btn quiet" disabled={resetting !== null} onClick={() => void resetSession(false)}>
+                    Start fresh
+                  </button>
+                  <button type="button" className="set-btn primary" disabled={resetting !== null} onClick={() => void resetSession(true)}>
+                    Continue with a summary
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <Composer
             // Each thread has its own box, with what was typed in it and not sent.
             key={draft ? "fork" : thread.id}
@@ -393,7 +485,7 @@ export function ThreadView(props: Props) {
             controls={controls}
             teamSetup={props.teamSetup}
             projectPath={project.path}
-            onSend={(text, attachments, inFork, how) => props.onReply(text, attachments, inFork, how)}
+            onSend={send}
             onStop={busy ? () => props.onStop(thread.id) : undefined}
             midTurn={busy && !props.elsewhere ? { now: takesNow, agent: AGENT_NAMES[thread.agent] ?? thread.agent } : undefined}
             edit={editing}
@@ -412,6 +504,7 @@ export function ThreadView(props: Props) {
       </TeamContext.Provider>
       </CommandWords.Provider>
      </MediaScopeContext.Provider>
+     </LogsCleanedContext.Provider>
      </StepDetailContext.Provider>
      </StepOutputContext.Provider>
       {at >= 0 && (

@@ -39,6 +39,9 @@ import type {
   Sent,
   SignInEvent,
   OpenThreadMenu,
+  RetentionPolicy,
+  StorageStats,
+  CleanResult,
   Thread,
   ThreadEvent,
 } from "./types";
@@ -120,6 +123,16 @@ export interface Api {
   /** Puts this Codex on its background server. What runs there stops. */
   phoneUpdateServer(): Promise<PhoneView>;
   onPhone(handler: (view: PhoneView) => void): () => void;
+  /** What Ruddy keeps in ~/.ruddy, measured now, and the rules that keep it small. */
+  storageStats(): Promise<StorageStats>;
+  /** Saves the rules; the next tidy follows them. */
+  storageSetPolicy(policy: RetentionPolicy): Promise<void>;
+  /** Removes the command output and step details of every archived thread. The chat stays. */
+  storageCleanLogs(): Promise<CleanResult>;
+  /** Whether the thread's agent no longer has its session (Claude Code clears old ones). */
+  threadSessionExpired(threadId: string): Promise<boolean>;
+  /** Starts the thread on a new session of its agent: plain, or from a summary of the chat. */
+  threadResetSession(threadId: string, withSummary: boolean): Promise<void>;
   /** Asks for a folder and adds it. Resolves to null if the user cancels. */
   pickProject(): Promise<Project | null>;
   /** Asks for a folder without adding it. Resolves to null if the user cancels. */
@@ -264,6 +277,8 @@ export interface Api {
   /** Shows a linked file or folder in Finder. */
   linkReveal(path: string): Promise<void>;
   onThread(handler: (event: ThreadEvent) => void): () => void;
+  /** Threads Ruddy deleted by itself: the Auto-delete rule of Storage, at a tidy (retention.rs). */
+  onThreadsDeleted(handler: (ids: string[]) => void): () => void;
   /** Shows a page in the Page tab, over the given rectangle. `reload` reads it again if it is already there. */
   pageOpen(target: PageTarget, rect: Rect, reload: boolean): Promise<PageShown>;
   /** Moves the page as the tab's rectangle changes. */
@@ -363,6 +378,11 @@ const tauriApi: Api = {
   phoneRevoke: (device) => invoke("phone_revoke", { device }),
   phoneUpdateServer: () => invoke("phone_update_server"),
   onPhone: (handler) => subscribe("ruddy:phone", handler),
+  storageStats: () => invoke("storage_stats"),
+  storageSetPolicy: (policy) => invoke("storage_set_policy", { policy }),
+  storageCleanLogs: () => invoke("storage_clean_logs"),
+  threadSessionExpired: (threadId) => invoke("thread_session_expired", { threadId }),
+  threadResetSession: (threadId, withSummary) => invoke("thread_reset_session", { threadId, withSummary }),
   async pickProject() {
     const path = await tauriApi.chooseFolder();
     return path ? tauriApi.addProject(path) : null;
@@ -484,6 +504,7 @@ const tauriApi: Api = {
   linkOpen: (path) => invoke("link_open", { path }),
   linkReveal: (path) => invoke("link_reveal", { path }),
   onThread: (handler) => subscribe("ruddy:thread", handler),
+  onThreadsDeleted: (handler) => subscribe("ruddy:threads-deleted", handler),
   ...nativePages,
   onPage: (handler) => subscribe("ruddy:pane", handler),
   onLink: (handler) => subscribe("ruddy:link", handler),

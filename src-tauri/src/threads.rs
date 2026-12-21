@@ -5,7 +5,7 @@
 //! asks of every command in a context menu; `thread_menu` keeps its items current.
 
 use crate::model::{Item, Status, Thread};
-use crate::{agents, attach, loops, pi, pictures, runner, update_thread, AppState};
+use crate::{agents, attach, loops, pi, pictures, runner, update_threads, AppState};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -37,6 +37,13 @@ pub struct Marks {
     /// Apps the user let its agent use on the computer without asking again, in this thread.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<crate::apps::App>,
+    /// When it was archived, in ms. None while it is not, and for one archived before Ruddy noted it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<u64>,
+    /// What its commands printed and its steps' details were removed to save space (`retention.rs`).
+    /// The chat, pictures and attachments stay.
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub logs_cleaned: bool,
 }
 
 fn is_off(on: &bool) -> bool {
@@ -49,16 +56,12 @@ fn busy(thread: &Thread) -> bool {
 
 #[tauri::command]
 pub fn pin_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, pinned: bool) {
-    for id in &thread_ids {
-        update_thread(&app, id, true, |thread| thread.marks.pinned = pinned);
-    }
+    update_threads(&app, &thread_ids, |thread| thread.marks.pinned = pinned);
 }
 
 #[tauri::command]
 pub fn mark_unread<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, unread: bool) {
-    for id in &thread_ids {
-        update_thread(&app, id, true, |thread| thread.marks.unread = unread);
-    }
+    update_threads(&app, &thread_ids, |thread| thread.marks.unread = unread);
 }
 
 /// The threads named, and every Worker one of them leads (its `asked.by` is one of them),
@@ -99,18 +102,19 @@ pub fn archive_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, a
         let working: HashSet<String> = threads.iter().filter(|t| targets.contains(&t.id) && busy(t)).map(|t| t.id.clone()).collect();
         (targets, working)
     };
-    for id in &targets {
-        if archived && working.contains(id) {
-            crate::team::stopping(&app, id);
-            runner::stop(&app, id);
-        }
-        update_thread(&app, id, true, |thread| {
-            thread.marks.archived = archived;
-            if archived {
-                loops::hold(thread, loops::STOPPED);
-            }
-        });
+    for id in targets.iter().filter(|id| archived && working.contains(*id)) {
+        crate::team::stopping(&app, id);
+        runner::stop(&app, id);
     }
+    // All of them changed first, and saved once.
+    let now = crate::model::now_ms();
+    update_threads(&app, &targets, |thread| {
+        thread.marks.archived = archived;
+        thread.marks.archived_at = archived.then_some(now);
+        if archived {
+            loops::hold(thread, loops::STOPPED);
+        }
+    });
     targets
 }
 
@@ -143,7 +147,11 @@ pub fn delete_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>) ->
         let (gone, kept): (Vec<Thread>, Vec<Thread>) =
             std::mem::take(&mut store.data.threads).into_iter().partition(|t| targets.contains(&t.id));
         store.data.threads = kept;
-        store.save();
+        for thread in &gone {
+            store.data.fresh_starts.remove(&thread.id);
+        }
+        // The threads left are as they were: only the index changes, and the files of those that went.
+        store.save_index();
         (gone, message_ids(&store.data.threads))
     };
     // A `wait` on a worker that is gone, or by a leader that is, ends at once (`team.rs`).
@@ -157,6 +165,7 @@ pub fn delete_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>) ->
         crate::outputs::forget(&state.outputs, &thread.id);
         crate::drafts::forget(&crate::drafts::dir(&state), &format!("thread:{}", thread.id));
         crate::side::forget(&app, &thread.id);
+        crate::retention::forget_terminal(&thread.id);
         for id in message_ids(std::slice::from_ref(thread)).difference(&kept_messages) {
             attach::forget(&state.attachments, id);
         }
@@ -498,9 +507,11 @@ mod tests {
         assert!(!state.attachments.join("m2.json").exists());
         assert!(state.attachments.join("m3.json").exists());
         assert!(!state.pictures.join("parent").exists());
-        // And it is gone from the saved file too.
-        let saved = std::fs::read_to_string(root.join("state.json")).unwrap();
-        assert!(!saved.contains("\"parent\""));
+        // And it is gone from the saved files too.
+        let index = std::fs::read_to_string(root.join("index.json")).unwrap();
+        assert!(!index.contains("\"parent\""));
+        assert!(!root.join("threads/parent.json").exists());
+        assert!(root.join("threads/fork.json").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -509,7 +520,9 @@ mod tests {
         let (app, root) = with_threads(vec![thread("a", "idle", &["m1"])]);
         pin_threads(app.clone(), vec!["a".into()], true);
         archive_threads(app.clone(), vec!["a".into()], true, None);
-        assert_eq!(marks(&app, "a"), Marks { pinned: true, archived: true, unread: false, ..Default::default() });
+        let put_away = marks(&app, "a");
+        assert!(put_away.archived_at.is_some(), "when it was put away is noted");
+        assert_eq!(put_away, Marks { pinned: true, archived: true, unread: false, archived_at: put_away.archived_at, ..Default::default() });
         {
             let state = app.state::<AppState>();
             let store = state.store.lock().unwrap();
@@ -524,6 +537,7 @@ mod tests {
         assert_eq!(json["pinned"], true);
         assert_eq!(json["unread"], true);
         assert!(json.get("archived").is_none(), "an off mark is left out");
+        assert!(json.get("archivedAt").is_none(), "unarchived, it has no date");
         assert_eq!(json["session"], true);
         assert_eq!(json["terminal"], true);
         let _ = std::fs::remove_dir_all(root);
@@ -602,10 +616,12 @@ mod tests {
         deleted.sort();
         assert_eq!(deleted, ["lead", "w1", "w2"]);
         assert_eq!(ids(&app), ["bystander"]);
-        let saved = std::fs::read_to_string(root.join("state.json")).unwrap();
-        for gone in ["\"lead\"", "\"w1\"", "\"w2\""] {
-            assert!(!saved.contains(&format!("\"id\":{gone}")), "{gone} left in state.json");
+        let saved = std::fs::read_to_string(root.join("index.json")).unwrap();
+        for gone in ["lead", "w1", "w2"] {
+            assert!(!saved.contains(&format!("\"{gone}\"")), "{gone} left in index.json");
+            assert!(!root.join(format!("threads/{gone}.json")).exists(), "{gone}'s file left");
         }
+        assert!(root.join("threads/bystander.json").exists());
         let drafts = crate::drafts::dir(&state);
         for (id, m) in [("lead", "l1"), ("w1", "a1"), ("w2", "a2")] {
             assert!(!state.outputs.join(id).exists(), "outputs of {id}");
@@ -622,6 +638,28 @@ mod tests {
         assert_eq!(left, ["bystander"]);
         // Asking again for what is gone deletes nothing more.
         assert!(delete_threads(app.clone(), vec!["lead".into()]).is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn delete_drops_a_summary_waiting_for_the_threads_that_went() {
+        let (app, root) = with_threads(vec![thread("lead", "idle", &["l1"]), worker("w1", "lead", "idle", &["a1"]), thread("other", "idle", &["o1"])]);
+        let state = app.state::<AppState>();
+        {
+            let mut store = state.store.lock().unwrap();
+            store.save();
+            for id in ["lead", "w1", "other"] {
+                store.data.fresh_starts.insert(id.into(), format!("summary of {id}"));
+            }
+        }
+        delete_threads(app.clone(), vec!["lead".into()]);
+        let left: Vec<String> = state.store.lock().unwrap().data.fresh_starts.keys().cloned().collect();
+        assert_eq!(left, ["other"]);
+        // Saved: the index no longer carries them.
+        let back = crate::store::Store::load(root.join("state.json"));
+        assert_eq!(back.data.fresh_starts.keys().collect::<Vec<_>>(), ["other"]);
+        assert_eq!(back.data.threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["other"]);
+        assert!(!root.join("threads/lead.json").exists() && !root.join("threads/w1.json").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 

@@ -1,7 +1,7 @@
 // Under a step that is opened: what it read, changed, found or returned, or a helper's own work
 // (details.rs, read from Claude Code's record when it opens).
 
-import { useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { StepDetailContext, marksWords } from "../lib/details";
 import type { Detail, HelperItem } from "../lib/details";
@@ -9,7 +9,24 @@ import type { Marks } from "../lib/types";
 import type { ToolItem } from "../lib/turns";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
+import { Broom } from "./StorageSettings";
 import "../details.css";
+import "../storage.css";
+
+/** The open thread's command output and step details were removed to save space (storage.rs). */
+export const LogsCleanedContext = createContext(false);
+
+/** Opened under a step whose output or detail was cleaned: a quiet dashed note in its place. */
+export function LogsCleaned() {
+  return (
+    <div className="sto-gone" title="This thread’s command output and step details were removed to save space. The chat stays.">
+      <span className="sto-tile" aria-hidden="true">
+        <Broom small />
+      </span>
+      Logs cleaned to save space
+    </div>
+  );
+}
 
 /** A step's counts at the end of its line: "+1 −4", "9 lines", "4 steps". */
 export function StepMarks({ marks }: { marks?: Marks }) {
@@ -111,6 +128,7 @@ function Helper({ detail, step }: { detail: Extract<Detail, { type: "helper" }>;
 /** Opened under a step: what it did, read when it opens. `step` draws a helper's own steps. */
 export function DetailCard({ tool, step }: { tool: ToolItem; step: (tool: ToolItem) => ReactNode }) {
   const read = useContext(StepDetailContext);
+  const cleaned = useContext(LogsCleanedContext);
   const [detail, setDetail] = useState<Detail | null | undefined>(undefined);
   // A helper that is still working is read again as it goes.
   const again = tool.state === "running" ? (tool.marks?.steps ?? 0) : -1;
@@ -128,6 +146,7 @@ export function DetailCard({ tool, step }: { tool: ToolItem; step: (tool: ToolIt
 
   if (detail === undefined) return <div className="detail-card loading" aria-busy="true" />;
   if (detail === null || detail.type === "nothing") {
+    if (cleaned) return <LogsCleaned />;
     return (
       <p className="detail-none" title="Nothing was kept of what this step did.">
         Nothing to show

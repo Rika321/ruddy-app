@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thread-session-expired"
+description = "Enables the thread_session_expired command without any pre-configured scope."
+commands.allow = ["thread_session_expired"]
+
+[[permission]]
+identifier = "deny-thread-session-expired"
+description = "Denies the thread_session_expired command without any pre-configured scope."
+commands.deny = ["thread_session_expired"]

@@ -11,7 +11,7 @@ import "../notes.css";
 import { LOADING_ICONS, LOADING_VIEWBOX } from "../lib/loadingIcons";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
-import { DetailCard, StepMarks, ThoughtLine } from "./StepDetail";
+import { DetailCard, LogsCleaned, LogsCleanedContext, StepMarks, ThoughtLine } from "./StepDetail";
 import { musingFor } from "../lib/musings";
 import type { MusingKind } from "../lib/musings";
 import { copiedMessage, keptOf } from "../lib/kept";
@@ -545,6 +545,8 @@ function RunCard({ tool }: { tool: ToolItem }) {
 
   const end = ending(tool);
   const printed = output && output.length > 0 ? (run.cut ? `…\n${output}` : output) : null;
+  // In a thread whose logs were cleaned, what it printed is gone: a note stands where it was.
+  const cleaned = useContext(LogsCleanedContext) && loaded && !printed;
   return (
     <div className="run-card">
       <div className="run-command">
@@ -571,18 +573,22 @@ function RunCard({ tool }: { tool: ToolItem }) {
         </span>
         <CopyButton text={run.command} label="Copy command" />
       </div>
-      <div className="run-printed">
-        <div
-          ref={box}
-          className={above ? "run-out above" : "run-out"}
-          tabIndex={printed ? 0 : undefined}
-          aria-label={printed ? "Output" : undefined}
-          onScroll={(event) => setAbove(event.currentTarget.scrollTop > 0)}
-        >
-          {printed ? <pre>{printed}</pre> : <p className="run-none">{loaded ? "No output" : "\u00a0"}</p>}
+      {cleaned ? (
+        <LogsCleaned />
+      ) : (
+        <div className="run-printed">
+          <div
+            ref={box}
+            className={above ? "run-out above" : "run-out"}
+            tabIndex={printed ? 0 : undefined}
+            aria-label={printed ? "Output" : undefined}
+            onScroll={(event) => setAbove(event.currentTarget.scrollTop > 0)}
+          >
+            {printed ? <pre>{printed}</pre> : <p className="run-none">{loaded ? "No output" : "\u00a0"}</p>}
+          </div>
+          {printed && <CopyButton text={output!} label="Copy output" />}
         </div>
-        {printed && <CopyButton text={output!} label="Copy output" />}
-      </div>
+      )}
       {(run.ms !== undefined || end) && (
         <div className="run-foot">
           {run.ms !== undefined && <span>{took(run.ms)}</span>}

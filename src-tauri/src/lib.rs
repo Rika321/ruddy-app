@@ -29,6 +29,7 @@ mod phone;
 mod pictures;
 mod recent;
 mod report;
+mod retention;
 mod runner;
 mod sent_files;
 mod side;
@@ -84,11 +85,12 @@ pub struct AppState {
     pub browser: browser::Browser,
 }
 
-/// Changes a thread and tells the window about it. `save` also writes it to disk;
-/// skip that for the many small updates in the middle of a turn.
+/// Changes a thread and tells the window about it. `save` also writes it to disk (its own
+/// file, and the index where what it lists changed); skip that for the many small updates in
+/// the middle of a turn.
 pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, change: impl FnOnce(&mut Thread)) {
     let state = app.state::<AppState>();
-    let event = {
+    let done = {
         let mut store = state.store.lock().unwrap();
         let Some(thread) = store.data.threads.iter_mut().find(|t| t.id == id) else {
             return;
@@ -99,37 +101,76 @@ pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, chang
         team::after(thread, was_busy);
         let thread = thread.clone();
         if save {
-            store.save();
+            store.save_thread(id);
         }
-        // Which files the turn changed is noted once the store is free (`touched.rs`).
-        let now_busy = busy(&thread);
-        let turn = (was_busy != now_busy)
-            .then(|| store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| (now_busy, p.path.clone())))
-            .flatten();
-        // A `wait` of the team's looks again at once only where it could find something new
-        // (`team.rs`): a worker's turn began or ended, it wants a step allowed, or it owes a
-        // report; a lead was saved, stopped, or written to. Not for each word an agent streams.
-        let wakes = thread.asked.as_ref().is_some_and(|asked| was_busy != now_busy || thread.status == Status::Waiting || (asked.owes && !now_busy))
-            || thread.team.as_ref().is_some_and(|lead| {
-                save || lead.held || matches!(thread.items.last(), Some(Item::User { follow_up: Some(FollowUp::Queued), .. }))
-            });
-        (
-            ThreadEvent {
-                summary: summarize(&thread, &store.data.threads),
-                thread,
-            },
-            turn,
-            wakes,
-        )
+        changed(&store, was_busy, thread, save)
     };
-    let (event, turn, wakes) = event;
-    match turn {
-        Some((true, cwd)) => touched::begin(id, &cwd),
-        Some((false, _)) => touched::end(id),
+    announce(app, done);
+}
+
+/// Changes several threads the same way, saves once, and tells the window about each. Gives
+/// the threads that were there to change.
+pub fn update_threads<R: Runtime>(app: &AppHandle<R>, ids: &[String], mut change: impl FnMut(&mut Thread)) -> Vec<String> {
+    let state = app.state::<AppState>();
+    let done: Vec<Changed> = {
+        let mut store = state.store.lock().unwrap();
+        let mut touched = Vec::new();
+        for id in ids {
+            let Some(thread) = store.data.threads.iter_mut().find(|t| &t.id == id) else {
+                continue;
+            };
+            let was_busy = busy(thread);
+            change(thread);
+            team::after(thread, was_busy);
+            touched.push((was_busy, thread.clone()));
+        }
+        if touched.is_empty() {
+            return Vec::new();
+        }
+        let ids: Vec<String> = touched.iter().map(|(_, thread)| thread.id.clone()).collect();
+        store.save_threads(&ids);
+        touched.into_iter().map(|(was_busy, thread)| changed(&store, was_busy, thread, true)).collect()
+    };
+    let ids = done.iter().map(|d| d.event.thread.id.clone()).collect();
+    for one in done {
+        announce(app, one);
+    }
+    ids
+}
+
+/// What a change to a thread tells the window and the team.
+struct Changed {
+    event: ThreadEvent,
+    /// The turn began (with the project's folder) or ended.
+    turn: Option<(bool, String)>,
+    wakes: bool,
+}
+
+fn changed(store: &Store, was_busy: bool, thread: Thread, save: bool) -> Changed {
+    // Which files the turn changed is noted once the store is free (`touched.rs`).
+    let now_busy = busy(&thread);
+    let turn = (was_busy != now_busy)
+        .then(|| store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| (now_busy, p.path.clone())))
+        .flatten();
+    // A `wait` of the team's looks again at once only where it could find something new
+    // (`team.rs`): a worker's turn began or ended, it wants a step allowed, or it owes a
+    // report; a lead was saved, stopped, or written to. Not for each word an agent streams.
+    let wakes = thread.asked.as_ref().is_some_and(|asked| was_busy != now_busy || thread.status == Status::Waiting || (asked.owes && !now_busy))
+        || thread.team.as_ref().is_some_and(|lead| {
+            save || lead.held || matches!(thread.items.last(), Some(Item::User { follow_up: Some(FollowUp::Queued), .. }))
+        });
+    Changed { event: ThreadEvent { summary: summarize(&thread, &store.data.threads), thread }, turn, wakes }
+}
+
+fn announce<R: Runtime>(app: &AppHandle<R>, done: Changed) {
+    let id = done.event.thread.id.clone();
+    match done.turn {
+        Some((true, cwd)) => touched::begin(&id, &cwd),
+        Some((false, _)) => touched::end(&id),
         None => {}
     }
-    let _ = app.emit("ruddy:thread", event);
-    if wakes {
+    let _ = app.emit("ruddy:thread", done.event);
+    if done.wakes {
         team::wake();
     }
 }
@@ -222,6 +263,9 @@ pub struct How {
     pub team_scope: Option<String>,
     /// What is different about `team`, as the window words it, to show with the message.
     pub team_note: Vec<String>,
+    /// The agent no longer has the thread's session: this message starts a new one, with a
+    /// summary of what was said before (`retention::reset_session`).
+    pub fresh_session: bool,
     /// The whole of `team`, agent by agent, to show with `team_note`.
     pub team_shown: Vec<team::Shown>,
     /// With `by: "team"`: the threads whose reports the message carries.
@@ -386,6 +430,18 @@ fn dispatch_as<R: Runtime>(
         // next message in it. A command goes as typed, and leaves them for the one after.
         let from_user = !follow_up && how.by.is_none() && !team::is_command(how.told.as_deref().unwrap_or(text));
         let held_reports = if from_user { team::kept_reports(&mut store.data.threads, &thread_id) } else { None };
+        // Handing those reports over changed the workers that owed them: they are saved with it.
+        let mut to_save = vec![thread_id.clone()];
+        if held_reports.is_some() {
+            to_save.extend(store.data.threads.iter().filter(|t| t.asked.as_ref().is_some_and(|a| a.by == thread_id)).map(|t| t.id.clone()));
+        }
+        // A thread started again on a new session tells its agent what was said before, with the
+        // first message that starts a turn. A command goes as typed and leaves it for the next.
+        let fresh_start = if !follow_up && !team::is_command(how.told.as_deref().unwrap_or(text)) {
+            store.data.fresh_starts.remove(&thread_id)
+        } else {
+            None
+        };
         let thread = store
             .data
             .threads
@@ -465,6 +521,9 @@ fn dispatch_as<R: Runtime>(
         // What the agent is given, where that is more than the words shown: a brief with what
         // goes before it and, in a thread Ruddy leads, the team for the turn and its command.
         let mut told = how.told.clone();
+        if let Some(summary) = fresh_start {
+            told = Some(format!("{summary}{}", told.as_deref().unwrap_or(text)));
+        }
         if !follow_up {
             // A plan the thread was waiting on has its answer in this message: not yet.
             codex::set_plan_aside(thread);
@@ -507,7 +566,7 @@ fn dispatch_as<R: Runtime>(
         }
         thread.last_active_at = now;
         let mut thread = thread.clone();
-        store.save();
+        store.save_threads(&to_save);
         attach::save(&state.attachments, &message_id, &attachments);
         if let Some(old) = how.replaces.as_deref().filter(|_| place.is_some()) {
             attach::forget(&state.attachments, old);
@@ -673,7 +732,7 @@ fn add_project(state: tauri::State<AppState>, path: String) -> Result<Project, S
         added_at: now_ms(),
     };
     store.data.projects.push(project.clone());
-    store.save();
+    store.save_index();
     Ok(project)
 }
 
@@ -686,7 +745,12 @@ fn remove_project<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, 
             std::mem::take(&mut store.data.threads).into_iter().partition(|t| t.project_id == project_id);
         store.data.threads = kept;
         store.data.projects.retain(|p| p.id != project_id);
-        store.save();
+        // A summary waiting for a thread that is gone waits for nothing.
+        for thread in &gone {
+            store.data.fresh_starts.remove(&thread.id);
+        }
+        // The threads left are as they were: only the index changes, and the files of those that went.
+        store.save_index();
         (gone, threads::message_ids(&store.data.threads))
     };
     for thread in &gone {
@@ -698,6 +762,7 @@ fn remove_project<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, 
         outputs::forget(&state.outputs, id);
         drafts::forget(&drafts::dir(&state), &format!("thread:{id}"));
         side::forget(&app, id);
+        retention::forget_terminal(id);
         for message in threads::message_ids(std::slice::from_ref(thread)).difference(&kept_messages) {
             attach::forget(&state.attachments, message);
         }
@@ -760,6 +825,10 @@ fn reply<R: Runtime>(
     let options = options.unwrap_or_default();
     let elsewhere = options.agent.as_deref().is_some_and(|agent| agent != thread.agent);
     let how = from_the_window(how);
+    // The agent lost the session: the message starts a new one, told what was said before.
+    if how.fresh_session && !elsewhere {
+        retention::reset_session(&app, &thread_id, true)?;
+    }
     if !elsewhere {
         let to = Choice::Resume { thread_id };
         return dispatch_as(&app, &thread.project_id, &text, to, options, attachments.unwrap_or_default(), how);
@@ -985,6 +1054,21 @@ fn stop<R: Runtime>(app: AppHandle<R>, thread_id: String) {
     team::stop_asked(&app, &thread_id);
     // Stop means stop: a loop would send its message again when its time came.
     update_thread(&app, &thread_id, true, |thread| loops::hold(thread, loops::STOPPED));
+}
+
+/// Whether the thread's agent no longer has its session: Claude Code clears old records, and
+/// `--resume` of one that is gone fails.
+#[tauri::command(async)]
+fn thread_session_expired(state: tauri::State<AppState>, thread_id: String) -> bool {
+    let thread = state.store.lock().unwrap().data.threads.iter().find(|t| t.id == thread_id).cloned();
+    thread.is_some_and(|thread| retention::session_expired(&thread, |session| context::claude_record(session).is_some()))
+}
+
+/// Starts the thread on a new session of its agent; `with_summary` tells the agent what was
+/// said before with the next message.
+#[tauri::command]
+fn thread_reset_session<R: Runtime>(app: AppHandle<R>, thread_id: String, with_summary: bool) -> Result<(), String> {
+    retention::reset_session(&app, &thread_id, with_summary)
 }
 
 /// What a step's command printed, as kept (`outputs.rs`). None when nothing was.
@@ -1431,6 +1515,8 @@ pub fn run() {
             // Threads from before Ruddy kept count get one from the agents' own records.
             context::backfill(app.handle().clone());
             sent_files::backfill(app.handle().clone());
+            // Files no thread owns are swept, and the storage rules followed, once a day.
+            retention::start(app.handle().clone());
             Ok(())
         })
         // A project's HTML and SVG files reach the Page tab through their own scheme.
@@ -1504,6 +1590,11 @@ pub fn run() {
             threads::copy_session_id,
             threads::open_in_terminal,
             threads::thread_menu,
+            retention::storage_stats,
+            retention::storage_set_policy,
+            retention::storage_clean_logs,
+            thread_session_expired,
+            thread_reset_session,
             review,
             watch_project,
             review_package,
@@ -1695,6 +1786,50 @@ mod tests {
         assert_eq!(waiting(&app), all(&["text a", "first, changed", "third"]));
         assert!(waiting_do(&app, "t", "waiting-drop:a").is_err());
         assert!(waiting_do(&app, "t", "waiting-drop").is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_summary_for_a_new_session_waits_for_the_message_that_starts_a_turn() {
+        use tauri::Manager;
+        let (app, root) = a_thread_at_work();
+        let state = app.state::<super::AppState>();
+        state.store.lock().unwrap().data.fresh_starts.insert("t".into(), "Earlier: hello.\n\n".into());
+        // Queued while the agent works: it is no turn's first message, so the summary stays.
+        let queued = How { queue: true, ..Default::default() };
+        dispatch_as(&app, "p", "later", Choice::Resume { thread_id: "t".into() }, RunOptions::default(), Vec::new(), queued).unwrap();
+        assert!(state.store.lock().unwrap().data.fresh_starts.contains_key("t"));
+        // A new session is not started under a run.
+        let refused = super::retention::reset_session(&app, "t", true);
+        assert_eq!(refused.err().as_deref(), Some("Stop the agent before starting a new session."));
+        assert!(!super::e2e::current(&app, "t").items.iter().any(|item| matches!(item, Item::Notice { .. })), "nothing was noted");
+        // The window's word for it is read.
+        let how: How = serde_json::from_value(serde_json::json!({ "freshSession": true })).unwrap();
+        assert!(how.fresh_session);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn removing_a_project_drops_its_threads_files_and_waiting_summaries() {
+        use tauri::Manager;
+        let (app, root) = a_thread_at_work();
+        let state = app.state::<super::AppState>();
+        {
+            let mut store = state.store.lock().unwrap();
+            store.data.threads[0].status = Status::Idle;
+            store.save();
+            store.data.fresh_starts.insert("t".into(), "summary".into());
+            store.save_index();
+        }
+        assert!(root.join("threads/t.json").exists());
+        super::remove_project(app.clone(), app.state(), "p".into());
+        let store = state.store.lock().unwrap();
+        assert!(store.data.threads.is_empty() && store.data.projects.is_empty());
+        assert!(store.data.fresh_starts.is_empty());
+        drop(store);
+        assert!(!root.join("threads/t.json").exists());
+        let back = super::store::Store::load(root.join("state.json"));
+        assert!(back.data.fresh_starts.is_empty() && back.data.threads.is_empty() && back.data.projects.is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
 

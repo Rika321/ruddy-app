@@ -22,6 +22,7 @@ import { CopyButton, copy } from "./CopyButton";
 import { Icon } from "./Icon";
 import { PhoneSettings } from "./PhoneSettings";
 import { PiProviders } from "./PiProviders";
+import { StorageSettings } from "./StorageSettings";
 import { UpdateSettings } from "./Updates";
 import { WhoDoesWhat } from "./WhoDoesWhat";
 import { THIS_COMPUTER } from "../lib/platform";
@@ -1104,6 +1105,7 @@ export function Settings({
                   </div>
                 </div>
               </section>
+              <StorageSettings />
               <UpdateSettings />
             </>
           )}

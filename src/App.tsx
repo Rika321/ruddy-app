@@ -238,6 +238,8 @@ export default function App() {
   threadIdRef.current = threadId;
   const summariesRef = useRef(summaries);
   summariesRef.current = summaries;
+  /** The latest `forget`, for listeners set up once. */
+  const forgetRef = useRef<(gone: string[]) => void>(() => {});
   const reviewTimer = useRef<number | undefined>(undefined);
   /** How many of the project's own new files Review lists; its "Show 500 more" raises it. */
   const reviewLimit = useRef(NEW_FILES_AT_ONCE);
@@ -343,6 +345,8 @@ export default function App() {
       if (next.id === threadIdRef.current) setThread(next);
       if (summary.projectId === projectIdRef.current) soon();
     });
+    // Ruddy's Auto-delete removed threads at a tidy: the window lets go of them as if deleted here.
+    const offDeleted = api.onThreadsDeleted((ids) => forgetRef.current(ids.filter((id) => id in summariesRef.current)));
     const onFocus = () => {
       refreshAgents();
       refreshReview();
@@ -351,6 +355,7 @@ export default function App() {
     return () => {
       offFiles();
       offThread();
+      offDeleted();
       window.removeEventListener("focus", onFocus);
       window.clearTimeout(reviewTimer.current);
       reviewTimer.current = undefined;
@@ -1071,9 +1076,8 @@ export default function App() {
     });
   }
 
-  /** Deletes the threads, Workers with them, and lets go of what the window kept for them. */
-  async function deleteNow(ask: ThreadConfirm) {
-    const gone = await api.deleteThreads(ask.named.map((t) => t.id));
+  /** Lets go of what the window kept for threads that were deleted: here, or by Ruddy's Auto-delete. */
+  function forget(gone: string[]) {
     if (gone.length === 0) return;
     leave(gone);
     setSummaries((was) => Object.fromEntries(Object.entries(was).filter(([id]) => !gone.includes(id))));
@@ -1083,6 +1087,12 @@ export default function App() {
       if (drafts[id]) keepTeamDraft(id, null);
       if (kindAt(id)) setKindAt(id, null);
     }
+  }
+  forgetRef.current = forget;
+
+  /** Deletes the threads, Workers with them, and lets go of what the window kept for them. */
+  async function deleteNow(ask: ThreadConfirm) {
+    forget(await api.deleteThreads(ask.named.map((t) => t.id)));
   }
 
   /** The dialog's answer: what it asked about is done now. */
@@ -1695,6 +1705,7 @@ export default function App() {
           asked: askedOpen ? { name: askedOpen.name, by: asker ? { id: asker.id, title: asker.title } : null } : null,
           withRuddy: openSummary ? withRuddy(openSummary) : false,
           apps: openLoaded?.apps ?? [],
+          logsCleaned: Boolean(openSummary?.logsCleaned ?? openLoaded?.logsCleaned),
         }
       : null;
   // A fork that is being written is named after its thread, and is no thread yet.
