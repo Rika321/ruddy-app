@@ -138,6 +138,35 @@ export function duckThreads(now: number, id: () => string): Sketch[] {
     ...awayThreads(now, id),
     // The team was changed for one turn here, and the thread of the agent that was asked has been deleted since.
     {
+      // A fork of the thread Ruddy leads, with a worker of its own: it hangs under the fork.
+      id: "t-duck-night",
+      projectId: "p-duck",
+      title: "Night level instead",
+      model: "claude-opus-5-5",
+      team: {},
+      parentId: "t-duck",
+      createdAt: artDone + 30_000,
+      lastActiveAt: now - 90_000,
+      items: [
+        { kind: "user", id: id(), at: artDone + 30_000, text: "Try a night level instead: dark reeds, fireflies." },
+        { kind: "asked", id: id(), at: artDone + 40_000, thread: "t-duck-night-art", name: "night-art", agent: "codex" },
+      ],
+    },
+    {
+      id: "t-duck-night-art",
+      projectId: "p-duck",
+      title: "Night sprites: dark reeds and fireflies, 64×64",
+      agent: "codex",
+      model: "gpt-6.2-sol",
+      asked: { by: "t-duck-night", name: "night-art", brief: "Night sprites: dark reeds and fireflies, 64×64, in assets/night/." },
+      createdAt: artDone + 40_000,
+      lastActiveAt: now - 90_000,
+      items: [
+        { kind: "user", id: id(), at: artDone + 40_000, by: "ruddy", text: "Night sprites: dark reeds and fireflies, 64×64, in assets/night/." },
+        { kind: "text", id: id(), at: now - 90_000, text: "Four night sprites are in assets/night/." },
+      ],
+    },
+    {
       id: "t-duck-title",
       projectId: "p-duck",
       title: "Title screen ideas",

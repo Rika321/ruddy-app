@@ -302,6 +302,27 @@
   content: "";
 }
 
+/* A fork under its thread: the fork mark where a worker has its agent's, and its own workers
+   a step further in, on a line from its dot. */
+.side-thread.is-fork {
+  gap: 8px;
+}
+
+.fork-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
+
+.fork-mark .i {
+  width: 14px;
+  height: 14px;
+}
+
+.side-thread[aria-current="page"] .fork-mark {
+  color: var(--text-1);
+}
+
 /* A thread Ruddy asked for: its agent's mark, the name Ruddy gave it, and at the end a count
    while it waits on you. It hangs under the thread that asked, as a fork does. */
 .side-thread.asked {

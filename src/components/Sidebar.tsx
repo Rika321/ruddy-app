@@ -139,9 +139,11 @@ interface Row {
   thread: ThreadSummary;
   /** When the thread was created or the user last sent a message to its group. */
   recentAt: number;
-  /** In the order they were asked. */
+  /** Its own workers, in the order they were asked. */
   asked: ThreadSummary[];
   forks: ThreadSummary[];
+  /** Each fork's own workers, by the fork's id: they hang under the fork, not under this thread. */
+  owned: Map<string, ThreadSummary[]>;
 }
 
 /** The thread a thread hangs under: the one that asked for it, or the one it was forked from. */
@@ -161,15 +163,18 @@ function rootOf(thread: ThreadSummary, byId: Map<string, ThreadSummary>): Thread
   return at;
 }
 
-/** Everything under a row's thread, as the column lists it. */
-const under = (row: Row) => [...row.asked, ...row.forks];
+/** Everything under a row's thread, as the column lists it, its forks' workers included. */
+const under = (row: Row) => [...row.asked, ...row.forks, ...[...row.owned.values()].flat()];
+/** A fork as a row of its own: what hangs under it is its workers. */
+const forkRow = (row: Row, fork: ThreadSummary): Row => ({ thread: fork, recentAt: 0, asked: row.owned.get(fork.id) ?? [], forks: [], owned: new Map() });
 const holds = (row: Row, id: string | null) => row.thread.id === id || under(row).some((thread) => thread.id === id);
 const promptTime = (thread: ThreadSummary) => thread.lastPromptAt ?? thread.createdAt;
 
 /**
  * A project's threads, most recently prompted first, with the workers and forks
  * of each thread below it. Only messages from the user move a group. A fork
- * of a fork sits under the same thread, so the list is never more than two deep.
+ * of a fork sits under the same thread, and a fork's own workers under the fork,
+ * so the list is never more than three deep.
  * A thread Ruddy asked for is listed on its own only when the thread that asked is gone.
  */
 function rowsOf(own: ThreadSummary[]): Row[] {
@@ -177,9 +182,15 @@ function rowsOf(own: ThreadSummary[]): Row[] {
   const rows = new Map<string, Row>();
   for (const thread of own) {
     const root = rootOf(thread, byId);
-    const row: Row = rows.get(root.id) ?? { thread: root, recentAt: promptTime(root), asked: [], forks: [] };
+    const row: Row = rows.get(root.id) ?? { thread: root, recentAt: promptTime(root), asked: [], forks: [], owned: new Map() };
     if (thread.id !== root.id) {
-      (thread.asked ? row.asked : row.forks).push(thread);
+      if (thread.asked) {
+        // A worker hangs under the thread that leads it: the root, or a fork (a worker's worker goes with its lead).
+        let lead = parentOf(thread, byId);
+        for (let hops = 0; lead && lead.id !== root.id && lead.asked && hops < 50; hops++) lead = parentOf(lead, byId);
+        if (lead && lead.id !== root.id) row.owned.set(lead.id, [...(row.owned.get(lead.id) ?? []), thread]);
+        else row.asked.push(thread);
+      } else row.forks.push(thread);
       row.recentAt = Math.max(row.recentAt, thread.lastPromptAt ?? 0);
     }
     rows.set(root.id, row);
@@ -187,6 +198,7 @@ function rowsOf(own: ThreadSummary[]): Row[] {
   for (const row of rows.values()) {
     row.asked.sort((a, b) => a.createdAt - b.createdAt);
     row.forks.sort((a, b) => promptTime(b) - promptTime(a) || b.createdAt - a.createdAt);
+    for (const workers of row.owned.values()) workers.sort((a, b) => a.createdAt - b.createdAt);
   }
   return [...rows.values()].sort((a, b) => b.recentAt - a.recentAt || b.thread.createdAt - a.thread.createdAt);
 }
@@ -238,13 +250,15 @@ interface RowCalls {
 }
 
 /** A thread as the column draws it, with what the column knows of it besides: what is folded away under it. */
-type RowOf = (thread: ThreadSummary, current: boolean, hidden?: Row) => ReactNode;
+type RowOf = (thread: ThreadSummary, current: boolean, hidden?: Row, fork?: boolean) => ReactNode;
 
 interface ThreadRowProps {
   thread: ThreadSummary;
   current: boolean;
   /** Its own row, when what hangs under it is folded away. */
   hidden?: Row;
+  /** Listed as a fork under its thread: the fork mark takes the place of an agent's. */
+  fork?: boolean;
   /** Picked with ⌘- or ⇧-click, for a menu over several. */
   picked: boolean;
   /** Its menu is open: it is ringed, not opened. */
@@ -276,10 +290,11 @@ function DraftMark({ title, said }: { title: string; said: string }) {
  * A thread Ruddy asked for shows its agent's mark and the name Ruddy gave it, then a count
  * while it waits on you, or else how long it has worked, or took.
  */
-function ThreadRow({ thread, current, hidden, picked, menuOn, renaming, drafted, side, calls }: ThreadRowProps) {
+function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, drafted, side, calls }: ThreadRowProps) {
   const state = needsYou(thread) ? "waiting on you" : thread.status === "waiting" ? "waiting on Ruddy" : thread.status === "working" ? "working" : null;
   const forks = hidden?.forks.length ?? 0;
-  const forkWaits = hidden?.forks.some(needsYou) ?? false;
+  // A fork waits on you when it does, or when one of its own workers does.
+  const forkWaits = (hidden?.forks.some(needsYou) || [...(hidden?.owned.values() ?? [])].flat().some(needsYou)) ?? false;
   const agents = hidden?.asked.length ?? 0;
   const agentWaits = hidden?.asked.some(needsYou) ?? false;
   const asked = thread.asked ?? null;
@@ -318,7 +333,7 @@ function ThreadRow({ thread, current, hidden, picked, menuOn, renaming, drafted,
     <div className={["side-row", picked ? "picked" : "", menuOn ? "menu-on" : ""].filter(Boolean).join(" ")}>
       <button
         type="button"
-        className={["side-thread", asked ? "asked" : "", thread.unread ? "unread" : "", thread.archived ? "archived" : ""].filter(Boolean).join(" ")}
+        className={["side-thread", asked ? "asked" : "", fork && !asked ? "is-fork" : "", thread.unread ? "unread" : "", thread.archived ? "archived" : ""].filter(Boolean).join(" ")}
         data-thread={thread.id}
         aria-current={current ? "page" : undefined}
         aria-keyshortcuts="Shift+F10"
@@ -329,7 +344,13 @@ function ThreadRow({ thread, current, hidden, picked, menuOn, renaming, drafted,
       >
         <span className={dotClass(thread)} aria-hidden="true" />
         {asked && <AgentLogo agent={thread.agent} size={14} />}
+        {fork && !asked && (
+          <span className="fork-mark" title="Fork">
+            <Icon name="fork" small />
+          </span>
+        )}
         <span className="title">{name}</span>
+        {fork && !asked && <span className="sr-only">, fork</span>}
         {asked && <span className="sr-only">, {agentName}</span>}
         {agents > 0 && (
           <span className={agentWaits ? "side-fork-count bad" : "side-fork-count"} title={agentWaits ? "An agent needs you" : undefined}>
@@ -427,49 +448,60 @@ interface FamiliesProps {
 
 /**
  * Threads with what hangs under each, on a line from its dot, as Claude Code nests sessions:
- * first the threads Ruddy asked for from it, then the forks cut from it.
+ * first the threads Ruddy asked for from it, then the forks cut from it, each fork with
+ * the fork mark and its own workers a step further in.
  */
 function Families({ rows, threadId, drafting, sectionFolded, forksFolded, isCurrent, draftRow, onToggleForks, rowOf }: FamiliesProps) {
+  /** A thread with a fold of its own: its row on a line, and what hangs under it in a group below. */
+  const family = (row: Row, kids: ReactNode[], count: number, fork: boolean, extra: ReactNode = null) => {
+    const isFolded = forksFolded[row.thread.id] ?? false;
+    // Folded away, they stay out of sight, unless one of them is the thread on screen.
+    const showKids = !isFolded || under(row).some((kid) => kid.id === threadId);
+    const words = underWords(row.asked.length, row.forks.length);
+    const kinds = row.asked.length && row.forks.length ? "agents and forks" : row.asked.length ? "agents" : "forks";
+    return (
+      <Fragment key={row.thread.id}>
+        <div className={count > 0 ? "side-line has-forks" : "side-line"}>
+          {count > 0 && (
+            <button
+              type="button"
+              className="side-fold"
+              aria-expanded={showKids}
+              aria-label={`${showKids ? "Hide" : "Show"} ${words} of ${row.thread.title}`}
+              title={`${showKids ? "Hide" : "Show"} ${kinds}`}
+              onClick={() => onToggleForks(row.thread.id, !isFolded)}
+            >
+              <Caret />
+            </button>
+          )}
+          {rowOf(row.thread, isCurrent(row.thread.id), showKids ? undefined : row, fork)}
+        </div>
+        {((showKids && count > 0) || extra) && (
+          <div
+            className={fork ? "side-forks of-fork" : "side-forks"}
+            role="group"
+            aria-label={`${row.asked.length ? (row.forks.length ? "Agents and forks" : "Agents") : "Forks"} of ${row.thread.title}`}
+          >
+            {showKids && kids}
+            {extra}
+          </div>
+        )}
+      </Fragment>
+    );
+  };
   return (
     <>
       {rows.map((row) => {
-        const kids = under(row);
-        const count = kids.length;
-        const isFolded = forksFolded[row.thread.id] ?? false;
-        // Folded away, they stay out of sight, unless one of them is the thread on screen.
-        const showForks = !isFolded || kids.some((kid) => kid.id === threadId);
         const draftHere = drafting !== null && holds(row, drafting) && !sectionFolded;
-        const words = underWords(row.asked.length, row.forks.length);
-        const kinds = row.asked.length && row.forks.length ? "agents and forks" : row.asked.length ? "agents" : "forks";
-        return (
-          <Fragment key={row.thread.id}>
-            <div className={count > 0 ? "side-line has-forks" : "side-line"}>
-              {count > 0 && (
-                <button
-                  type="button"
-                  className="side-fold"
-                  aria-expanded={showForks}
-                  aria-label={`${showForks ? "Hide" : "Show"} ${words} of ${row.thread.title}`}
-                  title={`${showForks ? "Hide" : "Show"} ${kinds}`}
-                  onClick={() => onToggleForks(row.thread.id, !isFolded)}
-                >
-                  <Caret />
-                </button>
-              )}
-              {rowOf(row.thread, isCurrent(row.thread.id), showForks ? undefined : row)}
-            </div>
-            {((showForks && count > 0) || draftHere) && (
-              <div
-                className="side-forks"
-                role="group"
-                aria-label={`${row.asked.length ? (row.forks.length ? "Agents and forks" : "Agents") : "Forks"} of ${row.thread.title}`}
-              >
-                {showForks && kids.map((kid) => <Fragment key={kid.id}>{rowOf(kid, isCurrent(kid.id))}</Fragment>)}
-                {draftHere && draftRow}
-              </div>
-            )}
-          </Fragment>
-        );
+        const kids = [
+          ...row.asked.map((kid) => <Fragment key={kid.id}>{rowOf(kid, isCurrent(kid.id))}</Fragment>),
+          ...row.forks.map((fork) => {
+            const own = forkRow(row, fork);
+            const workers = own.asked.map((kid) => <Fragment key={kid.id}>{rowOf(kid, isCurrent(kid.id))}</Fragment>);
+            return family(own, workers, own.asked.length, true);
+          }),
+        ];
+        return family(row, kids, row.asked.length + row.forks.length, false, draftHere ? draftRow : null);
       })}
     </>
   );
@@ -1006,11 +1038,12 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
     else props.onRowAction(action, open.ids);
   }
 
-  const rowOf: RowOf = (thread, current, hidden) => (
+  const rowOf: RowOf = (thread, current, hidden, fork) => (
     <ThreadRow
       thread={thread}
       current={current}
       hidden={hidden}
+      fork={fork}
       picked={pickedNow.length > 1 && pickedNow.includes(thread.id)}
       menuOn={rowMenu?.target === thread.id}
       renaming={renaming?.id === thread.id ? renaming.draft : null}
