@@ -18,7 +18,7 @@ const one = (id: string, name: string, agent: string, address: string, mb: numbe
   held: null,
 });
 
-let closeAfter = 300;
+let closeAfter = 3600;
 let browsers = [
   one("t-away-frame/1", "frame", "codex", "localhost:5173", 351, 228, "unused"),
   one("t-notes/2", "Tidy the changelog", "codex", "localhost:4321/changelog", 178, 74, "unused"),

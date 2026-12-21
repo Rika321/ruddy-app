@@ -97,6 +97,9 @@ pub struct Store {
     written: HashMap<String, u64>,
     /// The same, for the index.
     index_written: Option<u64>,
+    /// Set when a file Ruddy keeps could not be read at load: the threads in memory may then be
+    /// fewer than the files on disk, so nothing on disk may be taken for an orphan.
+    damaged: bool,
 }
 
 /// What a thread that was at work says once Ruddy opens again: its run ended with Ruddy, not by itself.
@@ -138,7 +141,7 @@ impl Store {
     /// kept in its folder, and it is read only when no `index.json` is there yet.
     pub fn load(file: PathBuf) -> Self {
         let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut store = Self { dir, data: Data::default(), written: HashMap::new(), index_written: None };
+        let mut store = Self { dir, data: Data::default(), written: HashMap::new(), index_written: None, damaged: false };
         if store.index_file().exists() {
             store.read_split();
         } else if file.exists() {
@@ -146,6 +149,12 @@ impl Store {
         }
         store.settle();
         store
+    }
+
+    /// Whether every file was read at load: false when the index, the old `state.json` or a
+    /// thread's file could not be.
+    pub fn loaded_cleanly(&self) -> bool {
+        !self.damaged
     }
 
     pub fn dir(&self) -> &Path {
@@ -173,9 +182,14 @@ impl Store {
             }
             Ok((Err(err), _)) => {
                 keep_unreadable(&index_file, err);
+                self.damaged = true;
                 Index::default()
             }
-            Err(_) => Index::default(),
+            Err(err) => {
+                eprintln!("ruddy: {} could not be read ({err})", index_file.display());
+                self.damaged = true;
+                Index::default()
+            }
         };
         let mut threads = Vec::with_capacity(index.threads.len());
         let mut seen = HashSet::new();
@@ -193,8 +207,14 @@ impl Store {
                     self.written.insert(thread.id.clone(), fingerprint(&bytes));
                     threads.push(thread);
                 }
-                Ok(_) => keep_unreadable(&file, "it holds another thread"),
-                Err(err) => keep_unreadable(&file, err),
+                Ok(_) => {
+                    keep_unreadable(&file, "it holds another thread");
+                    self.damaged = true;
+                }
+                Err(err) => {
+                    keep_unreadable(&file, err);
+                    self.damaged = true;
+                }
             }
         }
         self.data = Data {
@@ -214,9 +234,14 @@ impl Store {
             Ok(Ok(data)) => data,
             Ok(Err(err)) => {
                 keep_unreadable(file, err);
+                self.damaged = true;
                 return;
             }
-            Err(_) => return,
+            Err(err) => {
+                eprintln!("ruddy: {} could not be read ({err})", file.display());
+                self.damaged = true;
+                return;
+            }
         };
         self.data = data;
         // As it was read: what loading changes is written by the next save.
@@ -615,6 +640,7 @@ mod tests {
         let ids: Vec<&str> = store.data.threads.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["b"]);
         assert!(dir.join("threads/a.json.unreadable").exists());
+        assert!(!store.loaded_cleanly());
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -627,6 +653,32 @@ mod tests {
         assert!(store.data.threads.is_empty());
         assert!(file.exists());
         assert!(dir.join("state.json.unreadable").exists());
+        assert!(!store.loaded_cleanly());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unreadable_index_is_kept_and_marks_the_load_unclean() {
+        let dir = root();
+        let file = old_file(&dir);
+        drop(Store::load(file.clone()));
+        assert!(Store::load(file.clone()).loaded_cleanly());
+        fs::write(dir.join("index.json"), b"{ broken").unwrap();
+        let store = Store::load(file);
+        assert!(store.data.threads.is_empty());
+        assert!(!store.loaded_cleanly());
+        assert!(dir.join("index.json.unreadable").exists());
+        assert!(dir.join("threads/a.json").exists() && dir.join("threads/b.json").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_clean_load_and_a_fresh_folder_are_clean() {
+        let dir = root();
+        assert!(Store::load(dir.join("state.json")).loaded_cleanly());
+        let file = old_file(&dir);
+        assert!(Store::load(file.clone()).loaded_cleanly(), "migrated");
+        assert!(Store::load(file).loaded_cleanly(), "read split");
         let _ = fs::remove_dir_all(dir);
     }
 }

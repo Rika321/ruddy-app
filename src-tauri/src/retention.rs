@@ -6,6 +6,7 @@
 //! and once a day after that.
 
 use crate::model::{now_ms, Item, Status, Thread};
+use crate::store::Store;
 use crate::{update_thread, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -68,6 +69,42 @@ pub struct StorageStats {
     pub eligible_archive: usize,
     pub eligible_clean_logs: usize,
     pub eligible_delete: usize,
+    /// What Clean up can free now, by kind: in archived threads, and in every thread not at work.
+    pub cleanable_archived: Cleanable,
+    pub cleanable_all: Cleanable,
+}
+
+/// What Clean up can free in one scope, by kind, in bytes. `threads` counts the threads with
+/// anything to free; pasted files no message or draft keeps are counted in `attachments_bytes`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cleanable {
+    pub threads: usize,
+    pub outputs_bytes: u64,
+    pub pictures_bytes: u64,
+    pub attachments_bytes: u64,
+}
+
+/// Which threads Clean up takes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CleanScope {
+    #[default]
+    Archived,
+    All,
+}
+
+/// What Clean up removes: where, and which kinds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CleanOptions {
+    pub scope: CleanScope,
+    /// What commands printed, steps' details, Terminal scripts.
+    pub outputs: bool,
+    /// Pictures steps returned (copies kept by Ruddy; the project's own files are never touched).
+    pub pictures: bool,
+    /// Files sent with messages, and pasted files nothing keeps.
+    pub attachments: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -248,16 +285,33 @@ fn not_cleaned(threads: &[Thread]) -> Vec<String> {
 
 /// Removes the logs of these threads and marks them cleaned. Their chat, pictures and
 /// attachments stay. Saved once.
+/// A thread at work right now (or one that is gone) is skipped.
 fn clean_logs_in<R: Runtime>(app: &AppHandle<R>, ids: &[String], terminal: &Path) -> CleanResult {
     let state = app.state::<AppState>();
     let mut freed = 0;
+    let mut done = Vec::new();
     for id in ids {
-        freed += logs_size(&state.outputs, terminal, id);
+        if !idle_now(app, id) {
+            continue;
+        }
+        let size = logs_size(&state.outputs, terminal, id);
         crate::outputs::forget(&state.outputs, id);
         forget_terminal_in(terminal, id);
+        let left = logs_size(&state.outputs, terminal, id);
+        freed += size.saturating_sub(left);
+        if size > left {
+            done.push(id.clone());
+        }
     }
-    let cleaned = crate::update_threads(app, ids, |thread| thread.marks.logs_cleaned = true);
+    let cleaned = if done.is_empty() { Vec::new() } else { crate::update_threads(app, &done, |thread| thread.marks.logs_cleaned = true) };
     CleanResult { threads_cleaned: cleaned.len(), bytes_freed: freed }
+}
+
+/// The thread is there and not at work: Clean up may take from it.
+fn idle_now<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().unwrap();
+    store.data.threads.iter().any(|t| t.id == id && !busy(t))
 }
 
 /// What a sweep did.
@@ -379,28 +433,41 @@ pub fn sweep_orphans(sweep: &Sweep, now: SystemTime) -> (Vec<PathBuf>, u64) {
     (removed, freed)
 }
 
-/// The sweep for this Ruddy's own folders, with what its threads own now.
-fn sweep_of<R: Runtime>(app: &AppHandle<R>) -> Sweep {
+/// The sweep for this Ruddy's own folders, with what its threads own now. None when the store
+/// did not load cleanly: threads it could not read still own their files, which are kept.
+fn sweep_of<R: Runtime>(app: &AppHandle<R>) -> Option<Sweep> {
     let state = app.state::<AppState>();
     let store = state.store.lock().unwrap();
-    Sweep {
+    sweep_for(&store, state.outputs.clone(), state.pictures.clone(), terminal_dir(), state.attachments.clone())
+}
+
+fn sweep_for(store: &Store, outputs: PathBuf, pictures: PathBuf, terminal: PathBuf, attachments: PathBuf) -> Option<Sweep> {
+    if !store.loaded_cleanly() {
+        return None;
+    }
+    Some(Sweep {
         threads: store.threads_dir(),
-        outputs: state.outputs.clone(),
-        pictures: state.pictures.clone(),
-        terminal: terminal_dir(),
-        attachments: state.attachments.clone(),
+        outputs,
+        pictures,
+        terminal,
+        attachments,
         live: store.data.threads.iter().map(|t| t.id.clone()).collect(),
         messages: crate::threads::message_ids(&store.data.threads),
-    }
+    })
 }
 
 /// Sweeps once 30 seconds after Ruddy starts, then follows the rules then and once a day.
 pub fn start<R: Runtime>(app: AppHandle<R>) {
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_SWEEP);
-        let (removed, freed) = sweep_orphans(&sweep_of(&app), SystemTime::now());
-        if !removed.is_empty() {
-            eprintln!("ruddy: removed {} files no thread owns ({freed} bytes)", removed.len());
+        match sweep_of(&app) {
+            Some(sweep) => {
+                let (removed, freed) = sweep_orphans(&sweep, SystemTime::now());
+                if !removed.is_empty() {
+                    eprintln!("ruddy: removed {} files no thread owns ({freed} bytes)", removed.len());
+                }
+            }
+            None => eprintln!("ruddy: some files could not be read at start; no orphan sweep this time"),
         }
         loop {
             let done = tidy(&app, now_ms());
@@ -426,6 +493,8 @@ fn stats_in<R: Runtime>(app: &AppHandle<R>, now: u64, terminal: &Path) -> Storag
         let plan = plan(&store.data.threads, &store.data.retention, now);
         (store.threads_dir(), store.dir().join("index.json"), threads, (store.data.retention.clone(), plan))
     };
+    let snapshot = snapshot_of(app);
+    let dirs = dirs_of(app, terminal);
     let (policy, mut plan) = policy;
     plan.clean = with_logs(plan.clean, &state.outputs, terminal);
     let mut stats = StorageStats {
@@ -437,6 +506,8 @@ fn stats_in<R: Runtime>(app: &AppHandle<R>, now: u64, terminal: &Path) -> Storag
         eligible_archive: plan.archive.len(),
         eligible_clean_logs: plan.clean.len(),
         eligible_delete: plan.delete.len(),
+        cleanable_archived: clean_plan(&snapshot, CleanScope::Archived, &dirs, SystemTime::now()).cleanable(),
+        cleanable_all: clean_plan(&snapshot, CleanScope::All, &dirs, SystemTime::now()).cleanable(),
         ..Default::default()
     };
     for (id, archived, cleaned) in &threads {
@@ -485,6 +556,260 @@ fn clean_all_in<R: Runtime>(app: &AppHandle<R>, terminal: &Path) -> CleanResult 
         return CleanResult::default();
     }
     clean_logs_in(app, &ids, terminal)
+}
+
+// --- Clean up by hand: outputs, pictures and attachments, in archived threads or all ---
+
+/// Ruddy's folders Clean up takes from.
+struct Dirs {
+    outputs: PathBuf,
+    pictures: PathBuf,
+    terminal: PathBuf,
+    attachments: PathBuf,
+    drafts: PathBuf,
+}
+
+fn dirs_of<R: Runtime>(app: &AppHandle<R>, terminal: &Path) -> Dirs {
+    let state = app.state::<AppState>();
+    Dirs {
+        outputs: state.outputs.clone(),
+        pictures: state.pictures.clone(),
+        terminal: terminal.to_path_buf(),
+        attachments: state.attachments.clone(),
+        drafts: crate::drafts::dir(&state),
+    }
+}
+
+/// What Clean up needs of a thread, read under the store's lock.
+struct Seen {
+    id: String,
+    archived: bool,
+    busy: bool,
+    messages: Vec<String>,
+}
+
+/// The threads as Clean up sees them, and the messages that wait to be sent (queued or held),
+/// whose attachments are never taken.
+struct Snapshot {
+    threads: Vec<Seen>,
+    waiting: HashSet<String>,
+}
+
+fn snapshot_from(threads: &[Thread]) -> Snapshot {
+    let mut waiting = HashSet::new();
+    let threads = threads
+        .iter()
+        .map(|t| {
+            let mut messages = Vec::new();
+            for item in &t.items {
+                if let Item::User { id, follow_up, .. } = item {
+                    if matches!(follow_up, Some(crate::model::FollowUp::Queued | crate::model::FollowUp::Held)) {
+                        waiting.insert(id.clone());
+                    }
+                    messages.push(id.clone());
+                }
+            }
+            Seen { id: t.id.clone(), archived: t.marks.archived, busy: busy(t), messages }
+        })
+        .collect();
+    Snapshot { threads, waiting }
+}
+
+fn snapshot_of<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().unwrap();
+    snapshot_from(&store.data.threads)
+}
+
+/// What Clean up would remove in one scope, with what each part takes.
+#[derive(Debug, Default)]
+struct CleanPlan {
+    /// Threads with logs on disk, and what they take.
+    outputs: Vec<(String, u64)>,
+    /// Threads with pictures kept, and what they take.
+    pictures: Vec<(String, u64)>,
+    /// Kept attachments of messages (`attachments/<id>.json`), with their thread and size.
+    messages: Vec<(String, String, u64)>,
+    /// Pasted files (`attachments/files/<id>`) that nothing kept after this clean refers to.
+    pasted: Vec<(PathBuf, u64)>,
+}
+
+impl CleanPlan {
+    fn cleanable(&self) -> Cleanable {
+        let mut threads: HashSet<&str> = HashSet::new();
+        threads.extend(self.outputs.iter().map(|(id, _)| id.as_str()));
+        threads.extend(self.pictures.iter().map(|(id, _)| id.as_str()));
+        threads.extend(self.messages.iter().map(|(_, id, _)| id.as_str()));
+        Cleanable {
+            threads: threads.len(),
+            outputs_bytes: self.outputs.iter().map(|(_, b)| b).sum(),
+            pictures_bytes: self.pictures.iter().map(|(_, b)| b).sum(),
+            attachments_bytes: self.messages.iter().map(|(_, _, b)| b).sum::<u64>() + self.pasted.iter().map(|(_, b)| b).sum::<u64>(),
+        }
+    }
+
+    #[cfg(test)]
+    fn bytes(&self, options: &CleanOptions) -> u64 {
+        let c = self.cleanable();
+        (if options.outputs { c.outputs_bytes } else { 0 })
+            + (if options.pictures { c.pictures_bytes } else { 0 })
+            + (if options.attachments { c.attachments_bytes } else { 0 })
+    }
+}
+
+fn targeted(thread: &Seen, scope: CleanScope) -> bool {
+    !thread.busy && (scope == CleanScope::All || thread.archived)
+}
+
+/// What Clean up would take in `scope`. Threads at work are never taken from. A message's
+/// attachments stay while it waits to be sent, or while a thread not taken from (a fork, say)
+/// has it too. A pasted file goes once no draft and no kept message refers to it, and only once
+/// it has stood an hour: a paste just made may not be in its draft yet.
+fn clean_plan(snapshot: &Snapshot, scope: CleanScope, dirs: &Dirs, now: SystemTime) -> CleanPlan {
+    let mut plan = CleanPlan::default();
+    let kept_elsewhere: HashSet<&str> = snapshot
+        .threads
+        .iter()
+        .filter(|t| !targeted(t, scope))
+        .flat_map(|t| t.messages.iter().map(String::as_str))
+        .collect();
+    let mut taken: HashSet<String> = HashSet::new();
+    for thread in snapshot.threads.iter().filter(|t| targeted(t, scope)) {
+        let logs = logs_size(&dirs.outputs, &dirs.terminal, &thread.id);
+        if logs > 0 {
+            plan.outputs.push((thread.id.clone(), logs));
+        }
+        if crate::pictures::is_name(&thread.id) {
+            let pictures = size_of(&dirs.pictures.join(&thread.id));
+            if pictures > 0 {
+                plan.pictures.push((thread.id.clone(), pictures));
+            }
+        }
+        for message in &thread.messages {
+            if !crate::pictures::is_name(message) || snapshot.waiting.contains(message) || kept_elsewhere.contains(message.as_str()) {
+                continue;
+            }
+            if !taken.insert(message.clone()) {
+                continue;
+            }
+            let file = dirs.attachments.join(format!("{message}.json"));
+            if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+                plan.messages.push((message.clone(), thread.id.clone(), size_of(&file)));
+            }
+        }
+    }
+    plan.pasted = unkept_pastes(dirs, &taken, now);
+    plan
+}
+
+/// Pasted files in `attachments/files/` that no draft and no kept message other than `taken`
+/// refers to, an hour old and more. A file named anywhere in those is kept.
+fn unkept_pastes(dirs: &Dirs, taken: &HashSet<String>, now: SystemTime) -> Vec<(PathBuf, u64)> {
+    let Ok(folders) = fs::read_dir(dirs.attachments.join("files")) else {
+        return Vec::new();
+    };
+    let mut refs: Vec<Vec<u8>> = Vec::new();
+    let mut read_all = |dir: &Path, keep: &dyn Fn(&str) -> bool| {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if keep(&name) {
+                if let Ok(bytes) = fs::read(entry.path()) {
+                    refs.push(bytes);
+                }
+            }
+        }
+    };
+    read_all(&dirs.attachments, &|name| name.strip_suffix(".json").is_some_and(|id| !taken.contains(id)));
+    read_all(&dirs.drafts, &|name| name.ends_with(".cards.json"));
+    folders
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_string();
+            let path = entry.path();
+            if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) || !old_enough(&path, now) {
+                return None;
+            }
+            let needle = name.as_bytes();
+            let named = refs.iter().any(|bytes| bytes.windows(needle.len()).any(|w| w == needle));
+            if named {
+                return None;
+            }
+            Some((path.clone(), size_of(&path)))
+        })
+        .filter(|(_, size)| *size > 0)
+        .collect()
+}
+
+/// Whether the message is still free to lose its attachments: not waiting, and every thread
+/// that has it is idle and in scope.
+fn message_free_now<R: Runtime>(app: &AppHandle<R>, message: &str, scope: CleanScope) -> bool {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().unwrap();
+    !store.data.threads.iter().any(|t| {
+        t.items.iter().any(|item| match item {
+            Item::User { id, follow_up, .. } if id == message => {
+                matches!(follow_up, Some(crate::model::FollowUp::Queued | crate::model::FollowUp::Held)) || busy(t) || (scope == CleanScope::Archived && !t.marks.archived)
+            }
+            _ => false,
+        })
+    })
+}
+
+fn clean_in<R: Runtime>(app: &AppHandle<R>, options: &CleanOptions, terminal: &Path, now: SystemTime) -> CleanResult {
+    let dirs = dirs_of(app, terminal);
+    let plan = clean_plan(&snapshot_of(app), options.scope, &dirs, now);
+    let mut freed = 0;
+    let mut threads: HashSet<String> = HashSet::new();
+    if options.outputs && !plan.outputs.is_empty() {
+        let ids: Vec<String> = plan.outputs.iter().map(|(id, _)| id.clone()).collect();
+        let before: Vec<u64> = ids.iter().map(|id| logs_size(&dirs.outputs, terminal, id)).collect();
+        let done = clean_logs_in(app, &ids, terminal);
+        freed += done.bytes_freed;
+        for (id, size) in ids.iter().zip(before) {
+            if size > logs_size(&dirs.outputs, terminal, id) {
+                threads.insert(id.clone());
+            }
+        }
+    }
+    if options.pictures {
+        for (id, _) in &plan.pictures {
+            if !idle_now(app, id) {
+                continue;
+            }
+            let gone = remove(&dirs.pictures.join(id));
+            if gone > 0 {
+                freed += gone;
+                threads.insert(id.clone());
+            }
+        }
+    }
+    if options.attachments {
+        for (message, thread, _) in &plan.messages {
+            if !message_free_now(app, message, options.scope) {
+                continue;
+            }
+            let gone = remove(&dirs.attachments.join(format!("{message}.json")));
+            if gone > 0 {
+                freed += gone;
+                threads.insert(thread.clone());
+            }
+        }
+        // Looked at again now those messages are gone: a draft may name a paste since, and a
+        // message skipped above is still on disk and still keeps its paste.
+        for (path, _) in unkept_pastes(&dirs, &HashSet::new(), now) {
+            if plan.pasted.iter().any(|(p, _)| p == &path) {
+                freed += remove(&path);
+            }
+        }
+    }
+    CleanResult { threads_cleaned: threads.len(), bytes_freed: freed }
+}
+
+/// Clean up: removes, from archived threads or every thread not at work, what commands printed
+/// and steps' details, kept pictures, and kept attachments, as `options` picks. The chat stays.
+#[tauri::command(async)]
+pub fn storage_clean<R: Runtime>(app: AppHandle<R>, options: CleanOptions) -> CleanResult {
+    clean_in(&app, &options, &terminal_dir(), SystemTime::now())
 }
 
 // --- A new session for a thread whose agent no longer has its old one ---
@@ -850,6 +1175,230 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    // --- Clean up by hand ---
+
+    fn user(id: &str, follow_up: Option<&str>) -> Item {
+        let mut json = serde_json::json!({ "kind": "user", "id": id, "at": 0, "text": "with a file" });
+        if let Some(f) = follow_up {
+            json["followUp"] = serde_json::json!(f);
+        }
+        serde_json::from_value(json).unwrap()
+    }
+
+    fn keep_message(app: &AppHandle<MockRuntime>, message: &str, body: &str) -> PathBuf {
+        let dir = app.state::<AppState>().attachments.clone();
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{message}.json"));
+        fs::write(&path, body).unwrap();
+        path
+    }
+
+    /// A pasted file kept to send, `hours` old. Gives its folder.
+    fn keep_paste(app: &AppHandle<MockRuntime>, folder: &str, hours: u64) -> PathBuf {
+        let dir = app.state::<AppState>().attachments.join("files").join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("song.m4a"), "0123456789").unwrap();
+        age(&dir, hours);
+        dir
+    }
+
+    fn opts(scope: CleanScope, outputs: bool, pictures: bool, attachments: bool) -> CleanOptions {
+        CleanOptions { scope, outputs, pictures, attachments }
+    }
+
+    const ALL: CleanScope = CleanScope::All;
+    const ARCHIVED: CleanScope = CleanScope::Archived;
+
+    #[test]
+    fn clean_options_read_from_the_window() {
+        let o: CleanOptions = serde_json::from_str(r#"{"scope":"all","outputs":true,"pictures":false,"attachments":true}"#).unwrap();
+        assert_eq!(o, opts(ALL, true, false, true));
+        let o: CleanOptions = serde_json::from_str(r#"{"pictures":true}"#).unwrap();
+        assert_eq!(o, opts(ARCHIVED, false, true, false), "archived only unless asked");
+    }
+
+    #[test]
+    fn clean_up_in_all_threads_takes_each_kind_and_keeps_the_chat() {
+        let mut live = thread("live", 1);
+        live.items.push(user("m-live2", None));
+        let (app, root) = app_with(vec![live, archived(thread("away", 100), Some(40))]);
+        keep_output(&app, "live");
+        keep_output(&app, "away");
+        let terminal = root.join("terminal");
+        fs::create_dir_all(&terminal).unwrap();
+        fs::write(terminal.join("live.command"), "#!/bin/zsh").unwrap();
+        let m_live = keep_message(&app, "m-live", "[1]");
+        let m_live2 = keep_message(&app, "m-live2", "[22]");
+        let m_away = keep_message(&app, "m-away", "[333]");
+
+        let stats = stats_in(&app, NOW, &terminal);
+        let p = "printed".len() as u64;
+        assert_eq!(stats.cleanable_all, Cleanable { threads: 2, outputs_bytes: 2 * p + 10, pictures_bytes: 6, attachments_bytes: 3 + 4 + 5 });
+        assert_eq!(stats.cleanable_archived, Cleanable { threads: 1, outputs_bytes: p, pictures_bytes: 3, attachments_bytes: 5 });
+        let json = serde_json::to_value(&stats).unwrap();
+        assert_eq!(json["cleanableAll"]["outputsBytes"], serde_json::json!(2 * p + 10));
+        assert!(json["cleanableArchived"].get("attachmentsBytes").is_some());
+
+        let done = clean_in(&app, &opts(ALL, true, true, true), &terminal, SystemTime::now());
+        let want = stats.cleanable_all.outputs_bytes + stats.cleanable_all.pictures_bytes + stats.cleanable_all.attachments_bytes;
+        assert_eq!(done, CleanResult { threads_cleaned: 2, bytes_freed: want });
+        let state = app.state::<AppState>();
+        for gone in [state.outputs.join("live"), state.outputs.join("away"), state.pictures.join("live"), state.pictures.join("away"), terminal.join("live.command"), m_live, m_live2, m_away] {
+            assert!(!gone.exists(), "{} removed", gone.display());
+        }
+        let live = find(&app, "live").unwrap();
+        assert!(live.marks.logs_cleaned && !live.marks.archived, "cleaned, still open");
+        assert_eq!(live.items.len(), 2, "the chat stays");
+        assert!(find(&app, "away").unwrap().marks.logs_cleaned);
+        assert!(root.join("project").exists(), "the project folder is never touched");
+        let after = stats_in(&app, NOW, &terminal);
+        assert_eq!(after.cleanable_all, Cleanable::default());
+        assert_eq!(clean_in(&app, &opts(ALL, true, true, true), &terminal, SystemTime::now()), CleanResult::default());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn clean_up_takes_only_the_kinds_picked_and_only_archived_threads_when_asked() {
+        let (app, root) = app_with(vec![thread("live", 1), archived(thread("away", 100), Some(1))]);
+        keep_output(&app, "live");
+        keep_output(&app, "away");
+        let m_away = keep_message(&app, "m-away", "[333]");
+        let m_live = keep_message(&app, "m-live", "[1]");
+        let terminal = root.join("terminal");
+
+        let done = clean_in(&app, &opts(ARCHIVED, false, true, false), &terminal, SystemTime::now());
+        assert_eq!(done, CleanResult { threads_cleaned: 1, bytes_freed: 3 });
+        let state = app.state::<AppState>();
+        assert!(!state.pictures.join("away").exists());
+        assert!(state.pictures.join("live").exists(), "an open thread is out of scope");
+        assert!(state.outputs.join("away").exists(), "outputs were not picked");
+        assert!(!find(&app, "away").unwrap().marks.logs_cleaned, "nothing of its logs went");
+        assert!(m_away.exists() && m_live.exists());
+
+        let done = clean_in(&app, &opts(ARCHIVED, true, false, true), &terminal, SystemTime::now());
+        assert_eq!(done, CleanResult { threads_cleaned: 1, bytes_freed: "printed".len() as u64 + 5 });
+        assert!(!m_away.exists() && m_live.exists());
+        assert!(state.outputs.join("live").exists());
+
+        let none = clean_in(&app, &opts(ALL, false, false, false), &terminal, SystemTime::now());
+        assert_eq!(none, CleanResult::default(), "nothing picked, nothing done");
+        assert!(state.outputs.join("live").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn clean_up_never_touches_a_thread_at_work() {
+        let mut working = thread("working", 1);
+        working.status = Status::Working;
+        let mut waiting = archived(thread("waiting", 100), Some(40));
+        waiting.status = Status::Waiting;
+        let mut restarting = thread("restarting", 1);
+        restarting.asked = Some(crate::team::Asked { by: "lead".into(), name: "w".into(), restart: Some(Default::default()), ..Default::default() });
+        let (app, root) = app_with(vec![working, waiting, restarting]);
+        let terminal = root.join("terminal");
+        for id in ["working", "waiting", "restarting"] {
+            keep_output(&app, id);
+            keep_message(&app, &format!("m-{id}"), "[1]");
+        }
+        let stats = stats_in(&app, NOW, &terminal);
+        assert_eq!(stats.cleanable_all, Cleanable::default());
+        assert_eq!(stats.cleanable_archived, Cleanable::default());
+        assert_eq!(clean_in(&app, &opts(ALL, true, true, true), &terminal, SystemTime::now()), CleanResult::default());
+        let state = app.state::<AppState>();
+        for id in ["working", "waiting", "restarting"] {
+            assert!(state.outputs.join(id).exists() && state.pictures.join(id).exists());
+            assert!(state.attachments.join(format!("m-{id}.json")).exists());
+            assert!(!find(&app, id).unwrap().marks.logs_cleaned);
+        }
+        // The archived logs button skips it too.
+        assert_eq!(clean_all_in(&app, &terminal), CleanResult::default());
+        assert!(state.outputs.join("waiting").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn clean_up_keeps_waiting_messages_and_those_a_fork_out_of_scope_shares() {
+        let mut away = archived(thread("away", 100), Some(40));
+        away.items.push(user("m-queued", Some("queued")));
+        away.items.push(user("m-held", Some("held")));
+        away.items.push(user("m-notsent", Some("notSent")));
+        away.items.push(user("m-shared", None));
+        // An open fork carries the message it was cut after.
+        let mut fork = thread("fork", 1);
+        fork.parent_id = Some("away".into());
+        fork.items.push(user("m-shared", None));
+        let (app, root) = app_with(vec![away, fork]);
+        let terminal = root.join("terminal");
+        let queued = keep_message(&app, "m-queued", "[1]");
+        let held = keep_message(&app, "m-held", "[1]");
+        let notsent = keep_message(&app, "m-notsent", "[1]");
+        let shared = keep_message(&app, "m-shared", "[1]");
+        let own = keep_message(&app, "m-away", "[1]");
+
+        let stats = stats_in(&app, NOW, &terminal);
+        assert_eq!(stats.cleanable_archived.attachments_bytes, 6, "m-away and m-notsent");
+        let done = clean_in(&app, &opts(ARCHIVED, false, false, true), &terminal, SystemTime::now());
+        assert_eq!(done, CleanResult { threads_cleaned: 1, bytes_freed: 6 });
+        assert!(queued.exists() && held.exists(), "a message waiting to be sent keeps what it carries");
+        assert!(shared.exists(), "the open fork still shows it");
+        assert!(!own.exists() && !notsent.exists());
+
+        // With every thread in scope the shared one goes; the waiting ones still stay.
+        let done = clean_in(&app, &opts(ALL, false, false, true), &terminal, SystemTime::now());
+        assert_eq!(done, CleanResult { threads_cleaned: 1, bytes_freed: 3 }, "m-shared, counted once");
+        assert!(!shared.exists());
+        assert!(queued.exists() && held.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn pasted_files_go_only_when_nothing_refers_to_them() {
+        let mut away = archived(thread("away", 100), Some(40));
+        away.items.push(user("m-paste", None));
+        let (app, root) = app_with(vec![away, thread("live", 1)]);
+        let terminal = root.join("terminal");
+        let in_draft = keep_paste(&app, "draft-paste", 5);
+        let in_live = keep_paste(&app, "live-paste", 5);
+        let in_away = keep_paste(&app, "away-paste", 5);
+        let loose = keep_paste(&app, "loose-paste", 5);
+        let young = keep_paste(&app, "young-paste", 0);
+        let files = app.state::<AppState>().attachments.join("files");
+        let card = |folder: &str| format!(r#"[{{"kind":"file","name":"song.m4a","mediaType":"audio/mp4","data":"{}","detail":"Audio"}}]"#, files.join(folder).join("song.m4a").display());
+        let m_live = keep_message(&app, "m-live", &card("live-paste"));
+        let m_paste = keep_message(&app, "m-paste", &card("away-paste"));
+        let drafts = root.join("drafts");
+        fs::create_dir_all(&drafts).unwrap();
+        fs::write(drafts.join("thread-live.cards.json"), card("draft-paste")).unwrap();
+        fs::write(drafts.join("thread-live.json"), r#"{"key":"thread:live","text":"","at":1}"#).unwrap();
+
+        let stats = stats_in(&app, NOW, &terminal);
+        let m_paste_size = fs::metadata(&m_paste).unwrap().len();
+        assert_eq!(stats.cleanable_archived.attachments_bytes, m_paste_size + 10 + 10, "m-paste, its file, the loose one");
+        let done = clean_in(&app, &opts(ARCHIVED, false, false, true), &terminal, SystemTime::now());
+        assert_eq!(done, CleanResult { threads_cleaned: 1, bytes_freed: stats.cleanable_archived.attachments_bytes });
+        assert!(!in_away.exists() && !loose.exists() && !m_paste.exists());
+        assert!(in_draft.exists(), "a draft's card keeps its file");
+        assert!(in_live.exists() && m_live.exists(), "an open thread's message keeps its file");
+        assert!(young.exists(), "a paste just made may not be in its draft yet");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_plan_counts_what_the_clean_frees() {
+        let (app, root) = app_with(vec![thread("a", 1), archived(thread("b", 100), Some(1))]);
+        keep_output(&app, "a");
+        keep_output(&app, "b");
+        keep_message(&app, "m-a", "[1]");
+        let terminal = root.join("terminal");
+        let dirs = dirs_of(&app, &terminal);
+        let plan = clean_plan(&snapshot_of(&app), ALL, &dirs, SystemTime::now());
+        let o = opts(ALL, true, false, true);
+        let want = plan.bytes(&o);
+        assert_eq!(want, 2 * "printed".len() as u64 + 3);
+        assert_eq!(clean_in(&app, &o, &terminal, SystemTime::now()).bytes_freed, want);
+        let _ = fs::remove_dir_all(root);
+    }
+
     fn age(path: &Path, hours: u64) {
         let at = SystemTime::now() - Duration::from_secs(hours * 3600);
         let file = fs::File::options().read(true).open(path).unwrap();
@@ -910,6 +1459,81 @@ mod tests {
         assert_eq!(removed.len(), gone.len());
         assert_eq!(freed, gone.len() as u64);
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// A store folder whose threads `a` and `b` are split into files an hour old and more, with
+    /// outputs of their own; `spoil` then breaks some file. Gives the folder and what a sweep of it
+    /// would be.
+    fn spoiled_store(spoil: impl FnOnce(&Path)) -> (PathBuf, Option<Sweep>, Vec<PathBuf>) {
+        let root = std::env::temp_dir().join(format!("ruddy-spoiled-{}", crate::model::new_id()));
+        fs::create_dir_all(&root).unwrap();
+        let state = root.join("state.json");
+        let old = |id: &str| {
+            serde_json::json!({
+                "id": id, "projectId": "p", "title": id, "agent": "claude", "sessionId": format!("s-{id}"),
+                "parentId": null, "createdAt": 1, "lastActiveAt": 2, "status": "idle",
+                "items": [{ "kind": "user", "id": format!("m-{id}"), "at": 0, "text": "hi" }]
+            })
+        };
+        let data = serde_json::json!({ "projects": [], "threads": [old("a"), old("b")] });
+        fs::write(&state, serde_json::to_vec(&data).unwrap()).unwrap();
+        drop(Store::load(state.clone()));
+        let mut owned = Vec::new();
+        for id in ["a", "b"] {
+            let out = root.join("outputs").join(id);
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join("toolu_1.txt"), "printed").unwrap();
+            owned.push(out);
+            owned.push(root.join("threads").join(format!("{id}.json")));
+        }
+        spoil(&root);
+        for path in &owned {
+            age(path, 5);
+        }
+        let store = Store::load(state);
+        let sweep = sweep_for(&store, root.join("outputs"), root.join("pictures"), root.join("terminal"), root.join("attachments"));
+        (root, sweep, owned)
+    }
+
+    fn assert_kept(root: PathBuf, sweep: Option<Sweep>, owned: Vec<PathBuf>) {
+        assert!(sweep.is_none(), "no sweep after an unclean load");
+        for path in &owned {
+            assert!(path.exists(), "{} was kept", path.display());
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_clean_store_is_swept() {
+        let (root, sweep, owned) = spoiled_store(|_| {});
+        let sweep = sweep.expect("a clean load sweeps");
+        assert_eq!(sweep.live, ["a".to_string(), "b".to_string()].into());
+        assert!(sweep_orphans(&sweep, SystemTime::now()).0.is_empty(), "every file has its thread");
+        assert!(owned.iter().all(|p| p.exists()));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_corrupt_index_stops_the_orphan_sweep() {
+        let (root, sweep, owned) = spoiled_store(|root| fs::write(root.join("index.json"), b"{ broken").unwrap());
+        assert_kept(root, sweep, owned);
+    }
+
+    #[test]
+    fn an_unreadable_thread_file_stops_the_orphan_sweep() {
+        let (root, sweep, owned) = spoiled_store(|root| fs::write(root.join("threads/a.json"), b"{ broken").unwrap());
+        assert_kept(root, sweep, owned);
+    }
+
+    #[test]
+    fn a_corrupt_state_file_stops_the_orphan_sweep() {
+        // Before the split: no index, and the old single file cannot be read. Files a previous
+        // split left behind are not orphans.
+        let (root, sweep, owned) = spoiled_store(|root| {
+            fs::remove_file(root.join("index.json")).unwrap();
+            fs::write(root.join("state.json"), b"{ broken").unwrap();
+        });
+        assert_kept(root, sweep, owned);
     }
 
     #[test]

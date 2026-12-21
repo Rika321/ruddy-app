@@ -124,6 +124,85 @@
   margin-left: 2px;
 }
 
+/* Clean up: which threads, then a row per kind with what it frees there. */
+.sto-scope {
+  margin: 0 0 10px;
+}
+
+.sto-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.sto-kinds label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 12px;
+  background: var(--bub);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sto-kinds label:has(input:checked) {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+.sto-kinds label.empty {
+  color: var(--text-2);
+  cursor: default;
+}
+
+.sto-kinds input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.sto-kinds i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+.sto-kinds label.empty i {
+  opacity: 0.4;
+}
+
+.sto-kind-name {
+  flex: 1;
+}
+
+.sto-kinds b {
+  color: var(--text-1);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tcd-split li.sto-none {
+  color: var(--text-2);
+}
+
+.tcd-b.go:disabled,
+.tcd-b.go:disabled:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* What was just done: at the foot of the window, for a few seconds. */
 .sto-toast {
   position: fixed;

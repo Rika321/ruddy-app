@@ -35,6 +35,7 @@ import type {
   ThreadEvent,
   ThreadSummary,
   RetentionPolicy,
+  Cleanable,
 } from "./types";
 
 const MIN = 60_000;
@@ -1218,6 +1219,24 @@ const MB = 1_000_000;
 let demoPolicy: RetentionPolicy = { autoArchiveDays: 30, cleanLogsDays: 30, autoDeleteDays: null };
 let demoCleanable = { threads: 1348, bytes: 2_100 * MB };
 const demoSizes = { threads: 420 * MB, outputs: 500 * MB, pictures: 1_300 * MB, attachments: 480 * MB };
+/** What Clean up could take, by kind, from archived threads and from open ones not at work. */
+const demoTake = {
+  archived: { threads: 1348, outputs: 0, pictures: 900 * MB, attachments: 310 * MB },
+  open: { threads: 190, outputs: 380 * MB, pictures: 260 * MB, attachments: 120 * MB },
+};
+type DemoTake = (typeof demoTake)["open"];
+const demoCleanableOf = (parts: DemoTake[]): Cleanable => {
+  // Archived outputs are kept in `demoCleanable`, which Clean archived logs also empties.
+  const sum = (pick: (t: DemoTake) => number) => parts.reduce((n, t) => n + pick(t), 0);
+  const outputsBytes = sum((t) => t.outputs) + (parts.includes(demoTake.archived) ? demoCleanable.bytes : 0);
+  const picturesBytes = sum((t) => t.pictures);
+  const attachmentsBytes = sum((t) => t.attachments);
+  const threads = parts.reduce((n, t) => {
+    const left = t === demoTake.archived ? demoCleanable.bytes + t.pictures + t.attachments : t.outputs + t.pictures + t.attachments;
+    return left > 0 ? n + t.threads : n;
+  }, 0);
+  return { threads, outputsBytes, picturesBytes, attachmentsBytes };
+};
 
 // A thread Ruddy leads and the agents it asked, in a project of their own at the top (demoTeam.ts).
 projects.unshift(duckProject(now));
@@ -2467,6 +2486,8 @@ export const demoApi: Api = {
       eligibleCleanLogs: demoPolicy.cleanLogsDays === null ? 0 : Math.min(demoCleanable.threads, demoPolicy.cleanLogsDays <= 14 ? 1198 : 980),
       eligibleDelete:
         demoPolicy.autoDeleteDays === null ? 0 : demoPolicy.autoDeleteDays <= 30 ? 980 : demoPolicy.autoDeleteDays <= 90 ? 412 : 133,
+      cleanableArchived: demoCleanableOf([demoTake.archived]),
+      cleanableAll: demoCleanableOf([demoTake.archived, demoTake.open]),
     };
   },
   async storageSetPolicy(policy) {
@@ -2482,6 +2503,39 @@ export const demoApi: Api = {
       changed(t);
     }
     return done;
+  },
+  async storageClean(options) {
+    await pause(1100);
+    const parts = options.scope === "all" ? [demoTake.archived, demoTake.open] : [demoTake.archived];
+    const before = demoCleanableOf(parts);
+    let freed = 0;
+    if (options.outputs) {
+      freed += before.outputsBytes;
+      demoCleanable = { threads: 0, bytes: 0 };
+      if (options.scope === "all") {
+        demoSizes.outputs -= demoTake.open.outputs;
+        demoTake.open.outputs = 0;
+      }
+      for (const t of threads) {
+        if (t.logsCleaned || t.status === "working" || t.status === "waiting") continue;
+        if (options.scope === "archived" && !t.archived) continue;
+        t.logsCleaned = true;
+        changed(t);
+      }
+    }
+    for (const part of parts) {
+      if (options.pictures) {
+        freed += part.pictures;
+        demoSizes.pictures -= part.pictures;
+        part.pictures = 0;
+      }
+      if (options.attachments) {
+        freed += part.attachments;
+        demoSizes.attachments -= part.attachments;
+        part.attachments = 0;
+      }
+    }
+    return { threadsCleaned: freed > 0 ? before.threads : 0, bytesFreed: freed };
   },
   async threadSessionExpired(threadId) {
     return expiredSessions.has(threadId);

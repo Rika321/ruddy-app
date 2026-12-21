@@ -897,6 +897,28 @@ export interface StorageStats {
   eligibleArchive: number;
   eligibleCleanLogs: number;
   eligibleDelete: number;
+  /** What Clean up can free now, by kind: in archived threads, and in every thread not at work. */
+  cleanableArchived: Cleanable;
+  cleanableAll: Cleanable;
+}
+
+/** What Clean up can free in one scope, in bytes. Pasted files nothing keeps count in attachments. */
+export interface Cleanable {
+  threads: number;
+  outputsBytes: number;
+  picturesBytes: number;
+  attachmentsBytes: number;
+}
+
+/** Which threads Clean up takes from. Threads at work are always skipped. */
+export type CleanScope = "archived" | "all";
+
+/** What Clean up removes. The chat text always stays. */
+export interface CleanOptions {
+  scope: CleanScope;
+  outputs: boolean;
+  pictures: boolean;
+  attachments: boolean;
 }
 
 export interface CleanResult {

@@ -41,6 +41,7 @@ import type {
   OpenThreadMenu,
   RetentionPolicy,
   StorageStats,
+  CleanOptions,
   CleanResult,
   Thread,
   ThreadEvent,
@@ -129,6 +130,8 @@ export interface Api {
   storageSetPolicy(policy: RetentionPolicy): Promise<void>;
   /** Removes the command output and step details of every archived thread. The chat stays. */
   storageCleanLogs(): Promise<CleanResult>;
+  /** Clean up: removes the kinds picked from archived threads or every thread not at work. The chat stays. */
+  storageClean(options: CleanOptions): Promise<CleanResult>;
   /** Whether the thread's agent no longer has its session (Claude Code clears old ones). */
   threadSessionExpired(threadId: string): Promise<boolean>;
   /** Starts the thread on a new session of its agent: plain, or from a summary of the chat. */
@@ -381,6 +384,7 @@ const tauriApi: Api = {
   storageStats: () => invoke("storage_stats"),
   storageSetPolicy: (policy) => invoke("storage_set_policy", { policy }),
   storageCleanLogs: () => invoke("storage_clean_logs"),
+  storageClean: (options) => invoke("storage_clean", { options }),
   threadSessionExpired: (threadId) => invoke("thread_session_expired", { threadId }),
   threadResetSession: (threadId, withSummary) => invoke("thread_reset_session", { threadId, withSummary }),
   async pickProject() {

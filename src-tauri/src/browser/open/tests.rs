@@ -96,7 +96,7 @@ fn the_time_is_kept_and_only_one_that_is_offered() {
     assert!(browser.close_after(60).is_err());
     fs::create_dir_all(&dir).unwrap();
     browser.settle(&dir, Ok(stand_in()));
-    assert_eq!(browser.list().close_after, 300);
+    assert_eq!(browser.list().close_after, 3600);
     browser.close_after(900).unwrap();
     assert!(browser.close_after(7).is_err());
     assert_eq!(kept(&dir), 900);
@@ -140,7 +140,7 @@ fn open_browsers_are_listed_and_asked_to_close() {
     let live = |ids: &[String]| ids.iter().map(|id| (id.clone(), owner(true))).collect::<HashMap<_, _>>();
     let (one, two, three) = (a_server(), a_server(), a_server());
     write("used", one.id(), json!({ "pid": one.id(), "open": true, "used": NOW - 5000, "url": "http://localhost:1420/" }));
-    write("idle", two.id(), json!({ "pid": two.id(), "open": true, "used": NOW - 400_000, "held": "text" }));
+    write("idle", two.id(), json!({ "pid": two.id(), "open": true, "used": NOW - 3_700_000, "held": "text" }));
     // Its browser is not open yet.
     write("new", three.id(), json!({ "pid": three.id(), "open": false, "used": NOW }));
     // The server was killed: nothing is listed, and its file goes.
@@ -155,8 +155,8 @@ fn open_browsers_are_listed_and_asked_to_close() {
     assert_eq!(list.browsers[0].held.as_deref(), Some("text"));
     assert_eq!(list.browsers[1].address.as_deref(), Some("localhost:1420"));
     assert!(!ctl.join("dead").join("99999999.json").exists());
-    // Only the one nobody used for five minutes is asked to close, and not again at each look.
-    assert_eq!(asked("idle", two.id()).as_deref(), Some("idle"));
+    // Only the one nobody used for an hour is asked to close, and not again at each look.
+    assert_eq!(asked("idle", two.id()).as_deref(), Some("hour"));
     assert_eq!(asked("used", one.id()), None);
     fs::remove_file(ctl.join("idle").join(format!("{}.ask", two.id()))).unwrap();
     browser.look(live, NOW + 2000);
@@ -226,7 +226,7 @@ fn the_window_is_told_when_something_changed_and_only_then() {
         assert_eq!(heard.len(), 1, "{heard:#?}");
         let row = &heard[0]["browsers"][0];
         assert_eq!((&row["name"], &row["agent"], &row["doing"], &row["threadId"]), (&json!("Check the header"), &json!("codex"), &json!("used"), &json!("t")));
-        assert_eq!((&row["address"], &row["closing"], &heard[0]["closeAfter"]), (&json!("localhost:1420"), &json!(false), &json!(300)));
+        assert_eq!((&row["address"], &row["closing"], &heard[0]["closeAfter"]), (&json!("localhost:1420"), &json!(false), &json!(3600)));
     }
     // Closed by the user: the next look says so, and looks come quickly until it is gone.
     app.state::<AppState>().browser.close(&format!("t/{}", server.id())).unwrap();
@@ -288,8 +288,8 @@ fn a_real_browser_is_listed_closed_and_opened_again() {
     let back = ask("tools/call", json!({ "name": "browser_snapshot", "arguments": {} }));
     assert!(back.contains("The user closed this browser") && back.contains("Here"), "{back}");
     assert_eq!(browser.look(live, now_ms()).browsers.len(), 1);
-    // Six minutes on, with nobody using it.
-    until_none(&|| now_ms() + 360_000, "unused");
+    // An hour and a minute on, with nobody using it.
+    until_none(&|| now_ms() + 3_660_000, "unused");
     drop(asks);
     assert!(server.wait().unwrap().success());
     let _ = fs::remove_dir_all(own);

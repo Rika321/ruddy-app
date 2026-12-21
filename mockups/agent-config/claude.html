@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent config · Claude's mock</title>
+<style>
+/* Ruddy's tokens (src/styles.css), plus the few a floating surface needs: 1px hairlines and an ambient shadow. */
+:root{
+  color-scheme:light;
+  --page:#fff8e8;--surface:#fffdf7;--inset:#fff8e8;--band2:#f8e9bf;--band3:#faf1dc;--active:#f8e9bf;
+  --line:#9a825f;--line-soft:#decfaf;--text:#33271b;--text-1:#4c3d2c;--text-2:#725f48;
+  --primary:#e9b949;--on-primary:#33271b;--good:#48905d;--bad:#d8523e;--bad-text:#b43c2a;--duck-edge:transparent;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --display:"Baloo 2",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,monospace;
+  /* Floating chrome */
+  --stage:#f2e8d2;
+  --float:#fffdf7;--float-2:#fcf5e5;--thumb:#fffdf7;
+  --hair:rgba(154,130,95,.30);--hair-2:rgba(154,130,95,.17);
+  --hover:rgba(233,185,73,.13);--sel:#f8e9bf;
+  --scrim:rgba(51,39,27,.08);
+  --shadow-pop:0 0 0 .5px rgba(51,39,27,.04),0 2px 4px rgba(51,39,27,.05),0 14px 32px -10px rgba(51,39,27,.22),0 36px 72px -28px rgba(51,39,27,.20);
+  --shadow-sm:0 1px 2px rgba(51,39,27,.06),0 6px 16px -8px rgba(51,39,27,.16);
+  --g-code:#4f86b0;--g-design:#8f6fae;--g-media:#4f9468;--g-writing:#b8822e;--g-research:#c0604c;--g-other:#8a7a63;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#211c14;--surface:#2d261b;--inset:#211c14;--band2:#332b1e;--band3:#332b1e;--active:#4b3c20;
+  --line:#8b7b59;--line-soft:#4b3c20;--text:#fbf3dd;--text-1:#e3d6b9;--text-2:#c8b998;
+  --primary:#e9b949;--on-primary:#33271b;--good:#7ed49a;--bad:#f4917f;--bad-text:#f4917f;--duck-edge:#e3d6b9;
+  --stage:#17130d;
+  --float:#30281d;--float-2:#2a2318;--thumb:#43382a;
+  --hair:rgba(227,214,185,.16);--hair-2:rgba(227,214,185,.085);
+  --hover:rgba(242,199,92,.08);--sel:#4b3c20;
+  --scrim:rgba(0,0,0,.30);
+  --shadow-pop:0 0 0 .5px rgba(0,0,0,.4),0 14px 32px -10px rgba(0,0,0,.6),0 36px 72px -28px rgba(0,0,0,.55);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.3),0 6px 16px -8px rgba(0,0,0,.45);
+  --g-code:#8cc4e0;--g-design:#c9a8dc;--g-media:#7ed49a;--g-writing:#e9b949;--g-research:#f4917f;--g-other:#c8b998;
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;background:var(--stage);color:var(--text);font:13px/1.45 var(--sans);-webkit-font-smoothing:antialiased;transition:background .25s}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
+input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--primary);outline-offset:1px;border-radius:6px}
+.ic{flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic.solid{fill:currentColor}
+.alogo{flex:none;color:var(--text)}
+.duck{flex:none;shape-rendering:crispEdges}
+.duck .edge{fill:var(--duck-edge)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ── Toolbar of the mock ───────────────────────────────────────────── */
+.bar{display:flex;align-items:center;gap:14px;padding:12px 20px 10px}
+.bar h1{margin:0;font:650 14px var(--sans);letter-spacing:-.01em}
+.bar h1 span{color:var(--text-2);font-weight:500}
+.bar .fill{flex:1}
+.bar .tlab{font-size:11px;color:var(--text-2);font-weight:600;margin-right:-6px}
+.ghost{height:28px;padding:0 10px;border-radius:8px;color:var(--text-2);display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550}
+.ghost:hover{background:var(--hover);color:var(--text)}
+
+/* ── The app frame ─────────────────────────────────────────────────── */
+.stage{flex:1;min-height:0;display:grid;place-items:center;padding:0 20px 20px}
+.app{position:relative;width:min(1280px,100%);height:min(800px,100%);display:grid;grid-template-columns:228px minmax(0,1fr);background:var(--page);border-radius:16px;overflow:hidden;box-shadow:0 0 0 1px var(--hair),0 30px 80px -40px rgba(51,39,27,.35);transition:background .25s}
+
+.side{display:flex;flex-direction:column;padding:12px 10px 10px 12px;min-width:0}
+.lights{display:flex;gap:7px;padding:4px 4px 14px}
+.lights i{width:11px;height:11px;border-radius:50%;background:var(--line-soft)}
+.newt{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:10px;border:2px solid var(--line-soft);background:var(--surface);font-weight:600;color:var(--text-1);margin-bottom:14px}
+.proj{display:flex;align-items:center;gap:7px;padding:6px 8px 4px;font-weight:650;font-size:12.5px;color:var(--text-1)}
+.proj .ic{color:var(--fc)}
+.th{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px 0 26px;border-radius:8px;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.th.on{background:var(--active);color:var(--text);font-weight:600}
+.th:not(.on):hover{background:var(--hover)}
+.side .fill{flex:1}
+.foot-agents{display:flex;align-items:center;gap:8px;padding:8px;color:var(--text-2);font-size:12px}
+
+.work{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 0px;column-gap:0;padding:10px 10px 10px 0;min-height:0;transition:grid-template-columns .32s var(--ease),column-gap .32s var(--ease)}
+.work.pane-open{grid-template-columns:minmax(0,1fr) 384px;column-gap:10px}
+.card{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--surface);border:2px solid var(--line-soft);border-radius:14px;transition:background .25s,border-color .25s}
+.chat{overflow:visible}
+.chat-head{display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border-bottom:1px solid var(--hair-2)}
+.chat-head b{font-weight:650}
+.chat-head span{color:var(--text-2);font-size:12px}
+.thread{flex:1;min-height:0;overflow:auto;padding:22px 0 10px}
+.msgs{max-width:680px;margin:0 auto;padding:0 28px;display:flex;flex-direction:column;gap:18px}
+.you{align-self:flex-end;max-width:78%;background:var(--band2);border-radius:16px 16px 4px 16px;padding:9px 13px;color:var(--text)}
+.said{display:flex;gap:10px}
+.said .face{width:26px;flex:none;padding-top:2px}
+.said p{margin:0 0 8px;color:var(--text-1);font-size:13.5px;line-height:1.55}
+.steps{display:flex;flex-direction:column;gap:2px;margin:2px 0 8px}
+.step{display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:12.5px}
+.step .ic{color:var(--good)}
+
+.cwrap{position:relative;padding:0 18px 16px}
+.composer{max-width:720px;margin:0 auto;border:2px solid var(--line-soft);border-radius:18px;background:var(--surface);padding:10px 10px 8px 14px;transition:border-color .2s}
+.composer:focus-within{border-color:var(--line)}
+.composer textarea{display:block;width:100%;height:42px;border:0;background:none;resize:none;outline:none;font-size:14px;line-height:1.5;color:var(--text)}
+.composer textarea::placeholder{color:var(--text-2);opacity:.8}
+.crow{display:flex;align-items:center;gap:6px}
+.crow .fill{flex:1}
+.rbtn{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--line-soft);color:var(--text-1)}
+.rbtn:hover{background:var(--hover)}
+.rbtn.plain{border-color:transparent}
+.send{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--primary);color:var(--on-primary)}
+.ring{width:18px;height:18px;border-radius:50%;background:conic-gradient(var(--text-2) 0 28%,var(--line-soft) 0);-webkit-mask:radial-gradient(circle,transparent 5.5px,#000 6px);margin:0 4px}
+
+/* Trigger: in the composer, so it keeps Ruddy's 2px rim. Two doors when a team leads. */
+.trig{display:inline-flex;align-items:stretch;height:32px;border:2px solid var(--line-soft);border-radius:999px;background:var(--surface);overflow:hidden;min-width:0;transition:border-color .2s}
+.trig:hover{border-color:var(--line)}
+.trig button{display:inline-flex;align-items:center;gap:7px;padding:0 11px 0 9px;color:var(--text);font-weight:600;font-size:12.5px;white-space:nowrap;transition:background .15s}
+.trig button:hover{background:var(--hover)}
+.trig button[aria-expanded="true"]{background:var(--active)}
+.trig .lvl{color:var(--text-2);font-weight:500}
+.trig .door2{border-left:1px solid var(--line-soft);padding:0 10px 0 8px;gap:6px}
+.trig .chev{color:var(--text-2)}
+.stack{display:inline-flex;align-items:center}
+.stack .m{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface);box-shadow:0 0 0 1.5px var(--surface),0 0 0 2.5px var(--hair);margin-left:-5px}
+.stack .m:first-child{margin-left:0}
+.count{font-size:11.5px;color:var(--text-2);font-weight:600}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--text-1);flex:none}
+
+/* ── Popover ──────────────────────────────────────────────────────── */
+.pop{position:absolute;bottom:calc(100% - 8px);left:18px;z-index:30;width:420px;display:flex;flex-direction:column;background:var(--float);border:1px solid var(--hair);border-radius:14px;box-shadow:var(--shadow-pop);overflow:hidden;opacity:0;transform:translateY(8px) scale(.985);transform-origin:bottom left;transition:opacity .15s ease,transform .2s var(--ease)}
+.pop.in{opacity:1;transform:none}
+.pop.wide{width:724px;height:520px}
+.pop-head{display:flex;align-items:center;gap:8px;padding:10px 10px 8px}
+.pop-head .fill{flex:1}
+.search{display:flex;align-items:center;gap:8px;height:34px;margin:0 10px;padding:0 10px;border-radius:9px;background:var(--float-2);border:1px solid var(--hair-2);color:var(--text-2);transition:border-color .15s,background .15s}
+.search:focus-within{border-color:var(--hair);background:var(--surface)}
+.search input{flex:1;min-width:0;border:0;background:none;outline:none;color:var(--text)}
+.search input::placeholder{color:var(--text-2);opacity:.85}
+.filters{display:flex;gap:2px;padding:8px 10px 2px}
+.fchip{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:26px;min-width:30px;padding:0 8px;border-radius:7px;color:var(--text-2);font-size:12px;font-weight:550;transition:background .15s,color .15s}
+.fchip:hover{background:var(--hover);color:var(--text)}
+.fchip[aria-pressed="true"]{background:var(--sel);color:var(--text)}
+.fchip .ic.solid{color:var(--primary)}
+.list{flex:1;min-height:110px;overflow:auto;padding:2px 6px 8px;scroll-padding:8px}
+.sec{font-size:10.5px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-2);display:flex;align-items:center;gap:6px;padding:12px 8px 5px}
+.sec .n{letter-spacing:0;font-weight:550;opacity:.75}
+.sec .fill{flex:1}
+.row{position:relative;display:flex;align-items:center;height:32px;border-radius:8px;padding-right:6px;transition:background .12s}
+.row:hover,.row[data-cursor="true"]{background:var(--hover)}
+.row[data-on="true"]{background:var(--sel)}
+.row .pick{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:100%;padding:0 4px 0 10px}
+.row .nm{font-weight:540;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .sb{font-size:11.5px;color:var(--text-2)}
+.row .chk{margin-left:auto;color:var(--text)}
+.badge{font-size:10.5px;color:var(--text-2);border:1px solid var(--hair);border-radius:5px;padding:0 5px;line-height:16px}
+.starb{width:24px;height:24px;display:grid;place-items:center;border-radius:6px;color:var(--text-2);opacity:0;transition:opacity .12s}
+.row:hover .starb,.row[data-cursor="true"] .starb,.starb[aria-pressed="true"],.starb:focus-visible{opacity:1}
+.starb[aria-pressed="true"]{color:var(--primary)}
+.starb:hover{background:var(--hover)}
+kbd{min-width:26px;text-align:right;font:500 11px var(--sans);color:var(--text-2);opacity:.8}
+.fold{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding:0 10px;border-radius:7px;color:var(--text-2);font-size:12px}
+.fold:hover{background:var(--hover);color:var(--text)}
+.empty{padding:22px 10px;text-align:center;color:var(--text-2)}
+.pop-level{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--hair-2)}
+.pop-level .lab{min-width:62px}
+.lab{font-size:11.5px;font-weight:600;color:var(--text-2)}
+.none{font-size:12px;color:var(--text-2)}
+.crew{display:flex;align-items:center;gap:10px;margin:0 8px 8px;padding:9px 10px;border-radius:10px;border:1px solid var(--hair-2);background:var(--float-2);transition:border-color .15s,background .15s}
+.crew:hover{border-color:var(--hair);background:var(--surface)}
+.crew b{font-weight:600}
+.crew .fill{flex:1}
+.crew .ic{color:var(--text-2)}
+.pfoot{position:relative;display:flex;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid var(--hair-2);background:var(--float-2)}
+.pfoot .fill{flex:1}
+
+.qbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;color:var(--text-1);font-size:12.5px;font-weight:550;transition:background .15s,color .15s}
+.qbtn:hover{background:var(--hover);color:var(--text)}
+.qbtn[aria-pressed="true"]{background:var(--sel);color:var(--text)}
+.qbtn[aria-pressed="true"] .ic{color:var(--primary)}
+.qbtn.risky,.qbtn.risky .ic{color:var(--bad-text)}
+.qbtn .chev{color:var(--text-2)}
+
+.menu{position:absolute;z-index:40;min-width:210px;padding:5px;background:var(--float);border:1px solid var(--hair);border-radius:11px;box-shadow:var(--shadow-pop);animation:menuIn .14s var(--ease)}
+@keyframes menuIn{from{opacity:0;transform:translateY(4px) scale(.98)}}
+.menu.up{bottom:calc(100% + 6px)}
+.menu.down{top:calc(100% + 6px)}
+.menu.r{right:0}.menu.l{left:0}
+.mi{display:flex;align-items:center;gap:9px;width:100%;height:32px;padding:0 9px;border-radius:7px;font-size:12.5px;color:var(--text-1);white-space:nowrap}
+.mi:hover,.mi:focus-visible{background:var(--hover);color:var(--text);outline:none}
+.mi[aria-checked="true"]{color:var(--text);font-weight:600}
+.mi .chk,.mi .tail{margin-left:auto}
+.mi .tail{font-size:11px;color:var(--text-2);font-weight:500}
+.mi.risky{color:var(--bad-text)}
+.mi em{font-style:normal;font-size:10.5px;color:var(--text-2);border:1px solid var(--hair);border-radius:5px;padding:0 5px;line-height:16px;font-weight:500}
+.mi-sep{height:1px;background:var(--hair-2);margin:5px 4px}
+.mi-lab{padding:6px 9px 3px;font-size:10.5px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-2)}
+.mi-new{display:flex;align-items:center;gap:8px;height:32px;margin:0 0 3px;padding:0 9px;border-radius:7px;background:var(--float-2);border:1px solid var(--hair-2);color:var(--text-2)}
+.mi-new input{flex:1;min-width:0;border:0;background:none;outline:none;font-size:12.5px;color:var(--text)}
+
+/* Segmented control with a sliding thumb */
+.seg{position:relative;display:inline-flex;padding:2px;border-radius:9px;background:var(--float-2);border:1px solid var(--hair-2);isolation:isolate;max-width:100%}
+.seg button{position:relative;z-index:1;height:26px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:550;color:var(--text-2);white-space:nowrap;transition:color .15s}
+.seg button:hover{color:var(--text)}
+.seg button[aria-checked="true"]{color:var(--text)}
+.seg .thumb{position:absolute;z-index:0;top:2px;bottom:2px;left:0;width:0;border-radius:7px;background:var(--thumb);box-shadow:0 0 0 1px var(--hair),0 1px 2px rgba(51,39,27,.10);transition:left .24s var(--ease),width .24s var(--ease),opacity .15s}
+.seg.full{display:flex}
+.seg.full button{flex:1;padding:0 6px}
+.seg.sm button{height:24px;padding:0 9px;font-size:11.5px}
+.seg button .ic{vertical-align:-2px}
+
+/* Switch: monochrome; red only where it lets an agent do anything. */
+.sw{position:relative;flex:none;width:30px;height:18px;border-radius:999px;background:var(--line-soft);transition:background .18s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .22s var(--ease)}
+.sw[aria-checked="true"]{background:var(--text)}
+.sw[aria-checked="true"]::after{transform:translateX(12px)}
+.sw.risky[aria-checked="true"]{background:var(--bad)}
+.swl{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-1);font-weight:520;cursor:pointer;user-select:none}
+
+/* ── Team inspector (A) ───────────────────────────────────────────── */
+.scrim{position:absolute;inset:0;z-index:15;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;z-index:20;top:10px;right:10px;bottom:10px;width:392px;border-radius:14px;border:1px solid var(--hair);background:var(--float);box-shadow:var(--shadow-pop);overflow:hidden;transform:translateX(calc(100% + 30px));opacity:.6;transition:transform .34s var(--ease),opacity .25s}
+.sheet.on{transform:none;opacity:1}
+.pane{overflow:hidden;opacity:0;transition:opacity .2s}
+.work.pane-open .pane{opacity:1}
+.pane-in{width:380px;height:100%;display:flex;flex-direction:column}
+.ptabs{display:flex;align-items:center;gap:2px;height:46px;padding:0 8px;border-bottom:1px solid var(--hair-2);flex:none}
+.ptabs .fill{flex:1}
+.pane-body{flex:1;min-height:0;position:relative}
+.quiet{height:100%;display:grid;place-items:center;color:var(--line-soft)}
+
+.insp{position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--float)}
+.pane .insp{background:var(--surface)}
+.ihead{padding:12px 12px 12px 16px;border-bottom:1px solid var(--hair-2);flex:none}
+.itop{display:flex;align-items:center;gap:8px;height:28px}
+.ititle{font:650 15px var(--display);letter-spacing:-.005em}
+.itop .fill{flex:1}
+.itools{display:flex;gap:6px;margin-top:10px}
+.iconb{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-2)}
+.iconb:hover{background:var(--hover);color:var(--text)}
+.wrapr{position:relative}
+.tbtn{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px 0 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface);font-size:12.5px;font-weight:580;color:var(--text);white-space:nowrap;transition:background .15s,border-color .15s,box-shadow .15s}
+.tbtn:hover{border-color:var(--line-soft);box-shadow:var(--shadow-sm)}
+.tbtn .chev{color:var(--text-2)}
+.tbtn[aria-pressed="true"]{background:var(--sel);border-color:transparent}
+.tbtn.primary{background:var(--primary);color:var(--on-primary);border-color:transparent}
+.tbtn.primary:hover{filter:brightness(1.03)}
+.tbtn.sm{height:28px;font-size:12px}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.saved{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--good);font-weight:600;animation:menuIn .2s var(--ease)}
+
+.ibody{flex:1;min-height:0;overflow:auto;padding:12px 12px 18px;display:flex;flex-direction:column;gap:6px;background:var(--float-2)}
+.pane .ibody{background:var(--surface)}
+.ibody .sec{padding:14px 6px 4px}
+.ifoot{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 16px;border-top:1px solid var(--hair-2);flex:none;background:var(--float)}
+.pane .ifoot{background:var(--surface)}
+.ifoot .fill{flex:1}
+
+.cardx{border:1px solid var(--hair-2);border-radius:12px;background:var(--float);transition:border-color .2s,box-shadow .2s,background .3s}
+.pane .cardx{background:var(--surface)}
+.cardx:hover{border-color:var(--hair)}
+.cardx[data-open="true"]{border-color:var(--hair);box-shadow:var(--shadow-sm)}
+.cardx[data-picked="true"]{background:color-mix(in srgb,var(--primary) 9%,var(--float))}
+.ibody[data-busy] .cardx.wk{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+.cline{display:flex;align-items:center;gap:10px;padding:0 8px 0 12px;min-height:54px}
+.chead{flex:1;min-width:0;display:flex;align-items:center;gap:10px;align-self:stretch}
+.face{width:26px;height:26px;display:grid;place-items:center;flex:none}
+.who{display:flex;flex-direction:column;min-width:0;line-height:1.3}
+.who b{font-weight:620;font-size:13px;display:flex;align-items:center;gap:6px}
+.who b .ic{color:var(--g-writing)}
+.who .w{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who .w .ic.solid{color:var(--primary)}
+.who .w .full{color:var(--bad-text)}
+.cardx[data-on="false"] .chead{opacity:.5}
+.cardx .chev{margin-left:auto;color:var(--text-2);transition:transform .25s var(--ease)}
+.cardx[data-open="true"] .chead .chev{transform:rotate(180deg)}
+.tagline{display:flex;flex-wrap:wrap;gap:4px;padding:0 12px 11px 88px;margin-top:-6px}
+.mgr .tagline{padding-left:48px}
+.cardx[data-open="true"] .tagline,.cardx[data-on="false"] .tagline{display:none}
+.cbody{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s var(--ease)}
+.cardx[data-open="true"] > .cbody{grid-template-rows:1fr}
+.cin{min-height:0;overflow:hidden}
+.cpad{display:flex;flex-direction:column;gap:13px;margin:0 12px;padding:12px 0 13px;border-top:1px solid var(--hair-2)}
+.fld{display:flex;flex-direction:column;gap:7px}
+.frow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.frow .fill{flex:1}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.tile{display:flex;align-items:center;gap:7px;min-width:0;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--hair-2);background:var(--float-2);font-size:12.5px;white-space:nowrap;transition:background .15s,border-color .15s}
+.pane .tile{background:var(--surface)}
+.tile span{overflow:hidden;text-overflow:ellipsis}
+.tile:hover{border-color:var(--hair)}
+.tile[aria-checked="true"]{background:var(--sel);border-color:transparent;font-weight:620}
+.tile .chk{margin-left:auto}
+.tile.dflt{color:var(--text-2)}
+.tile.dflt[aria-checked="true"]{color:var(--text)}
+.link{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:560;color:var(--text-2);height:26px;padding:0 6px;border-radius:7px;margin-left:-6px}
+.link:hover{background:var(--hover);color:var(--text)}
+
+/* Capability chips: a dot of the group's colour and the word. */
+.caps{display:flex;flex-wrap:wrap;gap:5px}
+.cap{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 3px 0 8px;border-radius:7px;background:color-mix(in srgb,var(--g) 11%,transparent);color:var(--text-1);font-size:12px;font-weight:540;white-space:nowrap;animation:menuIn .18s var(--ease)}
+.cap i{width:6px;height:6px;border-radius:50%;background:var(--g);flex:none}
+.cap .x{width:17px;height:17px;border-radius:5px;display:grid;place-items:center;color:var(--text-2);opacity:.55}
+.cap .x:hover,.cap .x:focus-visible{opacity:1;background:color-mix(in srgb,var(--g) 20%,transparent)}
+.cap.ro{padding-right:8px;background:transparent;border:1px solid var(--hair-2);animation:none;height:22px;font-size:11.5px}
+.more{font-size:11.5px;color:var(--text-2);align-self:center;padding:0 2px}
+.addcap{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:7px;border:1px dashed var(--hair);color:var(--text-2);font-size:12px;font-weight:540}
+.addcap:hover{color:var(--text);border-color:var(--line-soft);background:var(--hover)}
+.adder{margin-top:2px;border:1px solid var(--hair);border-radius:10px;background:var(--float);overflow:hidden;animation:menuIn .16s var(--ease)}
+.adder .search{margin:6px;height:30px}
+.alist{max-height:190px;overflow:auto;padding:0 8px 8px}
+.alist .sec{padding:8px 2px 4px}
+.opts{display:flex;flex-wrap:wrap;gap:4px}
+.opt{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:7px;border:1px solid var(--hair-2);font-size:12px;color:var(--text-1);transition:background .12s}
+.opt i{width:6px;height:6px;border-radius:50%;background:var(--g)}
+.opt:hover{background:var(--hover)}
+.opt[aria-pressed="true"]{background:color-mix(in srgb,var(--g) 14%,transparent);border-color:transparent;color:var(--text);font-weight:600}
+
+/* Instructions drawer */
+.drawer{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;background:var(--float);transform:translateX(102%);transition:transform .32s var(--ease);box-shadow:-18px 0 30px -24px rgba(0,0,0,.35)}
+.pane .drawer{background:var(--surface)}
+.drawer.on{transform:none}
+.dhead{display:flex;align-items:center;gap:6px;height:52px;padding:0 12px 0 8px;border-bottom:1px solid var(--hair-2);flex:none}
+.dhead .ititle{font-size:14px}
+.dtabs{display:flex;gap:2px;padding:8px 10px;border-bottom:1px solid var(--hair-2);overflow-x:auto;flex:none}
+.dtabs .fchip{position:relative;flex:none;white-space:nowrap}
+.dtabs .dot{position:absolute;top:4px;right:3px;width:5px;height:5px}
+.dbody{flex:1;min-height:0;overflow:auto;padding:14px 16px 18px;display:flex;flex-direction:column;gap:16px}
+.fhead{display:flex;align-items:center;gap:8px}
+.fhead .fill{flex:1}
+.ta,.inp{width:100%;border:1px solid var(--hair);border-radius:10px;background:var(--float-2);color:var(--text);outline:none;transition:border-color .15s,background .15s}
+.ta{min-height:150px;resize:vertical;padding:10px 12px;font:12.5px/1.6 var(--mono)}
+.ta.tall{min-height:260px}
+.inp{height:34px;padding:0 11px;font-size:12.5px}
+.ta:focus,.inp:focus{border-color:var(--line);background:var(--surface)}
+
+/* ── B: one panel, master and detail ─────────────────────────────── */
+.md{flex:1;min-height:0;display:grid;grid-template-columns:262px minmax(0,1fr);border-top:1px solid var(--hair-2)}
+.mlist{overflow:auto;padding:6px;border-right:1px solid var(--hair-2);background:var(--float-2)}
+.mlist .sec{padding:12px 8px 4px}
+.mitem{display:flex;align-items:center;gap:9px;height:50px;padding:0 8px 0 9px;border-radius:9px;cursor:pointer;transition:background .12s}
+.mitem:hover{background:var(--hover)}
+.mitem[aria-selected="true"]{background:var(--float);box-shadow:0 0 0 1px var(--hair),0 1px 3px rgba(51,39,27,.08)}
+.mitem[data-on="false"] .who{opacity:.5}
+.mitem .who{flex:1}
+.mitem .dots{display:flex;gap:3px}
+.mitem .dots i{width:6px;height:6px;border-radius:50%;background:var(--g)}
+.mitem[data-picked="true"] .who b::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--primary)}
+.mdetail{position:relative;overflow:auto;padding:14px 18px 18px;display:flex;flex-direction:column;gap:15px}
+.dh{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--hair-2)}
+.dh .ititle{font-size:14px}
+.dh .fill{flex:1}
+.tiles.three{grid-template-columns:1fr 1fr 1fr}
+.disc{border:1px solid var(--hair-2);border-radius:10px;overflow:hidden}
+.disc > button{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 10px;font-size:12.5px;font-weight:560;color:var(--text-1)}
+.disc > button:hover{background:var(--hover)}
+.disc > button .chev{margin-left:auto;transition:transform .2s}
+.disc[data-open="true"] > button .chev{transform:rotate(180deg)}
+.disc .ta{border:0;border-top:1px solid var(--hair-2);border-radius:0;min-height:120px}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Agent config <span>· Claude's mock</span></h1>
+  <span id="dirSeg"></span>
+  <span class="fill"></span>
+  <span id="themeSeg"></span>
+  <button class="ghost" data-act="reset" title="Start over"><svg class="ic" viewBox="0 0 24 24" width="14" height="14"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"/></svg>Reset</button>
+</header>
+
+<main class="stage">
+  <div class="app" id="app">
+    <aside class="side" aria-label="Threads">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <button class="newt" type="button"><svg class="ic" viewBox="0 0 24 24" width="15" height="15"><path d="M12 5v14M5 12h14"/></svg>New thread</button>
+      <div class="proj" style="--fc:#d97757"><svg class="ic" viewBox="0 0 24 24" width="15" height="15"><path d="M3 7h6l2 2h10v10H3z"/></svg>ruddy-app</div>
+      <div class="th on">Agent config, designer style</div>
+      <div class="th">Soft edges under bars</div>
+      <div class="th">Split storage</div>
+      <div class="th">Media in Review</div>
+      <div class="proj" style="--fc:#4f86b0;margin-top:8px"><svg class="ic" viewBox="0 0 24 24" width="15" height="15"><path d="M3 7h6l2 2h10v10H3z"/></svg>ruddy-website</div>
+      <div class="th">Round 5 hero</div>
+      <span class="fill"></span>
+      <div class="foot-agents" id="footAgents"></div>
+    </aside>
+
+    <div class="work" id="work">
+      <section class="card chat" id="chat">
+        <header class="chat-head"><b>Agent config, designer style</b><span>ruddy-app · main</span></header>
+        <div class="thread">
+          <div class="msgs">
+            <div class="you">The agent picker feels crowded. Make it feel designed.</div>
+            <div class="said">
+              <div class="face" id="replyFace"></div>
+              <div>
+                <p>Solo switching stays in a small popover. The team moves to an inspector, one card per worker, with prompts in a drawer.</p>
+                <div class="steps">
+                  <div class="step"><svg class="ic" viewBox="0 0 24 24" width="13" height="13"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Read 10 files</div>
+                  <div class="step"><svg class="ic" viewBox="0 0 24 24" width="13" height="13"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Wrote mockups/agent-config/claude.html</div>
+                </div>
+                <p>Try the pill below.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cwrap" id="cwrap">
+          <div id="popHost"></div>
+          <div class="composer">
+            <textarea id="box" placeholder="Ask Claude Code" aria-label="Message"></textarea>
+            <div class="crow">
+              <button class="rbtn" type="button" aria-label="Attach" title="Attach"><svg class="ic" viewBox="0 0 24 24" width="15" height="15"><path d="M12 5v14M5 12h14"/></svg></button>
+              <span id="trigger"></span>
+              <span class="fill"></span>
+              <span class="ring" title="Context 28%"></span>
+              <button class="rbtn plain" type="button" aria-label="Dictate" title="Dictate"><svg class="ic" viewBox="0 0 24 24" width="16" height="16"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+              <button class="send" type="button" aria-label="Send" title="Send"><svg class="ic" viewBox="0 0 24 24" width="16" height="16"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="card pane" id="pane" aria-label="Pane"><div class="pane-in" id="paneIn"></div></section>
+    </div>
+
+    <div class="scrim" id="scrim" data-act="close-sheet"></div>
+    <aside class="sheet" id="sheet" aria-label="Team"></aside>
+  </div>
+</main>
+
+<script>
+const LOGOS = {"claude":{"vb":"0 0 256 257","fill":"#d97757","d":"m50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.36v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z"},"codex":{"vb":"100 100 411 411","fill":"currentColor","d":"M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z"},"agy":{"vb":"0 0 9 7","fill":"#4285f4","d":"M2 0h5v1h-5z M1 1h7v1h-7z M0 2h3v1h-3z M6 2h3v1h-3z M0 3h2v4h-2z M7 3h2v4h-2z"},"dsh":{"vb":"0 0 12 7","fill":"#5b78ff","d":"M9 0h1v1h-1z M11 0h1v1h-1z M9 1h3v1h-3z M10 2h1v1h-1z M2 1h5v1h-5z M1 2h7v1h-7z M0 3h11v1h-11z M0 4h2v1h-2z M3 4h7v1h-7z M1 5h8v1h-8z M2 6h5v1h-5z"},"pi":{"vb":"0 0 7 7","fill":"currentColor","d":"M0 1h7v1h-7z M1 2h1v4h-1z M4 2h1v3h-1z M4 5h2v1h-2z"}};
+const DUCK = {"rows":[".....hhccc..........","....hhcccccc......tt","...hcccccccc.....ttd","...ccccccccc.....tdt",".lllwkwwwccc....ttd.","bbbbwwwwwwcc....tdt.","nvvvwwwwwwsc...ttd..","....swwwwwsc...tdt..","...qqrrrrrreeeeedd..","..qqrrrrrrrddddddddd",".qqrrrrrrrrdaaadddd.",".qrrrrrrrrrrrrrrrrr.",".rrrrrrrrrrrrrrrrrp.","..rrrrrrrrrrrrrrpp..","...pprrrrrrrrrppp...",".....pppppppppp....."],"colors":{"c":"#2e211a","h":"#4d3a2e","k":"#120c09","w":"#fdf5e8","s":"#e6d7c1","l":"#b9d7f0","b":"#8db9df","v":"#6b98c4","n":"#3d3d42","q":"#c9542f","r":"#ad3b1f","p":"#86301a","e":"#6a4433","d":"#4c2d21","t":"#3a261d","a":"#a57a57"}};
+
+/* ── Drawing helpers ───────────────────────────────────────────────── */
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const logo = (id, size = 16) => {
+  const l = LOGOS[id];
+  return `<svg class="alogo" viewBox="${l.vb}" width="${size}" height="${size}" aria-hidden="true"><path d="${l.d}" fill="${l.fill}"/></svg>`;
+};
+const duck = (() => {
+  const blank = ".".repeat(DUCK.rows[0].length + 2);
+  const g = [blank, ...DUCK.rows.map((r) => `.${r}.`), blank];
+  const on = (x, y) => (g[y]?.[x] ?? ".") !== ".";
+  const rows = g.map((r, y) => [...r].map((ch, x) => (ch === "." && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) ? "o" : ch)).join(""));
+  const out = new Map();
+  rows.forEach((r, y) => {
+    for (let x = 0; x < r.length; ) {
+      const ch = r[x]; let e = x + 1;
+      while (r[e] === ch) e++;
+      if (ch !== ".") out.set(ch, `${out.get(ch) ?? ""}M${x} ${y}h${e - x}v1h${x - e}z`);
+      x = e;
+    }
+  });
+  const W = rows[0].length, H = rows.length;
+  const body = [...out].map(([ch, d]) => (ch === "o" ? `<path class="edge" d="${d}"/>` : `<path fill="${DUCK.colors[ch]}" d="${d}"/>`)).join("");
+  return (cell = 1) => `<svg class="duck" viewBox="0 0 ${W} ${H}" width="${W * cell}" height="${H * cell}" aria-hidden="true">${body}</svg>`;
+})();
+const P = {
+  down: '<path d="m6 9 6 6 6-6"/>', up: '<path d="m6 15 6-6 6 6"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  wand: '<path d="m4 20 10-10M13 4.5v3M11.5 6h3M19 9v3M17.5 10.5h3M17 3.5l.5.5"/>',
+  doc: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
+  shield: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/>',
+  shieldx: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6zM3 3l18 18"/>',
+  ask: '<path d="M4 5h16v11H9l-5 4z"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  page: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 9h16"/>',
+  review: '<path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/>',
+  code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
+  film: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M8 6l2 4M13 6l2 4M18 6l2 4"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  spark: '<path d="M12 3c.6 4.8 4.2 8.4 9 9-4.8.6-8.4 4.2-9 9-.6-4.8-4.2-8.4-9-9 4.8-.6 8.4-4.2 9-9z"/>',
+  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  folder: '<path d="M3 7h6l2 2h10v10H3z"/>', every: '<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/>',
+  reset: '<path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"/>',
+};
+const ic = (n, s = 16, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true">${P[n]}</svg>`;
+
+/* ── Data ──────────────────────────────────────────────────────────── */
+const AGENTS = [
+  { id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }, { id: "agy", name: "Antigravity" },
+  { id: "dsh", name: "DeepSeek Harness" }, { id: "pi", name: "Pi" },
+];
+const nameOf = (id) => AGENTS.find((a) => a.id === id)?.name ?? id;
+const L5 = ["low", "medium", "high", "xhigh", "max"];
+const MODELS = {
+  claude: [
+    { v: "opus", n: "Opus 5.5", sub: "1M", lv: L5, fast: true }, { v: "sonnet", n: "Sonnet 5.5", lv: L5, fast: true },
+    { v: "haiku", n: "Haiku 5.5", lv: ["low", "medium", "high"] }, { v: "fable", n: "Fable 5.2", lv: L5 },
+    { v: "opus5", n: "Opus 5", lv: L5, old: true }, { v: "sonnet45", n: "Sonnet 4.5", lv: ["low", "medium", "high"], old: true },
+  ],
+  codex: [
+    { v: "astra", n: "GPT-6.2-Astra", lv: L5, fast: true }, { v: "g62", n: "GPT-6.2", lv: ["low", "medium", "high", "xhigh"], fast: true },
+    { v: "g62m", n: "GPT-6.2-mini", lv: ["low", "medium", "high"] }, { v: "g55c", n: "GPT-5.5-Codex", lv: ["low", "medium", "high"], old: true },
+  ],
+  agy: [{ v: "g35p", n: "Gemini 3.5 Pro", lv: ["low", "high"] }, { v: "g35f", n: "Gemini 3.5 Flash", lv: ["low", "high"], fast: true }],
+  dsh: [{ v: "v4", n: "DeepSeek V4", lv: [] }, { v: "v4r", n: "DeepSeek V4 Reasoner", lv: ["medium", "high"] }],
+  pi: [{ v: "kimi", n: "Kimi K3", sub: "Moonshot", lv: ["low", "high"] }, { v: "qwen", n: "Qwen 4 Coder", sub: "OpenRouter", lv: [] }],
+};
+const modelOf = (a, v) => MODELS[a]?.find((m) => m.v === v);
+const LV = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
+const LVS = { low: "Low", medium: "Med", high: "High", xhigh: "XHigh", max: "Max" };
+const ACCESS = [
+  { v: "ask", n: "Ask first", s: "Ask", icon: "ask" }, { v: "plan", n: "Plan", s: "Plan", icon: "eye" },
+  { v: "auto", n: "Auto edits", s: "Auto", icon: "pen" }, { v: "full", n: "Full access", s: "Full", icon: "shieldx", risky: true },
+];
+const CAPS = [
+  { g: "code", n: "Code", tags: ["Backend", "Frontend", "Tests", "Review", "Refactor"] },
+  { g: "design", n: "Design", tags: ["UI design", "3D", "Icons"] },
+  { g: "media", n: "Media", tags: ["Images", "Video", "Video edit", "Sound", "Music"] },
+  { g: "writing", n: "Writing", tags: ["Script", "Story", "Docs"] },
+  { g: "research", n: "Research", tags: ["Web research", "Data"] },
+];
+const groupOf = (t) => CAPS.find((c) => c.tags.includes(t))?.g ?? "other";
+const KINDS = [
+  { id: "coding", n: "Coding", icon: "code", team: { claude: { model: "opus", effort: "high", tags: ["Backend", "Tests"] }, codex: { model: "astra", effort: "high", tags: ["Frontend", "Review"] } } },
+  { id: "movie", n: "Movie maker", icon: "film", team: { claude: { model: "opus", effort: "max", tags: ["Script", "Story"] }, codex: { model: "astra", effort: "max", full: true, tags: ["Video edit", "Sound"] }, agy: { model: "g35p", effort: "high", tags: ["Images", "3D"] } } },
+  { id: "research", n: "Research", icon: "globe", team: { claude: { model: "sonnet", effort: "medium", tags: ["Docs"] }, agy: { model: "g35p", effort: "high", tags: ["Web research"] }, dsh: { model: "v4r", effort: "high", tags: ["Data"] } } },
+  { id: "landing", n: "Landing pages", icon: "spark", mine: true, team: { claude: { model: "sonnet", effort: "high", tags: ["Frontend", "UI design"] }, agy: { model: "g35f", effort: "low", fast: true, tags: ["Images"] } } },
+];
+const SPARE_TAGS = { claude: ["Backend"], codex: ["Frontend"], agy: ["Images"], dsh: ["Data"], pi: ["Docs"] };
+const TEXT = {
+  ruddy: "You lead a small team of coding agents.\n\nSplit the work into hand-offs a worker can finish alone. Send each to the worker whose capabilities fit best, review what comes back, and answer the user yourself.\n\nAsk before anything that cannot be undone.",
+  brief: {
+    claude: "You are a worker on Ruddy's team. Finish the hand-off, keep changes small, and report what you changed and what you did not check.",
+    codex: "You are a worker on Ruddy's team. Work only inside the files named in the hand-off. End with the commands you ran.",
+    agy: "You are a worker on Ruddy's team. Make pictures and pages; save files under the folder named in the hand-off.",
+    dsh: "You are a worker on Ruddy's team. Read, analyse and report. Do not edit files.",
+    pi: "You are a worker on Ruddy's team. Keep replies short.",
+  },
+};
+
+function teamOf(kind) {
+  const w = {};
+  for (const a of AGENTS) {
+    const t = kind.team[a.id];
+    w[a.id] = { on: !!t, model: t?.model ?? null, effort: t?.effort ?? null, fast: !!t?.fast, full: !!t?.full, tags: [...(t?.tags ?? SPARE_TAGS[a.id])], reads: null, brief: null };
+  }
+  return w;
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/* ── State ─────────────────────────────────────────────────────────── */
+function fresh() {
+  return {
+    dir: "A-sheet", mode: "solo",
+    solo: { agent: "claude", model: "opus", effort: "high", fast: false, access: "auto" },
+    manager: { agent: "claude", model: "opus", effort: "xhigh", fast: false, access: "auto", answers: true },
+    workers: teamOf(KINDS[0]), kind: "coding", edited: false, once: false, ruddyText: null,
+    pop: false, filter: "all", query: "", cursor: null, starred: ["claude:opus", "codex:astra"], older: {},
+    menu: null, sheet: false, pane: false, paneTab: "team",
+    openCard: null, adder: null, capq: "", drawer: false, part: "ruddy", discOpen: false,
+    mdSel: "manager", busy: false, before: null, picked: [], saved: null, newKind: "",
+  };
+}
+let S = fresh();
+let theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+document.documentElement.dataset.theme = theme;
+
+const isA = () => S.dir !== "B";
+const cur = () => (S.mode === "team" ? S.manager : S.solo);
+const asked = () => AGENTS.filter((a) => S.workers[a.id].on);
+const kindOf = (id) => KINDS.find((k) => k.id === id);
+
+function fitPick(p) {
+  const m = modelOf(p.agent, p.model);
+  const lv = m?.lv ?? [];
+  if (p.effort && !lv.includes(p.effort)) p.effort = lv.includes("high") ? "high" : lv[lv.length - 1] ?? null;
+  if (!m?.fast) p.fast = false;
+  return p;
+}
+function words(agent, member) {
+  if (!member.model) return "Default";
+  const m = modelOf(agent, member.model);
+  return m.n + (member.effort ? ` · ${LV[member.effort]}` : "");
+}
+
+/* ── Small parts ───────────────────────────────────────────────────── */
+function seg(key, opts, val, act, { label = "", cls = "", id = "" } = {}) {
+  return `<div class="seg ${cls}" role="radiogroup" aria-label="${esc(label)}" data-key="${key}"><span class="thumb"></span>${opts
+    .map((o) => `<button type="button" role="radio" aria-checked="${(o.v ?? "") === (val ?? "")}" tabindex="${(o.v ?? "") === (val ?? "") ? 0 : -1}" data-act="${act}" data-arg="${o.v ?? ""}" ${id ? `data-id="${id}"` : ""} ${o.t ? `title="${esc(o.t)}"` : ""}>${o.h ?? esc(o.n)}</button>`)
+    .join("")}</div>`;
+}
+const sw = (on, act, id, label, risky) => `<button type="button" role="switch" class="sw ${risky ? "risky" : ""}" aria-checked="${!!on}" aria-label="${esc(label)}" data-act="${act}" ${id ? `data-id="${id}"` : ""}></button>`;
+const capChip = (t, id, ro) =>
+  `<span class="cap ${ro ? "ro" : ""}" style="--g:var(--g-${groupOf(t)})"><i></i>${esc(t)}${ro ? "" : `<button type="button" class="x" data-act="cap-x" data-id="${id}" data-arg="${esc(t)}" aria-label="Remove ${esc(t)}">${ic("x", 10)}</button>`}</span>`;
+function levelSeg(key, agent, member, act, id, cls = "") {
+  const lv = modelOf(agent, member.model)?.lv ?? [];
+  if (!member.model) return "";
+  if (!lv.length) return `<span class="none">—</span>`;
+  return seg(key, [{ v: "", n: "Default", t: "The model's own" }, ...lv.map((l) => ({ v: l, n: LVS[l], t: LV[l] }))], member.effort ?? "", act, { label: "Reasoning", cls, id });
+}
+
+/* ── Trigger ───────────────────────────────────────────────────────── */
+function renderTrigger() {
+  const p = cur();
+  const m = modelOf(p.agent, p.model);
+  const team = S.mode === "team";
+  const lead = `${team ? duck(1) : logo(p.agent, 16)}<span>${esc(m.n)}${p.effort ? ` <span class="lvl">${LVS[p.effort]}</span>` : ""}</span>${p.fast ? ic("bolt", 12, "solid") : ""}`;
+  const ws = asked();
+  const stack = `<span class="stack">${ws.slice(0, 3).map((a) => `<span class="m">${logo(a.id, 12)}</span>`).join("")}</span>${ws.length > 3 ? `<span class="count">+${ws.length - 3}</span>` : ""}`;
+  const changed = team && (S.edited || S.once) ? `<span class="dot" title="${S.once ? "Only this message" : "Changed"}"></span>` : "";
+  const inspOpen = S.dir === "A-sheet" ? S.sheet : S.pane && S.paneTab === "team";
+  let html;
+  if (isA()) {
+    html = `<span class="trig"><button type="button" data-act="toggle-pop" aria-haspopup="dialog" aria-expanded="${S.pop}" aria-label="Model: ${esc(m.n)}" title="Model">${lead}${ic("down", 13, "chev")}</button>${
+      team ? `<button type="button" class="door2" data-act="toggle-insp" aria-expanded="${inspOpen}" aria-label="Team: ${ws.length} workers" title="Team">${ws.length ? stack : `<span class="count">0</span>`}${changed}</button>` : ""
+    }</span>`;
+  } else {
+    html = `<span class="trig"><button type="button" data-act="toggle-pop" aria-haspopup="dialog" aria-expanded="${S.pop}" title="${team ? "Manager and workers" : "Model"}">${lead}${team && ws.length ? stack : ""}${changed}${ic("down", 13, "chev")}</button></span>`;
+  }
+  document.getElementById("trigger").innerHTML = html;
+  document.getElementById("box").placeholder = team ? "Ask Ruddy" : `Ask ${nameOf(p.agent)}`;
+  document.getElementById("replyFace").innerHTML = team ? duck(1) : logo(p.agent, 18);
+}
+
+/* ── Popover: the model list ──────────────────────────────────────── */
+function sections() {
+  const q = S.query.trim().toLowerCase();
+  const row = (a, m) => ({ a, m, key: `${a}:${m.v}` });
+  if (q) {
+    const rows = [];
+    for (const a of AGENTS) for (const m of MODELS[a.id]) if ((m.n + " " + a.name + " " + (m.sub ?? "")).toLowerCase().includes(q)) rows.push(row(a.id, m));
+    return [{ id: "q", rows, logos: true }];
+  }
+  const starred = S.starred.map((k) => k.split(":")).map(([a, v]) => (modelOf(a, v) ? row(a, modelOf(a, v)) : null)).filter(Boolean);
+  if (S.filter === "star") return [{ id: "star", rows: starred, logos: true }];
+  const out = [];
+  if (S.filter === "all" && starred.length) out.push({ id: "star", title: "Starred", rows: starred, logos: true });
+  for (const a of AGENTS) {
+    if (S.filter !== "all" && S.filter !== a.id) continue;
+    const p = cur();
+    const open = S.older[a.id] || S.filter === a.id;
+    const newer = MODELS[a.id].filter((m) => !m.old);
+    const older = MODELS[a.id].filter((m) => m.old);
+    const shownOld = open ? older : older.filter((m) => p.agent === a.id && p.model === m.v);
+    out.push({ id: a.id, title: a.name, logo: a.id, n: MODELS[a.id].length, rows: [...newer, ...shownOld].map((m) => row(a.id, m)), fold: older.length && S.filter === "all" ? { open, hidden: older.length - shownOld.length } : null });
+  }
+  return out;
+}
+const flatRows = () => sections().flatMap((s) => s.rows);
+
+function listHTML() {
+  const p = cur();
+  const secs = sections();
+  let i = 0;
+  const body = secs
+    .map((s) => {
+      const head = s.title ? `<div class="sec">${s.logo ? logo(s.logo, 12) : ic("star", 11, "solid")}<span>${esc(s.title)}</span>${s.n ? `<span class="n">${s.n}</span>` : ""}</div>` : "";
+      const rows = s.rows
+        .map((r) => {
+          const n = i++;
+          const on = p.agent === r.a && p.model === r.m.v;
+          const star = S.starred.includes(r.key);
+          const jump = n < 9 ? n + 1 : null;
+          return `<div class="row" data-row="${n}" data-on="${on}" data-cursor="${S.cursor === n}">
+            <button type="button" class="pick" data-act="pick" data-agent="${r.a}" data-arg="${r.m.v}" aria-pressed="${on}" title="${esc(r.m.n)}">
+              ${s.logos ? logo(r.a, 14) : ""}<span class="nm">${esc(r.m.n)}</span>${r.m.sub ? `<span class="sb">${esc(r.m.sub)}</span>` : ""}${r.m.old ? `<span class="badge">older</span>` : ""}${r.m.fast ? `<span class="sb" title="Has Fast">${ic("bolt", 11, "solid")}</span>` : ""}
+              ${on ? `<span class="chk">${ic("check", 14)}</span>` : ""}
+            </button>
+            <button type="button" class="starb" data-act="star" data-arg="${r.key}" aria-pressed="${star}" aria-label="${star ? "Unstar" : "Star"} ${esc(r.m.n)}">${ic("star", 13, star ? "solid" : "")}</button>
+            <kbd>${jump ? `⌘${jump}` : ""}</kbd>
+          </div>`;
+        })
+        .join("");
+      const fold = s.fold && (s.fold.hidden > 0 || s.fold.open)
+        ? `<button type="button" class="fold" data-act="older" data-arg="${s.id}">${ic(s.fold.open ? "up" : "down", 12)}${s.fold.open ? "Fewer" : `${s.fold.hidden} older`}</button>`
+        : "";
+      return head + rows + fold;
+    })
+    .join("");
+  return body || `<p class="empty">${S.query ? "No match" : "Star a model to keep it here"}</p>`;
+}
+
+function popHTML() {
+  const p = cur();
+  const m = modelOf(p.agent, p.model);
+  const team = S.mode === "team";
+  const modeSeg = seg("mode", [{ v: "solo", n: "Solo" }, { v: "team", h: `Team` }], S.mode, "mode", { label: "Who answers", cls: "sm" });
+  if (team && !isA()) return popB();
+  const acc = ACCESS.find((x) => x.v === p.access);
+  const filters = `<div class="filters" role="group" aria-label="Show">
+      <button type="button" class="fchip" data-act="filter" data-arg="all" aria-pressed="${S.filter === "all" && !S.query}">All</button>
+      <button type="button" class="fchip" data-act="filter" data-arg="star" aria-pressed="${S.filter === "star" && !S.query}" aria-label="Starred" title="Starred">${ic("star", 13, "solid")}</button>
+      ${AGENTS.map((a) => `<button type="button" class="fchip" data-act="filter" data-arg="${a.id}" aria-pressed="${S.filter === a.id && !S.query}" aria-label="${a.name}" title="${a.name}">${logo(a.id, 15)}</button>`).join("")}
+    </div>`;
+  const ws = asked();
+  return `<section class="pop" role="dialog" aria-label="${team ? "Manager's model" : "Model"}">
+    <div class="pop-head">${modeSeg}<span class="fill"></span>${team ? `<span class="lab">Manager</span>` : ""}</div>
+    <label class="search">${ic("search", 14)}<input data-act="search" value="${esc(S.query)}" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false"></label>
+    ${filters}
+    <div class="list" id="mpList">${listHTML()}</div>
+    <div class="pop-level"><span class="lab">Reasoning</span>${(m.lv ?? []).length ? seg(team ? "eff-mgr" : "eff-solo", [{ v: "", n: "Default", t: "The model's own" }, ...m.lv.map((l) => ({ v: l, n: LVS[l], t: LV[l] }))], p.effort ?? "", "eff", { label: "Reasoning", cls: "sm" }) : `<span class="none">—</span>`}</div>
+    ${team ? `<button type="button" class="crew" data-act="open-insp"><span class="stack">${ws.slice(0, 4).map((a) => `<span class="m">${logo(a.id, 12)}</span>`).join("")}</span><b>${ws.length} worker${ws.length === 1 ? "" : "s"}</b><span class="lab">${esc(kindOf(S.kind)?.n ?? "")}</span><span class="fill"></span>${ic("right", 14)}</button>` : ""}
+    <div class="pfoot">
+      ${m.fast ? `<button type="button" class="qbtn" data-act="fast" aria-pressed="${p.fast}" title="Fast output">${ic("bolt", 13, "solid")}Fast</button>` : ""}
+      <span class="fill"></span>
+      <span class="wrapr"><button type="button" class="qbtn ${acc.risky ? "risky" : ""}" data-act="menu" data-arg="access" aria-haspopup="menu" aria-expanded="${S.menu === "access"}" title="Access">${ic(acc.icon, 14)}${acc.n}${ic("up", 12, "chev")}</button>
+      ${S.menu === "access" ? `<div class="menu up r" role="menu" aria-label="Access">${ACCESS.map((x) => `<button type="button" role="menuitemradio" class="mi ${x.risky ? "risky" : ""}" aria-checked="${x.v === p.access}" data-act="access" data-arg="${x.v}">${ic(x.icon, 14)}${x.n}${x.v === p.access ? `<span class="chk">${ic("check", 13)}</span>` : ""}</button>`).join("")}</div>` : ""}</span>
+    </div>
+  </section>`;
+}
+
+/* ── Start from, Assemble, Save (shared by A and B) ──────────────── */
+function startFrom(dir = "down l") {
+  const k = kindOf(S.kind);
+  return `<span class="wrapr"><button type="button" class="tbtn" data-act="menu" data-arg="start" aria-haspopup="menu" aria-expanded="${S.menu === "start"}" title="Start from">${ic(k?.icon ?? "spark", 14)}<span>${esc(k?.n ?? "Start from")}</span>${S.edited ? `<span class="dot" title="Changed"></span>` : ""}${ic("down", 12, "chev")}</button>
+  ${S.menu === "start" ? `<div class="menu ${dir}" role="menu" aria-label="Start from">
+      <label class="mi-new">${ic("plus", 13)}<input data-act="newkind" placeholder="New kind of work" value="${esc(S.newKind)}" aria-label="New kind of work"></label>
+      ${KINDS.map((x) => `<button type="button" role="menuitemradio" class="mi" aria-checked="${x.id === S.kind}" data-act="kind" data-arg="${x.id}">${ic(x.icon, 14)}${esc(x.n)}${x.mine ? `<em>yours</em>` : ""}${x.id === S.kind ? `<span class="chk">${ic("check", 13)}</span>` : ""}</button>`).join("")}
+    </div>` : ""}</span>`;
+}
+function assembleBtn() {
+  const on = !!S.before;
+  return `<button type="button" class="tbtn" data-act="assemble" aria-pressed="${on}" ${S.busy ? "disabled" : ""} title="${on ? "Undo the manager's pick" : "Let the manager pick for this message"}">${S.busy ? `<span class="spin"></span>` : ic("wand", 14)}<span>Assemble</span></button>`;
+}
+function saveBtn(dir = "down r") {
+  if (S.saved) return `<span class="saved">${ic("check", 13)}${esc(S.saved)}</span>`;
+  const k = kindOf(S.kind);
+  return `<span class="wrapr"><button type="button" class="tbtn sm ${S.edited ? "primary" : ""}" data-act="menu" data-arg="save" aria-haspopup="menu" aria-expanded="${S.menu === "save"}">Save${ic("down", 12, "chev")}</button>
+  ${S.menu === "save" ? `<div class="menu ${dir}" role="menu" aria-label="Save">
+      <div class="mi-lab">Kind of work</div>
+      <button type="button" role="menuitem" class="mi" data-act="save" data-arg="Kept in ${esc(k?.n)}">${ic(k?.icon ?? "spark", 14)}Keep in ${esc(k?.n)}</button>
+      <button type="button" role="menuitem" class="mi" data-act="save" data-arg="Saved as new kind">${ic("plus", 14)}New kind…</button>
+      <div class="mi-sep"></div>
+      <div class="mi-lab">Usual team</div>
+      <button type="button" role="menuitem" class="mi" data-act="save" data-arg="Usual in ruddy-app">${ic("folder", 14)}This project<span class="tail">ruddy-app</span></button>
+      <button type="button" role="menuitem" class="mi" data-act="save" data-arg="Usual everywhere">${ic("every", 14)}Every project</button>
+    </div>` : ""}</span>`;
+}
+
+/* ── Fields: the manager and a worker (inline, never a nested popover) ── */
+function managerFields() {
+  const p = S.manager;
+  const tiles = AGENTS.flatMap((a) => MODELS[a.id].filter((m) => !m.old || (p.agent === a.id && p.model === m.v)).map((m) => {
+    const on = p.agent === a.id && p.model === m.v;
+    return `<button type="button" role="radio" class="tile" aria-checked="${on}" data-act="m-model" data-agent="${a.id}" data-arg="${m.v}" title="${esc(a.name)}">${logo(a.id, 13)}<span>${esc(m.n)}</span>${on ? `<span class="chk">${ic("check", 13)}</span>` : ""}</button>`;
+  })).join("");
+  const m = modelOf(p.agent, p.model);
+  return `<div class="fld"><span class="lab">Model</span><div class="tiles" role="radiogroup" aria-label="Manager's model">${tiles}</div></div>
+    ${(m.lv ?? []).length ? `<div class="fld"><span class="lab">Reasoning</span>${seg("m-eff", [{ v: "", n: "Default" }, ...m.lv.map((l) => ({ v: l, n: LVS[l], t: LV[l] }))], p.effort ?? "", "eff-m", { label: "Manager's reasoning", cls: "full sm" })}</div>` : ""}
+    <div class="fld"><span class="lab">Access</span>${seg("m-acc", ACCESS.map((x) => ({ v: x.v, n: x.s, t: x.n })), p.access, "acc-m", { label: "Manager's access", cls: "full sm" })}</div>
+    <div class="frow">${m.fast ? `<button type="button" class="qbtn" data-act="fast-m" aria-pressed="${p.fast}">${ic("bolt", 13, "solid")}Fast</button>` : ""}<span class="fill"></span>
+      <label class="swl" title="Ruddy answers its workers' requests">${sw(p.answers, "answers", "", "Answers requests")}Answers requests</label></div>`;
+}
+
+function workerFields(id, { brief = "drawer" } = {}) {
+  const w = S.workers[id];
+  const models = MODELS[id];
+  const shown = models.filter((m) => !m.old || m.v === w.model);
+  const tiles = [
+    `<button type="button" role="radio" class="tile dflt" aria-checked="${!w.model}" data-act="w-model" data-id="${id}" data-arg="" title="Its own setting in ${esc(nameOf(id))}"><span>Default</span>${!w.model ? `<span class="chk">${ic("check", 13)}</span>` : ""}</button>`,
+    ...shown.map((m) => `<button type="button" role="radio" class="tile" aria-checked="${w.model === m.v}" data-act="w-model" data-id="${id}" data-arg="${m.v}"><span>${esc(m.n)}</span>${w.model === m.v ? `<span class="chk">${ic("check", 13)}</span>` : ""}</button>`),
+  ].join("");
+  const m = modelOf(id, w.model);
+  const lv = levelSeg(`w-eff-${id}`, id, w, "w-eff", id, "full sm");
+  const fast = m?.fast ? `<button type="button" class="qbtn" data-act="w-fast" data-id="${id}" aria-pressed="${w.fast}">${ic("bolt", 13, "solid")}Fast</button>` : "";
+  const adder = S.adder === id ? `<div class="adder"><label class="search">${ic("search", 13)}<input data-act="cap-q" data-id="${id}" value="${esc(S.capq)}" placeholder="Find or write one" aria-label="Find a capability" autocomplete="off"></label><div class="alist" data-alist="${id}">${adderList(id)}</div></div>` : "";
+  const briefPart = brief === "drawer"
+    ? `<button type="button" class="link" data-act="drawer" data-arg="${id}">${ic("doc", 13)}Brief${(w.brief !== null || w.reads !== null) ? `<span class="dot"></span>` : ""}${ic("right", 12)}</button>`
+    : `<div class="disc" data-open="${S.discOpen}"><button type="button" data-act="disc">${ic("doc", 13)}Brief${ic("down", 13, "chev")}</button>${S.discOpen ? `<textarea class="ta" data-act="brief" data-id="${id}" aria-label="Brief for ${esc(nameOf(id))}">${esc(w.brief ?? TEXT.brief[id])}</textarea>` : ""}</div>`;
+  return `<div class="fld"><span class="lab">Model</span><div class="tiles ${brief === "drawer" ? "" : "three"}" role="radiogroup" aria-label="Model for ${esc(nameOf(id))}">${tiles}</div></div>
+    ${lv ? `<div class="fld"><span class="lab">Reasoning</span>${lv}</div>` : ""}
+    <div class="frow">${fast}<span class="fill"></span><label class="swl" title="Works without asking">${sw(w.full, "w-full", id, "Full control", true)}Full control</label></div>
+    <div class="fld"><span class="lab">Capabilities</span><div class="caps">${w.tags.map((t) => capChip(t, id)).join("")}${S.adder === id ? "" : `<button type="button" class="addcap" data-act="add-open" data-id="${id}">${ic("plus", 11)}Add</button>`}</div>${adder}</div>
+    ${briefPart}`;
+}
+function adderList(id) {
+  const w = S.workers[id];
+  const q = S.capq.trim().toLowerCase();
+  const groups = CAPS.map((c) => ({ ...c, tags: c.tags.filter((t) => t.toLowerCase().includes(q)) })).filter((c) => c.tags.length);
+  const own = q && !CAPS.some((c) => c.tags.some((t) => t.toLowerCase() === q)) ? `<div class="sec">New</div><div class="opts"><button type="button" class="opt" style="--g:var(--g-other)" data-act="cap-new" data-id="${id}"><i></i>${esc(S.capq.trim())}<span class="more">↩</span></button></div>` : "";
+  return own + groups.map((c) => `<div class="sec">${esc(c.n)}</div><div class="opts">${c.tags.map((t) => `<button type="button" class="opt" style="--g:var(--g-${c.g})" aria-pressed="${w.tags.includes(t)}" data-act="cap-flip" data-id="${id}" data-arg="${esc(t)}"><i></i>${esc(t)}${w.tags.includes(t) ? ic("check", 11) : ""}</button>`).join("")}</div>`).join("");
+}
+
+/* ── A: the inspector (sheet or pane tab) ─────────────────────────── */
+function managerCard() {
+  const p = S.manager;
+  const open = S.openCard === "manager";
+  return `<article class="cardx mgr" data-card="manager" data-open="${open}" data-on="true">
+    <div class="cline"><button type="button" class="chead" data-act="card" data-arg="manager" aria-expanded="${open}">
+      <span class="face">${duck(1)}</span>
+      <span class="who"><b>Ruddy <span class="lab" style="font-weight:600">Manager</span></b><span class="w">${logo(p.agent, 11)}${esc(words(p.agent, p))}${p.fast ? ic("bolt", 11, "solid") : ""}</span></span>
+      ${ic("down", 14, "chev")}</button></div>
+    <div class="cbody"><div class="cin" ${open ? "" : "inert"}><div class="cpad">${managerFields()}</div></div></div>
+  </article>`;
+}
+function workerCard(a) {
+  const w = S.workers[a.id];
+  const open = S.openCard === a.id;
+  const tags = w.tags.slice(0, 3).map((t) => capChip(t, a.id, true)).join("") + (w.tags.length > 3 ? `<span class="more">+${w.tags.length - 3}</span>` : "");
+  return `<article class="cardx wk" data-card="${a.id}" data-open="${open}" data-on="${w.on}" data-picked="${S.picked.includes(a.id)}">
+    <div class="cline">${sw(w.on, "w-on", a.id, `Ask ${a.name}`)}
+      <button type="button" class="chead" data-act="card" data-arg="${a.id}" aria-expanded="${open}">
+        <span class="face">${logo(a.id, 20)}</span>
+        <span class="who"><b>${esc(a.name)}${S.picked.includes(a.id) ? `<span title="Picked by Ruddy">${ic("wand", 12)}</span>` : ""}</b><span class="w">${w.on ? `${esc(words(a.id, w))}${w.fast ? ic("bolt", 11, "solid") : ""}${w.full ? `<span class="full" title="Full control">${ic("shieldx", 11)}</span>` : ""}` : "Off"}</span></span>
+        ${ic("down", 14, "chev")}</button></div>
+    ${w.tags.length ? `<div class="tagline">${tags}</div>` : ""}
+    <div class="cbody"><div class="cin" ${open ? "" : "inert"}><div class="cpad">${workerFields(a.id)}</div></div></div>
+  </article>`;
+}
+function inspectorHTML(inPane) {
+  return `<div class="insp" role="region" aria-label="Team">
+    <header class="ihead">
+      <div class="itop"><span class="ititle">Team</span><span class="fill"></span>${saveBtn()}${inPane ? "" : `<button type="button" class="iconb" data-act="close-sheet" aria-label="Close" title="Close">${ic("x", 15)}</button>`}</div>
+      <div class="itools">${startFrom()}${assembleBtn()}</div>
+    </header>
+    <div class="ibody" data-scroll="ibody" ${S.busy ? "data-busy" : ""}>
+      ${managerCard()}
+      <div class="sec"><span>Workers</span><span class="n">${asked().length}/${AGENTS.length}</span></div>
+      ${AGENTS.map(workerCard).join("")}
+    </div>
+    <footer class="ifoot"><label class="swl" title="After this message, back to the thread's team">${sw(S.once, "once", "", "Only this message")}Only this message</label><span class="fill"></span>
+      <button type="button" class="qbtn" data-act="drawer" data-arg="ruddy">${ic("doc", 14)}Instructions${S.ruddyText !== null ? `<span class="dot"></span>` : ""}</button></footer>
+    ${drawerHTML()}
+  </div>`;
+}
+
+/* ── Instructions drawer ──────────────────────────────────────────── */
+function drawerHTML() {
+  const parts = [{ id: "ruddy", name: "Ruddy" }, ...asked()];
+  const part = parts.some((x) => x.id === S.part) ? S.part : "ruddy";
+  const changed = (id) => (id === "ruddy" ? S.ruddyText !== null : S.workers[id].brief !== null || S.workers[id].reads !== null);
+  const tabs = parts.map((x) => `<button type="button" class="fchip" role="tab" aria-selected="${x.id === part}" aria-pressed="${x.id === part}" data-act="part" data-arg="${x.id}">${x.id === "ruddy" ? duck(1) : logo(x.id, 14)}${esc(x.id === "ruddy" ? "Ruddy" : x.name)}${changed(x.id) ? `<span class="dot"></span>` : ""}</button>`).join("");
+  let body;
+  if (part === "ruddy") {
+    body = `<div class="fld"><div class="fhead"><span class="lab">Instructions</span><span class="fill"></span>${S.ruddyText !== null ? `<button type="button" class="link" data-act="text-reset" data-arg="ruddy">${ic("reset", 12)}Reset</button>` : ""}</div>
+      <textarea class="ta tall" data-act="text" data-arg="ruddy" aria-label="Ruddy's instructions">${esc(S.ruddyText ?? TEXT.ruddy)}</textarea></div>`;
+  } else {
+    const w = S.workers[part];
+    body = `<div class="fld"><div class="fhead"><span class="lab">Ruddy reads</span><span class="fill"></span>${w.reads !== null ? `<button type="button" class="link" data-act="text-reset" data-arg="reads">${ic("reset", 12)}Reset</button>` : ""}</div>
+      <input class="inp" data-act="text" data-arg="reads" value="${esc(w.reads ?? w.tags.join(" · "))}" aria-label="What Ruddy reads about ${esc(nameOf(part))}"></div>
+      <div class="fld"><div class="fhead"><span class="lab">Brief</span><span class="fill"></span>${w.brief !== null ? `<button type="button" class="link" data-act="text-reset" data-arg="brief">${ic("reset", 12)}Reset</button>` : ""}</div>
+      <textarea class="ta" data-act="text" data-arg="brief" aria-label="Brief for ${esc(nameOf(part))}">${esc(w.brief ?? TEXT.brief[part])}</textarea></div>`;
+  }
+  return `<div class="drawer ${S.drawer ? "on" : ""}" role="dialog" aria-label="Instructions" ${S.drawer ? "" : "inert"}>
+    <div class="dhead"><button type="button" class="iconb" data-act="drawer-close" aria-label="Back" title="Back">${ic("left", 16)}</button><span class="ititle">Instructions</span></div>
+    <div class="dtabs" role="tablist">${tabs}</div>
+    <div class="dbody">${body}</div>
+  </div>`;
+}
+
+/* ── B: one panel, master and detail ──────────────────────────────── */
+function popB() {
+  const ws = asked();
+  const p = S.manager;
+  const items = AGENTS.map((a) => {
+    const w = S.workers[a.id];
+    return `<div class="mitem" role="option" aria-selected="${S.mdSel === a.id}" data-act="md" data-arg="${a.id}" data-on="${w.on}" data-picked="${S.picked.includes(a.id)}" tabindex="${S.mdSel === a.id ? 0 : -1}">
+      ${sw(w.on, "w-on", a.id, `Ask ${a.name}`)}
+      <span class="face">${logo(a.id, 18)}</span>
+      <span class="who"><b>${esc(a.name)}</b><span class="w">${w.on ? esc(words(a.id, w)) : "Off"}</span></span>
+      ${w.on ? `<span class="dots">${w.tags.slice(0, 3).map((t) => `<i style="--g:var(--g-${groupOf(t)})" title="${esc(t)}"></i>`).join("")}</span>` : ""}
+    </div>`;
+  }).join("");
+  const sel = S.mdSel;
+  let detail;
+  if (sel === "manager") {
+    detail = `<div class="dh"><span class="face">${duck(1)}</span><span class="ititle">Ruddy</span><span class="lab">Manager</span></div>${managerFields()}`;
+  } else {
+    const w = S.workers[sel];
+    detail = `<div class="dh"><span class="face">${logo(sel, 20)}</span><span class="ititle">${esc(nameOf(sel))}</span><span class="fill"></span>${sw(w.on, "w-on", sel, `Ask ${nameOf(sel)}`)}</div>
+      <div style="${w.on ? "" : "opacity:.45;pointer-events:none"}" ${w.on ? "" : "inert"}>${`<div style="display:flex;flex-direction:column;gap:15px">${workerFields(sel, { brief: "inline" })}</div>`}</div>`;
+  }
+  return `<section class="pop wide" role="dialog" aria-label="Manager and workers">
+    <div class="pop-head">${seg("mode", [{ v: "solo", n: "Solo" }, { v: "team", n: "Team" }], S.mode, "mode", { label: "Who answers", cls: "sm" })}<span class="fill"></span>${startFrom("down r")}${assembleBtn()}</div>
+    <div class="md">
+      <div class="mlist" role="listbox" aria-label="Team" ${S.busy ? "data-busy" : ""}>
+        <div class="mitem" role="option" aria-selected="${sel === "manager"}" data-act="md" data-arg="manager" tabindex="${sel === "manager" ? 0 : -1}">
+          <span class="face" style="margin-left:2px">${duck(1)}</span>
+          <span class="who"><b>Ruddy</b><span class="w">${logo(p.agent, 11)}${esc(words(p.agent, p))}</span></span>
+        </div>
+        <div class="sec"><span>Workers</span><span class="fill"></span><span class="n">${ws.length}/${AGENTS.length}</span></div>
+        ${items}
+      </div>
+      <div class="mdetail" data-scroll="mdetail">${detail}</div>
+    </div>
+    <div class="pfoot"><label class="swl" title="After this message, back to the thread's team">${sw(S.once, "once", "", "Only this message")}Only this message</label><span class="fill"></span>
+      <button type="button" class="qbtn" data-act="drawer" data-arg="ruddy">${ic("doc", 14)}Instructions${S.ruddyText !== null ? `<span class="dot"></span>` : ""}</button>${saveBtn("up r")}</div>
+    ${drawerHTML()}
+  </section>`;
+}
+
+/* ── Pane (A · pane tab) ──────────────────────────────────────────── */
+function paneHTML() {
+  const tab = (id, label, icon) => `<button type="button" class="fchip" data-act="ptab" data-arg="${id}" aria-pressed="${S.paneTab === id}" title="${label}">${icon}${id === "team" ? label : ""}</button>`;
+  return `<div class="ptabs">${tab("page", "Page", ic("page", 15))}${tab("side", "Side chat", ic("ask", 15))}${tab("review", "Review", ic("review", 15))}${tab("team", "Team", duck(1))}<span class="fill"></span><button type="button" class="iconb" data-act="close-pane" aria-label="Close pane" title="Close">${ic("x", 15)}</button></div>
+    <div class="pane-body">${S.paneTab === "team" ? inspectorHTML(true) : `<div class="quiet">${ic(S.paneTab === "page" ? "page" : S.paneTab === "side" ? "ask" : "review", 40)}</div>`}</div>`;
+}
+
+/* ── Render, with focus, scroll and segment thumbs kept ───────────── */
+function focusKey(el) {
+  if (!el || !el.dataset) return null;
+  return el.dataset.act ? `[data-act="${el.dataset.act}"]${el.dataset.arg !== undefined ? `[data-arg="${CSS.escape(el.dataset.arg)}"]` : ""}${el.dataset.id ? `[data-id="${el.dataset.id}"]` : ""}${el.dataset.agent ? `[data-agent="${el.dataset.agent}"]` : ""}` : null;
+}
+function render() {
+  const active = document.activeElement;
+  const fk = focusKey(active);
+  const caret = active && "selectionStart" in active ? [active.selectionStart, active.selectionEnd] : null;
+  const thumbs = {};
+  document.querySelectorAll(".seg[data-key]").forEach((s) => { const t = s.querySelector(".thumb"); thumbs[s.dataset.key] = [t.style.left, t.style.width]; });
+  const scrolls = {};
+  document.querySelectorAll("[data-scroll]").forEach((e) => (scrolls[e.dataset.scroll] = e.scrollTop));
+  const listScroll = document.getElementById("mpList")?.scrollTop;
+
+  // Toolbar
+  document.getElementById("dirSeg").innerHTML = seg("dir", [{ v: "A-sheet", n: "A · Sheet" }, { v: "A-pane", n: "A · Pane" }, { v: "B", n: "B · Panel" }], S.dir, "dir", { label: "Direction" });
+  document.getElementById("themeSeg").innerHTML = seg("theme", [{ v: "light", h: ic("sun", 14), t: "Light" }, { v: "dark", h: ic("moon", 14), t: "Dark" }], theme, "theme", { label: "Theme", cls: "sm" });
+  document.getElementById("footAgents").innerHTML = AGENTS.slice(0, 3).map((a) => `<span title="${a.name}">${logo(a.id, 14)}</span>`).join("") + `<span>+2</span>`;
+
+  renderTrigger();
+
+  // Popover
+  const host = document.getElementById("popHost");
+  const wasIn = !!host.querySelector(".pop.in");
+  host.innerHTML = S.pop ? popHTML() : "";
+  const pop = host.querySelector(".pop");
+  if (pop) {
+    placePop(pop);
+    if (wasIn) pop.classList.add("in");
+    else requestAnimationFrame(() => requestAnimationFrame(() => pop.classList.add("in")));
+    if (listScroll !== undefined && document.getElementById("mpList")) document.getElementById("mpList").scrollTop = listScroll;
+  }
+
+  // Sheet, pane
+  const sheet = document.getElementById("sheet");
+  const showSheet = S.dir === "A-sheet" && S.sheet;
+  sheet.classList.toggle("on", showSheet);
+  document.getElementById("scrim").classList.toggle("on", showSheet);
+  sheet.innerHTML = S.dir === "A-sheet" ? inspectorHTML(false) : "";
+  sheet.toggleAttribute("inert", !showSheet);
+  const work = document.getElementById("work");
+  work.classList.toggle("pane-open", S.dir === "A-pane" && S.pane);
+  document.getElementById("paneIn").innerHTML = S.dir === "A-pane" ? paneHTML() : "";
+  document.getElementById("pane").toggleAttribute("inert", !(S.dir === "A-pane" && S.pane));
+
+  document.querySelectorAll("[data-scroll]").forEach((e) => { if (scrolls[e.dataset.scroll]) e.scrollTop = scrolls[e.dataset.scroll]; });
+  syncThumbs(thumbs);
+
+  if (fk) {
+    const el = document.querySelector(fk);
+    if (el && el !== document.activeElement) {
+      el.focus({ preventScroll: true });
+      if (caret && "setSelectionRange" in el) try { el.setSelectionRange(caret[0], caret[1]); } catch {}
+    }
+  }
+}
+function syncThumbs(prev = {}) {
+  document.querySelectorAll(".seg[data-key]").forEach((s) => {
+    const t = s.querySelector(".thumb");
+    const on = s.querySelector('[aria-checked="true"]');
+    if (!on) { t.style.opacity = 0; return; }
+    t.style.opacity = 1;
+    const to = [`${on.offsetLeft}px`, `${on.offsetWidth}px`];
+    const was = prev[s.dataset.key];
+    if (was && was[1] && (was[0] !== to[0] || was[1] !== to[1])) {
+      t.style.transition = "none";
+      [t.style.left, t.style.width] = was;
+      void t.offsetWidth;
+      t.style.transition = "";
+    } else {
+      t.style.transition = "none";
+      requestAnimationFrame(() => (t.style.transition = ""));
+    }
+    [t.style.left, t.style.width] = to;
+  });
+}
+function placePop(pop) {
+  const wrap = document.getElementById("cwrap").getBoundingClientRect();
+  const chat = document.getElementById("chat").getBoundingClientRect();
+  const btn = document.querySelector("#trigger .trig")?.getBoundingClientRect();
+  const w = pop.getBoundingClientRect().width;
+  let left = btn ? btn.left - wrap.left - 4 : 18;
+  left = Math.max(10, Math.min(left, wrap.width - w - 10));
+  pop.style.left = `${left}px`;
+  const room = wrap.top - chat.top - 4;
+  pop.style.maxHeight = `${room}px`;
+  if (pop.classList.contains("wide")) pop.style.height = `${Math.min(540, room)}px`;
+}
+
+/* ── Actions ───────────────────────────────────────────────────────── */
+function markEdited() { S.edited = true; S.saved = null; }
+function openInspector() {
+  S.pop = false; S.menu = null;
+  if (S.dir === "A-sheet") S.sheet = true;
+  else { S.pane = true; S.paneTab = "team"; }
+}
+function setCard(id) {
+  // Toggled in place so the card opens and closes smoothly.
+  S.openCard = S.openCard === id ? null : id;
+  if (S.adder && S.adder !== S.openCard) S.adder = null;
+  document.querySelectorAll(".cardx[data-card]").forEach((c) => {
+    const open = c.dataset.card === S.openCard;
+    c.dataset.open = open;
+    c.querySelector(".chead").setAttribute("aria-expanded", open);
+    c.querySelector(".cin").toggleAttribute("inert", !open);
+  });
+  if (S.openCard) {
+    const c = document.querySelector(`.cardx[data-card="${S.openCard}"]`);
+    setTimeout(() => c?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 140);
+  }
+}
+function setDrawer(on, part) {
+  if (part) S.part = part;
+  S.drawer = on;
+  S.menu = null;
+  const host = document.querySelector(S.dir === "B" ? ".pop" : S.dir === "A-sheet" ? "#sheet .insp" : "#paneIn .insp");
+  const old = host?.querySelector(".drawer");
+  if (!old) return render();
+  const tmp = document.createElement("div");
+  tmp.innerHTML = drawerHTML();
+  const fresh = tmp.firstElementChild;
+  fresh.classList.toggle("on", !on);
+  old.replaceWith(fresh);
+  void fresh.offsetWidth;
+  fresh.classList.toggle("on", on);
+  fresh.toggleAttribute("inert", !on);
+  if (on) setTimeout(() => fresh.querySelector("textarea,input")?.focus({ preventScroll: true }), 300);
+  else host.querySelector(`[data-act="drawer"]`)?.focus({ preventScroll: true });
+}
+function assemble() {
+  if (S.before) {
+    S.workers = S.before.workers; S.edited = S.before.edited; S.before = null; S.picked = [];
+    return render();
+  }
+  S.busy = true; S.menu = null; render();
+  setTimeout(() => {
+    S.before = { workers: clone(S.workers), edited: S.edited };
+    const pick = { claude: { model: "opus", effort: "high", tags: ["Backend", "Review"] }, codex: { model: "astra", effort: "medium", tags: ["Frontend", "Tests"] }, agy: { model: "g35p", effort: "high", tags: ["UI design", "Images"] } };
+    S.picked = [];
+    for (const a of AGENTS) {
+      const w = S.workers[a.id];
+      const p = pick[a.id];
+      const next = p ? { ...w, on: true, ...p, tags: [...p.tags] } : { ...w, on: false };
+      if (JSON.stringify(next) !== JSON.stringify(w)) S.picked.push(a.id);
+      S.workers[a.id] = next;
+    }
+    S.busy = false;
+    render();
+  }, 1100);
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-act]");
+  // A press outside closes the popover and any open menu.
+  if (S.menu && !e.target.closest(".wrapr")) { S.menu = null; if (!t) return render(); }
+  if (S.pop && !e.target.closest(".pop") && !e.target.closest("#trigger") && !e.target.closest(".bar")) {
+    S.pop = false; S.menu = null;
+    if (!t || t.dataset.act === "close-sheet") return render();
+  }
+  if (!t) return;
+  const act = t.dataset.act, arg = t.dataset.arg, id = t.dataset.id;
+  const p = cur();
+  switch (act) {
+    case "dir": S.dir = arg; S.pop = false; S.sheet = false; S.pane = false; S.menu = null; S.drawer = false; break;
+    case "theme": theme = arg; document.documentElement.dataset.theme = arg; break;
+    case "reset": { const d = S.dir; S = fresh(); S.dir = d; break; }
+    case "toggle-pop": S.pop = !S.pop; S.menu = null; S.query = ""; S.cursor = null; if (S.pop) S.drawer = false; if (S.pop) setTimeout(() => document.querySelector('.pop [data-act="search"]')?.focus({ preventScroll: true }), 30); break;
+    case "toggle-insp":
+      if (S.dir === "A-sheet") S.sheet = !S.sheet;
+      else { const open = S.pane && S.paneTab === "team"; S.pane = !open; S.paneTab = "team"; }
+      S.pop = false; break;
+    case "open-insp": openInspector(); break;
+    case "close-sheet": S.sheet = false; S.menu = null; S.drawer = false; break;
+    case "close-pane": S.pane = false; S.drawer = false; break;
+    case "ptab": S.paneTab = arg; S.drawer = false; break;
+    case "mode":
+      if (S.mode === arg) return;
+      S.mode = arg; S.query = ""; S.cursor = null; S.menu = null; S.drawer = false;
+      if (arg === "solo") { S.sheet = false; if (S.paneTab === "team") S.pane = false; }
+      break;
+    case "filter": S.filter = arg; S.query = ""; S.cursor = null; break;
+    case "older": S.older[arg] = !S.older[arg]; break;
+    case "star": S.starred = S.starred.includes(arg) ? S.starred.filter((k) => k !== arg) : [...S.starred, arg]; break;
+    case "pick": p.agent = t.dataset.agent; p.model = arg; fitPick(p); break;
+    case "eff": p.effort = arg || null; break;
+    case "fast": p.fast = !p.fast; break;
+    case "access": p.access = arg; S.menu = null; break;
+    case "menu": S.menu = S.menu === arg ? null : arg; S.newKind = ""; break;
+    case "kind": {
+      S.kind = arg; S.workers = teamOf(kindOf(arg)); S.edited = false; S.menu = null; S.before = null; S.picked = []; S.saved = null; break;
+    }
+    case "assemble": return assemble();
+    case "save":
+      S.saved = arg; S.edited = false; S.menu = null; render();
+      clearTimeout(window.__saved); window.__saved = setTimeout(() => { S.saved = null; render(); }, 1800);
+      return;
+    case "card": return setCard(arg);
+    case "w-on": S.workers[id].on = !S.workers[id].on; markEdited(); break;
+    case "w-model": { const w = S.workers[id]; w.model = arg || null; if (!w.model) { w.effort = null; w.fast = false; } else { const f = fitPick({ agent: id, model: w.model, effort: w.effort ?? "high", fast: w.fast }); w.effort = f.effort; w.fast = f.fast; } markEdited(); break; }
+    case "w-eff": S.workers[id].effort = arg || null; markEdited(); break;
+    case "w-fast": S.workers[id].fast = !S.workers[id].fast; markEdited(); break;
+    case "w-full": S.workers[id].full = !S.workers[id].full; markEdited(); break;
+    case "m-model": S.manager.agent = t.dataset.agent; S.manager.model = arg; fitPick(S.manager); break;
+    case "eff-m": S.manager.effort = arg || null; break;
+    case "acc-m": S.manager.access = arg; break;
+    case "fast-m": S.manager.fast = !S.manager.fast; break;
+    case "answers": S.manager.answers = !S.manager.answers; break;
+    case "once": S.once = !S.once; break;
+    case "cap-x": S.workers[id].tags = S.workers[id].tags.filter((x) => x !== arg); markEdited(); break;
+    case "add-open": S.adder = id; S.capq = ""; render(); document.querySelector(`[data-act="cap-q"][data-id="${id}"]`)?.focus({ preventScroll: true }); return;
+    case "cap-flip": { const w = S.workers[id]; w.tags = w.tags.includes(arg) ? w.tags.filter((x) => x !== arg) : [...w.tags, arg]; markEdited(); break; }
+    case "cap-new": { const w = S.workers[id]; const v = S.capq.trim(); if (v && !w.tags.includes(v)) w.tags.push(v); S.capq = ""; markEdited(); break; }
+    case "drawer": return setDrawer(true, arg);
+    case "drawer-close": return setDrawer(false);
+    case "part": S.part = arg; break;
+    case "text-reset": if (arg === "ruddy") S.ruddyText = null; else S.workers[S.part][arg] = null; break;
+    case "md": if (e.target.closest(".sw")) return; S.mdSel = arg; S.discOpen = false; S.adder = null; break;
+    case "disc": S.discOpen = !S.discOpen; break;
+    default: return;
+  }
+  render();
+});
+
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  const act = t.dataset?.act;
+  if (act === "search") {
+    S.query = t.value; S.cursor = t.value.trim() ? 0 : null;
+    document.getElementById("mpList").innerHTML = listHTML();
+    document.querySelectorAll('.filters .fchip').forEach((b) => b.setAttribute("aria-pressed", !S.query && b.dataset.arg === S.filter));
+  } else if (act === "cap-q") {
+    S.capq = t.value;
+    document.querySelector(`[data-alist="${t.dataset.id}"]`).innerHTML = adderList(t.dataset.id);
+  } else if (act === "newkind") {
+    S.newKind = t.value;
+  } else if (act === "text") {
+    if (t.dataset.arg === "ruddy") S.ruddyText = t.value;
+    else S.workers[S.part][t.dataset.arg] = t.value;
+    markEdited();
+    // Dots on the tabs, without redrawing the field being written in.
+    document.querySelectorAll(".dtabs .fchip").forEach((b) => {
+      const id = b.dataset.arg;
+      const ch = id === "ruddy" ? S.ruddyText !== null : S.workers[id].brief !== null || S.workers[id].reads !== null;
+      if (ch && !b.querySelector(".dot")) b.insertAdjacentHTML("beforeend", '<span class="dot"></span>');
+    });
+  } else if (act === "brief") {
+    S.workers[t.dataset.id].brief = t.value; markEdited();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  const t = e.target;
+  if (e.key === "Escape") {
+    if (S.adder) { const id = S.adder; S.adder = null; render(); document.querySelector(`[data-act="add-open"][data-id="${id}"]`)?.focus(); }
+    else if (S.menu) { S.menu = null; render(); }
+    else if (S.drawer) setDrawer(false);
+    else if (S.query && S.pop) { S.query = ""; S.cursor = null; render(); }
+    else if (S.pop) { S.pop = false; render(); document.querySelector('#trigger [data-act="toggle-pop"]')?.focus(); }
+    else if (S.sheet) { S.sheet = false; render(); }
+    else if (S.pane) { S.pane = false; render(); }
+    else return;
+    e.preventDefault();
+    return;
+  }
+  // Arrows inside a segmented control move and pick.
+  const segEl = t.closest?.(".seg");
+  if (segEl && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    const bs = [...segEl.querySelectorAll("button")];
+    const n = bs[(bs.indexOf(t) + (e.key === "ArrowRight" ? 1 : -1) + bs.length) % bs.length];
+    n.click();
+    return;
+  }
+  if (t.dataset?.act === "cap-q" && e.key === "Enter") {
+    e.preventDefault();
+    const id = t.dataset.id; const v = S.capq.trim(); if (!v) return;
+    const known = CAPS.flatMap((c) => c.tags).find((x) => x.toLowerCase() === v.toLowerCase());
+    const w = S.workers[id]; const tag = known ?? v;
+    if (!w.tags.includes(tag)) w.tags.push(tag);
+    S.capq = ""; markEdited(); render();
+    return;
+  }
+  if (t.dataset?.act === "newkind" && e.key === "Enter" && S.newKind.trim()) {
+    const id = "own" + Date.now();
+    KINDS.push({ id, n: S.newKind.trim(), icon: "spark", mine: true, team: Object.fromEntries(asked().map((a) => [a.id, clone(S.workers[a.id])])) });
+    S.kind = id; S.edited = false; S.menu = null; S.newKind = ""; render();
+    return;
+  }
+  if (t.closest?.(".mlist") && ["ArrowDown", "ArrowUp"].includes(e.key)) {
+    e.preventDefault();
+    const ids = ["manager", ...AGENTS.map((a) => a.id)];
+    S.mdSel = ids[(ids.indexOf(S.mdSel) + (e.key === "ArrowDown" ? 1 : -1) + ids.length) % ids.length];
+    render(); document.querySelector(`.mitem[data-arg="${S.mdSel}"]`)?.focus();
+    return;
+  }
+  // The model list: arrows, Enter, ⌘1–9.
+  if (!S.pop || !document.getElementById("mpList")) return;
+  const rows = flatRows();
+  if ((e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key)) {
+    const r = rows[Number(e.key) - 1];
+    if (r) { e.preventDefault(); const p = cur(); p.agent = r.a; p.model = r.m.v; fitPick(p); render(); }
+    return;
+  }
+  if (t.dataset?.act !== "search") return;
+  if (["ArrowDown", "ArrowUp"].includes(e.key) && rows.length) {
+    e.preventDefault();
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    const from = S.cursor ?? (step > 0 ? -1 : rows.length);
+    S.cursor = (from + step + rows.length) % rows.length;
+    document.getElementById("mpList").innerHTML = listHTML();
+    document.querySelector(`.row[data-row="${S.cursor}"]`)?.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter" && S.cursor !== null && rows[S.cursor]) {
+    e.preventDefault();
+    const r = rows[S.cursor]; const p = cur(); p.agent = r.a; p.model = r.m.v; fitPick(p);
+    S.pop = false; render(); document.querySelector('#trigger [data-act="toggle-pop"]')?.focus();
+  }
+});
+
+addEventListener("resize", () => { const pop = document.querySelector(".pop"); if (pop) placePop(pop); syncThumbs(); });
+render();
+</script>
+</body>
+</html>

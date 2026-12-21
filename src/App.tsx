@@ -516,8 +516,12 @@ export default function App() {
     [allThreads, projectId],
   );
 
-  /** Picks for one agent. Choosing a model also makes that agent the one the next message goes to. */
-  function pick(forAgent: string, next: RunOptions, chose: boolean) {
+  /**
+   * Picks for one agent. Choosing a model also makes that agent the one the next message goes to.
+   * `exact` keeps the reasoning given, as a starred Manager setup brings its own, where a model
+   * come back to would otherwise get the level it last had.
+   */
+  function pick(forAgent: string, next: RunOptions, chose: boolean, exact?: boolean) {
     // Whether Ruddy leads comes with the pick; it is not one of the agent's own settings.
     const { ruddy, ...asked } = next;
     // A pick at a project's home makes what it showed, its newest thread's, the last pick first.
@@ -540,7 +544,7 @@ export default function App() {
     let options: RunOptions = asked;
     if (asked.model !== was.model) {
       keepLevel(forAgent, was.model, was.effort);
-      const back = levelFor(forAgent, asked.model);
+      const back = exact ? undefined : levelFor(forAgent, asked.model);
       const theirs = offered[forAgent];
       if (back !== undefined && theirs) options = fit({ ...asked, effort: back }, theirs);
     }

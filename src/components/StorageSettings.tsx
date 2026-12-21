@@ -1,11 +1,12 @@
 // Settings › General, Storage (candidate B of mockups/storage): what ~/.ruddy holds, the three
-// rules that keep it small, and cleaning the logs of archived threads now. Turning Auto-delete on
-// and cleaning ask first, in a dialog drawn like ThreadConfirmDialog.
+// rules that keep it small, and Clean up: outputs, pictures and attachments, from archived threads
+// or all of them, now. Turning Auto-delete on and cleaning ask first, in a dialog drawn like
+// ThreadConfirmDialog.
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api";
-import type { RetentionPolicy, StorageStats } from "../lib/types";
+import type { CleanOptions, CleanScope, RetentionPolicy, StorageStats } from "../lib/types";
 import { Icon } from "./Icon";
 import "../threadconfirm.css";
 import "../storage.css";
@@ -59,6 +60,26 @@ const DEFAULT_POLICY: RetentionPolicy = { autoArchiveDays: 30, cleanLogsDays: 30
 
 type Asking = { kind: "clean" } | { kind: "delete"; days: number };
 
+/** What Clean up can take, by kind, with its line in the dialog's lists. */
+const KINDS = [
+  { key: "outputs", bytes: "outputsBytes", name: "Outputs & details", look: "logs", gone: "Command output, step details", tip: "Command output, step details, tool logs, Terminal scripts" },
+  { key: "pictures", bytes: "picturesBytes", name: "Pictures", look: "pics", gone: "Pictures in replies", tip: "Ruddy’s copies of pictures and video steps returned" },
+  { key: "attachments", bytes: "attachmentsBytes", name: "Attachments", look: "files", gone: "Files sent or pasted", tip: "Files kept with sent messages, and pasted files nothing uses. Messages waiting to send keep theirs." },
+] as const;
+type Kind = (typeof KINDS)[number]["key"];
+type Picks = Record<Kind, boolean>;
+
+const SCOPES: { value: CleanScope; words: string }[] = [
+  { value: "all", words: "All threads" },
+  { value: "archived", words: "Archived only" },
+];
+
+/** What Clean up frees in `scope` with these picks. */
+function freedBy(stats: StorageStats | null, scope: CleanScope, picks: Picks): number {
+  const c = scope === "all" ? stats?.cleanableAll : stats?.cleanableArchived;
+  return c ? KINDS.reduce((sum, k) => sum + (picks[k.key] ? c[k.bytes] : 0), 0) : 0;
+}
+
 function Seg({ label, value, choices, onPick }: { label: string; value: number | null; choices: Choice[]; onPick(value: number | null): void }) {
   return (
     <div className="set-seg" role="radiogroup" aria-label={label}>
@@ -72,13 +93,25 @@ function Seg({ label, value, choices, onPick }: { label: string; value: number |
 }
 
 /** Before cleaning or turning Auto-delete on: what goes and what stays. Esc or a click outside cancels. */
-function StorageDialog({ asking, stats, onConfirm, onCancel }: { asking: Asking; stats: StorageStats | null; onConfirm(): void; onCancel(): void }) {
+function StorageDialog({
+  asking,
+  stats,
+  onConfirm,
+  onCancel,
+}: {
+  asking: Asking;
+  stats: StorageStats | null;
+  onConfirm(options?: CleanOptions): void;
+  onCancel(): void;
+}) {
   const card = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const ok = useRef<HTMLButtonElement>(null);
   const latest = useRef({ onCancel });
   latest.current = { onCancel };
   const deleting = asking.kind === "delete";
+  const [scope, setScope] = useState<CleanScope>("all");
+  const [picks, setPicks] = useState<Picks>({ outputs: true, pictures: false, attachments: false });
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -87,7 +120,7 @@ function StorageDialog({ asking, stats, onConfirm, onCancel }: { asking: Asking;
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") latest.current.onCancel();
       else if (event.key === "Tab") {
-        const stops = [...(card.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
+        const stops = [...(card.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? [])];
         if (stops.length === 0) return;
         const here = stops.indexOf(document.activeElement as HTMLElement);
         const next = event.shiftKey ? (here <= 0 ? stops.length - 1 : here - 1) : (here + 1) % stops.length;
@@ -103,15 +136,23 @@ function StorageDialog({ asking, stats, onConfirm, onCancel }: { asking: Asking;
     };
   }, [deleting]);
 
-  const n = stats?.cleanableArchivedThreads ?? 0;
-  const freed = sizeWords(stats?.cleanableBytes ?? 0);
-  const title = deleting ? `Delete archived threads after ${days(asking.days)}?` : `Clean logs of ${plural(n, "archived thread")}?`;
+  const room = scope === "all" ? stats?.cleanableAll : stats?.cleanableArchived;
+  // A kind with nothing to free is shown unticked, and is neither listed nor sent.
+  const on = (k: Kind) => picks[k] && (room?.[KINDS.find((x) => x.key === k)!.bytes] ?? 0) > 0;
+  const bytes = freedBy(stats, scope, picks);
+  const freed = sizeWords(bytes);
+  const title = deleting ? `Delete archived threads after ${days(asking.days)}?` : "Clean up storage?";
   const gone = deleting
     ? [`Threads archived over ${days(asking.days)}`, "Workers they led", "Outputs, pictures, drafts, side chats"]
-    : [`~${freed} of command output`, "Step details and tool logs"];
+    : KINDS.filter((k) => on(k.key)).map((k) => k.gone);
   const stay = deleting
     ? ["Pinned and active threads", "Forks that are not archived", "Sessions in the agents"]
-    : ["Chat text and step names", "Pictures and attachments", "Sessions in the agents"];
+    : [
+        "Chat text and step names",
+        ...KINDS.filter((k) => !on(k.key)).map((k) => k.gone),
+        scope === "all" ? "Running threads" : "Open and running threads",
+        "Project files",
+      ];
 
   return createPortal(
     <div className="tcd" role="dialog" aria-modal="true" aria-labelledby="sto-title">
@@ -119,21 +160,41 @@ function StorageDialog({ asking, stats, onConfirm, onCancel }: { asking: Asking;
       <div className="tcd-card" ref={card}>
         <h2 id="sto-title">{title}</h2>
         {!deleting && (
-          <ul className="tcd-chips">
-            <li className="tcd-chip sto-chip">
-              <Broom small />
-              <span className="tcd-chip-name">{plural(n, "thread")}</span>
-              <span className="tcd-state">~{freed} freed</span>
-            </li>
-          </ul>
+          <>
+            <div className="set-seg sto-scope" role="radiogroup" aria-label="Which threads">
+              {SCOPES.map((c) => (
+                <button key={c.value} type="button" role="radio" aria-checked={scope === c.value} onClick={() => setScope(c.value)}>
+                  {c.words}
+                </button>
+              ))}
+            </div>
+            <ul className="sto-kinds" aria-label="What to clean">
+              {KINDS.map((k) => {
+                const size = room?.[k.bytes] ?? 0;
+                return (
+                  <li key={k.key}>
+                    <label title={k.tip} className={size === 0 ? "empty" : undefined}>
+                      <input
+                        type="checkbox"
+                        checked={picks[k.key] && size > 0}
+                        disabled={size === 0}
+                        onChange={(e) => setPicks({ ...picks, [k.key]: e.target.checked })}
+                      />
+                      <i className={`sto-${k.look}`} aria-hidden="true" />
+                      <span className="sto-kind-name">{k.name}</span>
+                      <b>{size ? sizeWords(size) : "—"}</b>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
         <div className="tcd-split">
           <section className="tcd-gone">
             <h3>{deleting ? "Deleted in Ruddy" : "Cleaned"}</h3>
             <ul>
-              {gone.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
+              {gone.length ? gone.map((line) => <li key={line}>{line}</li>) : <li className="sto-none">Nothing picked</li>}
             </ul>
           </section>
           <section className="tcd-stay">
@@ -149,9 +210,22 @@ function StorageDialog({ asking, stats, onConfirm, onCancel }: { asking: Asking;
           <button type="button" className="tcd-b" ref={cancel} onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className={deleting ? "tcd-b danger" : "tcd-b go"} ref={ok} onClick={onConfirm}>
-            {deleting ? "Turn on" : `Clean ~${freed}`}
-          </button>
+          {deleting ? (
+            <button type="button" className="tcd-b danger" ref={ok} onClick={() => onConfirm()}>
+              Turn on
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="tcd-b go"
+              ref={ok}
+              disabled={bytes === 0}
+              title={room?.threads ? plural(room.threads, "thread") : undefined}
+              onClick={() => onConfirm({ scope, outputs: on("outputs"), pictures: on("pictures"), attachments: on("attachments") })}
+            >
+              {bytes ? `Clean ~${freed}` : "Nothing to clean"}
+            </button>
+          )}
         </div>
       </div>
     </div>,
@@ -209,12 +283,18 @@ export function StorageSettings() {
     else save({ ...policy, autoDeleteDays: value });
   }
 
-  async function clean() {
+  async function clean(options: CleanOptions) {
     setAsking(null);
     setCleaning(true);
     try {
-      const done = await api.storageCleanLogs();
-      say(done.threadsCleaned ? `Cleaned ${plural(done.threadsCleaned, "thread")} · ${sizeWords(done.bytesFreed)} freed` : "Nothing left to clean");
+      const done = await api.storageClean(options);
+      say(
+        done.threadsCleaned
+          ? `Cleaned ${plural(done.threadsCleaned, "thread")} · ${sizeWords(done.bytesFreed)} freed`
+          : done.bytesFreed > 0
+            ? `Freed ${sizeWords(done.bytesFreed)}`
+            : "Nothing left to clean",
+      );
       measure();
     } catch (err) {
       setProblem(String(err));
@@ -222,9 +302,12 @@ export function StorageSettings() {
     setCleaning(false);
   }
 
-  function confirmed() {
+  function confirmed(options?: CleanOptions) {
     if (!asking) return;
-    if (asking.kind === "clean") void clean();
+    if (asking.kind === "clean") {
+      if (options) void clean(options);
+      else setAsking(null);
+    }
     else {
       setAsking(null);
       save({ ...policy, autoDeleteDays: asking.days }, `Auto-delete after ${days(asking.days)} is on`);
@@ -235,7 +318,8 @@ export function StorageSettings() {
   const parts = stats ? PARTS.map((p) => ({ ...p, bytes: stats[p.key] })) : [];
   const breakdown = parts.map((p) => `${p.name} ${sizeWords(p.bytes)}`).join(" · ");
   const threadsTip = stats ? `${plural(stats.activeThreads, "active thread")} · ${plural(stats.archivedThreads, "archived thread")}` : "";
-  const cleanable = stats?.cleanableArchivedThreads ?? 0;
+  const all = stats?.cleanableAll;
+  const reclaimable = all ? all.outputsBytes + all.picturesBytes + all.attachmentsBytes : 0;
   const next = (n: number | undefined, words: string) => (n ? ` ${plural(n, "thread")} ${words} at the next tidy.` : "");
 
   return (
@@ -276,9 +360,9 @@ export function StorageSettings() {
           <button
             type="button"
             className="set-btn"
-            data-find="clean-archived"
-            disabled={!stats || cleanable === 0 || cleaning}
-            title={stats ? (cleanable ? `${plural(cleanable, "archived thread")} · ~${sizeWords(stats.cleanableBytes)}` : "Nothing left to clean") : undefined}
+            data-find="clean-up"
+            disabled={!stats || reclaimable === 0 || cleaning}
+            title={stats ? (reclaimable ? `~${sizeWords(reclaimable)} can be freed · chat text stays` : "Nothing left to clean") : undefined}
             onClick={() => setAsking({ kind: "clean" })}
           >
             {cleaning ? (
@@ -293,7 +377,7 @@ export function StorageSettings() {
             ) : (
               <>
                 <Broom small />
-                Clean archived logs
+                Clean up…
               </>
             )}
           </button>

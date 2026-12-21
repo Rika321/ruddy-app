@@ -23,7 +23,7 @@ nav a,.sw button{font:600 15px Inter,system-ui;color:var(--ink);text-decoration:
 .sw button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#33271b}
 button:focus-visible,a:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
 .part{max-width:1240px;margin:0 auto;padding:36px 20px 4px}
-section{max-width:1240px;margin:0 auto;padding:22px 20px}
+section{max-width:1240px;margin:0 auto;padding:22px 20px;scroll-margin-top:84px}
 .top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:12px}
 .like{color:var(--soft);font-size:15px}
 .pick{background:var(--pri);color:#33271b;font:600 13px Inter;border-radius:999px;padding:3px 10px}
@@ -97,6 +97,12 @@ figcaption{font-size:13px;color:var(--soft);margin-top:6px}
   document.getElementById("lt").addEventListener("click", () => set("light"));
   document.getElementById("dk").addEventListener("click", () => set("dark"));
   draw();
+  // A link to one option (#tools-a) lands on it, again once the pictures above it have loaded.
+  const go = () => { const t = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); };
+  go();
+  addEventListener("load", go);
+  addEventListener("hashchange", go);
+  setTimeout(go, 600);
 }
 </script>
 </body>

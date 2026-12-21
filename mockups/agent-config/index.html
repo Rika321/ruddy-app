@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Ruddy Agent Config · Prototypes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --page: #fff8e8;
+    --surface: #fffdf8;
+    --subtle: #f8eed9;
+    --active: #f7e6b8;
+    --line: rgba(130, 105, 68, 0.22);
+    --line-strong: rgba(130, 105, 68, 0.36);
+    --text: #2e2318;
+    --text-2: #725f48;
+    --accent: #e9b949;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --display: "Baloo 2", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--page);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    flex: none;
+    height: 52px;
+    padding: 0 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    overflow-x: auto;
+  }
+  .title {
+    font-family: var(--display);
+    font-size: 18px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .tabs {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-2);
+    font: 550 12px var(--sans);
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s;
+    white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 650;
+    box-shadow: 0 1px 3px rgba(46, 35, 24, 0.10), 0 0 0 0.5px rgba(46, 35, 24, 0.06);
+  }
+  .badge {
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: var(--accent);
+    color: #2e2318;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .spacer { flex: 1; }
+  .open-ext {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 550;
+    white-space: nowrap;
+  }
+  .open-ext:hover { border-color: var(--line-strong); background: var(--subtle); }
+  .frame-wrap { flex: 1; min-height: 0; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--page); }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="title">Agent Config</div>
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab" role="tab" data-src="claude-v2.html" aria-selected="true">
+        <span>Claude v2 · 4 Views</span><span class="badge">NEW</span>
+      </button>
+      <button type="button" class="tab" role="tab" data-src="v2-icons.html" aria-selected="false">Agy · Icon-First</button>
+      <button type="button" class="tab" role="tab" data-src="agy.html" aria-selected="false">Agy v1</button>
+      <button type="button" class="tab" role="tab" data-src="claude.html" aria-selected="false">Claude v1</button>
+      <button type="button" class="tab" role="tab" data-src="codex.html" aria-selected="false">Codex</button>
+    </nav>
+    <span class="spacer"></span>
+    <a class="open-ext" id="open-ext" href="claude-v2.html" target="_blank" rel="noopener">Open tab ↗</a>
+  </header>
+  <div class="frame-wrap">
+    <iframe id="stage" src="claude-v2.html" title="Mockup preview"></iframe>
+  </div>
+<script>
+  const stage = document.getElementById("stage");
+  const ext = document.getElementById("open-ext");
+  const tabs = [...document.querySelectorAll(".tab")];
+  function pick(src) {
+    stage.src = src;
+    ext.href = src;
+    tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.src === src)));
+  }
+  tabs.forEach(t => t.addEventListener("click", () => pick(t.dataset.src)));
+</script>
+</body>
+</html>

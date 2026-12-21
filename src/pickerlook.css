@@ -18,17 +18,25 @@
   width: 100%;
 }
 
-/* The manager: a small grey heading over one row of the duck, Ruddy, its model and Answers requests. */
+/* The manager (A of the manager-presets mocks): a small grey heading with Answers requests and the
+   setup's star at its end, as Workers' heading has its own, over one row of 40 with the duck, the
+   pinned managers and All. 30 + 40 + 2, as before, so all five workers still fit in the 324 body. */
 .mp section.tp .tp-manager {
   position: relative;
-  padding: 30px 12px 2px 14px;
+  padding: 0 12px 2px 14px;
   border-bottom: 0;
 }
 
+.mp section.tp .tp-manager-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 4px 0 0 4px;
+}
+
 .mp section.tp .tp-manager h3 {
-  position: absolute;
-  top: 9px;
-  left: 18px;
+  flex: none;
   width: auto;
   margin: 0;
   color: var(--text-2);
@@ -37,7 +45,9 @@
 }
 
 .mp section.tp .tp-manager .tp-line {
+  flex-wrap: nowrap;
   gap: 8px;
+  height: 40px;
   min-height: 40px;
 }
 
@@ -76,7 +86,7 @@
   color: var(--text-2);
 }
 
-/* The model sits by the name; the fill pushes Answers requests to the end. */
+/* In the heading, the fill pushes Answers requests and the star to the end. */
 .mp section.tp .tp-manager .tp-fill {
   order: 1;
 }
@@ -84,6 +94,102 @@
 .mp section.tp .tp-manager .tp-answers {
   order: 2;
   font-size: 12.5px;
+}
+
+/* The pinned managers: full pills on one row that scrolls, a soft fade where it is cut (1 of the
+   overflow mocks). The fade's widths are set from PillStrip as it scrolls. */
+.mp-mgr-pills {
+  --fl: 0px;
+  --fr: 0px;
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+}
+
+.mp-mgr-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.mp-mgr-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px 0 7px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.1s, border-color 0.1s;
+}
+
+.mp-mgr-pill:hover {
+  background: var(--inset);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.mp-mgr-pill[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.mp-mgr-pill:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.mp-mgr-pill .level {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.mp-mgr-pill[aria-pressed="true"] .level {
+  color: var(--text-1);
+}
+
+/* All: the manager's whole list, at the row's end. */
+.mp-mgr-all {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 7px 0 9px;
+  background: transparent;
+  border: 2px dashed var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2) !important;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-mgr-all:hover {
+  background: var(--active);
+  border-style: solid;
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+/* With nothing pinned the manager's chip stands in the row, All after it at the end. */
+.mp section.tp .tp-manager .tp-line > .mp-mgr {
+  flex: 0 1 auto;
 }
 
 /* Workers: the same small grey heading, the count, then Start from and the wand at the end. */
@@ -278,4 +384,414 @@
   min-height: 40px;
   padding: 4px 10px 2px 6px;
   border-bottom: 0;
+}
+
+/* Starred Manager setups, B of the starred-manager mocks (mockups/starred-manager). */
+
+/* The star at the end of the Manager row: always drawn, quiet until the setup is starred. */
+.mp section.tp .mp-setup-star {
+  order: 3;
+  margin-left: 2px;
+  opacity: 0.6;
+  color: var(--text-2) !important;
+}
+
+.mp section.tp .mp-setup-star:hover {
+  background: var(--active);
+  opacity: 1;
+}
+
+.mp section.tp .mp-setup-star[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--text-1) !important;
+}
+
+.mp section.tp .mp-setup-star[aria-disabled="true"] {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.mp section.tp .mp-setup-star[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
+/* "Kept as …" over the foot, for a moment. */
+.mp-toast {
+  position: absolute;
+  z-index: 6;
+  right: 12px;
+  bottom: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  min-height: 32px;
+  padding: 4px 6px 4px 10px;
+  background: var(--text);
+  border-radius: 10px;
+  box-shadow: 0 12px 26px rgba(80, 55, 20, 0.2);
+  color: var(--surface) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mp-toast-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-toast > button {
+  flex: none;
+  height: 24px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--primary) !important;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.mp-toast > button:hover {
+  background: color-mix(in srgb, var(--surface) 14%, transparent);
+}
+
+.mp-rename {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font: 600 13.5px var(--sans);
+  outline: none;
+}
+
+.mp-toast .mp-rename {
+  width: 200px;
+  height: 24px;
+}
+
+/* A setup's row: duck, name over its Manager, the Workers' marks, Answers requests, then its buttons. */
+.mp-row.mp-setup-row {
+  height: 46px;
+  gap: 1px;
+}
+
+.mp-pick.mp-setup {
+  height: 42px;
+  gap: 8px;
+  padding-left: 6px;
+}
+
+.mp-row.mp-setup-row[data-off] .mp-pick {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mp-setup-face {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.mp-two {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.mp-two .mp-name {
+  font-size: 13.5px;
+}
+
+.mp-two-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mp-two-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-two-sub .level {
+  flex: none;
+  opacity: 0.8;
+}
+
+.mp-two-sub .glyph {
+  flex: none;
+}
+
+/* The Workers' marks, overlapping a little, each on a small tile. */
+.mp-setup-marks {
+  display: flex;
+  flex: none;
+  padding-left: 5px;
+}
+
+.mp-setup-marks .m {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -5px;
+  background: var(--band3);
+  border: 1.5px solid var(--surface);
+  border-radius: 7px;
+}
+
+.mp-row[data-on="true"] .mp-setup-marks .m {
+  border-color: var(--active);
+}
+
+.mp-ans-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--good);
+}
+
+.mp-ans-badge.off {
+  color: var(--text-2);
+  opacity: 0.35;
+}
+
+.mp-iconbtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-2) !important;
+}
+
+.mp-iconbtn:hover:not(:disabled) {
+  background: var(--active);
+  color: var(--text) !important;
+}
+
+.mp-iconbtn:disabled {
+  opacity: 0.35;
+}
+
+/* Open and Rename show on the row pointed at or moved to; until then they take no room from the name. */
+.mp-row .mp-hov {
+  display: none;
+}
+
+.mp-row:hover .mp-hov,
+.mp-row:focus-within .mp-hov,
+.mp-row[data-cursor="true"] .mp-hov {
+  display: grid;
+}
+
+/* The Manager's column in the Starred tab: its model, then its reasoning. */
+.mp-mgr-side .mp-levels-head .mp-iconbtn {
+  margin-left: auto;
+}
+
+.mp-side-mgr {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  margin: 8px 8px 0;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+  color: var(--text-1) !important;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.mp-side-mgr:hover {
+  border-color: var(--line);
+}
+
+.mp-side-mgr-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-side-sub {
+  flex: none;
+  margin: 8px 12px 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mp-mgr-side .mp-level-list {
+  padding-top: 4px;
+}
+
+/* Answers requests in the Starred tab's foot: a chip with a small switch drawn in it. */
+.mp-answers {
+  padding-left: 8px;
+}
+
+.mp-mini-switch {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 16px;
+  background: var(--line-soft);
+  border-radius: 999px;
+  transition: background 0.15s;
+}
+
+.mp-mini-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  content: "";
+  transition: transform 0.15s;
+}
+
+.mp-answers[aria-checked="true"] .mp-mini-switch {
+  background: var(--good);
+}
+
+.mp-answers[aria-checked="true"] .mp-mini-switch::after {
+  transform: translateX(10px);
+}
+
+/* A narrow composer: the setup row keeps its name, its Workers' marks go first. */
+.mp.narrow .mp-setup-marks {
+  display: none;
+}
+
+/* Pinned managers in the manager's list (A of the manager-presets mocks). */
+
+/* The agent filter under the search: All, then each ready agent's mark. */
+.mp-agent-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 8px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mp-agent-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.mp-atab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  min-width: 30px;
+  padding: 0 8px;
+  background: var(--band3);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  color: var(--text-2) !important;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-atab:hover {
+  border-color: var(--line-soft);
+  color: var(--text) !important;
+}
+
+.mp-atab[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+/* A pin's level, after its model's name. */
+.mp-lv-badge {
+  flex: none;
+  padding: 1px 7px;
+  background: var(--band3);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-row[data-on="true"] .mp-lv-badge {
+  background: var(--surface);
+  color: var(--text-1);
+}
+
+/* Pin this combo, at the foot of the reasoning column. */
+.mp-pin-box {
+  flex: none;
+  margin: 0 8px;
+  padding: 6px 0 8px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.mp-pin-combo {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+  color: var(--text-1) !important;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-pin-combo:hover {
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.mp-pin-combo[aria-pressed="true"],
+.mp-pin-foot[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
 }

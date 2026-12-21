@@ -11,9 +11,9 @@
 //! - One that takes a step, or that waits for the user's yes to one, is left alone.
 //! - One whose thread has finished its turn is closed at once: the agent's process can stay long
 //!   after that, for work in the background or for the phone.
-//! - Any other is closed once it has not been used for the time set in Settings. Five minutes
-//!   unless set, as Selenium Grid ends a session nobody uses. A download is waited for, and so is
-//!   a form the agent typed into, for an hour.
+//! - Any other is closed once it has not been used for the time set in Settings, an hour unless
+//!   set. With a shorter time, a download is waited for, and so is a form the agent typed into,
+//!   for an hour.
 
 use super::{address, cut, is_ours, Browser};
 use crate::model::{now_ms, ApprovalState, BackgroundState, Item, Status, Thread};
@@ -34,7 +34,7 @@ pub(super) const CTL: &str = "ctl";
 const SETTINGS: &str = "settings.json";
 /// The times Settings offers, in seconds.
 const TIMES: [u64; 4] = [60, 300, 900, 3600];
-const USUAL: u64 = 300;
+const USUAL: u64 = 3600;
 
 /// How often the browsers are looked at, and how often while one is closing.
 const LOOK: Duration = Duration::from_secs(2);

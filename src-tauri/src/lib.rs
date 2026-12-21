@@ -1593,6 +1593,7 @@ pub fn run() {
             retention::storage_stats,
             retention::storage_set_policy,
             retention::storage_clean_logs,
+            retention::storage_clean,
             thread_session_expired,
             thread_reset_session,
             review,

@@ -76,8 +76,10 @@ interface Props {
   once: boolean;
   onDraft(team: Team | null): void;
   onOnce(once: boolean): void;
-  /** The manager's model chip, put over the workers. */
+  /** The manager's models, put over the workers: its pinned managers and All, or its model chip. */
   manager: ReactNode;
+  /** Put at the end of the Manager heading, after Answers requests: the picker's star for the setup. */
+  managerExtra?: ReactNode;
   /** The agent and model Ruddy leads with, which Assemble asks. Null until one is picked. */
   lead: Lead | null;
   /** The words in the box, which Assemble reads. */
@@ -117,7 +119,7 @@ const OUT = "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0
  * be asked. What is changed here stays with the thread, as its model does, unless it is for this
  * message only; Save as usual makes it the project's usual team, or every project's.
  */
-export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead, message, foot, narrow, onApply, onDone }: Props) {
+export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, managerExtra, lead, message, foot, narrow, onApply, onDone }: Props) {
   /** Whether Save as usual's menu is open, and where the team was last saved, to say so. */
   const [saveMenu, setSaveMenu] = useState(false);
   /** Start from's menu of ready-made teams is open, and whether it opens upwards for want of room. */
@@ -1402,18 +1404,20 @@ export function TeamControl({ setup, draft, once, onDraft, onOnce, manager, lead
         addView
       ) : (
         <>
+          {/* The heading carries Answers requests and the setup's star, as Workers' carries its own;
+              the row under it is the duck and the manager's models (pinned managers, then All). */}
           <div className="tp-manager">
+            <div className="tp-manager-head">
+              <h3>Manager</h3>
+              <span className="tp-fill" />
+              {answersSwitch}
+              {managerExtra}
+            </div>
             <div className="tp-line">
-              <span className="tp-manager-face">
+              <span className="tp-manager-face" title="Ruddy">
                 <Logo cell={1.4} />
               </span>
-              <span className="tp-manager-who">
-                <h3>Manager</h3>
-                <span className="tp-manager-name">Ruddy</span>
-              </span>
-              <span className="tp-fill" />
               {manager}
-              {answersSwitch}
             </div>
           </div>
           <div className="tp-head tp-workers">

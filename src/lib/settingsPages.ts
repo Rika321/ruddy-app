@@ -37,6 +37,7 @@ export const SETTINGS_FIND: SettingsHit[] = [
   { page: "general", find: "theme", name: "Theme", words: "dark light appearance system" },
   { page: "general", find: "storage", name: "Storage", words: "disk space size bytes threads outputs pictures attachments" },
   { page: "general", find: "auto-archive", name: "Auto-archive", words: "inactive threads storage idle old archive retention" },
+  { page: "general", find: "clean-up", name: "Clean up storage", words: "clean up free space disk storage outputs details pictures attachments files pasted archived all threads logs clear delete cache" },
   { page: "general", find: "clean-logs", name: "Clean logs", words: "archived threads storage output details space retention clean archived logs" },
   { page: "general", find: "auto-delete", name: "Auto-delete", words: "archived threads storage remove old retention never" },
   { page: "general", find: "auto-update", name: "Automatic updates", words: "update github" },
