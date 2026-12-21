@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { useEdges } from "../lib/scrollEdges";
 import { REVIEW } from "../lib/panels";
 import { answering } from "../lib/side";
 import type { SideExchange } from "../lib/side";
@@ -50,6 +51,8 @@ export function SidePane(props: Props) {
   const [text, setText] = useState(() => typed.get(thread.id) ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  // Answers stream in at the foot, so only the top edge fades.
+  const logEdges = useEdges(log, { foot: false });
   const waiting = exchanges.some(answering);
   const answered = exchanges.some((exchange) => exchange.answer);
 
@@ -129,7 +132,7 @@ export function SidePane(props: Props) {
           </button>
         )}
       </div>
-      <div className="sp-log" ref={log} role="log" aria-live="polite" aria-label="Side answers">
+      <div className="sp-log" ref={logEdges} role="log" aria-live="polite" aria-label="Side answers">
         {exchanges.map((exchange) => (
           <div className="sp-ex" key={exchange.id}>
             <p className="sp-q">{exchange.question}</p>

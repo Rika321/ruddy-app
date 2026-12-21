@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { useEdges } from "../lib/scrollEdges";
 import { api } from "../lib/api";
 import { NEW_FILES_AT_ONCE, buildRows, foldNewFile, isPicture, lineKey, normalize, signature, toSplit } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow, Row, Token } from "../lib/diff";
@@ -1030,6 +1031,7 @@ export function ReviewPanel(props: Props) {
   const packages = useMemo(() => review?.packages ?? [], [review]);
   const panel = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const scrollerEdges = useEdges(scroller);
   const nextId = useRef(1);
 
   // Side by side needs room: the wide review, or a panel dragged wide enough.
@@ -1752,7 +1754,7 @@ export function ReviewPanel(props: Props) {
         noGit={folderMode}
       />
     ) : (
-      <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scroller}>
+      <div className={wrap ? "rv-scroll wrap" : "rv-scroll"} ref={scrollerEdges}>
         {notice && <p className="rv-note">{notice}</p>}
         {clean && (
           <p className="rv-clean" role="status" title="No changes since the last commit">

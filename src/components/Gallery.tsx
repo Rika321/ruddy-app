@@ -1,6 +1,7 @@
 // Review for creators: a turn's pictures, sound, video and writing as a gallery, and one file at a time.
 import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { useEdges } from "../lib/scrollEdges";
 import { api } from "../lib/api";
 import { buildRows, lineKey, signature } from "../lib/diff";
 import type { ChangedFile, GapRow, LineRow } from "../lib/diff";
@@ -2917,6 +2918,7 @@ const ALT_CLICK = isMac ? "⌥-click" : "Alt-click";
 
 /** The turn's media: shelves of tiles, or one file opened from them. */
 export function Gallery(props: Props) {
+  const edges = useEdges<HTMLDivElement>();
   const { files, projectId, viewing, onView, comments, draft } = props;
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -2955,7 +2957,7 @@ export function Gallery(props: Props) {
   return (
     <FolderNow.Provider value={now}>
       {/* Kept while a file is open, so the scroll and what has loaded are there on the way back. */}
-      <div className="gl-scroll" hidden={Boolean(open)}>
+      <div className="gl-scroll" hidden={Boolean(open)} ref={edges}>
         {shelves.map((shelf) => {
           const shut = folded.has(shelf.kind);
           const limit = shownOf(shelf.kind);

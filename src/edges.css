@@ -1,0 +1,44 @@
+/* Where a list passes under a bar (New thread, the thread's title, Review's files row, the
+   commit bar), it fades out at that edge while more of it lies past it, as the projects fade
+   at their foot. data-above and data-more come from lib/scrollEdges.ts. */
+
+:is(.side-body, .conversation .scroll, .rv-scroll, .gl-scroll, .sp-log):is([data-above], [data-more]) {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-top, 0px),
+    #000 calc(100% - var(--fade-foot, 0px)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-top, 0px),
+    #000 calc(100% - var(--fade-foot, 0px)),
+    transparent
+  );
+}
+
+:is(.side-body, .conversation .scroll, .gl-scroll, .sp-log)[data-above] {
+  --fade-top: 30px;
+}
+
+/* Shorter over the files: a file's header held at the top keeps its name sharp (the name sits
+   11px down its 50px). */
+.rv-scroll[data-above] {
+  --fade-top: 18px;
+}
+
+.side-body[data-more] {
+  --fade-foot: 36px;
+}
+
+:is(.rv-scroll, .gl-scroll)[data-more] {
+  --fade-foot: 40px;
+}
+
+/* A menu opened inside the list is never faded. */
+:is(.side-body, .rv-scroll, .gl-scroll):is([data-above], [data-more]):has([role="menu"]) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}

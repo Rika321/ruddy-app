@@ -25,7 +25,7 @@ import "../sections.css";
 import "../drafts.css";
 import "../phone.css";
 import { UpdatePill } from "./Updates";
-import { useMoreBelow } from "../lib/moreBelow";
+import { useEdges } from "../lib/scrollEdges";
 import { keys, addsToPick } from "../lib/platform";
 import { prefs } from "../lib/prefs";
 
@@ -1093,7 +1093,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
 
   // Settings' own pages are listed here while it is open.
   const settingsHere = Boolean(settingsOpen && props.onSettingsPage);
-  const bodyRef = useMoreBelow<HTMLDivElement>();
+  const bodyRef = useEdges<HTMLDivElement>();
 
   return (
     <aside id="sidebar" className="col sidebar" aria-label={settingsHere ? "Settings" : "Projects"}>

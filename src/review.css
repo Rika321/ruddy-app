@@ -1523,7 +1523,8 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   gap: 8px;
   min-height: 58px;
   padding: 0 12px 0 16px;
-  border-top: 2px solid var(--line-soft);
+  /* No rule: the files fade out above it (edges.css). Kept clear so the bar keeps its height. */
+  border-top: 2px solid transparent;
 }
 
 .rv-branch {

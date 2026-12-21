@@ -1031,18 +1031,11 @@ button.title-btn[aria-expanded="true"] {
    right pane keeps on the chat's other side (SEAM_GAP in lib/panels.ts): New thread,
    the list and the browsers line all end on that line. The list has no scrollbar, whose
    strip widened the gap to 18px; it scrolls by trackpad, wheel and keys, and fades at
-   its foot while more lies below. */
+   either end while more lies past it (edges.css). */
 .side-body::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
-}
-
-/* More projects below: their lower edge fades out rather than ending in a hard cut
-   on top of the pill and the foot (data-more from lib/moreBelow.ts). */
-.side-body[data-more] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
 }
 
 .side-head {

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { RunStrip } from "./RunStrip";
 import type { ReactNode } from "react";
+import { useEdges } from "../lib/scrollEdges";
 import { api } from "../lib/api";
 import { threadDraft } from "../lib/drafts";
 import { AGENT_NAMES, isBusy } from "../lib/format";
@@ -94,6 +95,8 @@ export function ThreadView(props: Props) {
   const busy = !draft && isBusy(thread);
   const end = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  // The thread follows its end as replies stream in, so only the top edge fades.
+  const scrollerEdges = useEdges(scroller, { foot: false });
   const list = useRef<HTMLDivElement>(null);
   const turns = toTurns(thread);
   // The newest message sent here: one sent now moves near the top, with room for the reply under it.
@@ -332,7 +335,7 @@ export function ThreadView(props: Props) {
       <OpenedWith.Provider value={openedWith}>
       <main className="col main conversation">
         <BeforeRedraw follow={follow} />
-        <div className="scroll" ref={scroller} data-follow="">
+        <div className="scroll" ref={scrollerEdges} data-follow="">
           <div className="items" ref={list} aria-live="polite">
             {turns.map((turn, index) => {
               const asked = turn.user;

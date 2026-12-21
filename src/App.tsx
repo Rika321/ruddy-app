@@ -71,6 +71,7 @@ import { isMac, keys, menuKeyOf } from "./lib/platform";
 import { prefs } from "./lib/prefs";
 import { kindAt, setKindAt } from "./lib/assemble";
 import "./seam.css";
+import "./edges.css";
 import { ThreadConfirmDialog, expandWithAsked } from "./components/ThreadConfirmDialog";
 import type { ThreadConfirm } from "./components/ThreadConfirmDialog";
 import { keepTeamDraft, teamDrafts } from "./lib/teamDrafts";
