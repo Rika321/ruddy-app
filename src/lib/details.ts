@@ -8,6 +8,7 @@ type ToolState = "running" | "ok" | "error";
 
 export type HelperItem =
   | { kind: "note"; text: string }
+  | { kind: "thought"; text: string }
   | { kind: "step"; id: string; name: string; summary: string; state: ToolState; marks?: Marks };
 
 export type Detail =

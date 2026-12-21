@@ -140,6 +140,12 @@
   font-style: italic;
 }
 
+/* Thinking with no words to open: the line only, and no pointer. */
+.step.thought.quiet .what {
+  cursor: default;
+  opacity: 0.8;
+}
+
 .detail-thought {
   margin: 2px 0 6px 22px;
   padding: 8px 12px;

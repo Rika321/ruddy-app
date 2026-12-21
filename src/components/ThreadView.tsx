@@ -214,8 +214,8 @@ export function ThreadView(props: Props) {
     [thread.id],
   );
   const readOutput = useMemo(() => (stepId: string) => api.stepOutput(thread.id, stepId), [thread.id]);
-  // Claude Code's steps open to what they did, from its own record (details.rs).
-  const readDetail = useMemo(() => (thread.agent === "claude" ? (stepId: string) => api.stepDetail(thread.id, stepId) : null), [thread.id, thread.agent]);
+  // Steps open to what they did: Claude Code's from its own record, other agents' as kept (details.rs).
+  const readDetail = useMemo(() => (stepId: string) => api.stepDetail(thread.id, stepId), [thread.id]);
 
   // The files a reply names are looked for again with each turn and when one ends: the agent may have made them since.
   const media = useMemo<MediaScope>(

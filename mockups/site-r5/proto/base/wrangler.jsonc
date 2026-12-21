@@ -1,0 +1,15 @@
+// Cloudflare Workers, static assets only: `npm run deploy` publishes public/.
+// The routes put the site on ruddy-ai.com and www.ruddy-ai.com (Cloudflare
+// adds the DNS records on the first deploy).
+{
+  "name": "ruddy-website",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "ruddy-ai.com", "custom_domain": true },
+    { "pattern": "www.ruddy-ai.com", "custom_domain": true }
+  ]
+}

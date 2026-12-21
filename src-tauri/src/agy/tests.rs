@@ -127,6 +127,11 @@ fn apply(thread: &mut Thread, effects: Vec<Effect>) -> Option<Outcome> {
                 let kept = (printed.output.len() as u64, false);
                 crate::outputs::ended(&mut thread.items, &step, &printed, kept);
             }
+            Effect::Detail { step, marks, .. } => {
+                if let Some(marks) = marks {
+                    set_marks(thread, &step, marks);
+                }
+            }
             Effect::TurnEnded(outcome) => ended = Some(outcome),
         }
     }
@@ -511,6 +516,56 @@ fn chunk(text: &str) -> Value {
 
 fn replies(thread: &Thread) -> Vec<String> {
     thread.items.iter().filter_map(|item| match item { Item::Text { text, .. } => Some(text.clone()), _ => None }).collect()
+}
+
+fn thoughts(thread: &Thread) -> Vec<String> {
+    thread.items.iter().filter_map(|item| match item { Item::Thought { text, .. } => Some(text.clone()), _ => None }).collect()
+}
+
+/// A piece of what the agent thinks or says, under `id` if it has one.
+fn piece(kind: &str, id: Option<&str>, text: &str) -> Value {
+    let mut update = json!({ "sessionUpdate": kind, "content": { "type": "text", "text": text } });
+    if let Some(id) = id {
+        update["messageId"] = json!(id);
+    }
+    json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": update } })
+}
+
+#[test]
+fn thinking_is_a_thought_of_its_own_though_it_shares_the_reply_s_id() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Is the file fine?")]));
+    // Blanks alone show nothing; the pieces after them are joined into one thought.
+    apply(&mut thread, run.on_message(&piece("agent_thought_chunk", Some("step-1"), " \n ")));
+    assert!(thoughts(&thread).is_empty());
+    for words in ["Let me ", "look at ", "the file.\n"] {
+        apply(&mut thread, run.on_message(&piece("agent_thought_chunk", Some("step-1"), words)));
+    }
+    assert_eq!(thoughts(&thread), ["Let me look at the file."]);
+    // The reply, under the same id, is words of its own and leaves the thought as it was.
+    for words in ["It is ", "fine."] {
+        apply(&mut thread, run.on_message(&piece("agent_message_chunk", Some("step-1"), words)));
+    }
+    assert_eq!(thoughts(&thread), ["Let me look at the file."]);
+    assert_eq!(replies(&thread), ["It is fine."]);
+    assert!(matches!(thread.items[..], [Item::Thought { .. }, Item::Text { .. }]), "{:#?}", thread.items);
+
+    // Thinking without an id is one thought until the agent does something; then a new one.
+    for words in ["Now ", "check it."] {
+        apply(&mut thread, run.on_message(&piece("agent_thought_chunk", None, words)));
+    }
+    apply(&mut thread, run.on_message(&a_call("tool_call", "t1", "view_file", json!({ "AbsolutePath": "/work/project/a.rs" }))));
+    apply(&mut thread, run.on_message(&piece("agent_thought_chunk", None, "Done.")));
+    apply(&mut thread, run.on_message(&piece("agent_thought_chunk", None, "  ")));
+    let effects = run.on_message(&json!({ "jsonrpc": "2.0", "id": run.last_prompt, "result": { "stopReason": "end_turn" } }));
+    assert_eq!(apply(&mut thread, effects), Some(Outcome::Completed));
+    assert_eq!(thoughts(&thread), ["Let me look at the file.", "Now check it.", "Done."]);
+    assert!(run.thoughts.is_empty() && run.unnamed_thought.is_none(), "the turn's thinking is over with it");
+    // The reply is still one item, and the step sits between the thoughts.
+    assert_eq!(replies(&thread), ["It is fine."]);
+    assert!(matches!(thread.items[2..], [Item::Thought { .. }, Item::Tool { .. }, Item::Thought { .. }]), "{:#?}", thread.items);
 }
 
 #[test]
@@ -1308,4 +1363,145 @@ fn a_message_held_through_a_deny_starts_the_next_turn() {
     assert!(!read(&thread, "m2"));
     thread.status = Status::Idle;
     assert_eq!(thread.settle_follow_ups(true), vec![("m2".to_string(), "don't delete it, rename it".to_string())]);
+}
+
+#[test]
+fn a_model_antigravity_moves_to_itself_becomes_the_threads() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    thread.model = Some("gemini-4-carbon".into());
+    let update = |session: &str, options: Value| json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": session, "update": {
+        "sessionUpdate": "config_option_update", "configOptions": options } } });
+    let model = |value: &str| json!([
+        { "id": "model", "currentValue": value, "options": [] },
+        { "id": "thought_level", "currentValue": "low", "options": [{ "value": "low" }] },
+    ]);
+    apply(&mut thread, run.on_message(&update("s1", model("gemini-4-flash"))));
+    assert_eq!(thread.model.as_deref(), Some("gemini-4-flash"));
+    // Another session's settings, or settings that name no model, change nothing.
+    apply(&mut thread, run.on_message(&update("s2", model("gemini-4-ultra"))));
+    apply(&mut thread, run.on_message(&update("s1", json!([{ "id": "mode", "currentValue": "plan" }]))));
+    assert_eq!(thread.model.as_deref(), Some("gemini-4-flash"));
+    assert!(wire.lines().iter().all(|line| line["method"] != "session/set_config_option"), "nothing is asked back of Antigravity");
+}
+
+/// A step that is over, with what it returned (`content` as ACP gives it) and its raw output.
+fn a_call_ended(id: &str, name: &str, input: Value, content: Value, raw: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": {
+        "sessionUpdate": "tool_call_update", "toolCallId": id, "name": name, "kind": "other", "title": format!("Run {name}"),
+        "status": "completed", "rawInput": input, "content": content, "rawOutput": raw } } })
+}
+
+/// Words a step returned, wrapped as ACP wraps them.
+fn returned_words(text: &str) -> Value {
+    json!([{ "type": "content", "content": { "type": "text", "text": text } }])
+}
+
+/// Starts a step and ends it as `ended` says: the detail kept for it, if any, and the marks on its line.
+fn a_step_detail(name: &str, input: Value, ended: Value) -> (Option<details::Detail>, Option<Marks>) {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Go")]));
+    apply(&mut thread, run.on_message(&a_call("tool_call", "c1", name, input)));
+    let mut detail = None;
+    let effects: Vec<Effect> = run
+        .on_message(&ended)
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::Detail { step, detail: kept, marks } => {
+                detail = Some(kept);
+                Some(Effect::Detail { step, detail: details::Detail::Nothing, marks })
+            }
+            other => Some(other),
+        })
+        .collect();
+    apply(&mut thread, effects);
+    let marks = thread.items.iter().find_map(|item| match item {
+        Item::Tool { marks, .. } => Some(marks.clone()),
+        _ => None,
+    });
+    (detail, marks.flatten())
+}
+
+#[test]
+fn a_file_antigravity_read_opens_on_its_lines() {
+    let input = json!({ "AbsolutePath": "/work/project/src/main.rs" });
+    let said = "Showing lines 5-6 of 40\n5\tlet x = 1;\n6\tlet y = 2;";
+    let (detail, marks) = a_step_detail("view_file", input.clone(), a_call_ended("c1", "view_file", input.clone(), returned_words(said), Value::Null));
+    assert_eq!(
+        detail,
+        Some(details::Detail::Read {
+            path: "src/main.rs".into(),
+            from: 5,
+            lines: vec!["let x = 1;".into(), "let y = 2;".into()],
+            total: Some(40),
+            cut: false
+        })
+    );
+    assert_eq!(marks, Some(Marks { lines: Some(2), ..Marks::default() }));
+    // Only its raw output: that is what it read.
+    let (detail, _) = a_step_detail("read_file", input.clone(), a_call_ended("c1", "read_file", input, json!([]), json!("one\ntwo\n")));
+    assert!(matches!(detail, Some(details::Detail::Read { ref lines, .. }) if *lines == ["one", "two"]), "{detail:?}");
+}
+
+#[test]
+fn a_change_antigravity_made_opens_as_a_diff_from_its_acp_blocks() {
+    let input = json!({ "TargetFile": "/work/project/src/lib.rs" });
+    let old: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+    let new = old.replace("line 2\n", "line two\n").replace("line 11\n", "line 11\nline 11b\n");
+    let content = json!([
+        { "type": "diff", "path": "/work/project/src/lib.rs", "oldText": old, "newText": new },
+        { "type": "content", "content": { "type": "text", "text": "Edited the file." } }
+    ]);
+    let (detail, marks) = a_step_detail("replace_file_content", input.clone(), a_call_ended("c1", "replace_file_content", input, content, Value::Null));
+    let Some(details::Detail::Diff { path, added, removed, hunks, cut }) = detail else { panic!("{detail:?}") };
+    assert_eq!((path.as_str(), added, removed, cut), ("src/lib.rs", 2, 1, false));
+    // Changes far apart are hunks of their own, each with three lines around it.
+    assert_eq!(hunks.len(), 2);
+    assert_eq!((hunks[0].old_start, hunks[0].new_start), (1, 1));
+    assert_eq!(hunks[0].lines, [" line 1", "-line 2", "+line two", " line 3", " line 4", " line 5"]);
+    assert_eq!((hunks[1].old_start, hunks[1].new_start), (9, 9));
+    assert_eq!(hunks[1].lines, [" line 9", " line 10", " line 11", "+line 11b", " line 12"]);
+    assert_eq!(marks, Some(Marks { added: Some(2), removed: Some(1), ..Marks::default() }));
+
+    // A new file: every line added.
+    let input = json!({ "TargetFile": "/work/project/notes.md" });
+    let content = json!([{ "type": "diff", "path": "/work/project/notes.md", "oldText": null, "newText": "# Notes\nhi\n" }]);
+    let (detail, marks) = a_step_detail("write_to_file", input.clone(), a_call_ended("c1", "write_to_file", input, content, Value::Null));
+    let Some(details::Detail::Diff { hunks, .. }) = detail else { panic!("{detail:?}") };
+    assert_eq!((hunks[0].old_start, hunks[0].new_start), (0, 1));
+    assert_eq!(hunks[0].lines, ["+# Notes", "+hi"]);
+    assert_eq!(marks, Some(Marks { added: Some(2), removed: Some(0), ..Marks::default() }));
+
+    // No diff blocks: a diff in what it said, or else its words.
+    let input = json!({ "TargetFile": "/work/project/a.txt" });
+    let said = "@@ -1,1 +1,1 @@\n-old\n+new";
+    let (detail, marks) = a_step_detail("edit_file", input.clone(), a_call_ended("c1", "edit_file", input.clone(), returned_words(said), Value::Null));
+    assert!(matches!(detail, Some(details::Detail::Diff { added: 1, removed: 1, .. })), "{detail:?}");
+    assert_eq!(marks, Some(Marks { added: Some(1), removed: Some(1), ..Marks::default() }));
+    let (detail, marks) = a_step_detail("delete_file", input.clone(), a_call_ended("c1", "delete_file", input, returned_words("Deleted a.txt"), Value::Null));
+    assert_eq!(detail, Some(details::Detail::Text { text: "Deleted a.txt".into(), cut: false }));
+    assert_eq!(marks, None);
+}
+
+#[test]
+fn a_search_or_a_server_s_tool_opens_on_what_it_returned() {
+    let input = json!({ "Query": "fn main", "SearchPath": "/work/project" });
+    let said = "src/main.rs:1: fn main() {";
+    let (detail, marks) = a_step_detail("grep_search", input.clone(), a_call_ended("c1", "grep_search", input, returned_words(said), Value::Null));
+    assert_eq!(detail, Some(details::Detail::Text { text: said.into(), cut: false }));
+    assert_eq!(marks, None);
+    // A server's tool that returned only raw output.
+    let input = json!({ "ServerName": "notes", "ToolName": "find", "Arguments": { "q": "x" } });
+    let (detail, _) = a_step_detail("call_mcp_tool", input.clone(), a_call_ended("c1", "call_mcp_tool", input, json!([]), json!({ "found": 2 })));
+    assert_eq!(detail, Some(details::Detail::Text { text: "{\n  \"found\": 2\n}".into(), cut: false }));
+    // A step that returned nothing keeps nothing; a command keeps what it printed, not a detail.
+    let input = json!({ "DirectoryPath": "/work/project" });
+    let (detail, _) = a_step_detail("list_dir", input.clone(), a_call_ended("c1", "list_dir", input, json!([]), Value::Null));
+    assert_eq!(detail, None);
+    let input = json!({ "CommandLine": "ls" });
+    let (detail, _) = a_step_detail("run_command", input.clone(), a_call_ended("c1", "run_command", input, returned_words("a\nb"), json!({ "output": "a\nb", "exit_code": 0 })));
+    assert_eq!(detail, None);
 }

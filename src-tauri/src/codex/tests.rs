@@ -136,6 +136,30 @@ fn ran(thread: &mut Thread, step: String, printed: crate::outputs::Printed) {
     PRINTED.with(|all| all.borrow_mut().push((step, printed)));
 }
 
+thread_local! {
+    /// What the steps on this thread did, kept for when they are opened, by step.
+    static DETAILS: std::cell::RefCell<Vec<(String, details::Detail)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The details of the steps played since this was last asked.
+fn kept_details() -> Vec<(String, details::Detail)> {
+    DETAILS.with(|all| all.take())
+}
+
+/// Keeps a step's detail and puts its marks on its line, as the app does.
+fn detailed(thread: &mut Thread, step: String, detail: details::Detail, marks: Option<Marks>) {
+    if let Some(marks) = marks {
+        for item in &mut thread.items {
+            if let Item::Tool { id, marks: shown, .. } = item {
+                if *id == step {
+                    *shown = Some(marks.clone());
+                }
+            }
+        }
+    }
+    DETAILS.with(|all| all.borrow_mut().push((step, detail)));
+}
+
 /// The pictures of the steps played since this was last asked.
 fn shown() -> Vec<(String, Shown)> {
     SHOWN.with(|all| all.take())
@@ -150,6 +174,7 @@ fn play(run: &mut Run, thread: &mut Thread, message: &Value) -> Option<Outcome> 
             Effect::Change { apply, .. } => apply(thread),
             Effect::Picture { step, shown } => SHOWN.with(|all| all.borrow_mut().push((step, shown))),
             Effect::Output { step, printed } => ran(thread, step, printed),
+            Effect::Detail { step, detail, marks } => detailed(thread, step, detail, marks),
             Effect::TurnEnded(outcome) => ended = Some(outcome),
             // The next turn of a goal starts by itself; these tests play it when it comes.
             Effect::GoalTurn(_) => {}
@@ -269,6 +294,7 @@ fn a_recorded_turn_becomes_a_reply_in_a_thread_ruddy_can_carry_on() {
     assert_eq!(started["params"]["threadId"], RECORDED_THREAD);
     assert_eq!(started["params"]["clientUserMessageId"], "msg-1");
     assert_eq!(started["params"]["effort"], "low");
+    assert_eq!(started["params"]["summary"], "detailed", "the agent's reasoning comes as a summary in words");
     assert_eq!(started["params"]["input"], json!([{ "type": "text", "text": "…", "text_elements": [] }]));
 }
 
@@ -1108,8 +1134,8 @@ fn steps_are_worded_as_claude_codes_are() {
         step(json!({ "type": "collabAgentToolCall", "id": "c1", "tool": "spawnAgent", "prompt": "Check the tests\nand report" })),
         named("Agent", "Started a helper: Check the tests")
     );
-    // What a helper is told later, and what the agent thinks, are not steps.
-    assert_eq!(step(json!({ "type": "collabAgentToolCall", "id": "c2", "tool": "wait" })), None);
+    // Waiting on a helper is a short step of its own; what the agent thinks is not a step.
+    assert_eq!(step(json!({ "type": "collabAgentToolCall", "id": "c2", "tool": "wait" })), named("Agent", "Waited for a helper"));
     assert_eq!(step(json!({ "type": "reasoning", "id": "r1", "summary": [] })), None);
 }
 
@@ -2076,24 +2102,300 @@ fn a_thread_left_planning_is_told_it_no_longer_plans_and_the_recorded_plan_is_ca
 }
 
 #[test]
-fn a_recorded_question_before_a_plan_is_passed_over_and_comes_back_as_the_reply() {
+fn a_recorded_question_before_a_plan_is_a_card_to_answer_or_skip() {
+    let lines = recorded("plan-question");
+    // The question card, as the recorded question makes it.
+    let asked = |run: &mut Run, thread: &mut Thread, wire: &Wire| -> (String, &[Value]) {
+        let left = play_until(run, thread, &lines, |line| line["method"] == "item/tool/requestUserInput");
+        assert!(wire.lines().iter().all(|line| line["id"] != 0 || line.get("result").is_none()), "nothing is answered before the user");
+        assert_eq!(thread.status, Status::Waiting);
+        let card = thread.items.iter().find_map(|item| match item {
+            Item::Approval { id, title, tool, ask: Some(ask), state: ApprovalState::Pending, can_always: false, .. } => {
+                Some((id.clone(), title.clone(), tool.clone(), ask.clone()))
+            }
+            _ => None,
+        });
+        let (approval, title, tool, ask) = card.expect("the question has a card");
+        assert_eq!((title.as_str(), tool.as_str()), ("Codex asks", "AskUserQuestion"));
+        assert_eq!(ask.questions.len(), 1);
+        let question = &ask.questions[0];
+        assert_eq!((question.question.as_str(), question.header.as_str()), ("Which language should the greeting script use?", "Language"));
+        let labels: Vec<&str> = question.options.iter().map(|option| option.label.as_str()).collect();
+        assert_eq!(labels, ["Python", "Ruby"]);
+        assert_eq!(question.options[0].description, "Use a short Python script to print the greeting.");
+        (approval, left)
+    };
+
+    // Answered: Codex gets the label under the question's id, in its own form.
     let wire = Wire::default();
     let mut run = a_run(&wire, Opening::New, picked("plan"), "msg-q");
     let mut thread = a_thread();
-    let lines = recorded("plan-question");
-
-    // Ruddy has no place to show the question yet, and answers that it has none.
-    let left = play_until(&mut run, &mut thread, &lines, |line| line["method"] == "item/tool/requestUserInput");
-    assert_eq!(wire.last(), json!({ "id": 0, "result": { "answers": {} } }));
-    assert!(thread.items.is_empty());
-
-    // The agent then asks in words, and ends its turn without a plan. Nothing waits to be
-    // approved: the user answers in the thread, and the next turn plans.
+    let (approval, left) = asked(&mut run, &mut thread, &wire);
+    assert_eq!(run.answer_questions(&approval, &[]), Err("Answer every question first.".to_string()));
+    run.answer_questions(&approval, &["Python".to_string()]).unwrap();
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "answers": { "language": { "answers": ["Python"] } } } }));
+    assert_eq!(run.answer_questions(&approval, &["Ruby".to_string()]), Err("These questions were already answered.".to_string()));
+    settle_approval(&mut thread, &approval, ApprovalState::Allowed);
+    // Codex says the request is settled; the card stays answered. The turn ends with no plan.
     let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
     assert_eq!(outcome, Outcome::Completed);
     assert!(left.is_empty(), "{left:#?}");
-    assert_eq!(told(&thread), ["says Which language should the greeting script use: Python or Ruby?"]);
+    assert_eq!(told(&thread), ["asks Allowed: Codex asks", "says Which language should the greeting script use: Python or Ruby?"]);
     assert!(run.planned().is_none());
+
+    // Skipped: Codex gets no answers, and goes on.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, picked("plan"), "msg-q");
+    let mut thread = a_thread();
+    let (approval, left) = asked(&mut run, &mut thread, &wire);
+    run.answer(&approval, Answer::Deny).unwrap();
+    assert_eq!(wire.last(), json!({ "id": 0, "result": { "answers": {} } }));
+    let (outcome, _) = play_a_turn(&mut run, &mut thread, left);
+    assert_eq!(outcome, Outcome::Completed);
+}
+
+#[test]
+fn questions_that_do_not_read_as_questions_get_no_card_and_no_answers() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let ask = |id: u64, questions: Value| json!({ "id": id, "method": "item/tool/requestUserInput", "params": { "questions": questions } });
+    let cases = [
+        json!([]),
+        json!("nothing"),
+        json!([{ "id": "", "question": "No id?" }]),
+        json!([{ "id": "q", "question": "  " }]),
+        // What the user types on a card stays in the thread: a secret is not asked there.
+        json!([{ "id": "key", "question": "Your API key?", "isSecret": true, "options": null }]),
+    ];
+    for (id, questions) in cases.into_iter().enumerate() {
+        play(&mut run, &mut thread, &ask(id as u64, questions));
+        assert_eq!(wire.last(), json!({ "id": id, "result": { "answers": {} } }));
+    }
+    assert!(thread.items.is_empty() && thread.status == Status::Working);
+
+    // A question with no options is answered in the user's own words; several go back by id.
+    let both = json!([{ "id": "name", "header": "Name", "question": "What is it called?", "options": null },
+        { "id": "lang", "question": "Which language?", "options": [{ "label": "Rust", "description": "" }] }]);
+    play(&mut run, &mut thread, &ask(9, both));
+    let (approval, ..) = the_approval(&thread);
+    run.answer_questions(&approval, &["Ruddy".to_string(), "Rust".to_string()]).unwrap();
+    assert_eq!(wire.last(), json!({ "id": 9, "result": { "answers": { "name": { "answers": ["Ruddy"] }, "lang": { "answers": ["Rust"] } } } }));
+}
+
+#[test]
+fn a_plan_streams_in_and_stays_the_turns_plan() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, picked("plan"), "m");
+    let mut thread = a_thread();
+    let delta = |more: &str| json!({ "method": "item/plan/delta", "params": { "itemId": "p1", "delta": more } });
+    play(&mut run, &mut thread, &delta("# Plan\n"));
+    assert_eq!(told(&thread), ["says # Plan"]);
+    run.told = None;
+    play(&mut run, &mut thread, &delta("1. Move it."));
+    assert_eq!(told(&thread), ["says # Plan\n1. Move it."]);
+    play(&mut run, &mut thread, &json!({ "method": "item/completed", "params": { "item": { "type": "plan", "id": "p1", "text": "# Plan\n\n1. Move it.\n2. Test it." } } }));
+    assert_eq!(told(&thread), ["says # Plan\n\n1. Move it.\n2. Test it."]);
+    let shown_as = match &thread.items[0] {
+        Item::Text { id, .. } => id.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(run.plan.as_deref(), Some(shown_as.as_str()), "the plan that streamed in is the one to approve");
+}
+
+#[test]
+fn the_turns_plan_is_one_checklist_that_follows_codex() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let plan = |steps: Value| json!({ "method": "turn/plan/updated", "params": { "turnId": "t1", "explanation": null, "plan": steps } });
+    play(&mut run, &mut thread, &plan(json!([
+        { "step": "Read the code", "status": "inProgress" },
+        { "step": "Fix it", "status": "pending" },
+        { "step": "  ", "status": "pending" },
+    ])));
+    play(&mut run, &mut thread, &plan(json!([
+        { "step": "Read the code", "status": "completed" },
+        { "step": "Fix it", "status": "inProgress" },
+        { "step": "Test it", "status": "pending" },
+    ])));
+    // Nothing to show changes nothing.
+    play(&mut run, &mut thread, &plan(json!([])));
+    assert_eq!(told(&thread), ["steps 3"]);
+    let Item::Checklist { steps, .. } = &thread.items[0] else { panic!() };
+    let states: Vec<(&str, TodoState)> = steps.iter().map(|step| (step.title.as_str(), step.status)).collect();
+    assert_eq!(states, [("Read the code", TodoState::Done), ("Fix it", TodoState::InProgress), ("Test it", TodoState::Pending)]);
+}
+
+#[test]
+fn a_picture_codex_made_shows_once_it_is_saved() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    shown();
+    let made = |id: &str, saved: Value| json!({ "method": "item/completed", "params": { "item": { "type": "imageGeneration", "id": id, "status": "completed", "revisedPrompt": "a duck", "result": "", "savedPath": saved } } });
+    play(&mut run, &mut thread, &made("ig1", json!("/work/project/duck.png")));
+    play(&mut run, &mut thread, &made("ig2", json!("")));
+    play(&mut run, &mut thread, &made("ig3", json!(null)));
+    assert_eq!(steps_of(&thread), ["ImageGeneration Ok: Made a picture"; 3]);
+    assert_eq!(shown(), [("ig1".to_string(), Shown::File(PathBuf::from("/work/project/duck.png")))]);
+}
+
+fn completed(item: Value) -> Value {
+    json!({ "method": "item/completed", "params": { "threadId": "x", "turnId": "t", "item": item } })
+}
+
+/// A file change opens to its diff, new and deleted files as all added or removed, and its
+/// line carries the counts of all its files.
+#[test]
+fn a_file_change_opens_to_its_diff_and_its_line_counts_it() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    kept_details();
+    play(&mut run, &mut thread, &completed(json!({ "type": "fileChange", "id": "fc1", "status": "completed", "changes": [
+        { "path": "/work/project/src/a.ts", "kind": { "type": "update", "move_path": null }, "diff": "@@ -3,2 +3,2 @@\n a\n-b\n+B\n" },
+        { "path": "/work/project/new.ts", "kind": { "type": "add" }, "diff": "x\ny\n" },
+        { "path": "/work/project/old.ts", "kind": { "type": "delete" }, "diff": "gone\n" },
+    ] })));
+    let Item::Tool { marks, .. } = thread.items.iter().find(|item| matches!(item, Item::Tool { id, .. } if id == "fc1")).unwrap() else { panic!() };
+    assert_eq!(*marks, Some(Marks { added: Some(3), removed: Some(2), ..Marks::default() }));
+    let kept = kept_details();
+    assert_eq!(kept.len(), 1);
+    let (step, details::Detail::Diff { path, added, removed, hunks, cut }) = &kept[0] else { panic!("{kept:?}") };
+    assert_eq!((step.as_str(), path.as_str(), *added, *removed, *cut), ("fc1", "src/a.ts, new.ts, old.ts", 3, 2, false));
+    let lines: Vec<(u64, &[String])> = hunks.iter().map(|hunk| (hunk.new_start, hunk.lines.as_slice())).collect();
+    assert_eq!(lines, [(3, &[" a".to_string(), "-b".into(), "+B".into()][..]), (1, &["+x".to_string(), "+y".into()][..]), (0, &["-gone".to_string()][..])]);
+}
+
+#[test]
+fn what_a_tool_returned_opens_as_text() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    kept_details();
+    let text = |said: &str| details::Detail::Text { text: said.into(), cut: false };
+    play(&mut run, &mut thread, &completed(json!({ "type": "mcpToolCall", "id": "mc1", "server": "docs", "tool": "lookup", "status": "completed", "arguments": {},
+        "result": { "content": [{ "type": "text", "text": "Found it." }, { "type": "image", "data": "AAAA", "mimeType": "image/png" }, { "type": "text", "text": "Page 2." }] }, "error": null })));
+    play(&mut run, &mut thread, &completed(json!({ "type": "mcpToolCall", "id": "mc2", "server": "docs", "tool": "lookup", "status": "failed", "arguments": {},
+        "result": null, "error": { "message": "MCP error: no such page" } })));
+    play(&mut run, &mut thread, &completed(json!({ "type": "mcpToolCall", "id": "mc3", "server": "docs", "tool": "count", "status": "completed", "arguments": {},
+        "result": { "content": [], "structuredContent": { "n": 2 } }, "error": null })));
+    play(&mut run, &mut thread, &completed(json!({ "type": "dynamicToolCall", "id": "dt1", "tool": "look", "status": "completed", "success": true, "arguments": {},
+        "contentItems": [{ "type": "inputText", "text": "Two files." }, { "type": "inputImage", "imageUrl": "data:x" }] })));
+    // Nothing returned, nothing kept.
+    play(&mut run, &mut thread, &completed(json!({ "type": "mcpToolCall", "id": "mc4", "server": "docs", "tool": "ping", "status": "completed", "arguments": {},
+        "result": { "content": [] }, "error": null })));
+    assert_eq!(
+        kept_details(),
+        [
+            ("mc1".to_string(), text("Found it.\n\nPage 2.")),
+            ("mc2".to_string(), text("MCP error: no such page")),
+            ("mc3".to_string(), text("{\n  \"n\": 2\n}")),
+            ("dt1".to_string(), text("Two files.")),
+        ]
+    );
+}
+
+#[test]
+fn a_web_search_opens_to_what_it_found_or_asked() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    kept_details();
+    let text = |said: &str| details::Detail::Text { text: said.into(), cut: false };
+    play(&mut run, &mut thread, &completed(json!({ "type": "webSearch", "id": "ws1", "query": "tauri", "action": { "type": "search", "query": "tauri" },
+        "results": [{ "title": "Tauri 3", "url": "https://tauri.app/blog" }, { "url": "https://v2.tauri.app" }] })));
+    play(&mut run, &mut thread, &completed(json!({ "type": "webSearch", "id": "ws2", "query": "", "action": { "type": "search", "queries": ["tauri updater", "tauri dmg"] } })));
+    play(&mut run, &mut thread, &completed(json!({ "type": "webSearch", "id": "ws3", "query": "", "action": { "type": "findInPage", "url": "https://x.test", "pattern": "notary" } })));
+    play(&mut run, &mut thread, &completed(json!({ "type": "webSearch", "id": "ws4", "query": "rust serde", "action": null })));
+    assert_eq!(
+        kept_details(),
+        [
+            ("ws1".to_string(), text("Tauri 3\nhttps://tauri.app/blog\n\nhttps://v2.tauri.app")),
+            ("ws2".to_string(), text("tauri updater\ntauri dmg")),
+            ("ws3".to_string(), text("https://x.test\nnotary")),
+            ("ws4".to_string(), text("rust serde")),
+        ]
+    );
+}
+
+#[test]
+fn a_helper_step_opens_to_what_it_was_told_and_how_its_helpers_are() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    kept_details();
+    let text = |said: &str| details::Detail::Text { text: said.into(), cut: false };
+    play(&mut run, &mut thread, &completed(json!({ "type": "collabAgentToolCall", "id": "ca1", "tool": "spawnAgent", "status": "completed", "senderThreadId": "main",
+        "receiverThreadIds": ["h1"], "prompt": " Count the tests. ", "agentsStates": { "h1": { "status": "running", "message": null } } })));
+    play(&mut run, &mut thread, &completed(json!({ "type": "collabAgentToolCall", "id": "ca2", "tool": "wait", "status": "completed", "senderThreadId": "main",
+        "receiverThreadIds": ["h2", "h1"], "prompt": null, "agentsStates": { "h1": { "status": "completed", "message": "12 tests." }, "h2": { "status": "errored", "message": "No folder." } } })));
+    assert_eq!(
+        kept_details(),
+        [
+            ("ca1".to_string(), text("Count the tests.\n\nWorking")),
+            ("ca2".to_string(), text("Helper 1 · Failed\nNo folder.\n\nHelper 2 · Done\n12 tests.")),
+        ]
+    );
+}
+
+/// The thread's steps in a few words each.
+fn steps_of(thread: &Thread) -> Vec<String> {
+    told(thread).into_iter().filter(|line| !line.starts_with("note ")).collect()
+}
+
+#[test]
+fn a_helpers_other_tools_are_short_agent_steps() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut step = |tool: &str, more: Value| {
+        let mut item = json!({ "type": "collabAgentToolCall", "id": "c1", "tool": tool, "receiverThreadIds": ["h1"], "prompt": null });
+        for (key, value) in more.as_object().unwrap() {
+            item[key] = value.clone();
+        }
+        run.step(&item).map(|step| (step.name, step.summary))
+    };
+    let agent = |summary: &str| Some(("Agent".to_string(), summary.to_string()));
+    assert_eq!(step("spawnAgent", json!({ "prompt": "Look at the tests" })), agent("Started a helper: Look at the tests"));
+    assert_eq!(step("sendInput", json!({ "prompt": "Also the docs" })), agent("Told a helper: Also the docs"));
+    assert_eq!(step("sendInput", json!({})), agent("Wrote to a helper"));
+    assert_eq!(step("wait", json!({ "receiverThreadIds": ["h1", "h2"] })), agent("Waited for 2 helpers"));
+    assert_eq!(step("closeAgent", json!({})), agent("Closed a helper"));
+    assert_eq!(step("resumeAgent", json!({ "receiverThreadIds": [] })), agent("Resumed a helper"));
+    assert_eq!(step("somethingNew", json!({})), None);
+}
+
+#[test]
+fn warnings_are_said_once_and_retries_share_one_notice() {
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let note = |method: &str, params: Value| json!({ "method": method, "params": params });
+    play(&mut run, &mut thread, &note("warning", json!({ "message": "The model is busy." })));
+    play(&mut run, &mut thread, &note("warning", json!({ "message": "The model is busy." })));
+    play(&mut run, &mut thread, &note("configWarning", json!({ "summary": "Unknown key in config.toml", "details": "`foo` is not a setting." })));
+    play(&mut run, &mut thread, &note("deprecationNotice", json!({ "summary": "`--old` is going away.", "details": null })));
+    play(&mut run, &mut thread, &note("warning", json!({ "message": "  " })));
+    let retry = |why: &str, again: bool| note("error", json!({ "error": { "message": why }, "willRetry": again, "threadId": "x", "turnId": "t" }));
+    play(&mut run, &mut thread, &retry("Reconnecting... 1/5", true));
+    play(&mut run, &mut thread, &retry("Reconnecting... 2/5", true));
+    // An error Codex does not try again ends the turn, which says why.
+    play(&mut run, &mut thread, &retry("Out of credit", false));
+    assert_eq!(
+        told(&thread),
+        [
+            "note The model is busy.",
+            "note Unknown key in config.toml `foo` is not a setting.",
+            "note `--old` is going away.",
+            "note Retrying… Reconnecting... 2/5",
+        ]
+    );
+    // A later turn that has to try again says so anew.
+    play(&mut run, &mut thread, &note("turn/started", json!({ "turn": { "id": "t2" } })));
+    play(&mut run, &mut thread, &retry("", true));
+    assert_eq!(told(&thread).last().map(String::as_str), Some("note Retrying…"));
+    assert_eq!(told(&thread).len(), 5);
 }
 
 #[test]
@@ -3025,4 +3327,141 @@ fn what_codex_says_shows_as_it_is_written_and_its_whole_message_takes_its_place(
     let whole = json!({ "type": "agentMessage", "id": "msg-1", "text": "Rivers carry water to the sea." });
     play(&mut run, &mut thread, &json!({ "method": "item/completed", "params": { "threadId": "x", "turnId": "t", "item": whole } }));
     assert_eq!(texts(&thread), [(shown[0].0.clone(), "Rivers carry water to the sea.".to_string())]);
+}
+
+// ---- What the agent reasons ----
+
+/// The thoughts in the thread: words, how long, and whether the words were kept from Ruddy.
+fn thoughts(thread: &Thread) -> Vec<(String, Option<u64>, bool)> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Thought { text, ms, redacted, .. } => Some((text.clone(), *ms, *redacted)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn reasoning(id: &str, summary: Value, content: Value, started: u64, completed: Option<u64>) -> Value {
+    json!({ "threadId": "th-1", "turnId": "turn-1", "item": {
+        "type": "reasoning", "id": id, "summary": summary, "content": content, "startedAtMs": started, "completedAtMs": completed,
+    } })
+}
+
+#[test]
+fn a_reasoning_summary_shows_as_it_comes_and_whole_with_codexs_time_once_over() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    let delta = |index: u64, delta: &str| says("item/reasoning/summaryTextDelta", json!({ "threadId": "th-1", "itemId": "rs_1", "summaryIndex": index, "delta": delta }));
+    let part = |index: u64| says("item/reasoning/summaryPartAdded", json!({ "threadId": "th-1", "itemId": "rs_1", "summaryIndex": index }));
+
+    // Begun, it has no words yet, and shows nothing.
+    play(&mut run, &mut thread, &says("item/started", reasoning("rs_1", json!([]), json!([]), 10_000, None)));
+    assert!(thoughts(&thread).is_empty());
+    play(&mut run, &mut thread, &part(0));
+    play(&mut run, &mut thread, &delta(0, "  "));
+    assert!(thoughts(&thread).is_empty(), "blanks are not a thought");
+    play(&mut run, &mut thread, &delta(0, "**Looking** at "));
+    assert_eq!(thoughts(&thread).len(), 1);
+    assert_eq!(thoughts(&thread)[0].0, "**Looking** at");
+    // Words that come a moment later wait for the next telling, or the end.
+    play(&mut run, &mut thread, &delta(0, "the files"));
+    play(&mut run, &mut thread, &part(1));
+    play(&mut run, &mut thread, &delta(1, "Then a plan"));
+    play(&mut run, &mut thread, &says("item/completed", reasoning("rs_1", json!(["**Looking** at the files", { "text": "Then a plan" }, " "]), json!([]), 10_000, Some(13_250))));
+    assert_eq!(thoughts(&thread), [("**Looking** at the files\n\nThen a plan".to_string(), Some(3250), false)]);
+    assert!(run.reasoning.is_empty());
+
+    // Then what it said stands below the thought.
+    play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "th-1", "item": { "type": "agentMessage", "id": "a1", "text": "Done." } })));
+    assert_eq!(told(&thread), ["thought **Looking** at the files\n\nThen a plan", "says Done."]);
+}
+
+#[test]
+fn reasoning_without_a_summary_shows_its_own_words_or_what_streamed_of_them() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    play(&mut run, &mut thread, &says("item/started", reasoning("rs_2", json!([]), json!([]), 5_000, None)));
+    play(&mut run, &mut thread, &says("item/reasoning/textDelta", json!({ "threadId": "th-1", "itemId": "rs_2", "contentIndex": 0, "delta": "raw reasoning" })));
+    assert_eq!(told(&thread), ["thought raw reasoning"]);
+    // The finished item carries none of it: what streamed stays, in the same item.
+    play(&mut run, &mut thread, &says("item/completed", reasoning("rs_2", json!([]), json!([]), 5_000, Some(5_000))));
+    assert_eq!(told(&thread), ["thought raw reasoning"]);
+    assert!(!thoughts(&thread)[0].2);
+
+    // One that comes whole, with its reasoning and no summary, shows the reasoning.
+    play(&mut run, &mut thread, &says("item/completed", reasoning("rs_3", json!([]), json!(["first", "second"]), 6_000, Some(6_400))));
+    assert_eq!(thoughts(&thread)[1], ("first\n\nsecond".to_string(), Some(400), false));
+}
+
+#[test]
+fn reasoning_kept_from_ruddy_shows_only_when_it_took_a_second_or_more() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    // The empty stubs Codex 0.171 ends most turns with, as recorded: no time at all, or 2ms.
+    for (id, completed) in [("rs_a", 1_795_771_857_020_u64), ("rs_b", 1_795_771_857_022)] {
+        play(&mut run, &mut thread, &says("item/started", reasoning(id, json!([]), json!([]), 1_795_771_857_020, None)));
+        play(&mut run, &mut thread, &says("item/completed", reasoning(id, json!([]), json!([]), 1_795_771_857_020, Some(completed))));
+    }
+    play(&mut run, &mut thread, &says("item/completed", reasoning("rs_c", json!([]), json!([]), 1_000, Some(1_999))));
+    assert!(thoughts(&thread).is_empty(), "{:#?}", thread.items);
+    // Real reasoning whose words are encrypted: it thought, for that long.
+    play(&mut run, &mut thread, &says("item/started", reasoning("rs_d", json!([]), json!([]), 1_000, None)));
+    play(&mut run, &mut thread, &says("item/completed", reasoning("rs_d", json!([]), json!([]), 1_000, Some(9_000))));
+    assert_eq!(thoughts(&thread), [(String::new(), Some(8000), true)]);
+    play(&mut run, &mut thread, &says("item/completed", reasoning("rs_e", json!([]), json!([]), 1_000, Some(2_000))));
+    assert_eq!(thoughts(&thread).len(), 2, "a second exactly shows");
+
+    // The recorded turns, stubs and all, show no thought.
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let options = RunOptions { model: Some("gpt-6-luna".into()), effort: Some("low".into()), ..Default::default() };
+    let mut run = a_run(&wire, Opening::Resume(RECORDED_THREAD.into()), options, "msg-1");
+    let lines = recorded("file-change-and-follow-up");
+    assert!(lines.iter().any(|line| line["params"]["item"]["type"] == "reasoning"));
+    for line in &lines {
+        play(&mut run, &mut thread, line);
+    }
+    assert!(thoughts(&thread).is_empty(), "{:#?}", told(&thread));
+}
+
+#[test]
+fn reasoning_in_turns_brought_in_from_codexs_server_follows_the_same_rule_and_comes_once() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    thread.last_active_at = 1_000_000;
+    let (mut run, asked) = a_served_run(&wire, &mut thread);
+    let text = json!([{ "type": "text", "text": "Look around", "text_elements": [] }]);
+    let item = |id: &str, summary: Value, started: u64, completed: u64| {
+        json!({ "type": "reasoning", "id": id, "summary": summary, "content": [], "startedAtMs": started, "completedAtMs": completed })
+    };
+    let turns = json!({ "id": asked, "result": { "data": [
+        { "id": "t1", "status": "completed", "startedAt": 2000, "items": [
+            { "type": "userMessage", "id": "u1", "clientId": "406C3682", "content": text },
+            item("rs_1", json!(["Checked the folder"]), 1_000, 3_000),
+            item("rs_2", json!([]), 4_000, 4_000),
+            item("rs_3", json!([{ "text": " " }]), 5_000, 7_500),
+            { "type": "agentMessage", "id": "a1", "text": "Two files." },
+        ] },
+    ] } });
+    play(&mut run, &mut thread, &turns);
+    let said = told(&thread);
+    assert_eq!(said, ["note While Ruddy was away", "you u1", "thought Checked the folder", "thought ", "says Two files."], "{said:#?}");
+    assert_eq!(thoughts(&thread), [("Checked the folder".to_string(), Some(2000), false), (String::new(), Some(2500), true)]);
+
+    // Brought in again, nothing comes twice.
+    let mut again = Run::new(None, Box::new(Wire::default()), "/work/project", Settings::from(&RunOptions::default(), None).unwrap(), Opening::Resume("ct".into()), turn("m2", "…"), RunOptions::default());
+    again.served = Some(phone::ws::Sender::nowhere());
+    // As if Ruddy had never seen the turn: only the items' own ids keep them from coming twice.
+    thread.phone = None;
+    thread.last_active_at = 1_000_000;
+    for effect in again.caught_up(&turns["result"]) {
+        if let Effect::Change { apply, .. } = effect {
+            apply(&mut thread);
+        }
+    }
+    assert_eq!(thoughts(&thread).len(), 2);
 }

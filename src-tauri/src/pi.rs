@@ -31,11 +31,11 @@
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState};
-use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
+use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, context, outputs, pane, pictures, update_thread, AppState};
+use crate::{attach, browser, chrome, context, details, outputs, pane, pictures, update_thread, AppState};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -82,6 +82,8 @@ const LISTED_FOR: Duration = Duration::from_secs(600);
 const UNSURE_FOR: Duration = Duration::from_secs(20);
 /// How often what the agent is saying is passed on to the window while it is still coming.
 const SHOWN_EVERY: Duration = Duration::from_millis(90);
+/// How often what a running command has printed so far is shown again.
+const PRINTED_EVERY: Duration = Duration::from_millis(250);
 
 /// Where Ruddy keeps the little it writes for Pi. Set once, as the app starts.
 static WORK: OnceLock<PathBuf> = OnceLock::new();
@@ -636,6 +638,10 @@ struct Call {
     /// The tool, as the thread names it.
     tool: String,
     input: Value,
+    /// When what the step printed so far was last shown, while it runs.
+    printed_at: Option<Instant>,
+    /// The step has ended: what it printed in the end is what stays.
+    over: bool,
 }
 
 /// What the agent is saying: its item in the thread, and its words so far.
@@ -646,6 +652,54 @@ struct Saying {
     /// When the window was last told, and whether it has all the words.
     shown_at: Option<Instant>,
     whole: bool,
+}
+
+/// A block of what the agent thinks in the message under way: its item in the thread, and its words so far.
+#[derive(Debug)]
+struct Thinking {
+    item: String,
+    words: String,
+    began: Instant,
+    /// When it was over: its own end, or the moment the agent went on to something else.
+    ended: Option<Instant>,
+    /// When the window was last told, and whether it has all the words and the time.
+    shown_at: Option<Instant>,
+    whole: bool,
+}
+
+impl Thinking {
+    fn new() -> Self {
+        Self { item: new_id(), words: String::new(), began: Instant::now(), ended: None, shown_at: None, whole: true }
+    }
+
+    /// How long it has taken, or took.
+    fn ms(&self) -> Option<u64> {
+        let end = self.ended.unwrap_or_else(Instant::now);
+        u64::try_from(end.duration_since(self.began).as_millis()).ok().filter(|ms| *ms > 0)
+    }
+
+    /// Stops its time, once. True if that changed what the window should show.
+    fn stop(&mut self, now: Instant) -> bool {
+        if self.ended.is_some() {
+            return false;
+        }
+        self.ended = Some(now);
+        self.whole = false;
+        true
+    }
+}
+
+/// Pi's place for a block in the message it belongs to.
+fn content_index(event: &Value) -> u64 {
+    event["contentIndex"].as_u64().unwrap_or(0)
+}
+
+/// Puts a thought in the thread, or brings the one shown under its id up to date.
+fn thought(item: String, text: String, ms: Option<u64>) -> Effect {
+    change(false, move |thread| {
+        show_thought(thread, item, text, ms, false);
+        thread.last_active_at = now_ms();
+    })
 }
 
 /// How a turn ended.
@@ -667,6 +721,8 @@ enum Effect {
     Picture { step: String, images: Vec<String>, said: Vec<String> },
     /// A command is over: keep what it printed, and say on its step how it ended.
     Output { step: String, printed: outputs::Printed },
+    /// What a step that is over did, kept for when it is opened, and the marks its line carries.
+    Detail { step: String, detail: details::Detail, marks: Option<crate::model::Marks> },
     /// The turn is over.
     TurnEnded(Outcome),
 }
@@ -716,6 +772,11 @@ pub struct Run {
     /// their items in the thread. Pi reports each as it hands it to the agent.
     unread: VecDeque<Vec<String>>,
     saying: Option<Saying>,
+    /// What the agent is thinking in the message under way, by Pi's index of each block in it.
+    thinking: BTreeMap<u64, Thinking>,
+    /// The thinking blocks of the message under way that are over, by index: the item each is
+    /// shown as and how long it took, so the whole message puts its words there and not in a new one.
+    thought: HashMap<u64, (String, Option<u64>)>,
     /// Why the model's last answer never came, if it did not.
     failed: Option<String>,
     /// Where Pi's record of the session ended when the last turn did.
@@ -766,6 +827,8 @@ impl Run {
             calls: HashMap::new(),
             unread: VecDeque::new(),
             saying: None,
+            thinking: BTreeMap::new(),
+            thought: HashMap::new(),
             failed: None,
             leaf: None,
             browser_free: false,
@@ -939,7 +1002,9 @@ impl Run {
         self.settled = true;
         self.prompting = false;
         self.pending.clear();
-        vec![Effect::TurnEnded(Outcome::Failed(why))]
+        let mut effects = self.thinking_over();
+        effects.push(Effect::TurnEnded(Outcome::Failed(why)));
+        effects
     }
 
     /// Takes one line from Pi and says what it means for the thread.
@@ -951,6 +1016,7 @@ impl Run {
             Some("message_update") => self.words(&message["assistantMessageEvent"]),
             Some("message_end") => self.message_ended(&message["message"]),
             Some("tool_execution_start") => self.step_started(message),
+            Some("tool_execution_update") => self.step_printed(message, Instant::now()),
             Some("tool_execution_end") => self.step_ended(message),
             Some("agent_settled") => self.turn_settled(message["aborted"] == true),
             Some("compaction_end") => self.compacted(message),
@@ -1145,8 +1211,11 @@ impl Run {
                 None => Vec::new(),
             },
             Some("assistant") => {
-                let effects = self.show(true);
+                let mut effects = self.thinking_over();
+                effects.extend(self.show(true));
                 self.saying = None;
+                self.thinking.clear();
+                self.thought.clear();
                 effects
             }
             _ => Vec::new(),
@@ -1156,17 +1225,51 @@ impl Run {
     /// What the agent says arrives a few words at a time. The window is told now and then, and at the end.
     fn words(&mut self, event: &Value) -> Vec<Effect> {
         match event["type"].as_str() {
-            Some("text_start") => {
+            Some("thinking_start") => {
+                // What the agent said before it thinks stands above the thought.
                 let effects = self.show(true);
+                self.thinking.entry(content_index(event)).or_insert_with(Thinking::new);
+                effects
+            }
+            Some("thinking_delta") => {
+                let Some(more) = event["delta"].as_str() else { return Vec::new() };
+                let thinking = self.thinking.entry(content_index(event)).or_insert_with(Thinking::new);
+                thinking.words.push_str(more);
+                thinking.whole = false;
+                self.show_thinking(false)
+            }
+            Some("thinking_end") => {
+                let index = content_index(event);
+                let thinking = self.thinking.entry(index).or_insert_with(Thinking::new);
+                if let Some(content) = event["content"].as_str() {
+                    if thinking.words != content {
+                        thinking.words = content.to_string();
+                        thinking.whole = false;
+                    }
+                }
+                thinking.stop(Instant::now());
+                let effects = self.show_thinking(true);
+                if let Some(done) = self.thinking.remove(&index) {
+                    let ms = done.ms();
+                    self.thought.insert(index, (done.item, ms));
+                }
+                effects
+            }
+            Some("text_start") => {
+                // The thought comes before what the agent says after it.
+                let mut effects = self.thinking_over();
+                effects.extend(self.show(true));
                 self.saying = None;
                 effects
             }
             Some("text_delta") => {
                 let Some(more) = event["delta"].as_str() else { return Vec::new() };
+                let mut effects = if self.saying.is_none() { self.thinking_over() } else { Vec::new() };
                 let saying = self.saying.get_or_insert_with(|| Saying { item: new_id(), words: String::new(), shown_at: None, whole: true });
                 saying.words.push_str(more);
                 saying.whole = false;
-                self.show(false)
+                effects.extend(self.show(false));
+                effects
             }
             Some("text_end") => {
                 if let Some(content) = event["content"].as_str() {
@@ -1180,6 +1283,35 @@ impl Run {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Puts what the agent has thought so far in the thread, each block where it was. Without
+    /// `now`, only the blocks the window was not told of a moment ago.
+    fn show_thinking(&mut self, now: bool) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        for thinking in self.thinking.values_mut() {
+            if thinking.whole || (!now && thinking.shown_at.is_some_and(|at| at.elapsed() < SHOWN_EVERY)) {
+                continue;
+            }
+            let text = thinking.words.trim().to_string();
+            if text.is_empty() {
+                continue;
+            }
+            thinking.shown_at = Some(Instant::now());
+            thinking.whole = true;
+            effects.push(thought(thinking.item.clone(), text, thinking.ms()));
+        }
+        effects
+    }
+
+    /// The agent has gone on to something else: what it thought stands above that, and the
+    /// time it thought for stops.
+    fn thinking_over(&mut self) -> Vec<Effect> {
+        let now = Instant::now();
+        for thinking in self.thinking.values_mut() {
+            thinking.stop(now);
+        }
+        self.show_thinking(true)
     }
 
     /// Puts what the agent has said so far in the thread. Without `now`, only if the window
@@ -1213,7 +1345,32 @@ impl Run {
         if message["role"] != "assistant" {
             return Vec::new();
         }
-        let mut effects = self.show(true);
+        let mut effects = self.thinking_over();
+        // The whole message's thinking takes the place of what was shown of it. Its signature
+        // is the provider's, never shown.
+        for (index, block) in message["content"].as_array().into_iter().flatten().enumerate() {
+            if block["type"] != "thinking" || block["redacted"] == true {
+                continue;
+            }
+            let text = block["thinking"].as_str().unwrap_or_default().trim().to_string();
+            if text.is_empty() {
+                continue;
+            }
+            let index = index as u64;
+            if let Some(thinking) = self.thinking.get_mut(&index) {
+                if thinking.words.trim() != text {
+                    thinking.words = text;
+                    thinking.whole = false;
+                }
+                continue;
+            }
+            let (item, ms) = self.thought.entry(index).or_insert_with(|| (new_id(), None)).clone();
+            effects.push(thought(item, text, ms));
+        }
+        effects.extend(self.show_thinking(true));
+        self.thinking.clear();
+        self.thought.clear();
+        effects.extend(self.show(true));
         self.saying = None;
         self.failed = match message["stopReason"].as_str() {
             Some("error") => Some(message["errorMessage"].as_str().filter(|said| !said.is_empty()).unwrap_or("The model did not answer.").to_string()),
@@ -1245,9 +1402,10 @@ impl Run {
         }
         let step = step(&tool, &input, &self.cwd, self.browser_at.as_deref());
         let run = input["command"].as_str().filter(|_| tool == "bash").map(Ran::new);
-        self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input });
-        // What the agent said before the step stands above it.
-        let mut effects = self.show(true);
+        self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input, printed_at: None, over: false });
+        // What the agent thought and said before the step stands above it.
+        let mut effects = self.thinking_over();
+        effects.extend(self.show(true));
         effects.push(change(false, move |thread| {
             thread.items.push(Item::Tool {
                 id: item,
@@ -1267,8 +1425,25 @@ impl Run {
         effects
     }
 
+    /// What a running command has printed so far, shown on its step as it comes. Its end says it
+    /// all again, and that is what stays.
+    fn step_printed(&mut self, event: &Value, now: Instant) -> Vec<Effect> {
+        let Some(id) = event["toolCallId"].as_str() else { return Vec::new() };
+        let Some(call) = self.calls.get_mut(id).filter(|call| call.tool == "bash" && !call.over) else { return Vec::new() };
+        let (_, texts) = pictures::returned(&event["partialResult"]["content"]);
+        let output = texts.join("\n");
+        if output.trim().is_empty() || call.printed_at.is_some_and(|at| now.duration_since(at) < PRINTED_EVERY) {
+            return Vec::new();
+        }
+        call.printed_at = Some(now);
+        vec![Effect::Output { step: call.item.clone(), printed: outputs::Printed { output, code: None, ms: None, stopped: false } }]
+    }
+
     fn step_ended(&mut self, event: &Value) -> Vec<Effect> {
         let Some(id) = event["toolCallId"].as_str() else { return Vec::new() };
+        if let Some(call) = self.calls.get_mut(id) {
+            call.over = true;
+        }
         let Some(call) = self.calls.get(id) else { return Vec::new() };
         let state = if event["isError"] == true { ToolState::Error } else { ToolState::Ok };
         let (item, tool, input) = (call.item.clone(), call.tool.clone(), call.input.clone());
@@ -1292,6 +1467,11 @@ impl Run {
             }
         })];
         effects.extend(ran);
+        // What any other step did is kept, for when it is opened.
+        if tool != "bash" {
+            let detail = step_detail(&tool, &input, &event["result"], &texts, !images.is_empty(), state == ToolState::Error, &self.cwd);
+            effects.extend(detail.map(|(detail, marks)| Effect::Detail { step: item.clone(), detail, marks }));
+        }
         // A screenshot the agent gave a file name comes back as a link to the saved file,
         // without the picture. It shows on the step all the same.
         let named = images.is_empty() && state == ToolState::Ok && browser::action(&tool) == Some("take_screenshot");
@@ -1344,8 +1524,9 @@ impl Run {
             ask: None,
             state: ApprovalState::Pending,
         };
-        // What the agent said before it asked stands above the question.
-        let mut effects = self.show(true);
+        // What the agent thought and said before it asked stands above the question.
+        let mut effects = self.thinking_over();
+        effects.extend(self.show(true));
         effects.push(change(true, move |thread| {
             thread.status = Status::Waiting;
             thread.items.push(item);
@@ -1375,7 +1556,8 @@ impl Run {
         self.prompting = false;
         self.settled = true;
         self.pending.clear();
-        let mut effects = self.show(true);
+        let mut effects = self.thinking_over();
+        effects.extend(self.show(true));
         self.saying = None;
         let outcome = match self.failed.take() {
             _ if aborted || self.stopped => Outcome::Interrupted,
@@ -1458,6 +1640,114 @@ fn message_after(record: &Value, at: &str) -> Result<Option<String>, String> {
 
 /// A tool's name as the thread keeps it. Pi writes a server's name into its tools' names
 /// with `_` for every `-`, so the browser Ruddy gave the run gets its own name back.
+/// What a step that is over did, to show when it is opened, and the marks its line carries: the
+/// lines a read read, what an edit or a write changed, what any other step returned. A step that
+/// failed shows what it said went wrong; a read of a picture, what it said besides the picture.
+fn step_detail(tool: &str, input: &Value, result: &Value, texts: &[&str], pictured: bool, failed: bool, cwd: &str) -> Option<(details::Detail, Option<crate::model::Marks>)> {
+    let said = texts.join("\n");
+    let as_text = || details::text(&said).map(|detail| (detail, None));
+    if failed {
+        return as_text();
+    }
+    let path = input["path"].as_str().unwrap_or_default();
+    match tool {
+        "read" if !pictured => details::read_text(path, &read_as_shown(&said, input["offset"].as_u64()), cwd).or_else(as_text),
+        "edit" | "write" => {
+            let made = &result["details"];
+            // Pi keeps the edit as a unified patch, and as a diff of its own with each line's number.
+            let patch = made["patch"].as_str().and_then(|patch| details::unified_diff(path, patch, cwd));
+            let diff = || made["diff"].as_str().and_then(|diff| details::unified_diff(path, &unified(diff), cwd));
+            // A write keeps neither: all it wrote is new.
+            let written = || {
+                let content = input["content"].as_str().filter(|_| tool == "write")?;
+                let count = content.lines().count();
+                let lines: String = content.lines().map(|line| format!("+{line}\n")).collect();
+                details::unified_diff(path, &format!("@@ -0,0 +1,{count} @@\n{lines}"), cwd)
+            };
+            patch.or_else(diff).or_else(written).or_else(as_text)
+        }
+        _ => as_text(),
+    }
+}
+
+/// What Pi's read returned, with the note it ends with when there is more of the file
+/// ("[Showing lines 1-2000 of 4000. Use offset=2001 to continue.]", "[12 more lines in file. …]")
+/// put as a "Showing lines" line first, where the lines start and how long the file is.
+fn read_as_shown(said: &str, offset: Option<u64>) -> String {
+    let from = offset.filter(|offset| *offset > 1).unwrap_or(1);
+    let (body, note) = match said.trim_end().rsplit_once("\n\n[") {
+        Some((body, note)) if note.ends_with(']') && (note.starts_with("Showing lines ") || note.contains(" more lines in file")) => (body, Some(note.trim_end_matches(']'))),
+        _ => (said, None),
+    };
+    let count = body.lines().count() as u64;
+    if count == 0 {
+        return said.to_string();
+    }
+    let to = from + count - 1;
+    let shown = match note {
+        Some(note) if note.starts_with("Showing lines ") => {
+            let end = [note.find(" ("), note.find(". ")].into_iter().flatten().min().unwrap_or(note.len());
+            note[..end].to_string()
+        }
+        Some(note) => match note.split_whitespace().next().and_then(|more| more.parse::<u64>().ok()) {
+            Some(more) => format!("Showing lines {from}-{to} of {}", to + more),
+            None => format!("Showing lines {from}-{to}"),
+        },
+        None if from > 1 => format!("Showing lines {from}-{to}"),
+        None => return body.to_string(),
+    };
+    format!("{shown}\n{body}")
+}
+
+/// Pi's own diff, each line after its sign and number (`+12 new`, `-12 old`, ` 12 same`, and
+/// `   ...` where lines are skipped), as unified diff hunks. A diff that is unified already stays.
+fn unified(diff: &str) -> String {
+    if diff.lines().any(|line| line.starts_with("@@ ")) {
+        return diff.to_string();
+    }
+    // Each hunk: where it starts in the old file and the new, and its lines.
+    let mut hunks: Vec<(u64, u64, Vec<String>)> = Vec::new();
+    let mut open = false;
+    // Lines added less lines removed so far: a line of the old file is this many on in the new.
+    let mut shift: i64 = 0;
+    for line in diff.lines() {
+        let Some(sign) = line.chars().next().filter(|sign| matches!(sign, '+' | '-' | ' ')) else { continue };
+        let rest = line[1..].trim_start();
+        let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        let Ok(number) = rest[..digits].parse::<u64>() else {
+            // The mark of skipped lines ends a hunk.
+            open = false;
+            continue;
+        };
+        let text = rest[digits..].strip_prefix(' ').unwrap_or(&rest[digits..]);
+        if !open {
+            // `+` lines are numbered in the new file; the others in the old.
+            let (old, new) = if sign == '+' { ((number as i64 - shift).max(0) as u64, number) } else { (number, (number as i64 + shift).max(0) as u64) };
+            hunks.push((old, new, Vec::new()));
+            open = true;
+        }
+        shift += match sign {
+            '+' => 1,
+            '-' => -1,
+            _ => 0,
+        };
+        if let Some((_, _, lines)) = hunks.last_mut() {
+            lines.push(format!("{sign}{text}"));
+        }
+    }
+    let mut out = String::new();
+    for (old, new, lines) in hunks {
+        let olds = lines.iter().filter(|line| !line.starts_with('+')).count();
+        let news = lines.iter().filter(|line| !line.starts_with('-')).count();
+        out.push_str(&format!("@@ -{old},{olds} +{new},{news} @@\n"));
+        for line in lines {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 fn known_as(tool: &str) -> String {
     if let Some(chromes) = chrome::from_pi(tool) {
         return chromes;
@@ -1943,6 +2233,12 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
         Effect::Output { step, printed } => {
             let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
             update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
+        }
+        Effect::Detail { step, detail, marks } => {
+            details::keep(&app.state::<AppState>().outputs, thread_id, &step, &detail);
+            if let Some(marks) = marks {
+                update_thread(app, thread_id, false, move |thread| crate::agy::set_marks(thread, &step, marks));
+            }
         }
         Effect::Picture { step, images, said } => {
             let state = app.state::<AppState>();

@@ -406,6 +406,17 @@ pub fn side_clear<R: Runtime>(app: AppHandle<R>, thread_id: String) {
     let _ = app.emit("ruddy:side", &SideChat { thread_id, exchanges: Vec::new() });
 }
 
+/// A thread was deleted: its side chat goes with it. Nothing is read or written when no side
+/// chat was ever kept, so no empty `side.json` is made for it.
+pub fn forget<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
+    let loaded = app.try_state::<Chats>().is_some();
+    let on_disk = app.state::<AppState>().attachments.with_file_name("side.json").exists();
+    if loaded || on_disk {
+        chats(app).clear(thread_id);
+    }
+    let _ = app.emit("ruddy:side", &SideChat { thread_id: thread_id.to_string(), exchanges: Vec::new() });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

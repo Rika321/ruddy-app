@@ -1,0 +1,248 @@
+/* Before threads are deleted, or archived while at work (components/ThreadConfirmDialog.tsx):
+   candidate B of mockups/delete-workers. A card over a scrim, Workers as chips, two boxes for
+   what goes and what stays. Every colour is a token, so dark mode follows. */
+
+.tcd {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  animation: arrive 0.15s ease-out;
+}
+
+.tcd-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: rgba(28, 22, 13, 0.45);
+  border: 0;
+  cursor: default;
+}
+
+.tcd-card {
+  position: relative;
+  width: min(100%, 480px);
+  max-height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 18px 18px 16px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.45;
+  animation: tcd-drop 0.18s ease-out;
+}
+
+@keyframes tcd-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+}
+
+.tcd-card h2 {
+  margin: 0 0 12px;
+  font: 800 19px/1.3 var(--display);
+  overflow-wrap: anywhere;
+}
+
+.tcd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.tcd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 10px 0 6px;
+  background: var(--band3);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tcd-chip-name,
+.tcd-cut {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tcd-state {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.tcd-stops {
+  padding: 0 7px;
+  background: var(--del-bg);
+  border-radius: 999px;
+  color: var(--bad-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.tcd-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: color-mix(in srgb, var(--text-2) 55%, var(--line-soft));
+  border-radius: 50%;
+}
+
+.tcd-dot[data-s="working"] {
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 33%, transparent);
+}
+
+.tcd-dot[data-s="waiting"] {
+  background: var(--settle);
+}
+
+.tcd-dot[data-s="failed"] {
+  background: var(--bad);
+}
+
+.tcd-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.tcd-split section {
+  min-width: 0;
+  padding: 9px 12px 10px;
+  border-radius: 12px;
+  font-size: 12.5px;
+}
+
+.tcd-gone {
+  background: var(--del-bg);
+}
+
+.tcd-stay {
+  background: var(--add-bg);
+}
+
+.tcd-split h3 {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tcd-gone h3 {
+  color: var(--bad-text);
+}
+
+.tcd-stay h3 {
+  color: var(--good-text);
+}
+
+.tcd-split ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tcd-split li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+}
+
+.tcd-fork {
+  flex: none;
+  width: 14px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.tcd-note {
+  margin: 0 0 16px;
+  color: var(--text-1);
+}
+
+.tcd-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tcd-b {
+  height: 32px;
+  padding: 0 14px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tcd-b:hover {
+  border-color: var(--line);
+}
+
+.tcd-b:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.tcd-b.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--surface);
+}
+
+/* Mixed toward the text colour, so the change shows in dark mode too, where --bad and --bad-text are one. */
+.tcd-b.danger:hover {
+  background: color-mix(in srgb, var(--bad) 82%, var(--text));
+  border-color: color-mix(in srgb, var(--bad) 82%, var(--text));
+}
+
+.tcd-b.go {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.tcd-b.go:hover {
+  background: color-mix(in srgb, var(--primary) 85%, var(--on-primary));
+  border-color: color-mix(in srgb, var(--primary) 85%, var(--on-primary));
+}
+
+@media (max-width: 420px) {
+  .tcd-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tcd,
+  .tcd-card {
+    animation: none;
+  }
+}

@@ -41,7 +41,7 @@
 //! Harness (`dsh.rs`) or on Pi (`pi.rs`). What starts, answers and stops a run
 //! here hands such a thread over, so callers need not tell them apart.
 
-use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Todo, TodoState, Tokens, ToolState};
 use crate::store::expire_approvals;
 use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, outputs, pane, pi, pictures, sent_files, update_thread, AppState};
 use serde::Deserialize;
@@ -128,25 +128,68 @@ pub struct Run {
     writing: Writing,
 }
 
-/// The words of a message Claude Code is writing, shown as they come. Its whole message
-/// follows, one event per block, and takes the place of what was shown.
+/// The words of a message Claude Code is writing, shown as they come: its reply and, with
+/// `showThinkingSummaries`, what it thinks. Its whole message follows, one event per block, and
+/// takes the place of what was shown.
 #[derive(Default)]
 struct Writing {
     /// The message being written, by Claude's id for it.
     message: String,
-    /// Its text blocks that are being written: the block's index, the item it is shown as, and
-    /// the words so far.
-    blocks: Vec<(u64, String, String)>,
+    /// Its text and thinking blocks that are being written.
+    blocks: Vec<Block>,
     /// When the thread was last told of new words.
     told: Option<Instant>,
+}
+
+/// A block of the message being written.
+struct Block {
+    /// Its index in the message.
+    index: u64,
+    /// Thinking, or words of the reply.
+    thinking: bool,
+    /// The item it is shown as.
+    item: String,
+    /// The words so far.
+    words: String,
+    /// When it began, and when it stopped: how long the agent thought.
+    began: Instant,
+    ended: Option<Instant>,
+}
+
+impl Block {
+    fn ms(&self, now: Instant) -> Option<u64> {
+        let ms = self.ended.unwrap_or(now).duration_since(self.began).as_millis() as u64;
+        (ms > 0).then_some(ms)
+    }
+
+    fn shown(&self, now: Instant) -> Option<Shown> {
+        let said = self.words.trim();
+        if said.is_empty() {
+            return None;
+        }
+        Some(if self.thinking {
+            Shown::Thought { item: self.item.clone(), text: said.to_string(), ms: self.ms(now) }
+        } else {
+            Shown::Words(self.item.clone(), said.to_string())
+        })
+    }
+}
+
+/// What to show of a message being written.
+#[derive(Debug, PartialEq)]
+enum Shown {
+    /// The reply's words so far, in this item.
+    Words(String, String),
+    /// What the agent thought so far, in this item, and for how long.
+    Thought { item: String, text: String, ms: Option<u64> },
 }
 
 /// How often at most the thread is told of new words: the window paces them out itself.
 const WRITING_EVERY: Duration = Duration::from_millis(80);
 
 impl Writing {
-    /// One event of the message being written. Returns the item to show and its words, when it is time to.
-    fn on(&mut self, event: &Value, now: Instant) -> Option<(String, String)> {
+    /// One event of the message being written. Returns what to show, when it is time to.
+    fn on(&mut self, event: &Value, now: Instant) -> Option<Shown> {
         let index = event["index"].as_u64();
         match event["type"].as_str()? {
             "message_start" => {
@@ -154,43 +197,53 @@ impl Writing {
                 self.blocks.clear();
                 None
             }
-            "content_block_start" if event["content_block"]["type"] == "text" => {
-                self.blocks.push((index?, new_id(), String::new()));
+            "content_block_start" => {
+                let thinking = match event["content_block"]["type"].as_str()? {
+                    "text" => false,
+                    "thinking" => true,
+                    _ => return None,
+                };
+                self.blocks.push(Block { index: index?, thinking, item: new_id(), words: String::new(), began: now, ended: None });
                 None
             }
-            "content_block_delta" if event["delta"]["type"] == "text_delta" => {
-                let more = event["delta"]["text"].as_str()?;
-                let (_, item, words) = self.blocks.iter_mut().find(|(at, ..)| Some(*at) == index)?;
-                words.push_str(more);
+            "content_block_delta" => {
+                let more = match event["delta"]["type"].as_str()? {
+                    "text_delta" => event["delta"]["text"].as_str()?,
+                    "thinking_delta" => event["delta"]["thinking"].as_str()?,
+                    _ => return None,
+                };
+                let block = self.blocks.iter_mut().find(|block| Some(block.index) == index)?;
+                block.words.push_str(more);
                 let due = self.told.is_none_or(|told| now.duration_since(told) >= WRITING_EVERY);
-                let said = words.trim();
-                if !due || said.is_empty() {
+                if !due {
                     return None;
                 }
+                let shown = block.shown(now)?;
                 self.told = Some(now);
-                Some((item.clone(), said.to_string()))
+                Some(shown)
             }
             // The last words of a block are shown at once.
             "content_block_stop" => {
-                let (_, item, words) = self.blocks.iter().find(|(at, ..)| Some(*at) == index)?;
-                let said = words.trim();
-                if said.is_empty() {
-                    return None;
-                }
+                let block = self.blocks.iter_mut().find(|block| Some(block.index) == index)?;
+                block.ended = Some(now);
+                let shown = block.shown(now)?;
                 self.told = Some(now);
-                Some((item.clone(), said.to_string()))
+                Some(shown)
             }
             _ => None,
         }
     }
 
-    /// The item a text block of the whole message was shown as, while it was written. Each
-    /// whole block comes in the order it was written.
-    fn written(&mut self, message: &str) -> Option<String> {
-        if message.is_empty() || message != self.message || self.blocks.is_empty() {
+    /// The item a text or thinking block of the whole message was shown as while it was written,
+    /// and how long it took. The whole blocks of each kind come in the order they were written.
+    fn written(&mut self, message: &str, thinking: bool, now: Instant) -> Option<(String, Option<u64>)> {
+        if message.is_empty() || message != self.message {
             return None;
         }
-        Some(self.blocks.remove(0).1)
+        let at = self.blocks.iter().position(|block| block.thinking == thinking)?;
+        let block = self.blocks.remove(at);
+        let ms = block.ms(now);
+        Some((block.item, ms))
     }
 }
 
@@ -204,6 +257,28 @@ fn show_words(thread: &mut Thread, id: String, words: String) {
         Some(text) => *text = words,
         None => thread.items.push(Item::Text { id, at: now_ms(), text: words }),
     }
+}
+
+/// Puts what the agent thought in the thread: in the item that shows it, where it was, or a new one.
+pub(crate) fn show_thought(thread: &mut Thread, id: String, text: String, ms: Option<u64>, redacted: bool) {
+    let known = thread.items.iter_mut().find_map(|item| match item {
+        Item::Thought { id: mine, text, ms, redacted, .. } if *mine == id => Some((text, ms, redacted)),
+        _ => None,
+    });
+    match known {
+        Some((was, was_ms, was_redacted)) => {
+            *was = text;
+            *was_ms = ms.or(*was_ms);
+            *was_redacted = redacted;
+        }
+        None => thread.items.push(Item::Thought { id, at: now_ms(), text, ms, redacted }),
+    }
+}
+
+/// How long the agent thought, when that was not timed as it streamed: from the item before to now.
+fn thought_ms(thread: &Thread) -> Option<u64> {
+    let before = thread.items.last().and_then(|item| serde_json::to_value(item).ok()).and_then(|item| item["at"].as_u64());
+    before.map(|before| now_ms().saturating_sub(before)).filter(|ms| *ms > 0)
 }
 
 /// A command or helper the agent left running in the background.
@@ -286,6 +361,8 @@ fn cli_args(args: &StartArgs, fallback_model: Option<String>) -> Result<Vec<Stri
         "--verbose",
         // The reply's words as they are written, not only each whole message (`Writing`).
         "--include-partial-messages",
+        // A helper's words and thinking come through too, under its step (`parent_tool_use_id`).
+        "--forward-subagent-text",
         // Ask Ruddy, over stdin/stdout, before using a tool that needs approval.
         "--permission-prompt-tool",
         "stdio",
@@ -311,12 +388,18 @@ fn cli_args(args: &StartArgs, fallback_model: Option<String>) -> Result<Vec<Stri
         }
         out.extend(["--permission-mode".into(), mode.clone()]);
     }
+    // What the agent thinks comes with words: a summary of it, shown as a thought.
+    let mut settings = serde_json::Map::new();
     match args.options.speed.as_deref() {
         None | Some("standard") => {}
         // Claude Code only turns fast mode on for a scripted run when this setting is passed in.
-        Some("fast") => out.extend(["--settings".into(), r#"{"fastMode":true}"#.into()]),
+        Some("fast") => {
+            settings.insert("fastMode".into(), json!(true));
+        }
         Some(other) => return Err(format!("“{other}” is not a speed Ruddy knows.")),
     }
+    settings.insert("showThinkingSummaries".into(), json!(true));
+    out.extend(["--settings".into(), Value::Object(settings).to_string()]);
     if let Some(session) = &args.resume {
         out.extend(["--resume".into(), session.clone()]);
         if args.fork {
@@ -917,9 +1000,12 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
         // The reply's words as they are written.
         "stream_event" if !from_helper => {
             let shown = app.state::<AppState>().runs.lock().unwrap().get_mut(thread_id).and_then(|run| run.writing.on(&event["event"], Instant::now()));
-            if let Some((id, words)) = shown {
+            if let Some(shown) = shown {
                 update_thread(app, thread_id, false, |thread| {
-                    show_words(thread, id, words);
+                    match shown {
+                        Shown::Words(id, words) => show_words(thread, id, words),
+                        Shown::Thought { item, text, ms } => show_thought(thread, item, text, ms, false),
+                    }
                     thread.last_active_at = now_ms();
                 });
             }
@@ -929,15 +1015,20 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 return false;
             };
             let said = summaries(app, thread_id, cwd, blocks);
-            // The items its text was shown as while it was written, block by block.
+            // The items its text and thinking were shown as while they were written, block by
+            // block, and how long each thinking took.
             let message = event["message"]["id"].as_str().unwrap_or_default();
-            let written: Vec<Option<String>> = {
+            let written: Vec<Option<(String, Option<u64>)>> = {
                 let state = app.state::<AppState>();
                 let mut runs = state.runs.lock().unwrap();
                 let mut writing = runs.get_mut(thread_id).map(|run| &mut run.writing);
+                let now = Instant::now();
                 blocks
                     .iter()
-                    .map(|block| if block["type"] == "text" { writing.as_mut().and_then(|w| w.written(message)) } else { None })
+                    .map(|block| match block["type"].as_str() {
+                        Some(kind @ ("text" | "thinking")) => writing.as_mut().and_then(|w| w.written(message, kind == "thinking", now)),
+                        _ => None,
+                    })
                     .collect()
             };
             // How full the context is: all that this reply's request read.
@@ -965,21 +1056,32 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 }
                 for ((block, summary), written) in blocks.iter().zip(said).zip(written) {
                     match block["type"].as_str() {
-                        // Thinking that comes with words. Most of it comes without, and is not shown.
+                        // Thinking that comes with words, in the item it streamed into. Thinking
+                        // without words (a signature alone) is not shown.
                         Some("thinking") => {
                             let text = block["thinking"].as_str().unwrap_or_default().trim();
                             if !text.is_empty() {
-                                let at = now_ms();
-                                let before = thread.items.last().and_then(|item| serde_json::to_value(item).ok()).and_then(|item| item["at"].as_u64());
-                                let ms = before.map(|before| at.saturating_sub(before)).filter(|ms| *ms > 0);
-                                thread.items.push(Item::Thought { id: new_id(), at, text: text.to_string(), ms });
+                                let (id, ms) = match written {
+                                    Some((id, ms)) => (id, ms),
+                                    None => (new_id(), thought_ms(thread)),
+                                };
+                                show_thought(thread, id, text.to_string(), ms, false);
                             }
+                        }
+                        // Thinking kept from Ruddy: shown that it happened, never its data.
+                        Some("redacted_thinking") => {
+                            let ms = thought_ms(thread);
+                            show_thought(thread, new_id(), String::new(), ms, true);
                         }
                         Some("text") => {
                             let text = block["text"].as_str().unwrap_or_default().trim();
                             if !text.is_empty() {
-                                show_words(thread, written.unwrap_or_else(new_id), text.to_string());
+                                show_words(thread, written.map_or_else(new_id, |(id, _)| id), text.to_string());
                             }
+                        }
+                        // The agent's task list, as a checklist: one a turn, kept up to date where it is.
+                        Some("tool_use") if block["name"] == "TodoWrite" && !claude_todos(&block["input"]).is_empty() => {
+                            show_checklist(thread, claude_todos(&block["input"]));
                         }
                         Some("tool_use") => {
                             let name = block["name"].as_str().unwrap_or("tool");
@@ -1001,7 +1103,35 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                                 pane::remember_title(&block["input"]);
                             }
                         }
-                        _ => {}
+                        // A step a server runs: Anthropic's web search, fetch or code sandbox, or a
+                        // tool of an MCP server the model reaches itself. Nothing here approves it,
+                        // and its answer comes in the same message.
+                        Some("server_tool_use" | "mcp_tool_use") => {
+                            thread.items.push(Item::Tool {
+                                id: block["id"].as_str().map_or_else(new_id, str::to_string),
+                                at: now_ms(),
+                                name: details::server_tool_name(block),
+                                summary,
+                                state: ToolState::Running,
+                                pictures: Vec::new(),
+                                sent_files: None,
+                                page: None,
+                                app: None,
+                                run: None,
+                                marks: None,
+                            });
+                        }
+                        _ => {
+                            if let Some((step, failed)) = details::server_result(block) {
+                                for item in &mut thread.items {
+                                    if let Item::Tool { id, state, .. } = item
+                                        && id == step
+                                    {
+                                        *state = if failed { ToolState::Error } else { ToolState::Ok };
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 thread.last_active_at = now_ms();
@@ -1013,7 +1143,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
             let (Some(parent), Some(blocks)) = (event["parent_tool_use_id"].as_str(), event["message"]["content"].as_array()) else {
                 return false;
             };
-            let more = blocks.iter().filter(|block| block["type"] == "tool_use").count() as u32;
+            let more = blocks.iter().filter(|block| block["type"] == "tool_use" || details::is_server_use(block)).count() as u32;
             if more > 0 {
                 update_thread(app, thread_id, false, |thread| {
                     for item in &mut thread.items {
@@ -1283,15 +1413,21 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
         "result" => {
             let failed = event["is_error"].as_bool().unwrap_or(false);
             let session = event["session_id"].as_str();
-            let message = event["result"].as_str().unwrap_or_default().trim();
-            let (ended_at, said_model, giving_way) = app
+            let message = result_error(event);
+            // Fast mode was asked for and could not be had.
+            let fast_off = (event["fast_mode_state"] == "disabled")
+                .then(|| event["fast_mode_disabled_reason"].as_str().map(str::trim).filter(|reason| !reason.is_empty()))
+                .flatten()
+                .map(|reason| format!("Fast mode is off: {reason}"));
+            let (ended_at, said_model, giving_way, fast_asked) = app
                 .state::<AppState>()
                 .runs
                 .lock()
                 .unwrap()
                 .get(thread_id)
-                .map(|run| (run.last_entry.clone(), run.said_model.clone(), !run.cuts.is_empty()))
+                .map(|run| (run.last_entry.clone(), run.said_model.clone(), !run.cuts.is_empty(), run.options.speed.as_deref() == Some("fast")))
                 .unwrap_or_default();
+            let fast_off = fast_off.filter(|_| fast_asked);
             // The turn was given up for a message sent to be taken at once, which Claude Code takes
             // up next (its result comes first). Whatever this result says, the thread is still at
             // work and the agent's input stays open.
@@ -1307,13 +1443,14 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 if let Some(window) = window {
                     context::claude_window_known(thread, window, false);
                 }
+                // Once a turn: each result of a run says it again.
+                let turn = thread.items.iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
+                if let Some(fast_off) = fast_off.filter(|off| !thread.items[turn..].iter().any(|item| matches!(item, Item::Notice { text, .. } if text == off))) {
+                    thread.notice(fast_off);
+                }
                 if failed {
                     thread.status = Status::Failed;
-                    thread.notice(if message.is_empty() {
-                        "Claude Code reported an error."
-                    } else {
-                        message
-                    });
+                    thread.notice(message.unwrap_or_else(|| "Claude Code reported an error.".to_string()));
                 } else if ended_at.is_some() {
                     // A turn that ended well is one a later fork can be cut after.
                     thread.leaf = ended_at;
@@ -1365,9 +1502,157 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
             }
             return true;
         }
+        // What Claude Code says of the run as it goes: usage limits, retries, steps it refused.
+        "system" | "rate_limit_event" if !from_helper => {
+            if let Some(text) = status_notice(event) {
+                let retry = event["subtype"] == "api_retry";
+                update_thread(app, thread_id, true, |thread| {
+                    // One line for a run of retries, saying the latest.
+                    if retry
+                        && let Some(Item::Notice { text: was, .. }) = thread.items.last_mut()
+                        && was.starts_with(RETRYING)
+                    {
+                        *was = text;
+                        return;
+                    }
+                    thread.notice(text);
+                });
+            }
+        }
         _ => {}
     }
     false
+}
+
+/// What a notice of a retry begins with.
+const RETRYING: &str = "Retrying";
+
+/// What went wrong, as a failed result says it: its words, the errors it lists, or why the
+/// run could not start.
+fn result_error(event: &Value) -> Option<String> {
+    let nonempty = |text: &str| Some(text.trim().to_string()).filter(|text| !text.is_empty());
+    if let Some(said) = event["result"].as_str().and_then(nonempty) {
+        return Some(said);
+    }
+    let errors: Vec<String> = event["errors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|error| error.as_str().or(error["message"].as_str()).and_then(nonempty))
+        .collect();
+    if !errors.is_empty() {
+        return Some(errors.join("\n"));
+    }
+    let reason = &event["startup_failure_reason"];
+    reason.as_str().or(reason["message"].as_str()).and_then(nonempty)
+}
+
+/// The first words an event carries, under the names Claude Code gives them.
+fn said_in(event: &Value) -> Option<String> {
+    ["message", "text", "content", "reason", "error"]
+        .iter()
+        .filter_map(|key| event[*key].as_str())
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+/// How long until a time in seconds since 1970, as a few words.
+fn until(at: u64) -> Option<String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let minutes = at.checked_sub(now)?.div_ceil(60);
+    Some(match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("in {minutes} min"),
+        (hours, 0) => format!("in {hours} h"),
+        (hours, minutes) => format!("in {hours} h {minutes} min"),
+    })
+}
+
+/// A short line for the thread from what Claude Code says of the run as it goes. None for what
+/// is not worth a line, or is shown elsewhere.
+fn status_notice(event: &Value) -> Option<String> {
+    if event["type"] == "rate_limit_event" {
+        let info = &event["rate_limit_info"];
+        let which = match info["rateLimitType"].as_str() {
+            Some("five_hour") => "5-hour ",
+            Some(kind) if kind.starts_with("seven_day") => "weekly ",
+            _ => "",
+        };
+        let resets = info["resetsAt"].as_u64().and_then(until).map(|when| format!(", resets {when}")).unwrap_or_default();
+        return match info["status"].as_str()? {
+            "rejected" => Some(format!("Reached the {which}usage limit{resets}")),
+            "allowed_warning" => {
+                let used = info["utilization"].as_f64().map(|used| if used <= 1.0 { used * 100.0 } else { used });
+                let used = used.map(|used| format!(" ({}% used)", used.round() as u64)).unwrap_or_default();
+                Some(format!("Close to the {which}usage limit{used}{resets}"))
+            }
+            _ => None,
+        };
+    }
+    match event["subtype"].as_str()? {
+        "api_retry" => {
+            let why = match (event["error_status"].as_u64(), event["error"].as_str().map(str::trim).filter(|error| !error.is_empty())) {
+                (Some(status), _) => format!(" after error {status}"),
+                (None, Some(error)) => format!(" after {error}"),
+                (None, None) => String::new(),
+            };
+            let tries = match (event["attempt"].as_u64(), event["max_retries"].as_u64()) {
+                (Some(attempt), Some(most)) => format!(" ({attempt} of {most})"),
+                (Some(attempt), None) => format!(" ({attempt})"),
+                _ => String::new(),
+            };
+            Some(format!("{RETRYING} the request{why}{tries}"))
+        }
+        "permission_denied" => {
+            let tool = event["tool_name"].as_str().map(|tool| format!(": {tool}")).unwrap_or_default();
+            let why = said_in(event).map(|why| format!(". {why}")).unwrap_or_default();
+            Some(format!("Not allowed{tool}{why}"))
+        }
+        "session_writes_lost" => Some(said_in(event).map_or_else(|| "Part of this session could not be saved".to_string(), |why| format!("Part of this session could not be saved: {why}"))),
+        "notification" => said_in(event),
+        "model_refusal_fallback" => {
+            let to = ["fallback_model", "to_model", "model"].iter().find_map(|key| event[*key].as_str()).map(|model| format!(", answered by {model}")).unwrap_or_default();
+            Some(said_in(event).unwrap_or_else(|| format!("The model declined{to}")))
+        }
+        "model_refusal_no_fallback" => Some(said_in(event).unwrap_or_else(|| "The model declined to answer".to_string())),
+        // Its window for compacting is shown on the context ring, not as a line.
+        "informational" if event["tag"] != "auto_compact_window" => said_in(event),
+        _ => None,
+    }
+}
+
+/// The agent's task list (`TodoWrite`) as checklist steps. Empty when it holds none Ruddy can read.
+fn claude_todos(input: &Value) -> Vec<Todo> {
+    input["todos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|todo| {
+            let title = todo["content"].as_str().map(str::trim).filter(|title| !title.is_empty())?;
+            let status = match todo["status"].as_str()? {
+                "completed" => TodoState::Done,
+                "in_progress" => TodoState::InProgress,
+                "pending" => TodoState::Pending,
+                _ => return None,
+            };
+            Some(Todo { title: title.to_string(), status })
+        })
+        .collect()
+}
+
+/// Puts the agent's checklist in the thread: the turn's first one after the message it answers,
+/// later ones in its place.
+pub(crate) fn show_checklist(thread: &mut Thread, steps: Vec<Todo>) {
+    let turn = thread.items.iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
+    let kept = thread.items[turn..].iter_mut().rev().find_map(|item| match item {
+        Item::Checklist { steps, .. } => Some(steps),
+        _ => None,
+    });
+    match kept {
+        Some(kept) => *kept = steps,
+        None => thread.items.push(Item::Checklist { id: new_id(), at: now_ms(), steps }),
+    }
+    thread.last_active_at = now_ms();
 }
 
 /// A turn ended with work still running in the background: each piece gets a card under it, and
@@ -1988,6 +2273,8 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, ev
         if let Some(run) = state.runs.lock().unwrap().get_mut(thread_id) {
             let _ = write_line(run, &reply);
         }
+        let asked = request["subtype"].as_str().filter(|asked| !asked.is_empty()).unwrap_or("unnamed");
+        update_thread(app, thread_id, true, |thread| thread.notice(format!("Claude Code asked for “{asked}”, which Ruddy does not support")));
         return;
     }
 
@@ -2158,6 +2445,13 @@ fn with_answers(input: &Value, ask: &Ask, answers: &[String]) -> Value {
 
 /// The user answered the questions on a card: one answer per question, in order.
 pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answers: Vec<String>) -> Result<(), String> {
+    // Codex and DeepSeek Harness ask questions of their own, and take the answers in their own form.
+    if codex::has_run(thread_id) {
+        return codex::answer_questions(app, thread_id, approval_id, answers);
+    }
+    if dsh::has_run(thread_id) {
+        return dsh::answer_questions(app, thread_id, approval_id, answers);
+    }
     let asked = {
         let store = app.state::<AppState>();
         let store = store.store.lock().unwrap();
@@ -2338,6 +2632,9 @@ fn summaries<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, blocks:
     let said = blocks
         .iter()
         .map(|block| {
+            if details::is_server_use(block) {
+                return server_summary(block, cwd);
+            }
             if block["type"] != "tool_use" {
                 return String::new();
             }
@@ -2365,6 +2662,28 @@ fn summaries<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, blocks:
         run.shots.extend(shots);
     }
     said
+}
+
+/// What a step a server runs did, in a few words (`details::server_tool_name`).
+fn server_summary(block: &Value, cwd: &str) -> String {
+    let input = &block["input"];
+    let text = |key: &str| input[key].as_str().unwrap_or_default();
+    let name = details::server_tool_name(block);
+    if block["type"] == "mcp_tool_use" {
+        return tool_summary(&name, input, cwd);
+    }
+    match block["name"].as_str().unwrap_or_default() {
+        "code_execution" => format!("Ran {}", first_line(if text("code").is_empty() { text("command") } else { text("code") }, WHOLE)),
+        "text_editor_code_execution" => {
+            let path = text("path");
+            match text("command") {
+                "view" => format!("Looked at {path} in Claude’s sandbox"),
+                "create" => format!("Wrote {path} in Claude’s sandbox"),
+                _ => format!("Edited {path} in Claude’s sandbox"),
+            }
+        }
+        _ => tool_summary(&name, input, cwd),
+    }
 }
 
 pub(crate) fn tool_summary(name: &str, input: &Value, cwd: &str) -> String {
@@ -2462,6 +2781,167 @@ fn approval_detail(tool: &str, input: &Value, cwd: &str) -> String {
 mod tests {
     use super::*;
 
+    fn a_thread(app: &AppHandle<tauri::test::MockRuntime>) {
+        let thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "Events", "agent": "claude",
+            "createdAt": 0, "lastActiveAt": 0, "status": "working", "items": [],
+        })).unwrap();
+        app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+    }
+
+    fn notices(thread: &Thread) -> Vec<String> {
+        thread.items.iter().filter_map(|item| if let Item::Notice { text, .. } = item { Some(text.clone()) } else { None }).collect()
+    }
+
+    /// A step Anthropic's servers run (`server_tool_use`), or an MCP server the model reaches
+    /// itself (`mcp_tool_use`), is a step of the thread, ended by its answer in the message.
+    #[test]
+    fn server_steps_show_and_end_with_their_answers() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let said = |blocks: Value| handle_event(&app, "t", "", &json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "id": "m", "content": blocks } }));
+        said(json!([{ "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": { "query": "tauri 3 release" } }]));
+        let thread = crate::e2e::current(&app, "t");
+        assert!(matches!(&thread.items[..], [Item::Tool { name, summary, state: ToolState::Running, run: None, .. }]
+            if name == "WebSearch" && summary == "Searched the web for tauri 3 release"), "{:?}", thread.items);
+        // No approval is asked for it.
+        assert!(!thread.items.iter().any(|item| matches!(item, Item::Approval { .. })));
+        said(json!([
+            { "type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [{ "type": "web_search_result", "title": "Tauri 3", "url": "https://tauri.app/blog" }] },
+            { "type": "server_tool_use", "id": "srvtoolu_2", "name": "web_fetch", "input": { "url": "https://x.test" } },
+            { "type": "web_fetch_tool_result", "tool_use_id": "srvtoolu_2", "content": { "type": "web_fetch_tool_result_error", "error_code": "url_not_accessible" } },
+            { "type": "server_tool_use", "id": "srvtoolu_3", "name": "bash_code_execution", "input": { "command": "ls -la" } },
+            { "type": "bash_code_execution_tool_result", "tool_use_id": "srvtoolu_3", "content": { "type": "bash_code_execution_result", "stdout": "a", "stderr": "", "return_code": 0 } },
+            { "type": "mcp_tool_use", "id": "mcptoolu_1", "name": "search", "server_name": "docs", "input": {} },
+            { "type": "mcp_tool_result", "tool_use_id": "mcptoolu_1", "is_error": true, "content": [{ "type": "text", "text": "denied" }] },
+        ]));
+        let thread = crate::e2e::current(&app, "t");
+        let steps: Vec<(String, String, ToolState)> = thread.items.iter().filter_map(|item| match item {
+            Item::Tool { name, summary, state, .. } => Some((name.clone(), summary.clone(), *state)),
+            _ => None,
+        }).collect();
+        assert_eq!(steps, [
+            ("WebSearch".into(), "Searched the web for tauri 3 release".into(), ToolState::Ok),
+            ("WebFetch".into(), "Fetched https://x.test".into(), ToolState::Error),
+            ("Bash".into(), "Ran ls -la".into(), ToolState::Ok),
+            ("mcp__docs__search".into(), "Used mcp__docs__search".into(), ToolState::Error),
+        ]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A failed result with no words of its own says what its `errors` list, or why it could
+    /// not start, before falling back to a line of Ruddy's.
+    #[test]
+    fn a_failed_result_says_its_errors() {
+        assert_eq!(result_error(&json!({ "result": " Prompt is too long " })).as_deref(), Some("Prompt is too long"));
+        assert_eq!(result_error(&json!({ "result": "", "errors": ["No conversation found", { "message": "Second" }, ""] })).as_deref(), Some("No conversation found\nSecond"));
+        assert_eq!(result_error(&json!({ "errors": [], "startup_failure_reason": "Not logged in" })).as_deref(), Some("Not logged in"));
+        assert_eq!(result_error(&json!({ "result": "  " })), None);
+
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        handle_event(&app, "t", "", &json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "", "errors": ["Tool use failed: overloaded"] }));
+        let thread = crate::e2e::current(&app, "t");
+        assert_eq!(thread.status, Status::Failed);
+        assert_eq!(notices(&thread), ["Tool use failed: overloaded"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Usage limits, retries, refused steps and Claude Code's own notes are a short line each.
+    #[test]
+    fn what_claude_code_says_of_the_run_is_a_short_line() {
+        let in_two_hours = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 2 * 3600 + 30;
+        let limit = |status: &str| status_notice(&json!({ "type": "rate_limit_event", "rate_limit_info": { "status": status, "rateLimitType": "five_hour", "resetsAt": in_two_hours, "utilization": 0.91 } }));
+        assert_eq!(limit("rejected").as_deref(), Some("Reached the 5-hour usage limit, resets in 2 h 1 min"));
+        assert_eq!(limit("allowed_warning").as_deref(), Some("Close to the 5-hour usage limit (91% used), resets in 2 h 1 min"));
+        assert_eq!(limit("allowed"), None);
+        let system = |more: Value| {
+            let mut event = json!({ "type": "system" });
+            event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            status_notice(&event)
+        };
+        assert_eq!(system(json!({ "subtype": "api_retry", "attempt": 2, "max_retries": 10, "error_status": 529 })).as_deref(), Some("Retrying the request after error 529 (2 of 10)"));
+        assert_eq!(system(json!({ "subtype": "permission_denied", "tool_name": "Bash", "message": "Blocked by a rule" })).as_deref(), Some("Not allowed: Bash. Blocked by a rule"));
+        assert_eq!(system(json!({ "subtype": "informational", "content": "Opus is busy; using Sonnet." })).as_deref(), Some("Opus is busy; using Sonnet."));
+        assert_eq!(system(json!({ "subtype": "informational", "content": "  " })), None);
+        assert_eq!(system(json!({ "subtype": "informational", "tag": "auto_compact_window", "content": "Window is 200k" })), None);
+        assert_eq!(system(json!({ "subtype": "session_writes_lost" })).as_deref(), Some("Part of this session could not be saved"));
+        assert_eq!(system(json!({ "subtype": "model_refusal_fallback", "fallback_model": "claude-sonnet-5-5" })).as_deref(), Some("The model declined, answered by claude-sonnet-5-5"));
+        assert_eq!(system(json!({ "subtype": "notification", "text": "Update ready" })).as_deref(), Some("Update ready"));
+        assert_eq!(system(json!({ "subtype": "init" })), None);
+
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let retry = |attempt: u64| handle_event(&app, "t", "", &json!({ "type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 10, "error_status": 529 }));
+        retry(1);
+        retry(2);
+        handle_event(&app, "t", "", &json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected" } }));
+        handle_event(&app, "t", "", &json!({ "type": "system", "subtype": "permission_denied", "tool_name": "Write" }));
+        // A helper's are not the thread's.
+        handle_event(&app, "t", "", &json!({ "type": "system", "subtype": "notification", "text": "From a helper", "parent_tool_use_id": "h1" }));
+        assert_eq!(notices(&crate::e2e::current(&app, "t")), [
+            "Retrying the request after error 529 (2 of 10)",
+            "Reached the usage limit",
+            "Not allowed: Write",
+        ]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The agent's task list is a checklist, one a turn, kept up to date in its place. A list
+    /// Ruddy cannot read stays a step.
+    #[test]
+    fn a_task_list_is_a_checklist() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let todo = |id: &str, todos: Value| handle_event(&app, "t", "", &json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "content": [
+            { "type": "tool_use", "id": id, "name": "TodoWrite", "input": { "todos": todos } },
+        ] } }));
+        todo("w1", json!([
+            { "content": "Read the tests", "status": "in_progress", "activeForm": "Reading the tests" },
+            { "content": "Fix the bug", "status": "pending", "activeForm": "Fixing the bug" },
+        ]));
+        todo("w2", json!([
+            { "content": "Read the tests", "status": "completed", "activeForm": "Reading the tests" },
+            { "content": "Fix the bug", "status": "in_progress", "activeForm": "Fixing the bug" },
+        ]));
+        let thread = crate::e2e::current(&app, "t");
+        match &thread.items[..] {
+            [Item::Checklist { steps, .. }] => assert_eq!(steps, &[
+                Todo { title: "Read the tests".into(), status: TodoState::Done },
+                Todo { title: "Fix the bug".into(), status: TodoState::InProgress },
+            ]),
+            other => panic!("{other:?}"),
+        }
+        todo("w3", json!("not a list"));
+        let thread = crate::e2e::current(&app, "t");
+        assert!(matches!(thread.items.last(), Some(Item::Tool { name, summary, .. }) if name == "TodoWrite" && summary == "Updated its task list"));
+        // A new turn begins one of its own.
+        update_thread(&app, "t", false, |thread| thread.items.push(serde_json::from_value(json!({ "kind": "user", "id": "u", "at": 1, "text": "next" })).unwrap()));
+        todo("w4", json!([{ "content": "Ship it", "status": "pending" }]));
+        let thread = crate::e2e::current(&app, "t");
+        assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Checklist { .. })).count(), 2);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A request Ruddy does not support is still answered, so the agent never waits, and the
+    /// thread says what was asked.
+    #[test]
+    fn an_unsupported_request_is_answered_and_noted() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let written = root.join("stdin.jsonl");
+        let child = std::process::Command::new("sh").arg("-c").arg(format!("cat > '{}'", written.display())).stdin(Stdio::piped()).spawn().unwrap();
+        stand_in_run(&app, "t", child, RunOptions::default());
+        handle_event(&app, "t", "", &json!({ "type": "control_request", "request_id": "r1", "request": { "subtype": "hook_callback", "callback_id": "x" } }));
+        let mut run = app.state::<AppState>().runs.lock().unwrap().remove("t").unwrap();
+        run.stdin = None;
+        let _ = run.child.wait();
+        let reply: Value = serde_json::from_str(std::fs::read_to_string(&written).unwrap().lines().last().unwrap()).unwrap();
+        assert_eq!(reply["response"], json!({ "subtype": "error", "request_id": "r1", "error": "Not supported by Ruddy." }));
+        assert_eq!(notices(&crate::e2e::current(&app, "t")), ["Claude Code asked for “hook_callback”, which Ruddy does not support"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn claude_file_delivery_is_kept_with_the_send_step() {
         let (app, root) = crate::e2e::app_with_a_project();
@@ -2529,6 +3009,59 @@ mod tests {
         }));
         let thread = crate::e2e::current(&app, "t");
         assert!(matches!(thread.items.last(), Some(Item::Tool { marks: Some(Marks { steps: Some(3), .. }), .. })));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// With `showThinkingSummaries`, thinking streams as `thinking_delta`s, then comes whole:
+    /// one thought, in the item it streamed into, timed as it streamed. Thinking kept back
+    /// (`redacted_thinking`) shows that it happened and nothing of its data.
+    #[test]
+    fn streamed_thinking_and_its_whole_block_are_one_thought() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        let thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "Think", "agent": "claude",
+            "createdAt": 0, "lastActiveAt": 0, "status": "working", "items": [],
+        })).unwrap();
+        app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+        let child = std::process::Command::new("sh").arg("-c").arg("cat > /dev/null").stdin(Stdio::piped()).spawn().unwrap();
+        stand_in_run(&app, "t", child, RunOptions::default());
+        let stream = |event: Value| handle_event(&app, "t", "", &json!({ "type": "stream_event", "parent_tool_use_id": null, "event": event }));
+        let whole = |block: Value| handle_event(&app, "t", "", &json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "id": "msg_1", "content": [block] } }));
+        stream(json!({ "type": "message_start", "message": { "id": "msg_1" } }));
+        stream(json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "", "signature": "" } }));
+        std::thread::sleep(Duration::from_millis(15));
+        stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": "Check the " } }));
+        let streamed = crate::e2e::current(&app, "t");
+        let (id, at) = match &streamed.items[..] {
+            [Item::Thought { id, at, text, ms: Some(_), redacted: false }] if text == "Check the" => (id.clone(), *at),
+            other => panic!("{other:?}"),
+        };
+        stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": "tests." } }));
+        stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "signature_delta", "signature": "sig" } }));
+        whole(json!({ "type": "thinking", "thinking": "Check the tests.", "signature": "sig" }));
+        stream(json!({ "type": "content_block_stop", "index": 0 }));
+        stream(json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "text", "text": "" } }));
+        stream(json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "All pass." } }));
+        whole(json!({ "type": "text", "text": "All pass." }));
+        stream(json!({ "type": "content_block_stop", "index": 1 }));
+        whole(json!({ "type": "redacted_thinking", "data": "SECRET-DATA" }));
+        let thread = crate::e2e::current(&app, "t");
+        assert_eq!(thread.items.len(), 3, "{:?}", thread.items);
+        match &thread.items[0] {
+            Item::Thought { id: same, at: when, text, ms: Some(ms), redacted: false } => {
+                assert_eq!((same, *when, text.as_str()), (&id, at, "Check the tests."));
+                assert!(*ms >= 15, "{ms}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(&thread.items[1], Item::Text { text, .. } if text == "All pass."));
+        assert!(matches!(&thread.items[2], Item::Thought { text, redacted: true, .. } if text.is_empty()));
+        assert!(!serde_json::to_string(&thread.items).unwrap().contains("SECRET-DATA"));
+        assert!(!serde_json::to_string(&thread.items).unwrap().contains("sig"));
+        if let Some(mut run) = app.state::<AppState>().runs.lock().unwrap().remove("t") {
+            let _ = run.child.kill();
+            let _ = run.child.wait();
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -2845,7 +3378,8 @@ mod tests {
             Some("haiku".into()),
         )
         .unwrap();
-        let tail: Vec<&str> = args.iter().skip(9).map(String::as_str).collect();
+        assert_eq!(args[7], "--forward-subagent-text");
+        let tail: Vec<&str> = args.iter().skip(10).map(String::as_str).collect();
         assert_eq!(
             tail,
             [
@@ -2856,7 +3390,7 @@ mod tests {
                 "--permission-mode",
                 "plan",
                 "--settings",
-                r#"{"fastMode":true}"#,
+                r#"{"fastMode":true,"showThinkingSummaries":true}"#,
                 "--resume",
                 "abc",
                 "--fork-session"
@@ -2865,10 +3399,19 @@ mod tests {
     }
 
     #[test]
-    fn standard_speed_adds_nothing() {
+    fn standard_speed_adds_nothing_but_thinking_summaries() {
         let standard = RunOptions { speed: Some("standard".into()), ..Default::default() };
         let args = cli_args(&turn(standard), None).unwrap();
-        assert!(!args.iter().any(|a| a == "--settings"));
+        assert_eq!(args.iter().filter(|a| *a == "--settings").count(), 1);
+        let at = args.iter().position(|a| a == "--settings").unwrap();
+        let settings: Value = serde_json::from_str(&args[at + 1]).unwrap();
+        assert_eq!(settings, json!({ "showThinkingSummaries": true }));
+        // Fast output joins the same settings, passed once.
+        let fast = cli_args(&turn(RunOptions { speed: Some("fast".into()), ..Default::default() }), None).unwrap();
+        assert_eq!(fast.iter().filter(|a| *a == "--settings").count(), 1);
+        let at = fast.iter().position(|a| a == "--settings").unwrap();
+        let settings: Value = serde_json::from_str(&fast[at + 1]).unwrap();
+        assert_eq!(settings, json!({ "fastMode": true, "showThinkingSummaries": true }));
     }
 
     #[test]
@@ -2977,18 +3520,18 @@ mod writing_tests {
         let at = |ms: u64| start + Duration::from_millis(ms);
         assert_eq!(writing.on(&json!({ "type": "message_start", "message": { "id": "msg_1" } }), at(0)), None);
         assert_eq!(writing.on(&json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }), at(0)), None);
-        let (item, words) = writing.on(&delta(0, "Rivers car"), at(10)).unwrap();
+        let Some(Shown::Words(item, words)) = writing.on(&delta(0, "Rivers car"), at(10)) else { panic!() };
         assert_eq!(words, "Rivers car");
         // Words soon after wait for the next telling.
         assert_eq!(writing.on(&delta(0, "ry water"), at(40)), None);
-        assert_eq!(writing.on(&delta(0, " to the sea."), at(100)), Some((item.clone(), "Rivers carry water to the sea.".to_string())));
+        assert_eq!(writing.on(&delta(0, " to the sea."), at(100)), Some(Shown::Words(item.clone(), "Rivers carry water to the sea.".to_string())));
         // A step's input is not words of the reply.
         assert_eq!(writing.on(&json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "tool_use" } }), at(110)), None);
         assert_eq!(writing.on(&json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": "{" } }), at(300)), None);
         // The whole block is shown as the same item, once.
-        assert_eq!(writing.written("msg_2"), None);
-        assert_eq!(writing.written("msg_1"), Some(item));
-        assert_eq!(writing.written("msg_1"), None);
+        assert_eq!(writing.written("msg_2", false, at(305)), None);
+        assert_eq!(writing.written("msg_1", false, at(305)).map(|(id, _)| id), Some(item));
+        assert_eq!(writing.written("msg_1", false, at(305)), None);
         assert_eq!(writing.on(&json!({ "type": "content_block_stop", "index": 0 }), at(310)), None);
     }
 
@@ -2998,9 +3541,9 @@ mod writing_tests {
         let start = Instant::now();
         writing.on(&json!({ "type": "message_start", "message": { "id": "m" } }), start);
         writing.on(&json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text" } }), start);
-        let (item, _) = writing.on(&delta(0, "One "), start).unwrap();
+        let Some(Shown::Words(item, _)) = writing.on(&delta(0, "One "), start) else { panic!() };
         assert_eq!(writing.on(&delta(0, "two."), start + Duration::from_millis(5)), None);
-        assert_eq!(writing.on(&json!({ "type": "content_block_stop", "index": 0 }), start + Duration::from_millis(6)), Some((item, "One two.".to_string())));
+        assert_eq!(writing.on(&json!({ "type": "content_block_stop", "index": 0 }), start + Duration::from_millis(6)), Some(Shown::Words(item, "One two.".to_string())));
     }
 
     #[test]
@@ -3014,5 +3557,55 @@ mod writing_tests {
         show_words(&mut thread, "b".into(), "Seas".into());
         let texts: Vec<_> = thread.items.iter().filter_map(|item| if let Item::Text { id, text, .. } = item { Some((id.as_str(), text.as_str())) } else { None }).collect();
         assert_eq!(texts, [("a", "Rivers"), ("b", "Seas")]);
+    }
+
+    fn thinking(index: u64, words: &str) -> Value {
+        json!({ "type": "content_block_delta", "index": index, "delta": { "type": "thinking_delta", "thinking": words } })
+    }
+
+    /// Thinking streams like words, as a thought timed from its block's start.
+    #[test]
+    fn thinking_shows_as_it_streams_and_is_timed() {
+        let mut writing = Writing::default();
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        writing.on(&json!({ "type": "message_start", "message": { "id": "m" } }), at(0));
+        writing.on(&json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "", "signature": "" } }), at(0));
+        let Some(Shown::Thought { item, text, ms }) = writing.on(&thinking(0, "Read the "), at(500)) else { panic!() };
+        assert_eq!((text.as_str(), ms), ("Read the", Some(500)));
+        assert_eq!(writing.on(&thinking(0, "file."), at(520)), None);
+        // A signature is not words.
+        assert_eq!(writing.on(&json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "signature_delta", "signature": "sig" } }), at(900)), None);
+        // The whole block takes the same item, timed to now.
+        assert_eq!(writing.written("m", false, at(1200)), None);
+        assert_eq!(writing.written("m", true, at(1200)), Some((item, Some(1200))));
+        assert_eq!(writing.on(&json!({ "type": "content_block_stop", "index": 0 }), at(1300)), None);
+    }
+
+    fn thread() -> Thread {
+        serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "", "agent": "claude", "status": "working", "createdAt": 0, "lastActiveAt": 0, "items": []
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_thought_stays_where_it_was_shown() {
+        let mut thread = thread();
+        show_thought(&mut thread, "a".into(), "Read".into(), Some(100), false);
+        show_words(&mut thread, "b".into(), "Seas".into());
+        let at = match &thread.items[0] { Item::Thought { at, .. } => *at, _ => panic!() };
+        show_thought(&mut thread, "a".into(), "Read it first.".into(), Some(900), false);
+        assert_eq!(thread.items.len(), 2);
+        assert!(matches!(&thread.items[0], Item::Thought { id, at: same, text, ms: Some(900), redacted: false } if id == "a" && *same == at && text == "Read it first."));
+        assert!(matches!(&thread.items[1], Item::Text { id, .. } if id == "b"));
+        // A thought kept back is said so, and is not written out as such when it is not.
+        show_thought(&mut thread, "c".into(), String::new(), None, true);
+        let saved = serde_json::to_value(&thread.items).unwrap();
+        assert_eq!(saved[2]["redacted"], true);
+        assert!(saved[0].get("redacted").is_none());
+        // Older threads, saved without it, still read.
+        let old: Item = serde_json::from_value(json!({ "kind": "thought", "id": "x", "at": 1, "text": "Hm." })).unwrap();
+        assert!(matches!(old, Item::Thought { redacted: false, .. }));
     }
 }

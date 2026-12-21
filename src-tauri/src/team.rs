@@ -35,7 +35,7 @@ use crate::model::{new_id, now_ms, ApprovalState, FollowUp, Item, RunOptions, St
 use crate::{update_thread, AppState, Choice, How};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -44,7 +44,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 #[cfg(windows)]
 use uds_windows::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -762,39 +762,59 @@ fn state_line(thread: &Thread) -> String {
     format!("{} · {} · {state}", asked.name, name_of(&thread.agent))
 }
 
-/// The threads one thread asked for, oldest first.
-fn asked_by(threads: &[Thread], lead: &str) -> Vec<Thread> {
-    threads.iter().filter(|t| t.asked.as_ref().is_some_and(|asked| asked.by == lead)).cloned().collect()
+/// The threads one thread asked for, oldest first, as they stand in the store: nothing is copied.
+fn asked_by_ref<'a>(threads: &'a [Thread], lead: &'a str) -> impl Iterator<Item = &'a Thread> + 'a {
+    threads.iter().filter(move |t| t.asked.as_ref().is_some_and(|asked| asked.by == lead))
 }
 
-fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Vec<Thread> {
-    app.state::<AppState>().store.lock().unwrap().data.threads.clone()
+/// Whether `pass` is the thread's own: the app's mark `m`, then the thread's pass.
+fn matches_pass(thread: &Thread, pass: &str, m: &str) -> bool {
+    thread.team.as_ref().is_some_and(|lead| !lead.pass.is_empty() && pass.strip_prefix(m) == Some(lead.pass.as_str()))
 }
 
-/// Marks reports as given, and returns their words.
-fn give<R: Runtime>(app: &AppHandle<R>, owing: &[Thread]) -> Vec<String> {
+/// Whether an asked thread's turn is over and its report not yet given.
+fn owes(thread: &Thread) -> bool {
+    thread.asked.as_ref().is_some_and(|a| a.owes) && !busy(thread)
+}
+
+/// Takes the reports the threads `ids` owe, each marked as given under the store's lock: a
+/// report is taken once, though a `wait` and the tick may look at the same moment. Returns
+/// each thread's id and the words of its report, for the reports this call took.
+fn take_reports<R: Runtime>(app: &AppHandle<R>, ids: &[String]) -> Vec<(String, String)> {
     let mut said = Vec::new();
-    for thread in owing {
-        said.push(report(thread));
-        update_thread(app, &thread.id, true, |thread| {
+    for id in ids {
+        let mut text = None;
+        update_thread(app, id, true, |thread| {
+            if !owes(thread) {
+                return;
+            }
+            text = Some(report(thread));
             if let Some(asked) = thread.asked.as_mut() {
                 asked.owes = false;
             }
         });
+        if let Some(text) = text {
+            said.push((id.clone(), text));
+        }
     }
     said
+}
+
+/// The step an asked thread wants allowed, as it stands: id, title and detail. See `wants`.
+fn wanted(thread: &Thread) -> Option<(&str, &str, &str)> {
+    if thread.status != Status::Waiting {
+        return None;
+    }
+    thread.items.iter().find_map(|item| match item {
+        Item::Approval { id, title, detail, plan: false, state: ApprovalState::Pending, .. } => Some((id.as_str(), title.as_str(), detail.as_str())),
+        _ => None,
+    })
 }
 
 /// The step an asked thread wants allowed: the request that has waited longest. A plan is
 /// the user's to approve, so one is never passed on.
 fn wants(thread: &Thread) -> Option<(String, String, String)> {
-    if thread.status != Status::Waiting {
-        return None;
-    }
-    thread.items.iter().find_map(|item| match item {
-        Item::Approval { id, title, detail, plan: false, state: ApprovalState::Pending, .. } => Some((id.clone(), title.clone(), detail.clone())),
-        _ => None,
-    })
+    wanted(thread).map(|(id, title, detail)| (id.to_string(), title.to_string(), detail.to_string()))
 }
 
 /// What the thread that asked is told when an asked thread wants a step allowed.
@@ -805,39 +825,63 @@ fn request(thread: &Thread, title: &str, detail: &str) -> String {
     format!("[Request from {name}, on {}: {title}]\n{detail}\nAnswer with the command: `allow {name}`, or `deny {name} '<why>'`. Left alone, it waits for the user.", name_of(&thread.agent))
 }
 
-/// The asked threads with a request the thread that asked has not been told of.
-fn asking(mine: &[Thread]) -> Vec<Thread> {
-    mine.iter().filter(|t| wants(t).is_some_and(|(id, ..)| t.asked.as_ref().is_some_and(|a| a.told.as_deref() != Some(id.as_str())))).cloned().collect()
+/// Whether an asked thread has a request the thread that asked has not been told of.
+fn untold(thread: &Thread) -> bool {
+    wanted(thread).is_some_and(|(id, ..)| thread.asked.as_ref().is_some_and(|a| a.told.as_deref() != Some(id)))
 }
 
-/// The words of requests, as the thread that asked is told them.
-fn requests(asking: &[Thread]) -> Vec<String> {
-    asking.iter().filter_map(|thread| wants(thread).map(|(_, title, detail)| request(thread, &title, &detail))).collect()
-}
-
-/// Marks requests as told, and returns the threads whose request this call marked: each is
-/// told once, though a `wait` and the tick may look at the same moment.
-fn told<R: Runtime>(app: &AppHandle<R>, asking: &[Thread]) -> Vec<Thread> {
-    let mut marked = Vec::new();
-    for thread in asking {
-        let Some((id, ..)) = wants(thread) else { continue };
-        let mut mine = false;
-        update_thread(app, &thread.id, true, |thread| {
-            if let Some(asked) = thread.asked.as_mut().filter(|asked| asked.told.as_deref() != Some(id.as_str())) {
-                asked.told = Some(id.clone());
-                mine = true;
+/// Takes the requests of the threads `ids` that the thread that asked has not been told of, each
+/// marked as told under the store's lock: a request is told once, though a `wait` and the tick may
+/// look at the same moment. Returns each thread's id and the words of its request, for the
+/// requests this call took.
+fn take_requests<R: Runtime>(app: &AppHandle<R>, ids: &[String]) -> Vec<(String, String)> {
+    let mut said = Vec::new();
+    for id in ids {
+        let mut text = None;
+        update_thread(app, id, true, |thread| {
+            let Some((approval, title, detail)) = wants(thread) else { return };
+            let Some(asked) = thread.asked.as_mut() else { return };
+            if asked.told.as_deref() == Some(approval.as_str()) {
+                return;
             }
+            asked.told = Some(approval);
+            text = Some(request(thread, &title, &detail));
         });
-        if mine {
-            marked.push(thread.clone());
+        if let Some(text) = text {
+            said.push((id.clone(), text));
         }
     }
-    marked
+    said
 }
 
-/// Marks requests as told, and returns their words.
-fn tell<R: Runtime>(app: &AppHandle<R>, asking: &[Thread]) -> Vec<String> {
-    requests(&told(app, asking))
+/// Rung whenever a leading thread or one it asked for changes, so that a `wait` looks again at
+/// once instead of at its next poll. The count goes up with each ring: a `wait` that read it
+/// before it looked at the store sleeps only while it is unchanged, so no ring is missed.
+/// Never taken while the store is locked, nor the store while it is.
+static WAIT_SIGNAL: OnceLock<(Mutex<u64>, Condvar)> = OnceLock::new();
+
+fn wait_signal() -> &'static (Mutex<u64>, Condvar) {
+    WAIT_SIGNAL.get_or_init(|| (Mutex::new(0), Condvar::new()))
+}
+
+fn signal_count() -> MutexGuard<'static, u64> {
+    wait_signal().0.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times `wake` was called on this thread: what a test of its own rang, whatever
+    /// other tests ring at the same time.
+    static WAKES_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Wakes every `wait` that is running. Call it with the store unlocked.
+pub fn wake() {
+    #[cfg(test)]
+    WAKES_HERE.with(|wakes| wakes.set(wakes.get() + 1));
+    let mut count = signal_count();
+    *count = count.wrapping_add(1);
+    wait_signal().1.notify_all();
 }
 
 /// Leading threads with a `wait` of theirs running, and how many: what their agents ask
@@ -925,7 +969,11 @@ fn keep_answer<R: Runtime>(app: &AppHandle<R>, thread: &str, id: &str, what: Str
 
 /// The user answered a request themself. Kept where the thread is one Ruddy asked for.
 pub fn answered_by_user<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, allowed: bool) {
-    let what = snapshot(app).iter().find(|t| t.id == thread_id).and_then(|t| what_of(t, approval_id));
+    let what = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.data.threads.iter().find(|t| t.id == thread_id).and_then(|t| what_of(t, approval_id))
+    };
     if let Some(what) = what {
         keep_answer(app, thread_id, approval_id, what, allowed, "you", None);
     }
@@ -937,31 +985,26 @@ static WAS_BUSY: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
 /// Keeps the cards of waiting agents true to the thread that asked. One whose request Ruddy
 /// was told of is left to the user once Ruddy's turn has ended. And when a leading thread
 /// starts or ends a turn, its waiting agents are shown again: where they stand goes by it.
-fn keep_standing<R: Runtime>(app: &AppHandle<R>, threads: &[Thread]) {
+/// `leads` is each leading thread, whether it is at work, and its waiting agents; `left` the
+/// agents and requests now left to the user. Both as `tick` read them from the store.
+fn keep_standing<R: Runtime>(app: &AppHandle<R>, leads: Vec<(String, bool, Vec<String>)>, left: Vec<(String, String)>) {
     let mut again: Vec<String> = Vec::new();
     {
         let mut was = WAS_BUSY.get_or_init(Default::default).lock().unwrap();
-        was.retain(|id, _| threads.iter().any(|t| &t.id == id));
-        for lead in threads.iter().filter(|t| t.team.is_some()) {
-            let now = busy(lead);
-            if was.insert(lead.id.clone(), now) != Some(now) {
-                again.extend(asked_by(threads, &lead.id).iter().filter(|t| t.status == Status::Waiting).map(|t| t.id.clone()));
+        was.retain(|id, _| leads.iter().any(|(lead, ..)| lead == id));
+        for (lead, now, waiting) in leads {
+            if was.insert(lead, now) != Some(now) {
+                again.extend(waiting);
             }
         }
     }
-    for lead in threads.iter().filter(|t| t.team.is_some() && !busy(t) && answers(t)) {
-        for thread in asked_by(threads, &lead.id) {
-            let Some((id, ..)) = wants(&thread) else { continue };
-            let Some(asked) = thread.asked.as_ref() else { continue };
-            if asked.told.as_deref() == Some(id.as_str()) && asked.left.as_deref() != Some(id.as_str()) {
-                again.retain(|other| other != &thread.id);
-                update_thread(app, &thread.id, true, |thread| {
-                    if let Some(asked) = thread.asked.as_mut() {
-                        asked.left = Some(id.clone());
-                    }
-                });
+    for (thread, id) in left {
+        again.retain(|other| other != &thread);
+        update_thread(app, &thread, true, |thread| {
+            if let Some(asked) = thread.asked.as_mut() {
+                asked.left = Some(id);
             }
-        }
+        });
     }
     for id in again {
         update_thread(app, &id, false, |_| {});
@@ -973,48 +1016,108 @@ fn answers(lead: &Thread) -> bool {
     lead.team.as_ref().and_then(|lead| lead.now.as_ref()).is_some_and(|team| team.answers)
 }
 
+/// What one leading thread is handed by the tick: the reports its agents owe and the requests it
+/// may answer, by the threads' ids.
+struct Hand {
+    lead: String,
+    project: String,
+    options: RunOptions,
+    owing: Vec<String>,
+    asking: Vec<String>,
+}
+
 /// Sends the reports that are owed to every leading thread that is idle, and the requests
 /// it may answer. Each message starts that thread's next turn, as one of the user's would.
+///
+/// The store is read once, under its lock, for what there is to do; nothing is copied but ids and
+/// the options a message goes with. Where there is nothing, nothing is written.
 pub fn tick<R: Runtime>(app: &AppHandle<R>) -> usize {
-    let threads = snapshot(app);
-    keep_standing(app, &threads);
-    let mut sent = start_again(app, &threads);
-    for lead in threads.iter().filter(|t| t.team.as_ref().is_some_and(|l| !l.held) && t.status == Status::Idle) {
-        let mine = asked_by(&threads, &lead.id);
-        let owing: Vec<Thread> = mine.iter().filter(|t| t.asked.as_ref().is_some_and(|a| a.owes) && !busy(t)).cloned().collect();
-        let asking = if answers(lead) { asking(&mine) } else { Vec::new() };
+    let (leads, left, to_restart, idle, live) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let threads = &store.data.threads;
+        let mut leads = Vec::new();
+        let mut left = Vec::new();
+        let mut idle = Vec::new();
+        let mut live = Vec::new();
+        for lead in threads.iter().filter(|t| t.team.is_some()) {
+            let waiting = asked_by_ref(threads, &lead.id).filter(|t| t.status == Status::Waiting).map(|t| t.id.clone()).collect();
+            leads.push((lead.id.clone(), busy(lead), waiting));
+            let held = lead.team.as_ref().is_some_and(|l| l.held);
+            let answers = answers(lead);
+            if !busy(lead) && answers {
+                for thread in asked_by_ref(threads, &lead.id) {
+                    let Some((id, ..)) = wanted(thread) else { continue };
+                    let Some(asked) = thread.asked.as_ref() else { continue };
+                    if asked.told.as_deref() == Some(id) && asked.left.as_deref() != Some(id) {
+                        left.push((thread.id.clone(), id.to_string()));
+                    }
+                }
+            }
+            if held {
+                continue;
+            }
+            let hand = |owing: Vec<String>, asking: Vec<String>| Hand {
+                lead: lead.id.clone(),
+                project: lead.project_id.clone(),
+                options: lead.team.as_ref().map(|l| l.options.clone()).unwrap_or_default(),
+                owing,
+                asking,
+            };
+            if lead.status == Status::Idle {
+                let owing: Vec<String> = asked_by_ref(threads, &lead.id).filter(|t| owes(t)).map(|t| t.id.clone()).collect();
+                let asking: Vec<String> = if answers { asked_by_ref(threads, &lead.id).filter(|t| untold(t)).map(|t| t.id.clone()).collect() } else { Vec::new() };
+                if !owing.is_empty() || !asking.is_empty() {
+                    idle.push(hand(owing, asking));
+                }
+            } else if answers && reachable(lead) {
+                let asking: Vec<String> = asked_by_ref(threads, &lead.id).filter(|t| untold(t)).map(|t| t.id.clone()).collect();
+                if !asking.is_empty() {
+                    live.push(hand(Vec::new(), asking));
+                }
+            }
+        }
+        // Workers stopped to go on with other options, idle now. Not while their manager is stopped.
+        let to_restart: Vec<(String, String)> = threads
+            .iter()
+            .filter(|t| restarting(t) && !busy(t))
+            .filter(|t| {
+                let by = t.asked.as_ref().map_or("", |asked| asked.by.as_str());
+                !threads.iter().any(|lead| lead.id == by && lead.team.as_ref().is_some_and(|l| l.held))
+            })
+            .map(|t| (t.id.clone(), t.project_id.clone()))
+            .collect();
+        (leads, left, to_restart, idle, live)
+    };
+    keep_standing(app, leads, left);
+    let mut sent = start_again(app, &to_restart);
+    for hand in idle {
+        let asking = take_requests(app, &hand.asking);
+        let owing = take_reports(app, &hand.owing);
         if owing.is_empty() && asking.is_empty() {
             continue;
         }
-        let asking = told(app, &asking);
-        if owing.is_empty() && asking.is_empty() {
-            continue;
-        }
-        let about: Vec<String> = owing.iter().chain(&asking).map(|t| t.id.clone()).collect();
-        let mut said = give(app, &owing);
-        said.extend(requests(&asking));
-        let text = said.join("\n\n");
-        let options = lead.team.as_ref().map(|l| l.options.clone()).unwrap_or_default();
+        let about: Vec<String> = owing.iter().chain(&asking).map(|(id, _)| id.clone()).collect();
+        let text = owing.into_iter().chain(asking).map(|(_, said)| said).collect::<Vec<_>>().join("\n\n");
         let how = How { by: Some("team".into()), about, ..Default::default() };
-        match crate::dispatch_as(app, &lead.project_id, &text, Choice::Resume { thread_id: lead.id.clone() }, options, Vec::new(), how) {
+        match crate::dispatch_as(app, &hand.project, &text, Choice::Resume { thread_id: hand.lead.clone() }, hand.options, Vec::new(), how) {
             Ok(_) => sent += 1,
-            Err(err) => update_thread(app, &lead.id, true, |thread| thread.notice(format!("A report could not be handed over: {err}"))),
+            Err(err) => update_thread(app, &hand.lead, true, |thread| thread.notice(format!("A report could not be handed over: {err}"))),
         }
     }
     // A leading thread at work is not kept waiting for its next `wait` or the end of its turn:
     // a request reaches it as a message, read after the step it is on. Reports still wait.
-    for lead in threads.iter().filter(|t| t.team.as_ref().is_some_and(|l| !l.held) && answers(t) && reachable(t)) {
-        let asking = told(app, &asking(&asked_by(&threads, &lead.id)));
+    for hand in live {
+        let asking = take_requests(app, &hand.asking);
         if asking.is_empty() {
             continue;
         }
-        let text = requests(&asking).join("\n\n");
-        let about: Vec<String> = asking.iter().map(|t| t.id.clone()).collect();
-        let options = lead.team.as_ref().map(|l| l.options.clone()).unwrap_or_default();
+        let about: Vec<String> = asking.iter().map(|(id, _)| id.clone()).collect();
+        let text = asking.into_iter().map(|(_, said)| said).collect::<Vec<_>>().join("\n\n");
         let how = How { by: Some("team".into()), about, ..Default::default() };
-        match crate::dispatch_as(app, &lead.project_id, &text, Choice::Resume { thread_id: lead.id.clone() }, options, Vec::new(), how) {
+        match crate::dispatch_as(app, &hand.project, &text, Choice::Resume { thread_id: hand.lead.clone() }, hand.options, Vec::new(), how) {
             Ok(_) => sent += 1,
-            Err(err) => update_thread(app, &lead.id, true, |thread| thread.notice(format!("A request could not be handed over: {err}"))),
+            Err(err) => update_thread(app, &hand.lead, true, |thread| thread.notice(format!("A request could not be handed over: {err}"))),
         }
     }
     sent
@@ -1023,9 +1126,14 @@ pub fn tick<R: Runtime>(app: &AppHandle<R>) -> usize {
 /// Stops every thread a thread asked for that is still at work: the user stopped them. One that was
 /// to start its step again does not.
 pub fn stop_asked<R: Runtime>(app: &AppHandle<R>, lead: &str) {
-    for thread in asked_by(&snapshot(app), lead).iter().filter(|t| at_work(t)) {
-        stopping(app, &thread.id);
-        crate::runner::stop(app, &thread.id);
+    let ids: Vec<String> = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        asked_by_ref(&store.data.threads, lead).filter(|t| at_work(t)).map(|t| t.id.clone()).collect()
+    };
+    for id in ids {
+        stopping(app, &id);
+        crate::runner::stop(app, &id);
     }
 }
 
@@ -1209,10 +1317,16 @@ const USAGE: &str = "Use one of: agents, spawn --agent <id> --name <short-name> 
 /// comes with what its next command prints, whatever the command, once.
 pub fn handle<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Result<String, String> {
     let answer = handle_call(app, pass, args);
-    let Some(lead) = snapshot(app).into_iter().find(|t| t.agent == crate::dsh::ID && t.team.as_ref().is_some_and(|lead| !lead.pass.is_empty() && pass == format!("{}{}", mark(), lead.pass))) else {
+    let m = mark();
+    let lead = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.data.threads.iter().find(|t| t.agent == crate::dsh::ID && matches_pass(t, pass, &m)).map(|t| t.id.clone())
+    };
+    let Some(lead) = lead else {
         return answer;
     };
-    let told = take_changes(app, &lead.id);
+    let told = take_changes(app, &lead);
     if told.is_empty() {
         return answer;
     }
@@ -1245,49 +1359,73 @@ fn take_changes<R: Runtime>(app: &AppHandle<R>, lead: &str) -> Vec<String> {
     told
 }
 
-fn handle_call<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Result<String, String> {
-    let threads = snapshot(app);
-    let lead = threads
-        .iter()
-        .find(|t| t.team.as_ref().is_some_and(|lead| !lead.pass.is_empty() && pass == format!("{}{}", mark(), lead.pass)))
-        .cloned()
-        .ok_or("Ruddy does not know this thread by that command any more. Use the command from the latest message.")?;
-    let team = lead.team.clone().unwrap_or_default();
-    let mine = asked_by(&threads, &lead.id);
-    let named = |name: &str| mine.iter().rev().find(|t| t.asked.as_ref().is_some_and(|a| a.name == name)).cloned().ok_or(format!("Nobody here is called “{name}”. `list` names them."));
-    let (verb, rest) = args.split_first().ok_or(USAGE)?;
-    if team.held && matches!(verb.as_str(), "spawn" | "send" | "wait" | "allow" | "deny") {
-        return Err(HELD.into());
+/// What a message to an asked thread needs to know of it and of its lead, read under the store's lock.
+struct Reach {
+    thread: String,
+    project: String,
+    agent: String,
+    options: RunOptions,
+    lead_agent: String,
+    lead_mode: Option<String>,
+    /// Whether the team gives the thread's agent full control.
+    full: bool,
+}
+
+fn reach(lead: &Thread, thread: &Thread) -> Reach {
+    let led = lead.team.as_ref();
+    Reach {
+        thread: thread.id.clone(),
+        project: thread.project_id.clone(),
+        agent: thread.agent.clone(),
+        options: thread.asked.as_ref().map(|asked| asked.options.clone()).unwrap_or_default(),
+        lead_agent: lead.agent.clone(),
+        lead_mode: led.and_then(|l| l.options.mode.clone()),
+        full: led.and_then(|l| l.now.as_ref()).and_then(|t| t.members.get(&thread.agent)).is_some_and(|m| m.on && m.full),
     }
-    match verb.as_str() {
-        "agents" => Ok(list_of(&team.now.clone().unwrap_or_default())),
-        "list" => {
-            if mine.is_empty() {
-                return Ok("Nobody has been asked yet.".into());
-            }
-            Ok(mine.iter().map(state_line).collect::<Vec<_>>().join("\n"))
-        }
-        "spawn" => spawn(app, &lead, &team, &mine, rest),
-        "wait" => wait(app, &lead.id, answers(&lead), rest),
-        "allow" | "deny" => {
-            let name = rest.first().ok_or(USAGE)?;
-            if !answers(&lead) {
-                return Err("The user answers what the team asks to be allowed. Leave this one to them.".into());
-            }
-            let thread = named(name)?;
-            let Some((id, title, _)) = wants(&thread) else {
-                return Ok(format!("{name} is not asking for anything."));
-            };
-            let allow = verb == "allow";
+}
+
+/// What the leading thread a `spawn` starts a worker for gives it.
+struct SpawnFrom {
+    id: String,
+    agent: String,
+    title: String,
+    project: String,
+    team: Lead,
+    /// The names already taken.
+    names: Vec<String>,
+}
+
+/// What a call does once the store is free again: what it read under the lock, and no more.
+enum Action {
+    Done(Result<String, String>),
+    Spawn(SpawnFrom),
+    Wait { lead: String, answers: bool },
+    Answer { name: String, allow: bool, thread: String, approval: String, title: String, what: String, why: Option<String>, lead: String, reach: Option<Reach> },
+    Send { name: String, reach: Reach },
+    Stop { name: String, thread: String, busy: bool },
+}
+
+fn handle_call<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> Result<String, String> {
+    let (verb, rest) = args.split_first().ok_or(USAGE)?;
+    let m = mark();
+    let action = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        plan_call(&store.data.threads, pass, &m, verb, rest)
+    };
+    match action {
+        Action::Done(answer) => answer,
+        Action::Spawn(from) => spawn(app, &from, rest),
+        Action::Wait { lead, answers } => wait(app, &lead, answers, rest),
+        Action::Answer { name, allow, thread, approval, title, what, why, lead, reach } => {
             // The first answer stands: if the user got there first, this one is told so.
-            crate::runner::answer(app, &thread.id, &id, if allow { crate::runner::Answer::Once } else { crate::runner::Answer::Deny })?;
-            let why = rest.get(1).map(|why| why.trim().to_string()).filter(|why| !why.is_empty() && !allow);
-            let what = what_of(&thread, &id).unwrap_or_else(|| title.clone());
-            keep_answer(app, &thread.id, &id, what.clone(), allow, "ruddy", why.clone());
+            crate::runner::answer(app, &thread, &approval, if allow { crate::runner::Answer::Once } else { crate::runner::Answer::Deny })?;
+            keep_answer(app, &thread, &approval, what.clone(), allow, "ruddy", why.clone());
             // The step that gave the answer says what it was, in place of the command.
+            let verb = if allow { "allow" } else { "deny" };
             let ran = format!("Ran ruddy {verb} {name}");
             let said = format!("{} {name}: {what}", if allow { "Allowed" } else { "Denied" });
-            update_thread(app, &lead.id, true, |lead| {
+            update_thread(app, &lead, true, |lead| {
                 let from = lead.items.len().saturating_sub(8);
                 let step = lead.items[from..].iter_mut().rev().find_map(|item| match item {
                     Item::Tool { summary, state: ToolState::Running, .. } if *summary == ran || summary.starts_with(&format!("{ran} ")) => Some(summary),
@@ -1301,12 +1439,12 @@ fn handle_call<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> R
                 return Ok(format!("Allowed: {title}. {name} goes on."));
             }
             // Why it was denied goes to the agent as a message, in its turn if it is still in one.
-            if let Some(why) = why {
-                let options = asked_options(app, &lead, &thread);
+            if let (Some(why), Some(reach)) = (why, reach) {
+                let options = asked_options(app, &reach);
                 let how = How { by: Some("ruddy".into()), ..Default::default() };
-                crate::dispatch_as(app, &thread.project_id, &format!("That was denied: {why}"), Choice::Resume { thread_id: thread.id.clone() }, options, Vec::new(), how)?;
+                crate::dispatch_as(app, &reach.project, &format!("That was denied: {why}"), Choice::Resume { thread_id: thread.clone() }, options, Vec::new(), how)?;
                 // Where that message began a turn of its own, the answer still belongs to it.
-                update_thread(app, &thread.id, true, |thread| {
+                update_thread(app, &thread, true, |thread| {
                     if let Some(last) = thread.asked.as_mut().and_then(|asked| asked.last.as_mut()) {
                         last.at = now_ms();
                     }
@@ -1314,35 +1452,15 @@ fn handle_call<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> R
             }
             Ok(format!("Denied: {title}. {name} was told."))
         }
-        "read" => {
-            let thread = named(rest.first().ok_or(USAGE)?)?;
-            let (said, _) = last_turn(&thread);
-            let from = turn_start(&thread);
-            let steps: Vec<String> = thread.items[from..].iter().filter_map(|item| match item { Item::Tool { summary, .. } => Some(format!("- {summary}")), _ => None }).collect();
-            let steps = if steps.len() > 20 { format!("({} earlier steps)\n{}", steps.len() - 20, steps[steps.len() - 20..].join("\n")) } else { steps.join("\n") };
-            Ok(format!("{}\n\nSteps:\n{}\n\nSaid last:\n{}", state_line(&thread), if steps.is_empty() { "none yet" } else { &steps }, if said.is_empty() { "nothing yet" } else { &said }))
-        }
-        "send" => {
-            let [name, message] = rest else { return Err(USAGE.into()) };
-            let thread = named(name)?;
-            // Nothing more goes to an agent the user took off the team. Its report still comes back.
-            let now = team.now.clone().unwrap_or_default();
-            if !now.members.get(&thread.agent).is_some_and(|m| m.on) {
-                return Err(format!("{name} works on {}, which is off the team now: nothing more goes to it. Its report still reaches you. Who is on the team:\n{}", name_of(&thread.agent), list_of(&now)));
-            }
-            let options = asked_options(app, &lead, &thread);
+        Action::Send { name, reach } => {
+            let [_, message] = rest else { return Err(USAGE.into()) };
+            let options = asked_options(app, &reach);
             let how = How { by: Some("ruddy".into()), ..Default::default() };
-            crate::dispatch_as(app, &thread.project_id, message, Choice::Resume { thread_id: thread.id.clone() }, options, Vec::new(), how)?;
+            crate::dispatch_as(app, &reach.project, message, Choice::Resume { thread_id: reach.thread.clone() }, options, Vec::new(), how)?;
             Ok(format!("Sent to {name}. Its report reaches you when its turn ends."))
         }
-        "stop" => {
-            let name = rest.first().ok_or(USAGE)?;
-            let thread = named(name)?;
-            if !at_work(&thread) {
-                return Ok(format!("{name} is not at work."));
-            }
-            let at_work = busy(&thread);
-            update_thread(app, &thread.id, true, |thread| {
+        Action::Stop { name, thread, busy: at_work } => {
+            update_thread(app, &thread, true, |thread| {
                 if let Some(asked) = thread.asked.as_mut() {
                     asked.stopped = Some("ruddy".into());
                     // Stopped before it started its step again: it does not, and reports.
@@ -1351,14 +1469,111 @@ fn handle_call<R: Runtime>(app: &AppHandle<R>, pass: &str, args: &[String]) -> R
                     }
                 }
             });
-            crate::runner::stop(app, &thread.id);
+            crate::runner::stop(app, &thread);
             Ok(format!("Stopped {name}."))
         }
-        _ => Err(USAGE.into()),
     }
 }
 
-fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thread], args: &[String]) -> Result<String, String> {
+/// What a call asks for, read from the store as it stands, under its lock: what only reads is
+/// answered here; what changes or waits is left as an `Action` for once the lock is let go.
+fn plan_call(threads: &[Thread], pass: &str, m: &str, verb: &str, rest: &[String]) -> Action {
+    let Some(lead) = threads.iter().find(|t| matches_pass(t, pass, m)) else {
+        return Action::Done(Err("Ruddy does not know this thread by that command any more. Use the command from the latest message.".into()));
+    };
+    let Some(team) = lead.team.as_ref() else { return Action::Done(Err(USAGE.into())) };
+    let mine = || asked_by_ref(threads, &lead.id);
+    let named = |name: &str| mine().filter(|t| t.asked.as_ref().is_some_and(|a| a.name == name)).last().ok_or(format!("Nobody here is called “{name}”. `list` names them."));
+    if team.held && matches!(verb, "spawn" | "send" | "wait" | "allow" | "deny") {
+        return Action::Done(Err(HELD.into()));
+    }
+    let done = |answer: Result<String, String>| Action::Done(answer);
+    match verb {
+        "agents" => done(Ok(list_of(team.now.as_ref().unwrap_or(&Team::default())))),
+        "list" => {
+            if mine().next().is_none() {
+                return done(Ok("Nobody has been asked yet.".into()));
+            }
+            done(Ok(mine().map(state_line).collect::<Vec<_>>().join("\n")))
+        }
+        "spawn" => Action::Spawn(SpawnFrom {
+            id: lead.id.clone(),
+            agent: lead.agent.clone(),
+            title: lead.title.clone(),
+            project: lead.project_id.clone(),
+            team: team.clone(),
+            names: mine().filter_map(|t| t.asked.as_ref().map(|a| a.name.clone())).collect(),
+        }),
+        "wait" => Action::Wait { lead: lead.id.clone(), answers: answers(lead) },
+        "allow" | "deny" => {
+            let Some(name) = rest.first() else { return done(Err(USAGE.into())) };
+            if !answers(lead) {
+                return done(Err("The user answers what the team asks to be allowed. Leave this one to them.".into()));
+            }
+            let thread = match named(name) {
+                Ok(thread) => thread,
+                Err(err) => return done(Err(err)),
+            };
+            let Some((approval, title, _)) = wanted(thread) else {
+                return done(Ok(format!("{name} is not asking for anything.")));
+            };
+            let allow = verb == "allow";
+            let why = rest.get(1).map(|why| why.trim().to_string()).filter(|why| !why.is_empty() && !allow);
+            Action::Answer {
+                name: name.clone(),
+                allow,
+                thread: thread.id.clone(),
+                approval: approval.to_string(),
+                title: title.to_string(),
+                what: what_of(thread, approval).unwrap_or_else(|| title.to_string()),
+                reach: why.is_some().then(|| reach(lead, thread)),
+                why,
+                lead: lead.id.clone(),
+            }
+        }
+        "read" => {
+            let Some(name) = rest.first() else { return done(Err(USAGE.into())) };
+            let thread = match named(name) {
+                Ok(thread) => thread,
+                Err(err) => return done(Err(err)),
+            };
+            let (said, _) = last_turn(thread);
+            let from = turn_start(thread);
+            let steps: Vec<String> = thread.items[from..].iter().filter_map(|item| match item { Item::Tool { summary, .. } => Some(format!("- {summary}")), _ => None }).collect();
+            let steps = if steps.len() > 20 { format!("({} earlier steps)\n{}", steps.len() - 20, steps[steps.len() - 20..].join("\n")) } else { steps.join("\n") };
+            done(Ok(format!("{}\n\nSteps:\n{}\n\nSaid last:\n{}", state_line(thread), if steps.is_empty() { "none yet" } else { &steps }, if said.is_empty() { "nothing yet" } else { &said })))
+        }
+        "send" => {
+            let [name, _] = rest else { return done(Err(USAGE.into())) };
+            let thread = match named(name) {
+                Ok(thread) => thread,
+                Err(err) => return done(Err(err)),
+            };
+            // Nothing more goes to an agent the user took off the team. Its report still comes back.
+            let off = Team::default();
+            let now = team.now.as_ref().unwrap_or(&off);
+            if !now.members.get(&thread.agent).is_some_and(|m| m.on) {
+                return done(Err(format!("{name} works on {}, which is off the team now: nothing more goes to it. Its report still reaches you. Who is on the team:\n{}", name_of(&thread.agent), list_of(now))));
+            }
+            Action::Send { name: name.clone(), reach: reach(lead, thread) }
+        }
+        "stop" => {
+            let Some(name) = rest.first() else { return done(Err(USAGE.into())) };
+            let thread = match named(name) {
+                Ok(thread) => thread,
+                Err(err) => return done(Err(err)),
+            };
+            if !at_work(thread) {
+                return done(Ok(format!("{name} is not at work.")));
+            }
+            Action::Stop { name: name.clone(), thread: thread.id.clone(), busy: busy(thread) }
+        }
+        _ => done(Err(USAGE.into())),
+    }
+}
+
+fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &SpawnFrom, args: &[String]) -> Result<String, String> {
+    let team = &lead.team;
     let mut agent = None;
     let mut name = None;
     let mut model = None;
@@ -1384,7 +1599,7 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thr
     if name.is_empty() {
         return Err("The name takes letters, digits and hyphens.".into());
     }
-    if mine.iter().any(|t| t.asked.as_ref().is_some_and(|a| a.name == name)) {
+    if lead.names.contains(&name) {
         return Err(format!("“{name}” is taken. `send {name} '<message>'` carries that one on, or pick another name."));
     }
     let brief = brief.map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).ok_or("The brief is missing: what to do, in which files, and what to end with.")?;
@@ -1398,7 +1613,7 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &Thread, team: &Lead, mine: &[Thr
         asked: Some(AskedBy { by: lead.id.clone(), name: name.clone(), options: options.clone(), apps }),
         ..Default::default()
     };
-    let sent = crate::dispatch_as(app, &lead.project_id, &brief, Choice::New, options, Vec::new(), how)?;
+    let sent = crate::dispatch_as(app, &lead.project, &brief, Choice::New, options, Vec::new(), how)?;
     update_thread(app, &lead.id, true, |thread| {
         thread.items.push(Item::Asked { id: new_id(), at: now_ms(), thread: sent.thread_id.clone(), name: name.clone(), agent: agent.clone() });
     });
@@ -1517,16 +1732,15 @@ fn mode_for(lead_agent: &str, lead_mode: Option<&str>, agent: &str, auto_ok: &dy
 /// What a message to an asked thread goes with: what it was started with. One started in its
 /// agent's usual mode works at the leading thread's level from its next turn, and keeps that, so
 /// its own box shows it.
-fn asked_options<R: Runtime>(app: &AppHandle<R>, lead: &Thread, thread: &Thread) -> RunOptions {
-    let mut options = thread.asked.clone().unwrap_or_default().options;
+fn asked_options<R: Runtime>(app: &AppHandle<R>, reach: &Reach) -> RunOptions {
+    let mut options = reach.options.clone();
     if options.mode.is_some() {
         return options;
     }
-    let full = lead.team.as_ref().and_then(|l| l.now.as_ref()).and_then(|t| t.members.get(&thread.agent)).is_some_and(|m| m.on && m.full);
     let model = options.model.clone();
-    options.mode = mode_of(&lead.agent, lead.team.as_ref().and_then(|l| l.options.mode.as_deref()), &thread.agent, full, &|| crate::agents::auto_mode(model.as_deref()));
+    options.mode = mode_of(&reach.lead_agent, reach.lead_mode.as_deref(), &reach.agent, reach.full, &|| crate::agents::auto_mode(model.as_deref()));
     if let Some(mode) = options.mode.clone() {
-        update_thread(app, &thread.id, true, |thread| {
+        update_thread(app, &reach.thread, true, |thread| {
             if let Some(asked) = thread.asked.as_mut() {
                 asked.options.mode = Some(mode);
             }
@@ -1653,7 +1867,7 @@ fn in_force(threads: &mut [Thread], lead_id: &str, team: Team, scope: Option<&st
     let (lead_agent, lead_mode) = (lead.agent.clone(), led.options.mode.clone());
     let mut fates = Vec::new();
     let mut words = Vec::new();
-    for worker in asked_by(threads, lead_id).iter().filter(|t| busy(t)) {
+    for worker in asked_by_ref(threads, lead_id).filter(|t| busy(t)) {
         let had = was.members.get(&worker.agent).cloned().unwrap_or_default();
         let has = team.members.get(&worker.agent).cloned().unwrap_or_default();
         if !touches(&had, &has) {
@@ -1814,22 +2028,23 @@ fn restarted(options: &RunOptions) -> String {
 }
 
 /// Starts the next turn of each worker whose step was stopped to go on with other options, once it
-/// is idle. Not while its manager is stopped. Returns how many it started.
-fn start_again<R: Runtime>(app: &AppHandle<R>, threads: &[Thread]) -> usize {
+/// is idle. Not while its manager is stopped. `threads` is each such worker and its project, as
+/// `tick` found them. Returns how many it started.
+fn start_again<R: Runtime>(app: &AppHandle<R>, threads: &[(String, String)]) -> usize {
     let mut started = 0;
-    for thread in threads.iter().filter(|t| restarting(t) && !busy(t)) {
-        let by = thread.asked.as_ref().map(|asked| asked.by.clone()).unwrap_or_default();
-        if threads.iter().any(|lead| lead.id == by && lead.team.as_ref().is_some_and(|l| l.held)) {
-            continue;
-        }
+    for (id, project_id) in threads {
         let mut options = None;
-        update_thread(app, &thread.id, true, |thread| options = thread.asked.as_mut().and_then(|asked| asked.restart.take()));
+        update_thread(app, id, true, |thread| {
+            if !busy(thread) {
+                options = thread.asked.as_mut().and_then(|asked| asked.restart.take());
+            }
+        });
         let Some(options) = options else { continue };
         let how = How { by: Some("ruddy".into()), ..Default::default() };
         let words = restarted(&options);
-        match crate::dispatch_as(app, &thread.project_id, &words, Choice::Resume { thread_id: thread.id.clone() }, options, Vec::new(), how) {
+        match crate::dispatch_as(app, project_id, &words, Choice::Resume { thread_id: id.clone() }, options, Vec::new(), how) {
             Ok(_) => started += 1,
-            Err(err) => update_thread(app, &thread.id, true, |thread| {
+            Err(err) => update_thread(app, id, true, |thread| {
                 thread.notice(format!("It could not start again: {err}"));
                 if let Some(asked) = thread.asked.as_mut() {
                     asked.owes = true;
@@ -1840,7 +2055,31 @@ fn start_again<R: Runtime>(app: &AppHandle<R>, threads: &[Thread]) -> usize {
     started
 }
 
-/// Holds a call until one of the asked threads has a report, or the time is up.
+/// The id of a message the user wrote to a lead, or of a change of its team, that its agent has
+/// not read yet: one that ends a `wait`.
+fn written(item: &Item) -> Option<&str> {
+    match item {
+        Item::User { id, follow_up: Some(FollowUp::Queued), by, .. } if by.is_none() || by.as_deref() == Some(CHANGE) => Some(id.as_str()),
+        _ => None,
+    }
+}
+
+/// What one look at the store finds for a `wait`.
+enum WaitPoll {
+    /// The user stopped the leading thread.
+    Held,
+    /// Nobody the wait is for has been asked.
+    Missing,
+    /// Reports owed and requests untold, by the threads' ids.
+    Take { owing: Vec<String>, asking: Vec<String> },
+    /// Nobody is at work, and nothing is waiting.
+    Idle,
+    /// Some are at work: their lines, and whether the user wrote to the lead since the wait began.
+    Busy { at_work: Vec<String>, written_to: bool },
+}
+
+/// Holds a call until one of the asked threads has a report, or the time is up. It looks again
+/// each time a leading thread or a worker changes (`wake`), and at the latest every 250ms.
 fn wait<R: Runtime>(app: &AppHandle<R>, lead: &str, answers: bool, args: &[String]) -> Result<String, String> {
     let mut secs = 30u64;
     let mut names: Vec<&str> = Vec::new();
@@ -1852,41 +2091,72 @@ fn wait<R: Runtime>(app: &AppHandle<R>, lead: &str, answers: bool, args: &[Strin
         }
     }
     let until = Instant::now() + Duration::from_secs(secs.clamp(1, 90));
-    let began = now_ms();
+    // What the user had written to the lead, or changed of its team, before this wait began: it
+    // ends no wait, as an agent that cannot read it would wait again and again. Known by id, not
+    // by time: a wait that begins in the millisecond a message was queued is no later than it.
+    let already_queued: HashSet<String> = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.data.threads.iter().find(|t| t.id == lead).map(|t| t.items.iter().filter_map(written).map(str::to_string).collect()).unwrap_or_default()
+    };
     let _waiting = Waiting::start(lead);
     loop {
-        let threads = snapshot(app);
-        if threads.iter().any(|t| t.id == lead && t.team.as_ref().is_some_and(|l| l.held)) {
-            return Err(HELD.into());
-        }
-        let mine: Vec<Thread> = asked_by(&threads, lead).into_iter().filter(|t| names.is_empty() || t.asked.as_ref().is_some_and(|a| names.contains(&a.name.as_str()))).collect();
-        if mine.is_empty() {
-            return Err(if names.is_empty() { "Nobody has been asked yet.".into() } else { "Nobody here goes by that name. `list` names them.".into() });
-        }
-        let owing: Vec<Thread> = mine.iter().filter(|t| t.asked.as_ref().is_some_and(|a| a.owes) && !busy(t)).cloned().collect();
-        let asking = if answers { asking(&mine) } else { Vec::new() };
-        if !owing.is_empty() || !asking.is_empty() {
-            let mut said = give(app, &owing);
-            said.extend(tell(app, &asking));
-            return Ok(said.join("\n\n"));
-        }
-        let at_work: Vec<String> = mine.iter().filter(|t| at_work(t)).map(state_line).collect();
-        if at_work.is_empty() {
-            return Ok("Nobody is at work, and no report is waiting.".into());
-        }
-        // The user wrote to the lead since this wait began, or changed its team: it is over, so
-        // that the lead's agent reads it, which it does only between steps. A message from before
-        // ends no wait: an agent that cannot read it would wait again and again.
-        let written_to = threads.iter().any(|t| {
-            t.id == lead
-                && t.items.iter().any(|item| {
-                    matches!(item, Item::User { follow_up: Some(FollowUp::Queued), by, at, .. } if *at >= began && (by.is_none() || by.as_deref() == Some(CHANGE)))
-                })
-        });
-        if written_to || Instant::now() >= until {
+        // Read before the store is: a change made after this is rung after it, and the wait below
+        // sees the count moved.
+        let seen = *signal_count();
+        let poll = {
+            let state = app.state::<AppState>();
+            let store = state.store.lock().unwrap();
+            let threads = &store.data.threads;
+            let the_lead = threads.iter().find(|t| t.id == lead);
+            let mine = || asked_by_ref(threads, lead).filter(|t| names.is_empty() || t.asked.as_ref().is_some_and(|a| names.contains(&a.name.as_str())));
+            if the_lead.is_some_and(|t| t.team.as_ref().is_some_and(|l| l.held)) {
+                WaitPoll::Held
+            } else if mine().next().is_none() {
+                WaitPoll::Missing
+            } else {
+                let owing: Vec<String> = mine().filter(|t| owes(t)).map(|t| t.id.clone()).collect();
+                let asking: Vec<String> = if answers { mine().filter(|t| untold(t)).map(|t| t.id.clone()).collect() } else { Vec::new() };
+                if !owing.is_empty() || !asking.is_empty() {
+                    WaitPoll::Take { owing, asking }
+                } else {
+                    let at_work: Vec<String> = mine().filter(|t| at_work(t)).map(state_line).collect();
+                    if at_work.is_empty() {
+                        WaitPoll::Idle
+                    } else {
+                        // The user wrote to the lead since this wait began, or changed its team: it is
+                        // over, so that the lead's agent reads it, which it does only between steps.
+                        let written_to = the_lead.is_some_and(|t| t.items.iter().filter_map(written).any(|id| !already_queued.contains(id)));
+                        WaitPoll::Busy { at_work, written_to }
+                    }
+                }
+            }
+        };
+        let at_work = match poll {
+            WaitPoll::Held => return Err(HELD.into()),
+            WaitPoll::Missing => {
+                return Err(if names.is_empty() { "Nobody has been asked yet.".into() } else { "Nobody here goes by that name. `list` names them.".into() });
+            }
+            WaitPoll::Idle => return Ok("Nobody is at work, and no report is waiting.".into()),
+            WaitPoll::Take { owing, asking } => {
+                let said: Vec<String> = take_reports(app, &owing).into_iter().chain(take_requests(app, &asking)).map(|(_, said)| said).collect();
+                if !said.is_empty() {
+                    return Ok(said.join("\n\n"));
+                }
+                // The tick, or another wait, took them first: look again.
+                continue;
+            }
+            WaitPoll::Busy { at_work, written_to: true } => return Ok(format!("Nothing to report yet.\n{}", at_work.join("\n"))),
+            WaitPoll::Busy { at_work, written_to: false } => at_work,
+        };
+        let remain = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(250));
+        if remain.is_zero() {
             return Ok(format!("Nothing to report yet.\n{}", at_work.join("\n")));
         }
-        std::thread::sleep(Duration::from_millis(250));
+        let count = signal_count();
+        if *count == seen {
+            let _ = wait_signal().1.wait_timeout(count, remain);
+        }
     }
 }
 
@@ -2006,6 +2276,15 @@ fn by_file(mark: &str, request: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The threads one thread asked for, oldest first, copied.
+    fn asked_by(threads: &[Thread], lead: &str) -> Vec<Thread> {
+        asked_by_ref(threads, lead).cloned().collect()
+    }
+
+    fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Vec<Thread> {
+        app.state::<AppState>().store.lock().unwrap().data.threads.clone()
+    }
 
     fn a_thread(extra: Value) -> Thread {
         let mut thread = json!({
@@ -2658,6 +2937,151 @@ mod tests {
         crate::runner::stop(&app, &lead_id);
         settled(&app, &lead_id);
         assert_eq!(tick(&app), 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Puts threads in an app's store as they are.
+    fn put<R: Runtime>(app: &AppHandle<R>, threads: Vec<Thread>) {
+        app.state::<AppState>().store.lock().unwrap().data.threads.extend(threads);
+    }
+
+    /// A report is taken once and a request told once, though a `wait` and the tick look at the
+    /// same moment: the second call finds it taken.
+    #[cfg(unix)]
+    #[test]
+    fn a_report_or_a_request_is_taken_once() {
+        let lead_id = new_id();
+        let (app, root, _) = app_with_lead_id(&lead_id);
+        let (art, ask) = (new_id(), new_id());
+        put(&app, vec![
+            a_thread(json!({ "id": art, "asked": { "by": lead_id, "name": "art", "brief": "Draw", "owes": true }, "items": [{ "kind": "text", "id": "t", "at": 0, "text": "Two drawn." }] })),
+            a_thread(json!({ "id": ask, "status": "waiting", "asked": { "by": lead_id, "name": "ask", "brief": "Test" }, "items": [
+                { "kind": "approval", "id": "q", "at": 0, "tool": "Bash", "title": "Codex wants to run a command", "detail": "npm test", "canAlways": true, "state": "pending" },
+            ] })),
+        ]);
+        let ids = [art.clone(), ask.clone()];
+        let reports = take_reports(&app, &ids);
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        assert!(reports[0].0 == art && reports[0].1.starts_with("[Report from art") && reports[0].1.ends_with("Two drawn."), "{reports:?}");
+        assert!(take_reports(&app, &ids).is_empty(), "a report is taken once");
+        assert!(!current(&app, &art).asked.unwrap().owes);
+        let requests = take_requests(&app, &ids);
+        assert_eq!(requests.len(), 1, "{requests:?}");
+        assert!(requests[0].0 == ask && requests[0].1.starts_with("[Request from ask") && requests[0].1.contains("npm test"), "{requests:?}");
+        assert!(take_requests(&app, &ids).is_empty(), "a request is told once");
+        assert_eq!(current(&app, &ask).asked.unwrap().told.as_deref(), Some("q"));
+        // Two at once: between them, each is taken by one only.
+        update_thread(&app, &art, true, |t| t.asked.as_mut().unwrap().owes = true);
+        let racing: Vec<_> = (0..4)
+            .map(|_| {
+                let (app, ids) = (app.clone(), ids.to_vec());
+                std::thread::spawn(move || take_reports(&app, &ids).len())
+            })
+            .collect();
+        assert_eq!(racing.into_iter().map(|r| r.join().unwrap()).sum::<usize>(), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The words an agent streams wake no `wait`; what a `wait` could find does, at once.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_change_a_wait_could_find_wakes_it() {
+        let lead_id = new_id();
+        let (app, root, _) = app_with_lead_id(&lead_id);
+        let art = new_id();
+        put(&app, vec![a_thread(json!({ "id": art, "status": "working", "asked": { "by": lead_id, "name": "art", "brief": "Draw", "since": now_ms() } }))]);
+        let rang = |change: &dyn Fn()| {
+            let before = WAKES_HERE.with(|wakes| wakes.get());
+            change();
+            WAKES_HERE.with(|wakes| wakes.get()) - before
+        };
+        let text = |words: &str| -> Item { serde_json::from_value(json!({ "kind": "text", "id": new_id(), "at": now_ms(), "text": words })).unwrap() };
+        for word in ["One", " two", " three"] {
+            assert_eq!(rang(&|| update_thread(&app, &art, false, |t| t.items.push(text(word)))), 0, "a streamed word on a worker");
+            assert_eq!(rang(&|| update_thread(&app, &lead_id, false, |t| t.items.push(text(word)))), 0, "a streamed word on the lead");
+        }
+        assert_eq!(rang(&|| update_thread(&app, &art, false, |t| t.status = Status::Waiting)), 1, "a worker that wants a step allowed");
+        assert_eq!(rang(&|| update_thread(&app, &art, false, |t| t.status = Status::Working)), 0, "allowed: it goes on, from busy to busy");
+        assert_eq!(rang(&|| update_thread(&app, &art, false, |t| t.status = Status::Idle)), 1, "a worker whose turn ended");
+        let typed: Item = serde_json::from_value(json!({ "kind": "user", "id": "typed", "at": now_ms(), "text": "One more thing.", "followUp": "queued" })).unwrap();
+        assert_eq!(rang(&|| update_thread(&app, &lead_id, false, |t| t.items.push(typed.clone()))), 1, "the user wrote to the lead");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Every file under `dir`, with when it was last written.
+    fn written(dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
+        let mut all = Vec::new();
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                all.extend(written(&path));
+            } else if let Ok(at) = entry.metadata().and_then(|m| m.modified()) {
+                all.push((path, at));
+            }
+        }
+        all.sort();
+        all
+    }
+
+    /// A tick with nothing to hand over changes nothing, and writes nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_tick_with_nothing_to_do_changes_and_saves_nothing() {
+        let lead_id = new_id();
+        let (app, root, _) = app_with_lead_id(&lead_id);
+        put(&app, vec![
+            a_thread(json!({ "id": new_id(), "asked": { "by": lead_id, "name": "art", "brief": "Draw" }, "items": [{ "kind": "text", "id": "t", "at": 0, "text": "Two drawn." }] })),
+            a_thread(json!({ "id": new_id(), "asked": { "by": lead_id, "name": "map", "brief": "Map" } })),
+        ]);
+        app.state::<AppState>().store.lock().unwrap().save();
+        let data = || serde_json::to_string(&app.state::<AppState>().store.lock().unwrap().data.threads).unwrap();
+        let (before, files) = (data(), written(&root));
+        std::thread::sleep(Duration::from_millis(20));
+        for _ in 0..3 {
+            assert_eq!(tick(&app), 0);
+        }
+        assert_eq!(data(), before, "nothing changed");
+        assert_eq!(written(&root), files, "nothing written");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A `wait` looks again the moment a worker or its lead changes, not at its next poll.
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_wakes_at_once_when_a_worker_ends_or_the_user_writes() {
+        let lead_id = new_id();
+        let (app, root, pass) = app_with_lead_id(&lead_id);
+        let art = new_id();
+        put(&app, vec![a_thread(json!({ "id": art, "status": "working", "asked": { "by": lead_id, "name": "art", "brief": "Draw", "since": now_ms() } }))]);
+        let waiting = || {
+            let (app, pass) = (app.clone(), pass.clone());
+            std::thread::spawn(move || {
+                let got = handle(&app, &pass, &["wait".into(), "--timeout".into(), "60".into()]);
+                (got, Instant::now())
+            })
+        };
+        // The worker's turn ends.
+        let wait = waiting();
+        std::thread::sleep(Duration::from_millis(400));
+        let at = Instant::now();
+        update_thread(&app, &art, true, |t| {
+            t.status = Status::Idle;
+            t.items.push(serde_json::from_value(json!({ "kind": "text", "id": "t", "at": 0, "text": "Done." })).unwrap());
+        });
+        let (got, ended) = wait.join().unwrap();
+        assert!(got.as_ref().unwrap().starts_with("[Report from art"), "{got:?}");
+        assert!(ended.duration_since(at) < Duration::from_millis(100), "{:?}", ended.duration_since(at));
+        // The user writes to the lead while a worker is at work.
+        update_thread(&app, &art, true, |t| t.status = Status::Working);
+        let wait = waiting();
+        std::thread::sleep(Duration::from_millis(400));
+        let at = Instant::now();
+        update_thread(&app, &lead_id, false, |t| {
+            t.items.push(serde_json::from_value(json!({ "kind": "user", "id": "typed", "at": now_ms(), "text": "One more thing.", "followUp": "queued" })).unwrap());
+        });
+        let (got, ended) = wait.join().unwrap();
+        assert!(got.as_ref().unwrap().starts_with("Nothing to report yet.\nart · Codex · working"), "{got:?}");
+        assert!(ended.duration_since(at) < Duration::from_millis(100), "{:?}", ended.duration_since(at));
         let _ = std::fs::remove_dir_all(root);
     }
 
