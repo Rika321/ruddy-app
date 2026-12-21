@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Ruddy · Thinking &amp; Steps Mockups</title>
+<style>
+  @font-face {
+    font-family: "Baloo 2";
+    font-weight: 800;
+    font-display: swap;
+    src: url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-800-normal.woff2") format("woff2");
+  }
+  :root {
+    --page: #211c14;
+    --surface: #2d261b;
+    --subtle: #332b1e;
+    --active: #4b3c20;
+    --line: #4b3c20;
+    --line-strong: #8b7b59;
+    --text: #fbf3dd;
+    --text-2: #c8b998;
+    --accent: #e9b949;
+    --on-accent: #33271b;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --display: "Baloo 2", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--page);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    flex: none;
+    height: 48px;
+    padding: 0 14px;
+    background: var(--surface);
+    border-bottom: 1.5px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    overflow-x: auto;
+  }
+  .title {
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .tabs {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-2);
+    font: 600 12px var(--sans);
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s;
+    white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab[aria-selected="true"] {
+    background: var(--active);
+    color: var(--text);
+  }
+  .badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 10px;
+    font-weight: 800;
+  }
+  .spacer { flex: 1; }
+  .open-ext {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1.5px solid var(--line);
+    background: var(--page);
+    color: var(--text-2);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .open-ext:hover { border-color: var(--line-strong); color: var(--text); }
+  .frame-wrap { flex: 1; min-height: 0; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--page); }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="title">Thinking &amp; Steps</div>
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab" role="tab" data-src="consistency.html" aria-selected="true">
+        <span>一致性修复 · Before / After</span><span class="badge">NEW</span>
+      </button>
+      <button type="button" class="tab" role="tab" data-src="reclaim-space.html" aria-selected="false">
+        <span>原设计微调 · 4 方案</span>
+      </button>
+      <button type="button" class="tab" role="tab" data-src="claude.html" aria-selected="false">
+        <span>Claude · 4 套</span>
+      </button>
+      <button type="button" class="tab" role="tab" data-src="codex.html" aria-selected="false">
+        <span>Codex · 3 套</span>
+      </button>
+      <button type="button" class="tab" role="tab" data-src="round1.html" aria-selected="false">
+        Round 1
+      </button>
+    </nav>
+    <span class="spacer"></span>
+    <a class="open-ext" id="open-ext" href="consistency.html" target="_blank" rel="noopener">Open tab ↗</a>
+  </header>
+  <div class="frame-wrap">
+    <iframe id="stage" src="consistency.html" title="Thinking and steps mockup preview"></iframe>
+  </div>
+<script>
+  const stage = document.getElementById("stage");
+  const ext = document.getElementById("open-ext");
+  const tabs = [...document.querySelectorAll(".tab")];
+  function pick(src) {
+    stage.src = src;
+    ext.href = src;
+    tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.src === src)));
+  }
+  tabs.forEach(t => t.addEventListener("click", () => pick(t.dataset.src)));
+</script>
+</body>
+</html>

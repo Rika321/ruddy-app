@@ -1,0 +1,1444 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Ruddy · Steps, round 2</title>
+<style>
+@font-face {
+  font-family: "Baloo 2";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Baloo 2";
+  font-weight: 800;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-800-normal.woff2") format("woff2");
+}
+
+/* Soft A1 tokens, as in src/styles.css and src/boxlook.css. */
+:root {
+  color-scheme: light;
+  --page: #fff8e8;
+  --surface: #fffdf7;
+  --inset: #fff8e8;
+  --band2: #f8e9bf;
+  --band3: #faf1dc;
+  --active: #f8e9bf;
+  --line: #9a825f;
+  --line-soft: #decfaf;
+  --text: #33271b;
+  --text-1: #4c3d2c;
+  --text-2: #725f48;
+  --primary: #e9b949;
+  --on-primary: #33271b;
+  --good-text: #2f6b42;
+  --bad-text: #b43c2a;
+  --add-bg: #dde9dd;
+  --del-bg: #f8ddd5;
+  --bubble: #f8e9bf;
+  --bub: #f6e4b8;
+  --settle: #b07d0e;
+  --icon-fill: #f8e9bf;
+  --box-rim: #ecdcb4;
+  --box-rim-focus: #d9c391;
+  --box-pill: color-mix(in srgb, var(--text) 4%, var(--inset));
+  --box-pill-hover: color-mix(in srgb, var(--text) 8%, var(--inset));
+
+  /* This mock's own: an open step's card, a row under the pointer, the width guides. */
+  --card: #fbf4e2;
+  --hover: #f7edd3;
+  --guide: rgba(176, 125, 14, 0.34);
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Baloo 2", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  --lane: 46rem;   /* 736px: .items and the reply box */
+  --wide: 64rem;   /* 1024px: the breakout */
+  --row: 28px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #211c14;
+  --surface: #2d261b;
+  --inset: #211c14;
+  --band2: #332b1e;
+  --band3: #332b1e;
+  --active: #4b3c20;
+  --line: #8b7b59;
+  --line-soft: #4b3c20;
+  --text: #fbf3dd;
+  --text-1: #e3d6b9;
+  --text-2: #c8b998;
+  --good-text: #7ed49a;
+  --bad-text: #f4917f;
+  --add-bg: #3c4532;
+  --del-bg: #51392d;
+  --bubble: #4b3c20;
+  --bub: #3b3223;
+  --settle: #f2c75c;
+  --icon-fill: #5a4826;
+  --box-rim: #3d3220;
+  --box-rim-focus: #5a4826;
+  --card: #211c14;
+  --hover: #383024;
+  --guide: rgba(242, 199, 92, 0.24);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+p, pre { margin: 0; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* Ruddy's scrollbars: a 6px pill, no track. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+*:hover::-webkit-scrollbar-thumb { background-color: var(--line-soft); }
+::-webkit-scrollbar-thumb:hover { background-color: var(--line); }
+
+/* Sticker icons (src/components/Icon.tsx): ink outline, .f parts take the paper fill. */
+.i {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.i .f { fill: var(--icon-fill); }
+
+@keyframes pulse { 50% { opacity: 0.35; } }
+@keyframes bob { 50% { transform: translateY(-2px) rotate(-4deg); } }
+@keyframes shine { from { background-position: 100% 0; } to { background-position: -66% 0; } }
+@keyframes card-in { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes caret { 50% { opacity: 0; } }
+
+/* ── The mock's own bar ─────────────────────────────────────────────── */
+.bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 16px;
+}
+.brand { display: flex; align-items: baseline; gap: 8px; margin-right: 6px; }
+.brand b { font: 800 19px/1 var(--display); letter-spacing: -0.01em; }
+.brand small { color: var(--text-2); font-size: 12px; }
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bub);
+  border-radius: 999px;
+}
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.seg button.only { width: 36px; padding: 0; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+.seg button .i { width: 14px; height: 14px; }
+.seg .key { font: 800 13px/1 var(--display); color: var(--settle); }
+.seg .star { width: 12px; height: 12px; color: var(--settle); --icon-fill: var(--primary); }
+.seg .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--settle); animation: pulse 1.2s ease-in-out infinite; }
+.bar-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+
+/* ── Window: projects, then the conversation card ─────────────────────── */
+.ws {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+.side {
+  flex: none;
+  width: 236px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  font-size: 13.5px;
+}
+@media (max-width: 1180px) { .side { display: none; } }
+.side-top { display: flex; gap: 2px; margin-bottom: 8px; }
+.proj {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 4px;
+  color: var(--text-1);
+  font-weight: 650;
+}
+.proj .i .f { fill: var(--primary); }
+.proj.blue .i .f { fill: #8cc4e0; }
+.th {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 32px;
+  border-radius: 10px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.th span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.th.on { background: var(--active); color: var(--text); }
+.th .live-dot { margin-left: auto; }
+
+.pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 16px;
+}
+.phead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 10px 0 18px;
+}
+.phead .t { color: var(--text); font-size: 14px; font-weight: 650; }
+.phead .p { color: var(--text-2); font-size: 12.5px; }
+.phead .sp { flex: 1; }
+.cb {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: var(--text-1);
+}
+.cb:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.cb .i { width: 18px; height: 18px; }
+
+/* Width guides: the reply box's two edges, all the way up the thread. */
+.guides {
+  position: absolute;
+  top: 46px;
+  right: 24px;
+  bottom: 0;
+  left: 24px;
+  z-index: 4;
+  display: none;
+  pointer-events: none;
+}
+.show-guides .guides { display: block; }
+.guides i {
+  position: relative;
+  display: block;
+  max-width: var(--lane);
+  height: 100%;
+  margin: 0 auto;
+  border-inline: 1px dashed var(--guide);
+}
+.guides b {
+  position: absolute;
+  top: 4px;
+  left: calc(100% + 6px);
+  padding: 0 6px;
+  color: var(--text-2);
+  font: 600 10.5px/16px var(--mono);
+  background: var(--surface);
+  border-radius: 999px;
+  opacity: 0.75;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: 10px 24px 28px;
+}
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: var(--lane);
+  margin: 0 auto;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.mine { display: flex; justify-content: flex-end; }
+.bubble {
+  max-width: 80%;
+  padding: 9px 14px;
+  background: var(--bubble);
+  border-radius: 20px 20px 6px 20px;
+}
+code {
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 6px;
+}
+.turn { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.note-head { display: flex; align-items: baseline; gap: 14px; }
+.note-text { flex: 1; min-width: 0; color: var(--text-2); font-size: 14.5px; line-height: 1.65; }
+.note-head time { flex: none; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.reply { display: flex; flex-direction: column; gap: 10px; line-height: 1.65; }
+
+.working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.load-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--band3);
+  border-radius: 10px;
+  color: var(--text-1);
+  animation: bob 1.4s ease-in-out infinite;
+}
+.load-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.load-icon svg .f { fill: var(--primary); }
+.load-icon svg .face circle { fill: currentColor; stroke: none; }
+.load-icon svg .smile { stroke-width: 1.65; }
+.shine {
+  background: linear-gradient(to right, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shine 2.2s linear infinite;
+}
+.live-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--settle);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* The steps break out of the lane, centred on it, when Wide is on. */
+.slot { min-width: 0; }
+.slot.wide { align-self: center; width: min(var(--wide), var(--pane-inner, 100%)); }
+
+/* ── Shared: a step's row ──────────────────────────────────────────── */
+.steps { display: flex; flex-direction: column; min-width: 0; }
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: var(--row);
+  margin-inline: -6px;
+  padding-inline: 6px;
+  border-radius: 8px;
+  color: var(--text-1);
+  font-size: 13.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.row:hover { background: var(--hover); }
+.row:focus-visible { outline-offset: -2px; }
+.ico {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+.row:hover .ico, .row.open .ico { color: var(--text-1); }
+.txt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.txt .nm { color: var(--text-1); }
+.txt .dr { margin-left: 8px; color: var(--text-2); font-size: 12.5px; opacity: 0.85; }
+.txt.cmd { color: var(--text-1); font-family: var(--mono); font-size: 12.5px; }
+.k-thought > .txt { color: var(--text-2); font-style: italic; }
+.row:hover > .txt, .row:hover .nm, .row.open > .txt, .row.open .nm { color: var(--text); }
+.row.running > .txt.shine { color: transparent; }
+.mk {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mk .i { width: 12px; height: 12px; opacity: 0.8; }
+.mk .add, .aux .add { color: var(--good-text); }
+.mk .del, .aux .del { color: var(--bad-text); }
+.mk .add + .del { margin-left: 3px; }
+.mk.bad, .aux.bad { color: var(--bad-text); }
+.mk.bad .i { opacity: 1; }
+
+/* ── Shared: what an opened step shows ─────────────────────────────── */
+.card {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  margin: 3px 0 10px;
+  overflow: hidden;
+  background: var(--card);
+  border-radius: 12px;
+  font-size: 12px;
+}
+.arrive { animation: card-in 0.2s ease-out; }
+.card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 34px;
+  padding: 7px 14px 3px;
+  color: var(--text-2);
+}
+.card-top .cmdline {
+  flex: 1;
+  min-width: 0;
+  padding-top: 0;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.card-top .cmdline { color: var(--text); font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; }
+.card-top .cmdline .pr { margin-right: 1ch; color: var(--text-2); user-select: none; }
+.aux {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.aux .i { width: 12px; height: 12px; }
+.aux.ok .i { color: var(--good-text); }
+.acts {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 2;
+  display: inline-flex;
+  gap: 1px;
+  padding: 2px;
+  background: var(--card);
+  border-radius: 10px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.card:hover .acts, .acts:focus-within { opacity: 1; }
+.mini {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+.mini:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.mini .i { width: 14px; height: 14px; }
+.mini.done { color: var(--good-text); }
+
+pre.code {
+  padding: 10px 0 12px;
+  overflow-x: auto;
+  color: var(--text-1);
+  font: 12px/1.6 var(--mono);
+}
+pre.code > span { display: block; min-width: max-content; padding: 0 14px; white-space: pre; }
+pre.code > span.gap { height: 10px; }
+pre.code .ln {
+  display: inline-block;
+  width: 30px;
+  margin-right: 16px;
+  color: var(--text-2);
+  text-align: right;
+  opacity: 0.55;
+  user-select: none;
+}
+pre.code .sg { display: inline-block; width: 14px; color: var(--text-2); user-select: none; }
+pre.code > .add { background: var(--add-bg); }
+pre.code > .del { background: var(--del-bg); }
+pre.out {
+  max-height: 15rem;
+  padding: 2px 14px 12px;
+  overflow: auto;
+  color: var(--text-2);
+  font: 12px/18px var(--mono);
+  white-space: pre;
+}
+pre.out .caret {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  vertical-align: -2px;
+  background: var(--text-2);
+  animation: caret 1s steps(1) infinite;
+}
+.results { margin: 0; padding: 6px; list-style: none; }
+.results li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-1);
+  font-size: 13px;
+}
+.results li:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.results .fav {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--active);
+  color: var(--text-1);
+  font: 800 10px/1 var(--display);
+}
+.results .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .d { flex: none; color: var(--text-2); font-size: 12px; }
+.thought-body {
+  padding: 0 0 10px 28px;
+  color: var(--text-1);
+  font-size: 13.5px;
+  font-style: italic;
+  line-height: 1.62;
+  white-space: pre-wrap;
+}
+
+/* Counts by kind: an icon and a number, no words. */
+.chips, .cchips { display: inline-flex; align-items: center; gap: 13px; min-width: 0; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.chip .i { width: 14px; height: 14px; }
+.cchips { gap: 10px; }
+.cchips .chip { font-size: 12px; }
+.cchips .chip .i { width: 13px; height: 13px; }
+.end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.end .i { width: 13px; height: 13px; }
+
+/* The fold line over the steps (A and D). */
+.head {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 30px;
+  margin-inline: -6px;
+  padding-inline: 6px;
+  border-radius: 9px;
+  color: var(--text-2);
+  text-align: left;
+}
+.head:hover { background: var(--hover); }
+.head:hover .chip, .head:hover .end { color: var(--text-1); }
+.chev-h { width: 14px; height: 14px; margin-inline: 2px; color: var(--text-2); transition: transform 0.16s; }
+[aria-expanded="true"] > .chev-h { transform: rotate(90deg); }
+.total { color: var(--text-1); font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.head-wrap { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.sq {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--text-2);
+}
+.sq:hover { background: var(--hover); color: var(--text); }
+.sq[aria-pressed="true"] { background: var(--active); color: var(--text); }
+.sq .i { width: 15px; height: 15px; }
+
+/* ── A · Rail: icons sit on one hairline ───────────────────────────── */
+.v-a .head { flex: none; width: calc(100% + 12px); margin-bottom: 2px; }
+.rail { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.rail::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 8px;
+  width: 2px;
+  background: var(--line-soft);
+  border-radius: 1px;
+}
+.rail .ico { background: var(--surface); border-radius: 6px; box-shadow: 0 0 0 1px var(--surface); }
+.rail .row:hover .ico { background: var(--hover); box-shadow: 0 0 0 1px var(--hover); }
+.fold-end {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  align-self: flex-start;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 2px 0 0 -5px;
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-2);
+}
+.fold-end:hover { background: var(--hover); color: var(--text); }
+.fold-end .i { width: 14px; height: 14px; }
+
+/* ── B · Chips: the counts are the filter ──────────────────────────── */
+.fhead { display: flex; align-items: center; gap: 2px; margin: 0 -6px 2px; }
+.fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.fchip .i { width: 14px; height: 14px; }
+.fchip:hover { background: var(--hover); color: var(--text); }
+.fchip[aria-pressed="true"] { background: var(--active); color: var(--text); }
+.fchip.total { padding-left: 4px; color: var(--text-1); font-size: 13.5px; font-weight: 700; }
+.fchip.total .chev-h { margin-right: 4px; }
+.fhead .end { padding-right: 6px; }
+.flat { display: flex; flex-direction: column; min-width: 0; }
+
+/* ── C · Strip: one glyph per step ─────────────────────────────────── */
+.shead { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.strip {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  min-width: 0;
+  margin-left: -6px;
+}
+.glyph {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+.glyph .i { width: 15px; height: 15px; }
+.glyph:hover { background: var(--hover); color: var(--text); }
+.glyph[aria-pressed="true"] { background: var(--active); color: var(--text); }
+.glyph.k-edit { color: var(--settle); }
+.glyph.bad { color: var(--bad-text); }
+.glyph.k-thought:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -0.5px;
+  width: 1px;
+  background: var(--line-soft);
+}
+.glyph.running::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--settle);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* ── D · Chapters: each thought heads what followed it ─────────────── */
+.chap { display: flex; flex-direction: column; min-width: 0; }
+.chap + .chap { margin-top: 2px; }
+.chap-head { min-height: 32px; }
+.chap-head .ico {
+  width: 24px;
+  height: 24px;
+  margin-inline: -3px;
+  background: var(--band3);
+  border-radius: 8px;
+}
+.chap-head.open .ico, .chap-head:hover .ico { background: var(--active); }
+.chap-head > .txt { color: var(--text-1); font-size: 13.5px; font-style: normal; font-weight: 550; }
+.chap-head .cchips { flex: none; }
+.chap-body { display: flex; flex-direction: column; min-width: 0; padding: 2px 0 6px; }
+
+/* ── The reply box, A4 of src/boxlook.css ──────────────────────────── */
+.foot {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  padding: 6px 24px 18px;
+  background: var(--surface);
+}
+.foot::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 28px;
+  background: linear-gradient(to bottom, transparent, var(--surface));
+  pointer-events: none;
+}
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: var(--lane);
+  margin: 0 auto;
+  padding: 8px 8px 8px 10px;
+  background: var(--inset);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 22px;
+}
+.composer:focus-within { border-color: var(--box-rim-focus); }
+.entry { padding: 0 8px; }
+.entry textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 0;
+  resize: none;
+  color: var(--text);
+  font: 14.5px/22px var(--sans);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+.entry textarea::placeholder { color: color-mix(in srgb, var(--text-2) 80%, transparent); }
+.controls { display: flex; align-items: center; gap: 6px; }
+.controls .sp { flex: 1; }
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 8px 0 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--box-pill);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 999px;
+}
+.mp-chip:hover { background: var(--box-pill-hover); border-color: var(--box-rim-focus); }
+.mp-chip .lv { margin-left: 5px; color: var(--text-2); font-weight: 500; }
+.mp-chip > .i { width: 13px; height: 13px; color: var(--text-2); }
+.agent-logo {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #33271b;
+  font: 800 11px/1 var(--display);
+}
+.ctx {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 7px;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ctx:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.ctx .track { fill: none; stroke: var(--line-soft); stroke-width: 2.6; }
+.ctx .val { fill: none; stroke: var(--text-1); stroke-width: 2.6; stroke-linecap: round; }
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+}
+.round .i { width: 18px; height: 18px; }
+.round.mic { background: var(--box-pill); color: var(--text); }
+.round.mic:hover { background: var(--box-pill-hover); }
+.round.send { background: var(--primary); border: 2px solid var(--line); color: var(--on-primary); }
+.round.send .i { --icon-fill: #f8e9bf; }
+.round.send:disabled { cursor: default; background: var(--band2); border-color: var(--line-soft); color: var(--text-2); }
+.round.send:disabled .i { --icon-fill: var(--band2); }
+.round.halt { background: var(--surface); border: 2px solid var(--line); color: var(--text); }
+.round.halt .i { --icon-fill: currentColor; width: 15px; height: 15px; }
+.send-pair { display: inline-flex; }
+.send-pair .round.send { border-radius: 18px 5px 5px 18px; border-right-color: var(--line-soft); }
+.send-more {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 36px;
+  margin-left: -1px;
+  background: var(--band2);
+  border: 2px solid var(--line-soft);
+  border-left-width: 1px;
+  border-radius: 5px 18px 18px 5px;
+  color: var(--text-2);
+}
+.send-more .i { width: 13px; height: 13px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="brand"><b>Steps</b><small>round 2</small></div>
+
+  <div class="seg" role="group" aria-label="Variant">
+    <button type="button" data-v="a" aria-pressed="true" title="Rail: Codex's timeline. Icons sit on one hairline; the line above counts each kind with an icon. Recommended.">
+      <span class="key">A</span>Rail<i data-ic="star" data-cls="star"></i>
+    </button>
+    <button type="button" data-v="b" aria-pressed="false" title="Chips: no rail. The counts are buttons that show one kind only.">
+      <span class="key">B</span>Chips
+    </button>
+    <button type="button" data-v="c" aria-pressed="false" title="Strip: one glyph per step, all 36 on one line. Click a glyph to open that step; the list button shows every row.">
+      <span class="key">C</span>Strip
+    </button>
+    <button type="button" data-v="d" aria-pressed="false" title="Chapters: each thought heads the steps that came after it, with their counts.">
+      <span class="key">D</span>Chapters
+    </button>
+  </div>
+
+  <div class="bar-end">
+    <div class="seg" role="group" aria-label="Turn">
+      <button type="button" data-live="1" aria-pressed="true" title="Working"><span class="dot"></span>Live</button>
+      <button type="button" data-live="0" aria-pressed="false" title="Done"><i data-ic="check"></i>Finished</button>
+    </div>
+    <div class="seg" role="group" aria-label="Steps width">
+      <button type="button" data-wide="0" aria-pressed="true" title="As wide as the reply box: 46rem, 736px"><i data-ic="shrink"></i>736</button>
+      <button type="button" data-wide="1" aria-pressed="false" title="Steps break out past the reply box, up to 64rem (1024px)"><i data-ic="expand"></i>Wide</button>
+    </div>
+    <div class="seg" role="group" aria-label="Guides">
+      <button type="button" class="only" id="guides" aria-pressed="true" title="Reply box edges"><i data-ic="columns"></i></button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" class="only" data-theme-btn="dark" aria-pressed="true" title="Dark"><i data-ic="moon"></i></button>
+      <button type="button" class="only" data-theme-btn="light" aria-pressed="false" title="Light"><i data-ic="sun"></i></button>
+    </div>
+  </div>
+</header>
+
+<div class="ws show-guides" id="ws">
+  <aside class="side" aria-label="Projects">
+    <div class="side-top">
+      <button type="button" class="cb" title="New thread"><i data-ic="compose"></i></button>
+      <button type="button" class="cb" title="Search"><i data-ic="search"></i></button>
+    </div>
+    <div class="proj"><i data-ic="folder"></i>ruddy-app</div>
+    <div class="th on"><span>Antigravity compaction threshold</span><span class="live-dot" id="side-live"></span></div>
+    <div class="th"><span>Storage manual cleanup</span></div>
+    <div class="th"><span>Soft edges and Review pill</span></div>
+    <div class="th"><span>A fork and its workers</span></div>
+    <div class="proj blue"><i data-ic="folder"></i>ruddy-website</div>
+    <div class="th"><span>Round 5 hero</span></div>
+  </aside>
+
+  <main class="pane">
+    <div class="phead">
+      <span class="t">Antigravity compaction threshold</span>
+      <span class="p">ruddy-app</span>
+      <span class="sp"></span>
+      <button type="button" class="cb" title="Right pane"><i data-ic="panel"></i></button>
+    </div>
+
+    <div class="guides" aria-hidden="true"><i><b>736</b></i></div>
+
+    <div class="scroll" id="scroll">
+      <div class="lane">
+        <div class="mine">
+          <div class="bubble">Check what Antigravity compacts at (1M or 200K?) and compare it with what <code>src-tauri/src/context.rs</code> assumes.</div>
+        </div>
+        <div id="mount"></div>
+      </div>
+    </div>
+
+    <div class="foot">
+      <div class="composer">
+        <div class="entry"><textarea rows="1" placeholder="Message Antigravity…" aria-label="Message"></textarea></div>
+        <div class="controls">
+          <button type="button" class="cb" title="Add"><i data-ic="plus"></i></button>
+          <button type="button" class="cb" title="Ask first"><i data-ic="shield"></i></button>
+          <button type="button" class="mp-chip" title="Gemini 3 Pro High">
+            <span class="agent-logo">A</span><span>Gemini 3 Pro<span class="lv">High</span></span><i data-ic="up"></i>
+          </button>
+          <span class="sp"></span>
+          <button type="button" class="ctx" title="41% of where Antigravity compacts">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <circle class="track" cx="9" cy="9" r="6.6" />
+              <circle class="val" cx="9" cy="9" r="6.6" stroke-dasharray="17 41.5" transform="rotate(-90 9 9)" />
+            </svg>41%
+          </button>
+          <button type="button" class="round mic" title="Dictate"><i data-ic="mic"></i></button>
+          <span id="act" style="display:contents"></span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+/* Sticker icons, copied from src/components/Icon.tsx. */
+const ICONS = {
+  thought: '<path class="f" d="M8.2 15.6c-2.9 0-4.9-1.8-4.9-4.3 0-2 1.3-3.5 3.2-4 .7-2.3 2.8-3.8 5.4-3.8 2.2 0 4.1 1.1 5 2.8 2.5.2 4.3 2 4.3 4.4 0 2.6-2.1 4.6-4.9 4.6-.9 1.1-2.4 1.8-4 1.8-1.7 0-3.2-.6-4.1-1.5Z"/><circle cx="6.3" cy="19.2" r="1.5"/><circle cx="3.6" cy="21.6" r=".9"/>',
+  file: '<path class="f" d="M4.8 7.2c0-3.2 1.5-4.7 4.7-4.7H13c1 0 1.8.3 2.5 1l3.2 3.2c.7.7 1 1.5 1 2.5v7.6c0 3.2-1.5 4.7-4.7 4.7H9.5c-3.2 0-4.7-1.5-4.7-4.7Z"/><path d="M13 2.9v3.4c0 2 1 3 3 3h3.3" stroke-width="2.05"/>',
+  terminal: '<path d="m4 5.7 5.2 5a1.7 1.7 0 0 1 0 2.6l-5.2 5M13.2 18.6H21" stroke-width="2.9"/>',
+  globe: '<circle class="f" cx="12" cy="12" r="9.45"/><path d="M2.8 12h18.4M12 2.7c-5.2 4-5.2 14.6 0 18.6 5.2-4 5.2-14.6 0-18.6Z" stroke-width="1.95"/>',
+  pencil: '<path class="f" d="m14.9 3.7-10.3 10a4 4 0 0 0-1.1 2l-.8 4a.7.7 0 0 0 .9.9l4-.9a4 4 0 0 0 2-1.1L19.7 8.3a3.33 3.33 0 0 0-4.8-4.6Z"/><path d="m13.1 5.6 4.7 4.7" stroke-width="2.05"/><path d="M14 20.4h7"/>',
+  check: '<path d="M3.5 12.1 8 17q1 1.1 2 0L20.5 6.4" stroke-width="3.15"/>',
+  alert: '<circle class="f" cx="12" cy="12" r="9.4"/><path d="M12 7.3v5" stroke-width="2.8"/><circle cx="12" cy="16.6" r="1.45" fill="currentColor" stroke="none"/>',
+  right: '<path d="m8.8 5.1 5.4 5.5q1.4 1.4 0 2.8l-5.4 5.5" stroke-width="2.9"/>',
+  down: '<path d="m5.1 8.8 5.5 5.4q1.4 1.4 2.8 0l5.5-5.4" stroke-width="2.9"/>',
+  up: '<path d="m5.1 15.2 5.5-5.4q1.4-1.4 2.8 0l5.5 5.4" stroke-width="2.9"/>',
+  copy: '<path d="M5 15.4c-1.6-.6-2.2-1.8-2.2-4.2V7.4c0-3.2 1.4-4.6 4.6-4.6h3.8c2.4 0 3.6.6 4.2 2.2"/><rect class="f" x="8.3" y="8.3" width="13" height="13" rx="4.1"/>',
+  external: '<rect class="f" x="3.4" y="5" width="15.6" height="15.6" rx="4.8" stroke="none"/><path d="M10 5H8.2C4.9 5 3.4 6.5 3.4 9.8v6c0 3.3 1.5 4.8 4.8 4.8h6c3.3 0 4.8-1.5 4.8-4.8V14"/><path d="M14.8 3.4h5.8v5.8m-.2-5.6-9.1 9.1" stroke-width="2.55"/>',
+  clock: '<circle class="f" cx="12" cy="12" r="8.7" stroke-width="2.6"/><path d="M12 7.6v4.2q0 .6.5 1l2.8 2" stroke-width="2.6"/>',
+  plus: '<path d="M4 12h16M12 4v16" stroke-width="2.95"/>',
+  mic: '<rect class="f" x="8.3" y="2.3" width="7.4" height="11.3" rx="3.7" stroke-width="2.3"/><path d="M4.3 10.2a7.7 7.7 0 0 0 15.4 0M12 18v3.6" stroke-width="2.35"/>',
+  send: '<path class="f" d="M9 18.6v-6.1H5.6c-1.7 0-2.5-1.7-1.3-3l5.8-6a2.6 2.6 0 0 1 3.8 0l5.8 6c1.2 1.3.4 3-1.3 3H15v6.1c0 1.7-1.2 2.6-3 2.6s-3-.9-3-2.6Z"/>',
+  stop: '<rect class="f" x="5" y="5" width="14" height="14" rx="4.2" stroke="currentColor" stroke-width="2.8"/>',
+  shield: '<path class="f" d="M12 2.5c1.6 0 3.8 1.9 7 2.7 1 .2 1.5.9 1.5 1.9v3.5c0 5.3-3.4 8.9-7.4 10.7a2.7 2.7 0 0 1-2.2 0c-4-1.8-7.4-5.4-7.4-10.7V7.1c0-1 .5-1.7 1.5-1.9 3.2-.8 5.4-2.7 7-2.7Z"/>',
+  others: '<path d="M3.6 5.8h16.8M9.2 12h11.2M9.2 18.2h11.2" stroke-width="2.75"/>',
+  fold: '<path d="m6.9 4 4 4.1q1.1 1.1 2.2 0l4-4.1M6.9 20l4-4.1q1.1-1.1 2.2 0l4 4.1" stroke-width="2.7"/>',
+  unfold: '<path d="m6.9 8.7 4-4.1q1.1-1.1 2.2 0l4 4.1M6.9 15.3l4 4.1q1.1 1.1 2.2 0l4-4.1" stroke-width="2.7"/>',
+  sun: '<circle class="f" cx="12" cy="12" r="4.7" stroke-width="2.35"/><path d="M12 1.9v1.5M12 20.6v1.5M1.9 12h1.5M20.6 12h1.5M4.85 4.85l1.1 1.1m12.1 12.1 1.1 1.1M4.85 19.15l1.1-1.1m12.1-12.1 1.1-1.1" stroke-width="2.35"/>',
+  moon: '<path class="f" d="M10.6 2.8a9.3 9.3 0 1 0 10.6 10.6A7.8 7.8 0 0 1 10.6 2.8Z"/><path d="M17.8 1.9c.7 3.2 1.3 3.8 4.2 4.4-2.9.7-3.5 1.3-4.2 4.3-.7-3-1.3-3.6-4.2-4.3 2.9-.6 3.5-1.2 4.2-4.4Z" fill="currentColor" stroke-width=".65"/>',
+  folder: '<path class="f" d="M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z"/><path d="M9 13.1q3 2.8 6 0" stroke-width="2.05"/>',
+  compose: '<path d="M10.2 3.8H8.4C4.7 3.8 3 5.5 3 9.2v6.3C3 19.2 4.8 21 8.5 21h6.3c3.7 0 5.4-1.7 5.4-5.4v-1.8"/><path class="f" d="m16.6 3.6-6.9 7a3 3 0 0 0-.8 1.5l-.6 3.6 3.6-.6a3 3 0 0 0 1.5-.8l7-6.9a2.69 2.69 0 0 0-3.8-3.8Z" stroke-width="2.3"/>',
+  search: '<path d="M15.6 15.6 20.8 20.8" stroke-width="3.65"/><path d="M2.95 10.2a7.25 7.25 0 1 0 14.5 0a7.25 7.25 0 1 0 -14.5 0Z" stroke-width="2.8" class="f"/><path d="M7.1 9.5q.4-1.8 2.3-2.3" stroke-width="1.85"/>',
+  panel: '<path class="f" d="M14.8 4v16H16c3.7 0 5.4-1.7 5.4-5.4V9.4C21.4 5.7 19.7 4 16 4Z"/><path d="M14.8 4H8C4.3 4 2.6 5.7 2.6 9.4v5.2C2.6 18.3 4.3 20 8 20h6.8"/>',
+  link: '<g transform="rotate(45 12 12)" stroke-width="2.35"><path class="f" d="M7.3 10.3A5 5 0 0 1 7 8.6V6.1a5 5 0 0 1 10 0v2.5a5 5 0 0 1-.3 1.7"/><path class="f" d="M7.3 13.7a5 5 0 0 0-.3 1.7v2.5a5 5 0 0 0 10 0v-2.5a5 5 0 0 0-.3-1.7"/><path d="M12 7.9v8.2" stroke-width="2.55"/></g>',
+  expand: '<path d="M14.1 3.6h5q1.4 0 1.4 1.4v5M9.9 20.4h-5q-1.4 0-1.4-1.4v-5M20.1 3.9l-6.4 6.4m-3.4 3.4-6.4 6.4" stroke-width="2.6"/>',
+  shrink: '<path d="M20.6 10h-5.2Q14 10 14 8.6V3.4M3.4 14h5.2q1.4 0 1.4 1.4v5.2M14.4 9.6l6.3-6.3M9.6 14.4l-6.3 6.3" stroke-width="2.6"/>',
+  columns: '<rect class="f" x="3.3" y="2.8" width="6.8" height="18.4" rx="2.9" stroke-width="2.25"/><rect class="f" x="13.9" y="2.8" width="6.8" height="18.4" rx="2.9" stroke-width="2.25"/>',
+  star: '<path d="M10.5 3.9q1.5-3.1 3 0l2.1 4.3 4.6.6c1.8.2 2.3 1.6 1 2.9l-3.4 3.2.9 4.6q.5 3.1-2.4 1.6L12 18.8l-4.3 2.3q-2.9 1.5-2.4-1.6l.9-4.6-3.4-3.2c-1.3-1.3-.8-2.7 1-2.9l4.6-.6Z" stroke-width="2.45" class="f"/>',
+};
+/* The working line's picture (src/assets/loading-icons.json, "quill"). */
+const QUILL = '<path class="f" fill-opacity=".4" d="M5.78 18.22C2.34 8.25 10.01 1.65 20.55 2.3q1.03.07 1.07 1.2c.11 2.95-.23 5.9-1.38 8.35l-4.91 1.72 2.48 1.13c-2.71 3.84-7.09 5.41-12.03 3.52Z"/><path d="M2.28 21.72l6.93-6.93"/><g class="face" transform="rotate(-23 13.41 9.04)"><circle cx="9.96" cy="9.04" r="1.24"/><circle cx="16.86" cy="9.04" r="1.24"/><path class="smile" d="M12.1 10.25c0.47 1.35 2.15 1.35 2.62 0"/></g>';
+
+const ic = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ── The turn: 36 steps ───────────────────────────────────────────────
+   thought: t (its line), full (opened), s (how long)
+   read:    p, n (lines in the file), from, lines
+   run:     c, ms, out, bad + code when it failed
+   web:     q, total, res [title, site]
+   edit:    p, add, del, diff [[" " | "+" | "-" | "gap", line, text]] */
+const GUIDE = "~/.gemini/antigravity-cli/builtin/skills/antigravity_guide";
+const RAW = [
+  { k: "thought", s: "2s",
+    t: "Find what Antigravity compacts at, then compare context.rs",
+    full: "The user wants to know whether Antigravity compacts at a fixed token count or at a share of the window, and whether src-tauri/src/context.rs assumes the same. Start with the builtin antigravity_guide skill, then grep the repo for compaction constants." },
+  { k: "read", p: GUIDE + "/SKILL.md", n: 160, from: 1,
+    lines: ["---", "name: antigravity-guide", "description: Guide and live docs workflow for Antigravity CLI", "---", "# Antigravity live docs", "", "Fetch fresh markdown from the docs site before answering", "questions about flags, limits or config."] },
+  { k: "read", p: GUIDE + "/references/urls.md", n: 56, from: 12,
+    lines: ["- https://antigravity.google/docs/cli/reference.md", "- https://antigravity.google/docs/cli/features.md", "- https://antigravity.google/docs/models/limits.md"] },
+  { k: "run", c: "agy --help 2>&1 | head -12", ms: "0.4s",
+    out: "Usage: agy [options] [command]\n\nCommands:\n  acp        Run as an ACP agent over stdio\n  chat       Start an interactive session\n  config     Show or edit settings\n\nOptions:\n  --model <id>     Model to use\n  --print-config   Print the resolved config and exit" },
+  { k: "run", c: 'rg -n -i "compact|compaction|1_000_000" src-tauri/src/', ms: "0.3s",
+    out: "src-tauri/src/context.rs:42:const AGY_DEFAULT_WINDOW: u64 = 1_000_000;\nsrc-tauri/src/context.rs:87:    (window as f64 * 0.85) as u64\nsrc-tauri/src/agy.rs:311:        \"compacted\" => Event::Compacted," },
+  { k: "web", q: "antigravity cli auto compaction context window threshold", total: 8,
+    res: [["Antigravity CLI · Features · Context management", "antigravity.google"], ["Long context: how auto-compaction works", "antigravity.google"], ["Gemini models · context window limits", "ai.google.dev"]] },
+  { k: "thought", s: "3s",
+    t: "context.rs says 1M at 85%; let the docs' own words decide",
+    full: "Found AGY_DEFAULT_WINDOW = 1_000_000 and a flat 85% ratio in context.rs. The search results point at the features page; fetch it directly so the exact wording, not a summary, decides." },
+  { k: "run", c: "curl -fsSL https://antigravity.google/docs/cli/reference.md | grep -in -C2 compact", ms: "1.1s",
+    out: "117-\n118:  /compact          Summarize earlier turns to free context space.\n119-                    Runs on its own before the window fills." },
+  { k: "run", c: 'curl -fsSL https://antigravity.google/docs/cli/features.md | grep -in -C3 "context"', ms: "0.9s",
+    out: "72:## Context management\n73-Antigravity compacts a long conversation on its own once it\n74-reaches 80% of the model's context window. /compact runs it\n75-sooner; autoCompact: false in settings turns it off." },
+  { k: "web", q: '"agy" autoCompact 80% 1 million tokens', total: 6,
+    res: [["Settings reference · autoCompact, compactAt", "antigravity.google"], ["Release notes 1.12 · compaction at 80%", "antigravity.google"]] },
+  { k: "read", p: "src-tauri/src/context.rs", n: 219, from: 35,
+    lines: ["/// A window size for agents that do not report one.", "pub fn default_window(agent: Agent) -> u64 {", "    match agent {", "        Agent::Claude => 200_000,", "        Agent::Codex => 272_000,", "        Agent::Agy => AGY_DEFAULT_WINDOW,", "        Agent::Pi => 128_000,", "    }", "}"] },
+  { k: "read", p: "src/components/ContextMeter.tsx", n: 142, from: 14,
+    lines: ["// Warn at 80% of where the agent compacts, not of the window.", "const WARN_AT = 0.8;", "const FULL_AT = 0.95;", "", "export function ContextMeter({ used, compactsAt }: Props) {", "  const share = used / compactsAt;"] },
+  { k: "run", c: 'rg -n "compacts_at" src/ src-tauri/', ms: "0.2s",
+    out: "src-tauri/src/context.rs:86:pub fn estimate_compacts_at(agent: Agent, window: u64) -> u64 {\nsrc-tauri/src/context.rs:141:    pub compacts_at: Option<u64>,\nsrc/lib/context.ts:31:  compactsAt: number | null;" },
+  { k: "run", c: 'rg -n "default_window" src-tauri/src/', ms: "0.2s",
+    out: "src-tauri/src/context.rs:36:pub fn default_window(agent: Agent) -> u64 {\nsrc-tauri/src/agy.rs:402:    let window = info.window.unwrap_or_else(|| default_window(Agent::Agy));\nsrc-tauri/src/codex.rs:615:        .unwrap_or_else(|| default_window(Agent::Codex));" },
+  { k: "read", p: "src-tauri/src/agy.rs", n: 612, from: 400,
+    lines: ["fn usage_from(info: &SessionInfo) -> Usage {", "    // agy reports tokens used, not where it compacts.", "    let window = info.window.unwrap_or_else(|| default_window(Agent::Agy));", "    Usage {", "        used: info.tokens_used,", "        window,", "        compacts_at: Some(estimate_compacts_at(Agent::Agy, window)),", "    }", "}"] },
+  { k: "run", c: "agy config show --resolved", ms: "0.3s", bad: true, code: 2,
+    out: "error: unknown option '--resolved'\n(Did you mean: agy --print-config?)" },
+  { k: "run", c: "agy --print-config 2>&1 | head -8", ms: "0.6s",
+    out: "model: gemini-3-pro\ncontextWindow: 1048576\nautoCompact: true\ncompactAt: 0.8\napproval: ask" },
+  { k: "read", p: "~/.gemini/antigravity-cli/settings.json", n: 7, from: 1,
+    lines: ["{", '  "model": "gemini-3-pro",', '  "approval": "ask",', '  "telemetry": false,', '  "theme": "system",', '  "mcpServers": {}', "}"] },
+  { k: "thought", s: "4s",
+    t: "The window is 1,048,576, not 1,000,000, and it compacts at 0.8",
+    full: "--print-config shows contextWindow 1048576 and compactAt 0.8, and the user's settings.json overrides neither. So context.rs is off twice for Antigravity: the window is 2^20 tokens, and the ratio is 0.80, not 0.85. Find a real compaction in the logs before changing anything." },
+  { k: "run", c: "ls -t ~/.gemini/antigravity-cli/logs | head -3", ms: "0.1s",
+    out: "2026-12-20.log\n2026-12-19.log\n2026-12-18.log" },
+  { k: "run", c: 'rg -n "compact" ~/.gemini/antigravity-cli/logs/2026-12-20.log | tail -2', ms: "0.2s",
+    out: "8812: compact: start used=838861 window=1048576 ratio=0.800\n8813: compact: done kept=96412 dropped=742449" },
+  { k: "read", p: "src/lib/context.ts", n: 88, from: 27,
+    lines: ["export type ContextInfo = {", "  used: number;", "  window: number;", "  /** Where the agent compacts, when known or estimated. */", "  compactsAt: number | null;", "};"] },
+  { k: "web", q: "gemini 3 pro context window 1048576 tokens", total: 5,
+    res: [["Gemini 3 Pro · model card · 1,048,576 input tokens", "ai.google.dev"], ["Token limits by model", "ai.google.dev"]] },
+  { k: "run", c: "cargo test -p ruddy context:: --quiet", ms: "8.2s",
+    out: "running 11 tests\n...........\ntest result: ok. 11 passed; 0 failed; 0 ignored" },
+  { k: "read", p: "src-tauri/src/codex.rs", n: 930, from: 612,
+    lines: ["    // Codex reports its own window and where it compacts.", "    let window = info", "        .model_context_window", "        .unwrap_or_else(|| default_window(Agent::Codex));", "    let compacts_at = info.auto_compact_token_limit;"] },
+  { k: "run", c: 'rg -n "WARN_AT|FULL_AT" src/', ms: "0.2s",
+    out: "src/components/ContextMeter.tsx:15:const WARN_AT = 0.8;\nsrc/components/ContextMeter.tsx:16:const FULL_AT = 0.95;" },
+  { k: "read", p: "src/context.css", n: 214, from: 1,
+    lines: ["/* The ring in the box: how full the context is, counted to where the agent compacts. */", "", ".ctx-ring {", "  position: relative;", "}"] },
+  { k: "run", c: "git log --oneline -4 -- src-tauri/src/context.rs", ms: "0.1s",
+    out: "d7134e8 Context-full warning: ring pill\n3b03dfe Context ring counts to the compaction point\n91c02aa Antigravity: default window and usage\n5e1f7d0 Context window for all four agents" },
+  { k: "run", c: "git show 91c02aa --stat", ms: "0.1s",
+    out: " src-tauri/src/agy.rs     | 24 +++++++++++++++++++-----\n src-tauri/src/context.rs |  9 ++++++---\n 2 files changed, 26 insertions(+), 7 deletions(-)" },
+  { k: "thought", s: "3s",
+    t: "Fix both numbers for Antigravity only; the others keep 0.85",
+    full: "The log confirms it: a compaction at used=838861 of 1048576, exactly 0.800. Change AGY_DEFAULT_WINDOW to 1_048_576 and give Antigravity its own 0.80 ratio; Claude, Codex and Pi keep 0.85 until each is checked. Then run the context tests again." },
+  { k: "edit", p: "src-tauri/src/context.rs", add: 6, del: 2,
+    diff: [["-", 42, "const AGY_DEFAULT_WINDOW: u64 = 1_000_000;"], ["+", 42, "const AGY_DEFAULT_WINDOW: u64 = 1_048_576;"], ["gap"],
+      [" ", 86, "pub fn estimate_compacts_at(agent: Agent, window: u64) -> u64 {"], ["-", 87, "    (window as f64 * 0.85) as u64"],
+      ["+", 87, "    let ratio = match agent {"], ["+", 88, "        Agent::Agy => 0.80,"], ["+", 89, "        _ => 0.85,"], ["+", 90, "    };"],
+      ["+", 91, "    (window as f64 * ratio) as u64"], [" ", 92, "}"]] },
+  { k: "run", c: "cargo check -p ruddy --quiet", ms: "6.4s", out: "" },
+  { k: "run", c: "cargo test -p ruddy context:: --quiet", ms: "8.9s",
+    out: "running 11 tests\n...........\ntest result: ok. 11 passed; 0 failed; 0 ignored" },
+  { k: "read", p: "src-tauri/src/context.rs", n: 223, from: 86,
+    lines: ["pub fn estimate_compacts_at(agent: Agent, window: u64) -> u64 {", "    let ratio = match agent {", "        Agent::Agy => 0.80,", "        _ => 0.85,", "    };", "    (window as f64 * ratio) as u64", "}"] },
+  { k: "run", c: "pnpm vitest run src/lib/context.test.ts", ms: "2.3s",
+    out: " ✓ src/lib/context.test.ts (6 tests) 14ms\n\n Test Files  1 passed (1)\n      Tests  6 passed (6)" },
+  { k: "run", c: "git diff --stat", ms: "0.1s",
+    out: " src-tauri/src/context.rs | 8 ++++++--\n 1 file changed, 6 insertions(+), 2 deletions(-)" },
+];
+
+const S = RAW.map((s, i) => ({ ...s, id: "s" + (i + 1), i }));
+const N = S.length;
+const LAST = S[N - 1];
+const BY = Object.fromEntries(S.map((s) => [s.id, s]));
+const KINDS = ["thought", "read", "run", "web", "edit"];
+const KIND_ICON = { thought: "thought", read: "file", run: "terminal", web: "globe", edit: "pencil" };
+const KIND_TIP = { thought: ["thought", "thoughts"], read: ["file read", "files read"], run: ["command", "commands"], web: ["search", "searches"], edit: ["edit", "edits"] };
+const counts = (list) => list.reduce((c, s) => ((c[s.k] = (c[s.k] || 0) + 1), c), {});
+const TOTALS = counts(S);
+
+/* Each thought heads the steps that follow it, up to the next thought (D). */
+const CH = [];
+S.forEach((s) => {
+  if (s.k === "thought") CH.push({ id: "c" + (CH.length + 1), th: s, steps: [] });
+  else CH[CH.length - 1].steps.push(s);
+});
+
+/* ── State ───────────────────────────────────────────────────────── */
+const state = {
+  v: "a",
+  live: true,
+  wide: false,
+  theme: "dark",
+  guides: true,
+  exp: true,             // all 36 shown
+  open: new Set(),       // opened rows
+  filter: null,          // B: one kind only
+  sel: null,             // C: the glyph opened while the list is folded
+  chaps: new Set(),      // D: opened chapters
+  fresh: null,           // the card opened by the last click, which eases in
+};
+
+function defaults() {
+  state.exp = state.live;
+  state.open = new Set(state.live ? ["s33"] : []);
+  state.chaps = new Set(state.live ? [CH[CH.length - 1].id] : []);
+  state.filter = null;
+  state.sel = null;
+  state.fresh = null;
+}
+
+const running = (s) => state.live && s === LAST;
+const tipOf = (s) => (s.k === "thought" ? s.t : s.k === "run" ? s.c : s.k === "web" ? s.q : s.p);
+function split(p) {
+  const at = p.lastIndexOf("/");
+  return at < 0 ? ["", p] : [p.slice(0, at), p.slice(at + 1)];
+}
+
+/* ── Rows and cards ──────────────────────────────────────────────── */
+function txtHTML(s, run) {
+  const sh = run ? " shine" : "";
+  if (s.k === "read" || s.k === "edit") {
+    const [d, n] = split(s.p);
+    return `<span class="txt${sh}"><span class="nm">${esc(n)}</span><span class="dr">${esc(d)}</span></span>`;
+  }
+  if (s.k === "run") return `<span class="txt cmd${sh}">${esc(s.c)}</span>`;
+  return `<span class="txt${sh}">${esc(s.k === "web" ? s.q : s.t)}</span>`;
+}
+
+function mkHTML(s, run) {
+  if (run) return `<span class="mk"><span class="live-dot"></span></span>`;
+  switch (s.k) {
+    case "thought": return `<span class="mk">${s.s}</span>`;
+    case "read": return `<span class="mk" title="${s.n} lines">${ic("others")}${s.n}</span>`;
+    case "web": return `<span class="mk" title="${s.total} results">${ic("link")}${s.total}</span>`;
+    case "edit": return `<span class="mk"><span class="add">+${s.add}</span><span class="del">−${s.del}</span></span>`;
+    case "run": return s.bad
+      ? `<span class="mk bad" title="Exit ${s.code}">${ic("alert")}${s.code}</span>`
+      : `<span class="mk">${s.ms}</span>`;
+  }
+}
+
+function rowHTML(s, forced) {
+  const open = forced || state.open.has(s.id);
+  const run = running(s);
+  return `<div class="row k-${s.k}${open ? " open" : ""}${run ? " running" : ""}" data-step="${s.id}" role="button" tabindex="0" aria-expanded="${open}" title="${esc(tipOf(s))}">`
+    + `<span class="ico">${ic(KIND_ICON[s.k])}</span>${txtHTML(s, run)}${mkHTML(s, run)}</div>`
+    + (open ? detailHTML(s) : "");
+}
+
+const acts = (copy, openFile) =>
+  `<span class="acts">${copy != null ? `<button type="button" class="mini" title="Copy" data-copy="${esc(copy)}">${ic("copy")}</button>` : ""}`
+  + `${openFile ? `<button type="button" class="mini" title="Open">${ic("external")}</button>` : ""}</span>`;
+
+function detailHTML(s) {
+  const fresh = state.fresh === s.id ? " arrive" : "";
+  if (s.k === "thought") return `<div class="thought-body${fresh}">${esc(s.full)}</div>`;
+
+  if (s.k === "read") {
+    const to = s.from + s.lines.length - 1;
+    return `<div class="card${fresh}" title="${esc(s.p)} · lines ${s.from}–${to} of ${s.n}">`
+      + `<pre class="code">${s.lines.map((l, j) => `<span><span class="ln">${s.from + j}</span>${esc(l)}</span>`).join("")}</pre>${acts(s.p, true)}</div>`;
+  }
+
+  if (s.k === "edit") {
+    const body = s.diff.map(([t, n, l]) => t === "gap"
+      ? `<span class="gap"></span>`
+      : `<span class="${t === "+" ? "add" : t === "-" ? "del" : ""}"><span class="ln">${n}</span><span class="sg">${t === " " ? "" : t === "-" ? "−" : "+"}</span>${esc(l)}</span>`).join("");
+    return `<div class="card${fresh}"><pre class="code">${body}</pre>${acts(s.p, true)}</div>`;
+  }
+
+  if (s.k === "run") {
+    const run = running(s);
+    const status = run
+      ? `<span class="aux"><span class="live-dot"></span></span>`
+      : s.bad
+        ? `<span class="aux bad" title="Exit ${s.code}">${ic("alert")}exit ${s.code}</span>`
+        : `<span class="aux ok">${ic("check")}${s.ms}</span>`;
+    const out = run ? `<pre class="out"><span class="caret"></span></pre>` : s.out ? `<pre class="out">${esc(s.out)}</pre>` : "";
+    return `<div class="card${fresh}"><div class="card-top"><span class="cmdline"><span class="pr">$</span>${esc(s.c)}</span>${status}</div>${out}${acts(s.c, false)}</div>`;
+  }
+
+  // web
+  return `<div class="card${fresh}">`
+    + `<ul class="results">${s.res.map(([t, d]) => `<li><span class="fav">${esc(d[0].toUpperCase())}</span><span class="t">${esc(t)}</span><span class="d">${esc(d)}</span></li>`).join("")}</ul></div>`;
+}
+
+function chipsHTML(list, cls = "chips") {
+  const c = counts(list);
+  return `<span class="${cls}">${KINDS.filter((k) => c[k]).map((k) =>
+    `<span class="chip" title="${c[k]} ${KIND_TIP[k][c[k] === 1 ? 0 : 1]}">${ic(KIND_ICON[k])}${c[k]}</span>`).join("")}</span>`;
+}
+const endHTML = () => (state.live ? "" : `<span class="end" title="Worked for 3m 18s">${ic("clock")}3m 18s</span>`);
+const headTitle = () => (state.exp ? "Fold" : `All ${N} steps`);
+
+/* ── A · Rail ────────────────────────────────────────────────────── */
+function renderA() {
+  const head = `<button type="button" class="head" data-toggle aria-expanded="${state.exp}" title="${headTitle()}">`
+    + `${ic("right", "chev-h")}<span class="total">${N}</span>${chipsHTML(S)}${endHTML()}</button>`;
+  let rows = "";
+  if (state.exp) rows = S.map((s) => rowHTML(s)).join("") + `<button type="button" class="fold-end" data-toggle title="Fold">${ic("fold")}</button>`;
+  else if (state.live) rows = rowHTML(LAST);
+  return `<div class="steps v-a">${head}${rows ? `<div class="rail">${rows}</div>` : ""}</div>`;
+}
+
+/* ── B · Chips ───────────────────────────────────────────────────── */
+function renderB() {
+  const head = `<div class="fhead" role="toolbar" aria-label="Steps">`
+    + `<button type="button" class="fchip total" data-toggle aria-expanded="${state.exp}" title="${headTitle()}">${ic("right", "chev-h")}${N}</button>`
+    + KINDS.map((k) => `<button type="button" class="fchip" data-filter="${k}" aria-pressed="${state.filter === k}" title="${state.filter === k ? "Show all" : `Only ${KIND_TIP[k][1]}`}">${ic(KIND_ICON[k])}${TOTALS[k]}</button>`).join("")
+    + `${endHTML()}</div>`;
+  const list = state.exp ? S.filter((s) => !state.filter || s.k === state.filter) : state.live ? [LAST] : [];
+  return `<div class="steps v-b">${head}${list.length ? `<div class="flat">${list.map((s) => rowHTML(s)).join("")}</div>` : ""}</div>`;
+}
+
+/* ── C · Strip ───────────────────────────────────────────────────── */
+function renderC() {
+  const pressed = (s) => (state.exp ? state.open.has(s.id) : state.sel === s.id);
+  const head = `<div class="shead"><div class="strip" style="--n:${N}" role="toolbar" aria-label="${N} steps">`
+    + S.map((s) => `<button type="button" class="glyph k-${s.k}${s.bad ? " bad" : ""}${running(s) ? " running" : ""}" data-glyph="${s.id}" aria-pressed="${pressed(s)}" title="${s.i + 1} · ${esc(tipOf(s))}">${ic(KIND_ICON[s.k])}</button>`).join("")
+    + `</div>${endHTML()}<button type="button" class="sq" data-toggle aria-pressed="${state.exp}" title="${state.exp ? "Fold the list" : `All ${N} steps`}">${ic("others")}</button></div>`;
+  let body = "";
+  if (state.exp) body = S.map((s) => rowHTML(s)).join("");
+  else if (state.sel) body = rowHTML(BY[state.sel], true);
+  else if (state.live) body = rowHTML(LAST);
+  return `<div class="steps v-c">${head}${body ? `<div class="flat">${body}</div>` : ""}</div>`;
+}
+
+/* ── D · Chapters ────────────────────────────────────────────────── */
+function chapHTML(ch, folded) {
+  const open = !folded && state.chaps.has(ch.id);
+  const now = state.live && ch === CH[CH.length - 1];
+  return `<div class="chap"><div class="row chap-head${open ? " open" : ""}" data-chap="${ch.id}" role="button" tabindex="0" aria-expanded="${open}" title="${esc(ch.th.t)}">`
+    + `<span class="ico">${ic("thought")}</span><span class="txt">${esc(ch.th.t)}</span>${chipsHTML(ch.steps, "cchips")}`
+    + `${now ? `<span class="mk"><span class="live-dot"></span></span>` : ""}</div>`
+    + (open ? `<div class="chap-body"><div class="thought-body">${esc(ch.th.full)}</div>${ch.steps.map((s) => rowHTML(s)).join("")}</div>` : "")
+    + `</div>`;
+}
+function renderD() {
+  const allOpen = CH.every((c) => state.chaps.has(c.id));
+  const head = `<div class="head-wrap"><button type="button" class="head" data-toggle aria-expanded="${state.exp}" title="${headTitle()}">`
+    + `${ic("right", "chev-h")}<span class="total">${N}</span>${chipsHTML(S)}${endHTML()}</button>`
+    + (state.exp ? `<button type="button" class="sq" data-unfold aria-pressed="${allOpen}" title="${allOpen ? "Fold every chapter" : "Open every chapter"}">${ic(allOpen ? "fold" : "unfold")}</button>` : "")
+    + `</div>`;
+  let body = "";
+  if (state.exp) body = CH.map((c) => chapHTML(c)).join("");
+  else if (state.live) body = chapHTML(CH[CH.length - 1], true) + rowHTML(LAST);
+  return `<div class="steps v-d">${head}${body ? `<div class="flat">${body}</div>` : ""}</div>`;
+}
+
+/* ── Page ────────────────────────────────────────────────────────── */
+const mount = document.getElementById("mount");
+const scroller = document.getElementById("scroll");
+let elapsed = 198;
+const clock = (t) => `${Math.floor(t / 60)}m ${String(t % 60).padStart(2, "0")}s`;
+
+const REPLY = `<div class="reply">
+  <p>Antigravity compacts at <b>80%</b> of a <b>1,048,576</b>-token window: <code>compactAt: 0.8</code> in <code>agy --print-config</code>, and the 12-20 log shows one at 838,861 tokens. <code>context.rs</code> assumed 1,000,000 and 85%.</p>
+  <p>I changed both for Antigravity only, in <code>src-tauri/src/context.rs</code>; Claude, Codex and Pi keep 0.85. The context tests and <code>context.test.ts</code> pass.</p>
+</div>`;
+
+function render() {
+  const root = document.documentElement;
+  root.dataset.theme = state.theme;
+  document.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state.v)));
+  document.querySelectorAll("[data-live]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.live === "1") === state.live)));
+  document.querySelectorAll("[data-wide]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.wide === "1") === state.wide)));
+  document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeBtn === state.theme)));
+  document.getElementById("guides").setAttribute("aria-pressed", String(state.guides));
+  document.getElementById("ws").classList.toggle("show-guides", state.guides);
+  document.getElementById("side-live").style.display = state.live ? "" : "none";
+
+  const steps = { a: renderA, b: renderB, c: renderC, d: renderD }[state.v]();
+  const tail = state.live
+    ? `<div class="working"><span class="load-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${QUILL}</svg></span><span class="shine">Mending the goose-quill nib for <span id="tick">${clock(elapsed)}</span></span></div>`
+    : REPLY;
+  mount.innerHTML = `<div class="turn">
+      <div class="note-head"><p class="note-text">Checking the Antigravity docs, then comparing the ratio in <code>src-tauri/src/context.rs</code>.</p><time>03:08</time></div>
+      <div class="slot${state.wide ? " wide" : ""}">${steps}</div>
+      ${tail}
+    </div>`;
+
+  document.getElementById("act").innerHTML = state.live
+    ? `<button type="button" class="round halt" title="Stop  ⌘.">${ic("stop")}</button><span class="send-pair"><button type="button" class="round send" disabled title="Send">${ic("send")}</button><button type="button" class="send-more" disabled title="Send now or queue">${ic("down")}</button></span>`
+    : `<button type="button" class="round send" disabled title="Send">${ic("send")}</button>`;
+  state.fresh = null;
+}
+
+function measure() {
+  document.documentElement.style.setProperty("--pane-inner", Math.max(0, scroller.clientWidth - 48) + "px");
+}
+const toBottom = () => requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
+
+function toggleOpen(id) {
+  if (state.open.has(id)) state.open.delete(id);
+  else { state.open.add(id); state.fresh = id; }
+}
+
+/* Clicks inside the turn. */
+mount.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-copy],[data-toggle],[data-filter],[data-glyph],[data-step],[data-chap],[data-unfold]");
+  if (!t) return;
+  const byKey = e.detail === 0;
+  let focus = null;
+
+  if (t.dataset.copy != null) {
+    navigator.clipboard?.writeText(t.dataset.copy).catch(() => {});
+    t.classList.add("done");
+    t.innerHTML = ic("check");
+    setTimeout(() => { t.classList.remove("done"); t.innerHTML = ic("copy"); }, 1200);
+    return;
+  }
+  if ("toggle" in t.dataset) {
+    state.exp = !state.exp;
+    if (!state.exp) { state.filter = null; state.sel = null; }
+    render();
+    if (!state.exp) mount.querySelector(".steps")?.scrollIntoView({ block: "nearest" });
+    focus = "[data-toggle]";
+  } else if (t.dataset.filter) {
+    const k = t.dataset.filter;
+    state.filter = state.filter === k ? null : k;
+    state.exp = true;
+    render();
+    focus = `[data-filter="${k}"]`;
+  } else if (t.dataset.glyph) {
+    const id = t.dataset.glyph;
+    if (state.exp) {
+      toggleOpen(id);
+      render();
+      if (state.open.has(id)) mount.querySelector(`[data-step="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } else {
+      state.sel = state.sel === id ? null : id;
+      state.fresh = state.sel;
+      render();
+    }
+    focus = `[data-glyph="${id}"]`;
+  } else if (t.dataset.step) {
+    const id = t.dataset.step;
+    if (state.v === "c" && !state.exp && state.sel) state.sel = null;
+    else toggleOpen(id);
+    render();
+    focus = `[data-step="${id}"]`;
+  } else if (t.dataset.chap) {
+    const id = t.dataset.chap;
+    if (!state.exp) state.exp = true;
+    if (state.chaps.has(id)) state.chaps.delete(id);
+    else state.chaps.add(id);
+    render();
+    focus = `[data-chap="${id}"]`;
+  } else if ("unfold" in t.dataset) {
+    const allOpen = CH.every((c) => state.chaps.has(c.id));
+    state.chaps = new Set(allOpen ? [] : CH.map((c) => c.id));
+    render();
+    focus = "[data-unfold]";
+  }
+  if (byKey && focus) mount.querySelector(focus)?.focus({ preventScroll: true });
+});
+
+/* Rows answer Enter and Space; the strip walks with the arrow keys. */
+mount.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches('[role="button"]')) {
+    e.preventDefault();
+    e.target.click();
+  }
+  if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && e.target.matches(".glyph")) {
+    e.preventDefault();
+    const next = e.key === "ArrowRight" ? e.target.nextElementSibling : e.target.previousElementSibling;
+    next?.focus();
+  }
+});
+
+/* The bar. */
+document.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => {
+  state.v = b.dataset.v; defaults(); render(); toBottom();
+}));
+document.querySelectorAll("[data-live]").forEach((b) => b.addEventListener("click", () => {
+  const live = b.dataset.live === "1";
+  if (live === state.live) return;
+  state.live = live; elapsed = 198; defaults(); render(); toBottom();
+}));
+document.querySelectorAll("[data-wide]").forEach((b) => b.addEventListener("click", () => {
+  state.wide = b.dataset.wide === "1"; render();
+}));
+document.querySelectorAll("[data-theme-btn]").forEach((b) => b.addEventListener("click", () => {
+  state.theme = b.dataset.themeBtn; render();
+}));
+document.getElementById("guides").addEventListener("click", () => { state.guides = !state.guides; render(); });
+
+/* Static icons in the page. */
+document.querySelectorAll("i[data-ic]").forEach((el) => { el.outerHTML = ic(el.dataset.ic, el.dataset.cls || ""); });
+
+setInterval(() => {
+  if (!state.live) return;
+  elapsed += 1;
+  const t = document.getElementById("tick");
+  if (t) t.textContent = clock(elapsed);
+}, 1000);
+
+window.addEventListener("resize", measure);
+defaults();
+render();
+measure();
+toBottom();
+</script>
+</body>
+</html>

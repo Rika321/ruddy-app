@@ -436,7 +436,9 @@ fn seven_recorded_turns_read_as_they_happened() {
     assert!(replies.iter().any(|reply| reply.contains("10.")), "{replies:#?}");
     // Every message the user sent was read: the one that steered too.
     assert!(run.steering.is_empty());
-    assert_eq!(thread.tokens.as_ref().and_then(|count| count.window), Some(1_048_576));
+    // Antigravity said its whole window, 1,048,576: the thread is measured against where it compacts in it.
+    assert_eq!(thread.tokens.as_ref().map(|count| (count.window, count.compacts_at)), Some((Some(512_000), Some(512_000))));
+    assert_eq!(run.raw_window, Some(1_048_576));
     // Ruddy asked for no more than the recording answered.
     assert!(run.asked.is_empty(), "{:?}", run.asked);
 }
@@ -655,6 +657,113 @@ fn compact_is_sent_as_typed_and_the_count_waits_for_the_next_reply() {
     run.turn = Turn::Words;
     apply(&mut thread, run.on_message(&usage));
     assert_eq!(thread.tokens.as_ref().map(|count| count.context), Some(12_000));
+}
+
+fn usage(used: u64, size: Option<u64>) -> Value {
+    let mut update = json!({ "sessionUpdate": "usage_update", "used": used });
+    if let Some(size) = size {
+        update["size"] = json!(size);
+    }
+    json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": update } })
+}
+
+fn window_of(thread: &Thread) -> Option<(u64, Option<u64>, Option<u64>)> {
+    thread.tokens.as_ref().map(|count| (count.context, count.window, count.compacts_at))
+}
+
+#[test]
+fn the_count_is_measured_against_where_antigravity_compacts_not_its_whole_window() {
+    // agy 1.6.1 names the whole window in every count; its own /context says where it compacts.
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    thread.model = Some("gemini-4-carbon".into());
+    apply(&mut thread, run.on_message(&usage(12_000, Some(1_048_576))));
+    assert_eq!(window_of(&thread), Some((12_000, Some(512_000), Some(512_000))));
+    assert_eq!(run.raw_window, Some(1_048_576));
+    // A count without the window keeps the one known.
+    apply(&mut thread, run.on_message(&usage(13_000, None)));
+    assert_eq!(window_of(&thread), Some((13_000, Some(512_000), Some(512_000))));
+
+    // Claude inside Antigravity compacts at 400k of its million, as Claude Code's auto.
+    let mut claude = a_thread();
+    claude.model = Some("claude-opus-5-5".into());
+    let mut run = a_ready_run(&wire);
+    apply(&mut claude, run.on_message(&usage(5_000, Some(1_000_000))));
+    assert_eq!(window_of(&claude), Some((5_000, Some(400_000), Some(400_000))));
+
+    // A model Ruddy does not know: its whole window, and no point named.
+    let mut other = a_thread();
+    other.model = Some("gpt-oss-120b".into());
+    let mut run = a_ready_run(&wire);
+    apply(&mut other, run.on_message(&usage(5_000, Some(131_072))));
+    assert_eq!(window_of(&other), Some((5_000, Some(131_072), None)));
+}
+
+#[test]
+fn a_window_the_user_picked_or_ruddy_s_setting_is_the_one_measured() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    thread.model = Some("gemini-4-carbon".into());
+    let mut run = a_ready_run(&wire);
+    run.saved_compact = Some(400_000);
+    run.env_compact = Some("600k".into());
+    apply(&mut thread, run.on_message(&usage(12_000, Some(1_048_576))));
+    assert_eq!(window_of(&thread), Some((12_000, Some(400_000), Some(400_000))), "the user's pick comes first");
+    let mut run = a_ready_run(&wire);
+    run.env_compact = Some("600k".into());
+    apply(&mut thread, run.on_message(&usage(12_000, Some(1_048_576))));
+    assert_eq!(window_of(&thread), Some((12_000, Some(600_000), Some(600_000))));
+    // Back on the model's own from a smaller window: the whole window is known still.
+    let mut run = a_ready_run(&wire);
+    apply(&mut thread, run.on_message(&usage(12_000, None)));
+    assert_eq!(window_of(&thread), Some((12_000, Some(512_000), Some(512_000))));
+}
+
+#[test]
+fn a_change_of_model_brings_where_that_model_compacts() {
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    let mut thread = a_thread();
+    thread.model = Some("gemini-4-carbon".into());
+    apply(&mut thread, run.on_message(&usage(20_000, Some(1_048_576))));
+    let moved = json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": {
+        "sessionUpdate": "config_option_update", "configOptions": [{ "id": "model", "currentValue": "claude-sonnet-5-5" }] } } });
+    apply(&mut thread, run.on_message(&moved));
+    assert_eq!(thread.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(run.raw_window, None);
+    assert_eq!(window_of(&thread), Some((20_000, Some(400_000), Some(400_000))));
+    apply(&mut thread, run.on_message(&usage(21_000, Some(1_000_000))));
+    assert_eq!(window_of(&thread), Some((21_000, Some(400_000), Some(400_000))));
+    // A thread with no count yet gets none from a change of model.
+    let mut fresh = a_thread();
+    fresh.model = Some("gemini-4-carbon".into());
+    apply(&mut fresh, run.on_message(&moved));
+    assert_eq!(fresh.tokens, None);
+}
+
+#[test]
+fn antigravity_is_started_with_where_the_user_had_it_compact() {
+    let envs = |command: &Command| -> Vec<(String, Option<String>)> {
+        command.get_envs().map(|(key, value)| (key.to_string_lossy().into_owned(), value.map(|value| value.to_string_lossy().into_owned()))).collect()
+    };
+    let picked = agy_command(Path::new("/bin/agy"), &["acp"], "/work/project", Some(400_000));
+    assert!(envs(&picked).contains(&("AGY_CLI_AUTO_COMPACT_OVERRIDE".to_string(), Some("400000".to_string()))), "{:?}", envs(&picked));
+    assert_eq!(picked.get_args().collect::<Vec<_>>(), ["acp"]);
+    assert_eq!(picked.get_current_dir(), Some(Path::new("/work/project")));
+    // None picked: the process has what Ruddy has, if anything.
+    let auto = agy_command(Path::new("/bin/agy"), &["acp"], "/work/project", None);
+    assert!(envs(&auto).iter().all(|(key, _)| key != "AGY_CLI_AUTO_COMPACT_OVERRIDE"), "{:?}", envs(&auto));
+    // On Auto, as `start` works it out: Claude gets 400k, Gemini nothing, and a setting of the user's own stands.
+    let started = |model: &str, env: Option<&str>| {
+        let command = agy_command(Path::new("/bin/agy"), &["acp"], "/work/project", crate::context::agy_spawn_override(Some(model), None, env));
+        envs(&command).into_iter().find(|(key, _)| key == "AGY_CLI_AUTO_COMPACT_OVERRIDE").and_then(|(_, value)| value)
+    };
+    assert_eq!(started("claude-opus-5-5", None), Some("400000".to_string()));
+    assert_eq!(started("claude-sonnet-5-5", None), Some("400000".to_string()));
+    assert_eq!(started("gemini-4-neon", None), None);
+    assert_eq!(started("gemini-pro-orchestrator-neon", None), None);
+    assert_eq!(started("claude-opus-5-5", Some("700k")), None);
 }
 
 #[test]

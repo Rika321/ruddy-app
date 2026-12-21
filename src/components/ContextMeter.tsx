@@ -174,51 +174,88 @@ function compactLabel(busy: boolean, queued: boolean): string {
   return queued ? "Compact queued" : busy ? "Compact after this turn" : "Compact now";
 }
 
-/** Claude Code's auto-compact window, as Claude's app offers it in its Context card. */
+/**
+ * Where the agent compacts by itself, as Claude's app offers it in its Context card: a window for
+ * Claude Code and Antigravity, a point in the model's window for Codex and Pi.
+ */
 export interface AutoWindow {
-  /** What it is on now: Claude Code's own pick for the model, or a size the user set. */
+  /** What it is on now: the agent's own pick for the model, or a size the user set. */
   value: "auto" | number;
+  /** The row's name. */
+  label: string;
+  /** A size this close to how full the thread is, or closer, cannot be picked. */
+  room: number;
+  /** The agent the window is for, as the card names it. */
+  agentName: string;
+  /** Where the agent compacts by itself, when the card knows it: shown on Auto. */
+  autoAt?: number;
   sizes: number[];
   /** How full the thread is: a size it has outgrown cannot be picked, as in Claude's app. */
   used: number;
   onPick(value: "auto" | number): void;
 }
 
-/** Sizes Claude Code takes (100k to 1M), as offered in Claude's app. */
+/** Sizes Claude Code and Antigravity take (100k to 1M), as offered in Claude's app. */
 const SIZES = [1_000_000, 800_000, 600_000, 400_000, 200_000];
 /** A size this close to how full the thread is, or closer, cannot be picked (Claude's rule). */
 const ROOM = 50_000;
+/** Who chose it where Ruddy leaves it alone: the environment or the agent's config, a project's own settings, auto-compaction off, an unknown model. */
+const NOT_PICKED_HERE = new Set(["env", "project", "disabled", "unknown-model"]);
 
 /**
- * The window to offer for a Claude Code thread, from what Claude Code said with the card, or null
- * where Claude's app offers none: a window from the environment, a model it does not know, or one
- * of 200k and less that the user did not set.
+ * What to offer from what came with the card, or null where none is offered: chosen where Ruddy
+ * leaves it alone (`NOT_PICKED_HERE`), or nothing to pick from. Claude Code and Antigravity offer
+ * a window (not one of 200k and less that the user did not set); Codex and Pi a point in the
+ * model's window, from the sizes that fit it.
  */
-export function autoWindowOf(figures: ContextFigures | null | undefined, used: number, onPick: AutoWindow["onPick"]): AutoWindow | null {
+export function autoWindowOf(
+  figures: ContextFigures | null | undefined,
+  used: number,
+  onPick: AutoWindow["onPick"],
+  agentName = "Claude Code",
+  agent = "claude",
+): AutoWindow | null {
   const window = figures?.window ?? 0;
   const source = figures?.source;
-  if (!source || !window || source === "env" || source === "unknown-model") return null;
+  if (!source || !window || NOT_PICKED_HERE.has(source)) return null;
   const set = source === "settings";
+  if (agent === "codex" || agent === "pi") {
+    const at = figures?.compactsAt ?? 0;
+    if (!at) return null;
+    const offered = figures?.sizes ?? [];
+    if (!offered.length && !set) return null;
+    const sizes = [...new Set([...offered, ...(set ? [at] : [])])].sort((a, b) => b - a);
+    const room = window < 150_000 ? 32_000 : ROOM;
+    return { value: set ? at : "auto", label: "Auto-compact at", room, agentName, autoAt: set ? undefined : at, sizes, used, onPick };
+  }
   if (!set && window <= 200_000) return null;
   const sizes = [...new Set([...SIZES, ...(set ? [window] : [])])].sort((a, b) => b - a);
-  return { value: set ? window : "auto", sizes, used, onPick };
+  return { value: set ? window : "auto", label: "Auto-compact window", room: ROOM, agentName, autoAt: set ? undefined : window, sizes, used, onPick };
 }
 
-/** One row: the window's name, and its choices. Picking one sends /autocompact to Claude Code. */
+/** One row: the window's name, and its choices. Picking one tells the agent (Claude Code: /autocompact). */
 function AutoWindowRow({ auto, busy }: { auto: AutoWindow; busy: boolean }) {
+  // Antigravity's Auto is Ruddy's choice on Claude models (400k, as Claude Code's auto), its own on the others (512k).
+  const whose =
+    auto.agentName === "Claude Code"
+      ? "the window Claude Code picks for the model"
+      : auto.label === "Auto-compact at"
+        ? `where ${auto.agentName} compacts by itself`
+        : "the usual window for the model";
+  const autoTitle = `Recommended: ${whose}${auto.autoAt ? ` (${tokensShort(auto.autoAt)})` : ""}`;
   const choices: { value: "auto" | number; label: string; title?: string; off: boolean }[] = [
-    { value: "auto", label: "Auto", title: "Recommended: the window Claude Code picks for the model", off: false },
+    { value: "auto", label: "Auto", title: autoTitle, off: false },
     ...auto.sizes.map((size) => ({
       value: size,
       label: tokensShort(size),
-      title: size !== auto.value && auto.used >= size - ROOM ? "Fuller than this already" : undefined,
-      off: size !== auto.value && auto.used >= size - ROOM,
+      title: size !== auto.value && auto.used >= size - auto.room ? "Fuller than this already" : undefined,
+      off: size !== auto.value && auto.used >= size - auto.room,
     })),
   ];
   return (
     <div className="ctx-auto">
       <span className="ctx-auto-name" id="ctx-auto-name">
-        Auto-compact window
+        {auto.label}
       </span>
       <span className="ctx-auto-picks" role="radiogroup" aria-labelledby="ctx-auto-name" title={busy ? "After this turn" : undefined}>
         {choices.map((choice) => {
@@ -264,7 +301,7 @@ export function ContextCard(props: {
   /** Compact is queued for the end of the turn already. */
   queued: boolean;
   canCompact: boolean;
-  /** Claude Code's auto-compact window, where it can be picked. */
+  /** The agent's auto-compact window (Claude Code, Antigravity), where it can be picked. */
   autoWindow?: AutoWindow | null;
   onCompact(): void;
   onNewThread(): void;

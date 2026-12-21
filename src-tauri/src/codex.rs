@@ -595,6 +595,11 @@ pub struct Run {
     reasoning: HashMap<String, Reasoning>,
     /// The notice that says Codex is trying again, in the turn under way: later tries change it.
     retrying: Option<String>,
+    /// Where the user had Codex compact on the run's model, from the Context card: passed to
+    /// Codex as `model_auto_compact_token_limit` when the thread is opened.
+    saved_compact: Option<u64>,
+    /// Where Codex's own `config.toml` has it compact, which Ruddy leaves alone.
+    config_compact: Option<u64>,
 }
 
 /// A reasoning item Codex is writing: the item it is shown as, and its words so far.
@@ -723,6 +728,8 @@ impl Run {
             told: None,
             reasoning: HashMap::new(),
             retrying: None,
+            saved_compact: None,
+            config_compact: None,
         }
     }
 
@@ -936,8 +943,17 @@ impl Run {
             config.insert(format!("mcp_servers.{}", chrome::SERVER), given.server.clone());
             notes.push(given.note.clone());
         }
+        let given = self.browser.is_some() || self.chrome.is_some();
+        // Where the user had Codex compact, from the Context card. Codex takes it per thread.
+        if let Some(limit) = self.saved_compact {
+            config.insert("model_auto_compact_token_limit".into(), json!(limit));
+        }
         if !config.is_empty() {
             params["config"] = Value::Object(config);
+        }
+        // The instructions take the place of the user's own, which are in them: sent only with
+        // something of Ruddy's to say, never on their own or empty.
+        if given && !notes.is_empty() {
             params["developerInstructions"] = json!(notes.join("\n\n"));
         }
         let method = match &self.opening {
@@ -1324,7 +1340,13 @@ impl Run {
                 Vec::new()
             }
             "thread/tokenUsage/updated" => match tokens_from(&params["tokenUsage"]) {
-                Some(tokens) => vec![change(false, move |thread| thread.tokens = Some(tokens))],
+                Some(mut tokens) => {
+                    // Where it compacts is the point this run was opened with, or Codex's own.
+                    if let Some(window) = tokens.window {
+                        tokens.compacts_at = crate::context::codex_resolve(window, self.saved_compact, self.config_compact).0;
+                    }
+                    vec![change(false, move |thread| thread.tokens = Some(tokens))]
+                }
                 None => Vec::new(),
             },
             // What Codex says of the thread's goal, as it works towards it and when it stops.
@@ -2901,12 +2923,17 @@ fn start_as<R: Runtime>(
         [only] if only.attachments.is_empty() => goal_command(&only.text),
         _ => None,
     });
-    // A goal Ruddy holds as paused: Codex is told so before the thread is opened.
-    let held = {
+    // A goal Ruddy holds as paused: Codex is told so before the thread is opened. Where the
+    // user had Codex compact is looked up for the model the run asks for, or the thread's.
+    let (held, saved_compact) = {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
-        store.data.threads.iter().find(|thread| thread.id == args.thread_id).and_then(|thread| thread.goal.as_ref()).is_some_and(|goal| goal.state == GoalState::Paused)
+        let thread = store.data.threads.iter().find(|thread| thread.id == args.thread_id);
+        let held = thread.and_then(|thread| thread.goal.as_ref()).is_some_and(|goal| goal.state == GoalState::Paused);
+        let model = settings.model.clone().or_else(|| thread.and_then(|thread| thread.model.clone()));
+        (held, model.and_then(|model| store.data.codex_auto_compact.get(&model).copied()))
     };
+    let config_compact = crate::context::codex_config_compact_limit();
     let own_first = if goal_first.is_none() { own_of(&args.messages) } else { None };
     let first = Prepared::from(&args.messages)?;
     let resume = args.resume.clone();
@@ -2963,6 +2990,8 @@ fn start_as<R: Runtime>(
         };
 
     let mut run = Run::new(child, input, &args.cwd, settings, opening, first, args.options);
+    run.saved_compact = saved_compact;
+    run.config_compact = config_compact;
     run.served = served;
     run.apps = allowed;
     run.pause_first = held && goal_first.is_none();

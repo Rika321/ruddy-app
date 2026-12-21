@@ -84,6 +84,11 @@
   margin: 2px 0 6px;
 }
 
+/* A thought's words break anywhere, so a long path in them never widens the list. */
+.note-list .detail-thought {
+  overflow-wrap: anywhere;
+}
+
 .note-count {
   display: flex;
   flex: none;
@@ -122,6 +127,107 @@ button.step-count[aria-expanded="true"] {
 
 button.step-count:hover {
   background: var(--band3);
+}
+
+/* The count's place (mockups/thinking-steps/reclaim-space.html, option 3). The steps take
+   the lane's whole width (.items, 46rem); the count goes beside the lane when there is room
+   outside it. The room is the conversation's own, which the projects and the right pane
+   change, so it is asked of the conversation's scroll box, not of the window. */
+.conversation .scroll {
+  container: conversation / inline-size;
+}
+
+/* Room beside the lane: 62rem leaves (62rem - 46rem) / 2 = 8rem on each side of it. The
+   count sits 12px out from the lane's edge, its parts one under another, the count first,
+   level with the first step. It is kept narrower than the room, so it never scrolls the
+   conversation sideways. */
+@container conversation (width >= 62rem) {
+  .note-steps {
+    position: relative;
+  }
+
+  .note-steps > .note-count {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 12px);
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    /* Placed past its box's edge it would shrink to its narrowest and break every line. */
+    width: max-content;
+    max-width: calc(8rem - 16px);
+  }
+
+  .note-count > .step-count {
+    order: -1;
+  }
+}
+
+@container conversation (width >= 68rem) {
+  .note-steps > .note-count {
+    max-width: calc(11rem - 16px);
+  }
+}
+
+/* Under 68rem three tiles do not fit beside the lane: the newest one and a count of the
+   rest, as in a narrow conversation (pictures.css). */
+@container conversation (62rem <= width < 68rem) {
+  .note-count .tiles .tile:not(:last-child),
+  .note-count .tiles .earlier.wide {
+    display: none;
+  }
+
+  .note-count .tiles .earlier.tight {
+    display: inline;
+  }
+}
+
+/* No room beside the lane. Folded, or short, the count keeps its column at the right.
+   Opened, the list takes the whole width and the count lies over the end of its first
+   step, shown while the pointer is among the steps or the keys are on one of them (always
+   without a pointer that hovers); a click leaves no focus that keeps it shown. Its last
+   10px lie over the list's scroll bar and let clicks through to it. */
+@container conversation (width < 62rem) {
+  .note-steps.open {
+    position: relative;
+  }
+
+  .note-steps.open > .note-count {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    padding: 0 10px 0 24px;
+    background: linear-gradient(to right, transparent, var(--surface) 22px);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-2px);
+    transition:
+      opacity 0.16s ease,
+      transform 0.16s ease;
+  }
+
+  .note-steps.open:is(:hover, :has(:focus-visible)) > .note-count {
+    opacity: 1;
+    transform: none;
+  }
+
+  .note-steps.open:is(:hover, :has(:focus-visible)) > .note-count > * {
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  @container conversation (width < 62rem) {
+    .note-steps.open > .note-count {
+      opacity: 1;
+      transform: none;
+    }
+
+    .note-steps.open > .note-count > * {
+      pointer-events: auto;
+    }
+  }
 }
 
 /* The live line under a running turn, with its little picture (loadingIcons.ts). */
@@ -182,8 +288,41 @@ button.step-count:hover {
   }
 }
 
+/* A new phrase and its picture settle in: a short fade and a small drop into place. Keyed by the
+   phrase (Turn.tsx `Working`), so the count ticking each second does not set it off. The phrase
+   keeps its sweep of brighter ink. */
+.working .musing-in {
+  animation: musing-in 0.32s ease-out both;
+}
+
+.working .musing-icon {
+  display: grid;
+  flex: none;
+}
+
+.working .shine.musing-in {
+  animation:
+    musing-in 0.32s ease-out both,
+    shine 2.2s linear infinite;
+}
+
+@keyframes musing-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .load-icon {
     animation: none;
+  }
+
+  .working .musing-in {
+    animation: none;
+  }
+
+  .working .shine.musing-in {
+    animation: shine 2.2s linear infinite;
   }
 }

@@ -34,8 +34,10 @@ import { Icon, iconShape } from "./Icon";
 import { ModeIcon } from "./ModeIcon";
 import { Logo } from "./Logo";
 import { TeamControl } from "./TeamPanel";
+import { PickerFloat } from "./PickerFloat";
 import "../manager.css";
 import "../pickerlook.css";
+import "../m2picker.css";
 import { keys } from "../lib/platform";
 
 /** Shown until Ruddy knows which agents are on this Mac. */
@@ -90,8 +92,8 @@ interface Section {
   fold: { open: boolean; hidden: number } | null;
 }
 
-/** The menus in the panel's foot. Reasoning has one only in a panel too narrow for its column. */
-type Menu = "access" | "reasoning";
+/** The pull-downs drawn over the panel: the manager's, More's, Access's, and a narrow Solo side's reasoning. */
+type Pop = "lead" | "more" | "access" | "reasoning";
 
 type GlyphName = "star" | "bolt" | "gauge";
 
@@ -195,7 +197,7 @@ function PillStrip({ activeKey, count, children }: { activeKey: string | null; c
   }, [fade]);
 
   return (
-    <div className="mp-mgr-pills" ref={box} role="group" aria-label="Pinned managers">
+    <div className="m2-pills" ref={box} role="group" aria-label="Pinned managers">
       {children}
     </div>
   );
@@ -211,8 +213,8 @@ export interface Place {
   narrow: boolean;
 }
 
-/** The panel with its reasoning column, about T3 Code's size. In a narrower composer the column goes. */
-const WIDE = 556;
+/** The M2 frame's width, Solo and Team alike. In a narrower composer it fills the composer and Solo's reasoning column goes. */
+const WIDE = 572;
 /** The least the panel is squeezed to in a short window: the foot and a few models. */
 const SHORTEST = 240;
 /** Room for the whole panel, with a notice at its top. With less above the composer, it may go below. */
@@ -246,69 +248,71 @@ export function samePlace(was: Place | null, now: Place): boolean {
 }
 
 /**
- * Model, reasoning, speed and access for the next message: one chip that opens one panel. Its Ruddy
- * tab is Ruddy's whole setup (candidate A of the manager mocks): the manager, with its model, over
- * the workers it may ask. The manager's model list opens from its chip, in place of the setup.
+ * Model, reasoning, speed and access for the next message: one chip that opens one panel, M2 ·
+ * Aligned Pull-Down of the agent-config mocks (mockups/agent-config/menus.html). The panel is one
+ * fixed frame, the same size on both sides: Solo, one agent's models beside the reasoning levels;
+ * Team, Ruddy's manager over the workers it may ask. Every chip in it opens a pull-down beside it,
+ * never in place of what is shown, so nothing in the frame moves.
  */
 export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy, threadRuddy, startsNewThread, onPick, onStay, onSettings }: Props) {
   const teamBox = useContext(TeamBoxContext);
   const [open, setOpen] = useState(false);
-  /** In Ruddy's tab: the manager's model list is open, over the setup. */
-  const [leadView, setLeadView] = useState(false);
   const [tab, setTab] = useState<string>(agent);
   const [query, setQuery] = useState("");
   const [olderOpen, setOlderOpen] = useState(false);
-  const [menu, setMenu] = useState<Menu | null>(null);
+  /** The pull-down open over the panel, if any. */
+  const [pop, setPop] = useState<Pop | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const [starred, setStarred] = useState<string[]>(starredModels);
   /** Starred Manager setups (B of the starred-manager mocks): a Manager with its Workers, kept as they were. */
   const [setups, setSetups] = useState<StarredSetup[]>(starredSetups);
   /** The setup just kept, said in a toast over the foot, and whether it is being renamed there. */
   const [kept, setKept] = useState<{ id: string; renaming: boolean } | null>(null);
-  /** The setup being renamed in the Starred tab's list. */
+  /** The setup being renamed in the Starred list. */
   const [renaming, setRenaming] = useState<string | null>(null);
   /** Pinned managers (A of the manager-presets mocks): an agent, model and reasoning switched to in one click. */
   const [pins, setPins] = useState<PinnedManager[]>(pinnedManagers);
   /** The manager's list shows every ready agent's models, or one agent's. */
   const [leadFilter, setLeadFilter] = useState<string>("all");
+  /** The team's text open in the large editor, by its key. */
+  const [sheet, setSheet] = useState<string | null>(null);
+  /** Bumped whenever a pull-down of the picker's own opens, so the team's close: only one is ever open. */
+  const [teamClose, setTeamClose] = useState(0);
   const [place, setPlace] = useState<Place | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const foot = useRef<HTMLDivElement>(null);
-  /** A place in the foot, once drawn, where the setup puts its own switches. */
-  const [footBox, setFootBox] = useState<HTMLSpanElement | null>(null);
-  const footSlot = useCallback((node: HTMLSpanElement | null) => setFootBox(node), []);
+  const mgrChip = useRef<HTMLButtonElement>(null);
+  const moreBtn = useRef<HTMLButtonElement>(null);
+  const accessBtn = useRef<HTMLButtonElement>(null);
+  const levelBtn = useRef<HTMLButtonElement>(null);
+  /** A place in the head, once drawn, where the team puts Start from, Assemble and Save. */
+  const [headBox, setHeadBox] = useState<HTMLSpanElement | null>(null);
+  const headSlot = useCallback((node: HTMLSpanElement | null) => setHeadBox(node), []);
 
   function close(refocus: boolean) {
     setOpen(false);
     setKept(null);
     setRenaming(null);
     setLeadFilter("all");
-    setMenu(null);
+    setPop(null);
+    setSheet(null);
     setQuery("");
     setCursor(null);
-    setLeadView(false);
     if (refocus) chip.current?.focus();
   }
 
-  /** Back to the button in the foot that opens a menu, once the menu has done its job. */
-  function backTo(which: Menu) {
-    foot.current?.querySelector<HTMLElement>(`[data-menu="${which}"]`)?.focus();
-  }
-
-  /** The keys start on the manager in use where the setup shows (its pill, else its chip or All), else on the search field. */
+  /** The keys start on the manager's chip on the Team side, else on the search field. */
   function focusStart() {
-    const at = panel.current;
-    (at?.querySelector<HTMLElement>('.mp-mgr-pill[aria-pressed="true"]') ?? at?.querySelector<HTMLElement>(".mp-mgr, .mp-mgr-all, .mp-search input"))?.focus();
+    panel.current?.querySelector<HTMLElement>(".m2-mgr-chip, .m2-search input")?.focus();
   }
 
   useEffect(() => {
     if (!open) return;
     focusStart();
-    // A menu of the panel's drawn over the page (data-picker), as a worker's model menu is, is still the panel.
+    // A menu of the panel's drawn over the page (data-picker), as every pull-down is, is still the panel.
     const onDown = (event: MouseEvent) => {
       const target = event.target as Element | null;
       if (wrap.current?.contains(target) || target?.closest?.("[data-picker]")) return;
@@ -338,10 +342,9 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     };
   }, [open]);
 
-  // A menu opens on what is picked in it, so the arrow keys go on from there.
   useEffect(() => {
-    if (menu) foot.current?.querySelector<HTMLElement>('[role="menu"] [aria-checked="true"]')?.focus();
-  }, [menu]);
+    if (pop) setTeamClose((n) => n + 1);
+  }, [pop]);
 
   // The toast goes after a moment, unless it is being renamed in.
   useEffect(() => {
@@ -371,21 +374,19 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const usable = (a: AgentStatus) => a.supported && a.installed && a.signedIn !== false && modelsOf(a.id).length > 0;
   const inUse = (agentId: string, m: ModelOption) => agentId === agent && m.value === model.value;
   const leading = Boolean(ruddy);
-  /** Ruddy's list is showing, or being searched: a model picked now is one that leads. */
+  /** The Team side is showing: a model picked from the manager's list is one that leads. */
   const leads = tab === RUDDY;
-  /** Ruddy's tab shows the manager over the workers, not the manager's model list. */
-  const setupShown = Boolean(teamBox) && tab === RUDDY && !leadView && !q;
   const team = teamBox ? (teamBox.draft ?? startingTeam(teamBox.setup)) : null;
   /** The workers Ruddy may ask, and whether they are not the usual ones: the chip shows both while Ruddy leads. */
   const workers = team && teamBox ? (teamBox.setup.agents ?? []).filter((a) => memberOf(team, a.id).on) : [];
   const teamChanged = Boolean(team && teamBox && !sameTeam(team, teamBox.setup.usual));
   const askableIds = teamBox ? (teamBox.setup.agents ?? []).map((a) => a.id) : [];
-  /** The Starred tab lists the Manager setups over the models, where a message can take a team. */
+  /** The Starred list shows the Manager setups over the models, where a message can take a team. */
   const shownSetups = tab === "starred" && !q && teamBox ? setups : [];
   const setupCount = shownSetups.length;
   /** The agents whose models can lead, for the manager's list's filter; one no longer ready shows them all. */
   const leadAgents = agentList.filter(usable);
-  const filterOn = leads && !q && leadAgents.some((a) => a.id === leadFilter) ? leadFilter : "all";
+  const filterOn = leads && leadAgents.some((a) => a.id === leadFilter) ? leadFilter : "all";
   const row = (agentId: string, m: ModelOption, opts: { older?: boolean; logo?: boolean; sub?: string } = {}): Row => ({
     key: modelKey(agentId, m.value),
     agentId,
@@ -396,10 +397,10 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     showLogo: Boolean(opts.logo),
   });
 
-  // What the list shows: search results, starred models, or one agent's models.
+  // What the list shows: search results, starred models, one agent's models, or (Team) the models that can lead.
   const sections: Section[] = [];
   let blocked: AgentStatus | null = null;
-  if (q) {
+  if (q && !leads) {
     for (const a of agentList) {
       if (!usable(a)) continue;
       const all = modelsOf(a.id);
@@ -416,7 +417,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         });
       }
     }
-  } else if (tab === RUDDY) {
+  } else if (leads) {
     // The models that can lead: those of every agent that is ready, each with its agent's mark.
     // Older versions fold away as they do in an agent's own list.
     const rows: Row[] = [];
@@ -484,10 +485,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         title: null,
         count: "",
         logo: null,
-        rows: [
-          ...all.filter((m) => !older.includes(m)).map((m) => row(a.id, m)),
-          ...shown.map((m) => row(a.id, m, { older: true })),
-        ],
+        rows: [...all.filter((m) => !older.includes(m)).map((m) => row(a.id, m)), ...shown.map((m) => row(a.id, m, { older: true }))],
         fold: older.length && (olderOpen || hidden > 0) ? { open: olderOpen, hidden } : null,
       });
     }
@@ -515,12 +513,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     .filter(Boolean)
     .join(", ");
   const narrow = place?.narrow ?? false;
+  /** Team mode: the manager's row over the workers. Solo: one agent's models. */
+  const teamMode = leads;
+  /** While Ruddy works, changes are for the rest of the turn, not the next message. */
+  const working = Boolean(teamBox?.setup.onApply && teamBox.onApply);
 
   /** The Manager as it is now, as a starred setup keeps it. */
   const nowLead: SetupLead = { agent, model: model.value, effort, speed: fast ? "fast" : null, mode: mode?.value ?? null };
   const matching = leading && team ? (setups.find((one) => sameSetup(one, nowLead, team, askableIds)) ?? null) : null;
-  /** In the Starred tab while Ruddy leads: the Manager's column and switches beside and under the list. */
-  const starMgr = tab === "starred" && !q && leading && Boolean(teamBox && team);
   /** The manager in use, as a pin keeps it. */
   const nowPin: PinnedManager = { agent, model: model.value, effort };
   /** A pin can be used while its agent is ready, still offers its model, and still supports its level. */
@@ -531,15 +531,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   };
   const readyPins = pins.filter(pinReady);
   const pinOn = (p: PinnedManager) => leading && samePin(p, nowPin);
-  const nowPinned = isPinned(pins, nowPin);
-  /** The manager's list puts the pins over the models while it is not searched or filtered. */
-  const shownPins = leads && !q && filterOn === "all" ? readyPins : [];
+  /** The manager's list puts the pins over the models while it is not filtered. */
+  const shownPins = leads && filterOn === "all" ? readyPins : [];
   const pinCount = shownPins.length;
   /** The manager in use is checked on its pin, and so not again on its model's row. */
   const pinShowsOn = shownPins.some(pinOn);
-  /** Rows before the models: the Starred tab's setups or the manager's list's pins (never both). */
+  /** Rows before the models: the Starred list's setups or the manager's list's pins (never both). */
   const before = setupCount + pinCount;
-  /** Rows as the arrows and ⌘1–9 count them: setups or pins first, then the models. */
+  /** Rows as the arrows and ⌘1–9 count them: setups first, then the models. */
   const total = before + flat.length;
   /** A setup can be used while its Manager's agent is ready and has listed its models. */
   const setupReady = (one: StarredSetup) => {
@@ -553,8 +552,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   function choose(target: Row, byKeyboard: boolean) {
     const theirs = offered[target.agentId];
     if (!theirs) return;
-    const before = picks[target.agentId] ?? NOTHING_PICKED;
-    const next = fit({ ...before, model: target.model.value }, theirs);
+    const was = picks[target.agentId] ?? NOTHING_PICKED;
+    const next = fit({ ...was, model: target.model.value }, theirs);
     onPick(target.agentId, leads ? { ...next, ruddy: true } : next, true);
     if (byKeyboard) close(true);
   }
@@ -568,7 +567,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       return;
     }
     const name = defaultSetupName(modelLabel, workers.length, starredSetups());
-    // Kept as the Ruddy tab shows it: an agent switched off in Settings, or not ready, is not one of its Workers.
+    // Kept as the Team side shows it: an agent switched off in Settings, or not ready, is not one of its Workers.
     const members = Object.fromEntries(
       Object.entries(team.members).map(([id, member]) => [id, member.on && !askableIds.includes(id) ? { ...member, on: false } : member]),
     );
@@ -591,14 +590,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     if (name !== null) setSetups(renameStarredSetup(id, name));
   }
 
-  /** A row by its number: a setup of the Starred tab or a pin of the manager's list, then the models. */
+  /** A row by its number: a setup of the Starred list or a pin of the manager's list, then the models. */
   function pickAt(i: number, byKeyboard: boolean) {
     if (i < setupCount) {
       if (applySetup(shownSetups[i]) && byKeyboard) close(true);
       return;
     }
     if (i < before) {
-      if (applyPin(shownPins[i - setupCount]) && byKeyboard) close(true);
+      applyPin(shownPins[i - setupCount]);
       return;
     }
     const r = flat[i - before];
@@ -631,29 +630,11 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     return { agent: r.agentId, model: r.model.value, effort: level };
   }
 
-  /** The manager's model list, from the Starred tab's Manager column. */
-  function openLeads() {
-    setTab(RUDDY);
-    showLeads(true);
-  }
-
-  /** Into the manager's model list, or back to the setup, with the keys on what leads there. */
-  function showLeads(on: boolean) {
-    setLeadView(on);
-    setQuery("");
-    setCursor(null);
-    setMenu(null);
-    setKept(null);
-    setRenaming(null);
-    setLeadFilter("all");
-    requestAnimationFrame(() => (on ? panel.current?.querySelector<HTMLElement>(".mp-search input")?.focus() : focusStart()));
-  }
-
   function toggle() {
     if (open) {
       close(false);
     } else {
-      // The panel opens on the agent in use, or on Ruddy when it leads.
+      // The panel opens on the agent in use, or on the Team side when Ruddy leads.
       setTab(leading ? RUDDY : agent);
       setStarred(starredModels());
       setSetups(starredSetups());
@@ -664,54 +645,47 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
 
   function showTab(id: string) {
     setTab(id);
-    setLeadView(false);
     setLeadFilter("all");
     setQuery("");
     setCursor(null);
-    setMenu(null);
+    setPop(null);
     setKept(null);
     setRenaming(null);
+  }
+
+  /** Solo or Team, in the head. Focus follows to what that side starts on. */
+  function showMode(toTeam: boolean) {
+    if (toTeam === teamMode) return;
+    showTab(toTeam ? RUDDY : agent);
+    requestAnimationFrame(focusStart);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      if (menu) {
-        backTo(menu);
-        setMenu(null);
-      } else if (query) {
+      if (pop) setPop(null);
+      else if (query) {
         setQuery("");
         setCursor(null);
-      } else if (leadView && tab === RUDDY && teamBox) showLeads(false);
-      else close(true);
+      } else close(true);
       return;
     }
     const target = event.target as HTMLElement;
     const upDown = event.key === "ArrowDown" || event.key === "ArrowUp";
-    // In a menu, the arrows go through its items.
-    const inMenu = target.closest<HTMLElement>('[role="menu"]');
-    if (inMenu && upDown) {
+    // In the reasoning column, and in Solo | Team, the arrows pick the one beside, as in any group of radio buttons.
+    const inLevels = target.closest<HTMLElement>('[role="radiogroup"], [role="tablist"]');
+    if (inLevels && target.matches('[role="radio"], [role="tab"]') && (upDown || event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
-      const items = [...inMenu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-      const at = items.indexOf(target);
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length]?.focus();
-      return;
-    }
-    // In the reasoning column, they pick the level above or below, as in any group of radio buttons.
-    const inLevels = target.closest<HTMLElement>('[role="radiogroup"]');
-    if (inLevels && (upDown || event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-      event.preventDefault();
-      const radios = [...inLevels.querySelectorAll<HTMLElement>('[role="radio"]')];
+      const radios = [...inLevels.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')];
       const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
       const next = radios[(radios.indexOf(target) + step + radios.length) % radios.length];
       next?.focus();
       next?.click();
       return;
     }
-    // The setup has no list of models to move through or pick by number: its own groups take the arrows.
-    if (setupShown) return;
+    // The Team side has no list of models to move through or pick by number: its own chips take the keys.
+    if (teamMode) return;
     if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
       const at = Number(event.key) - 1;
       if (at < total) {
@@ -734,29 +708,30 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     }
   }
 
-  /** Default and the model's levels: the reasoning column's radio buttons, or the narrow panel's menu. */
-  const levelChoices = (inMenu: boolean) =>
+  /** Default and the model's levels, in full words: Solo's reasoning column, a narrow panel's menu, or the manager's pull-down. */
+  const levelChoices = (where: "column" | "menu" | "lead") =>
     [null, ...levels].map((level) => {
       const on = level === effort;
       return (
         <button
           key={level ?? ""}
           type="button"
-          role={inMenu ? "menuitemradio" : "radio"}
+          role={where === "menu" ? "menuitemradio" : "radio"}
+          data-item={where === "menu" ? "" : undefined}
           aria-checked={on}
           // A group of radio buttons is one stop for Tab; the arrows move within it.
-          tabIndex={inMenu || on ? undefined : -1}
-          className="mp-level"
+          tabIndex={where === "menu" || on ? undefined : -1}
+          className={where === "column" ? "m2-lvl" : "m2-mm-item"}
           title={level ? undefined : `Uses your own setting in ${nameOf(agent)}`}
           onClick={() => {
             change({ effort: level });
-            if (inMenu) {
-              setMenu(null);
-              backTo("reasoning");
+            if (where === "menu") {
+              setPop(null);
+              levelBtn.current?.focus();
             }
           }}
         >
-          <span className="name">{level ? levelName(level) : "Default"}</span>
+          <span className="m2-mm-name">{level ? levelName(level) : "Default"}</span>
           {on && <Icon name="check" small />}
         </button>
       );
@@ -785,24 +760,6 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       action: "Open Settings",
     };
   };
-  /** The manager's model and its level: it opens the manager's model list. Until Ruddy leads, none is picked. */
-  const managerChip = (
-    <button
-      type="button"
-      className="mp-mgr"
-      data-picked={leading}
-      aria-haspopup="dialog"
-      aria-label={`The manager’s model and reasoning: ${leading ? chipText : "none picked"}${leading && fast ? ", fast" : ""}`}
-      title="The manager’s model and reasoning"
-      onClick={() => showLeads(true)}
-    >
-      {leading && <AgentLogo agent={agent} size={14} />}
-      <span className="mp-mgr-name">{leading ? modelLabel : "Choose a model"}</span>
-      {leading && effort && <span className="level">{levelName(effort)}</span>}
-      {leading && fast && <Glyph name="bolt" size={12} filled />}
-      <Icon name="down" small />
-    </button>
-  );
 
   /** A pin's model name and level, as its pill and row show them. */
   const pinLabel = (p: PinnedManager) => {
@@ -810,76 +767,63 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     return { name, level: p.effort ? levelName(p.effort) : null };
   };
 
-  /**
-   * The Manager row (A of the manager-presets mocks): the pinned managers as pills, one click each,
-   * the manager in use first when it is not one of them; All opens the manager's model list. With
-   * nothing pinned, the manager's chip as before.
-   */
-  const pillCombos = readyPins.length ? (leading && !isPinned(readyPins, nowPin) ? [nowPin, ...readyPins] : readyPins) : [];
-  const managerRow = pillCombos.length ? (
-    <>
-      <PillStrip activeKey={leading ? `${agent}\n${model.value ?? ""}\n${effort ?? ""}` : null} count={pillCombos.length}>
-        {pillCombos.map((p) => {
-          const on = pinOn(p);
-          const { name, level } = pinLabel(p);
-          const pinned = isPinned(readyPins, p);
-          return (
-            <button
-              key={`${p.agent}\n${p.model ?? ""}\n${p.effort ?? ""}`}
-              type="button"
-              className="mp-mgr-pill"
-              aria-pressed={on}
-              aria-label={`${name}${level ? ` ${level}` : ""}, ${nameOf(p.agent)}${pinned ? "" : ", not pinned"}`}
-              title={`${nameOf(p.agent)} · ${name}${level ? ` · ${level}` : ""}`}
-              onClick={() => {
-                if (!on) applyPin(p);
-              }}
-            >
-              <AgentLogo agent={p.agent} size={13} />
-              <span className="mp-mgr-pill-name">{name}</span>
-              {level && <span className="level">{level}</span>}
-              {on && fast && <Glyph name="bolt" size={11} filled />}
-            </button>
-          );
-        })}
-      </PillStrip>
-      <button
-        type="button"
-        className="mp-mgr-all"
-        aria-haspopup="dialog"
-        aria-label="All models for the manager"
-        title="All models, and pinned managers"
-        onClick={() => showLeads(true)}
-      >
-        All
-        <Icon name="down" small />
-      </button>
-    </>
-  ) : (
-    managerChip
-  );
-
-  /** Pin or unpin the manager as it is now: at the foot of the reasoning column, or in a narrow panel's foot. */
-  const pinButton = (inFoot: boolean) => (
+  /** The manager's model and its level: it opens the manager's pull-down. Until Ruddy leads, none is picked. */
+  const managerChip = (
     <button
+      ref={mgrChip}
       type="button"
-      className={inFoot ? "mp-foot-btn mp-pin-foot" : "mp-pin-combo"}
-      aria-pressed={nowPinned}
-      aria-label={`${nowPinned ? "Unpin" : "Pin"} ${chipText}, ${nameOf(agent)}, as a manager`}
-      title={`${nameOf(agent)} · ${chipText}`}
-      onClick={() => togglePin(nowPin)}
+      className="m2-chip m2-mgr-chip"
+      data-picked={leading}
+      aria-haspopup="dialog"
+      aria-expanded={pop === "lead"}
+      aria-label={`The manager’s model and reasoning: ${leading ? chipText : "none picked"}${leading && fast ? ", fast" : ""}`}
+      title="The manager’s model and reasoning"
+      onClick={() => setPop(pop === "lead" ? null : "lead")}
     >
-      <Glyph name="star" size={inFoot ? 13 : 14} filled={nowPinned} />
-      {inFoot ? (nowPinned ? "Pinned" : "Pin") : nowPinned ? "Pinned manager" : "Pin this combo"}
+      {leading && <AgentLogo agent={agent} size={13} />}
+      <span className="m2-chip-text">
+        {leading ? modelLabel : "Choose a model"}
+        {leading && effort && <span className="m2-eff"> · {levelName(effort)}</span>}
+      </span>
+      {leading && fast && <Glyph name="bolt" size={12} filled />}
+      <Icon name="down" small />
     </button>
   );
 
+  /** The other pinned managers, one click each, on the Manager row after its chip (which already shows the one in use). */
+  const otherPins = readyPins.filter((p) => !pinOn(p));
+  const pillStrip = otherPins.length > 0 && (
+    <PillStrip activeKey={null} count={otherPins.length}>
+      {otherPins.map((p) => {
+        const on = pinOn(p);
+        const { name, level } = pinLabel(p);
+        return (
+          <button
+            key={`${p.agent}\n${p.model ?? ""}\n${p.effort ?? ""}`}
+            type="button"
+            className="m2-pill"
+            aria-pressed={on}
+            aria-label={`${name}${level ? ` ${level}` : ""}, ${nameOf(p.agent)}`}
+            title={`${nameOf(p.agent)} · ${name}${level ? ` · ${level}` : ""}`}
+            onClick={() => {
+              if (!on) applyPin(p);
+            }}
+          >
+            <AgentLogo agent={p.agent} size={12} />
+            <span className="m2-pill-name">{name}</span>
+            {level && <span className="m2-eff">{level}</span>}
+          </button>
+        );
+      })}
+    </PillStrip>
+  );
+
   /** Over the manager's models: All, then the mark of each agent that can lead. */
-  const filterTabs = leads && !q && leadAgents.length > 1 && (
-    <div className="mp-agent-tabs" role="group" aria-label="Show models of">
+  const filterTabs = leadAgents.length > 1 && (
+    <div className="m2-filter" role="group" aria-label="Show models of">
       <button
         type="button"
-        className="mp-atab"
+        className="m2-ftab"
         aria-pressed={filterOn === "all"}
         onClick={() => {
           setLeadFilter("all");
@@ -892,7 +836,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         <button
           key={a.id}
           type="button"
-          className="mp-atab"
+          className="m2-ftab"
           aria-pressed={filterOn === a.id}
           aria-label={a.name}
           title={a.name}
@@ -902,37 +846,35 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
             setCursor(null);
           }}
         >
-          <AgentLogo agent={a.id} size={14} />
+          <AgentLogo agent={a.id} size={13} />
         </button>
       ))}
     </div>
   );
 
-  /** The manager's list's pinned managers, over its models: one row each, numbered first. */
+  /** The manager's list's pinned managers, over its models: one row each, with its star to unpin. */
   const pinSection = pinCount > 0 && (
     <div className="mp-sec">
-      <div className="mp-sec-head">
-        <span>Pinned managers</span>
-        <span className="n">{pinCount}</span>
+      <div className="m2-mm-head">
+        <Glyph name="star" size={12} filled />
+        <span>Pinned</span>
       </div>
-      {shownPins.map((p, k) => {
-        const i = setupCount + k;
+      {shownPins.map((p) => {
         const on = pinOn(p);
-        const jump = i < 9 ? i + 1 : null;
         const { name, level } = pinLabel(p);
         return (
-          <div className="mp-row mp-pin-row" key={`${p.agent}\n${p.model ?? ""}\n${p.effort ?? ""}`} data-row={i} data-on={on} data-cursor={i === active}>
+          <div className="mp-row" key={`${p.agent}\n${p.model ?? ""}\n${p.effort ?? ""}`} data-on={on}>
             <button
               type="button"
               className="mp-pick"
+              data-item=""
               aria-pressed={on}
-              aria-keyshortcuts={jump ? `Meta+${jump}` : undefined}
               aria-label={`${name}${level ? ` ${level}` : ""}, ${nameOf(p.agent)}`}
-              onClick={() => pickAt(i, false)}
+              onClick={() => applyPin(p)}
             >
-              <AgentLogo agent={p.agent} size={14} />
+              <AgentLogo agent={p.agent} size={13} />
               <span className="mp-name">{name}</span>
-              {level && <span className="mp-lv-badge">{level}</span>}
+              {level && <span className="m2-eff">{level}</span>}
               <span className="mp-fill" />
               {on && <Icon name="check" small />}
             </button>
@@ -947,36 +889,18 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 setCursor(null);
               }}
             >
-              <Glyph name="star" size={14} filled />
+              <Glyph name="star" size={13} filled />
             </button>
-            <kbd className="mp-kbd" aria-hidden="true">
-              {jump ? keys(`⌘${jump}`) : ""}
-            </kbd>
           </div>
         );
       })}
     </div>
   );
 
-  /** The star at the end of the Manager row: keeps the Manager and Workers as they are. */
-  const setupStar = teamBox ? (
-    <button
-      type="button"
-      className="mp-starbtn mp-setup-star"
-      aria-pressed={Boolean(matching)}
-      aria-disabled={!leading || !team || undefined}
-      aria-label={matching ? `Unstar ${matching.name}` : "Star this Manager setup"}
-      title={!leading ? "Pick the Manager’s model first" : matching ? `Unstar “${matching.name}”` : "Star this Manager setup"}
-      onClick={starSetup}
-    >
-      <Glyph name="star" size={14} filled={Boolean(matching)} />
-    </button>
-  ) : null;
-
   /** Said for a moment over the foot once a setup is starred, with Rename in place. */
   const keptSetup = kept ? setups.find((one) => one.id === kept.id) : undefined;
   const toast = kept && keptSetup && (
-    <div className="mp-toast" role="status">
+    <div className="m2-toast" role="status">
       <Glyph name="star" size={13} filled />
       {kept.renaming ? (
         <RenameField
@@ -988,7 +912,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         />
       ) : (
         <>
-          <span className="mp-toast-text">Kept as “{keptSetup.name}”</span>
+          <span className="m2-toast-text">Kept as “{keptSetup.name}”</span>
           <button type="button" onClick={() => setKept({ id: keptSetup.id, renaming: true })}>
             Rename
           </button>
@@ -997,7 +921,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     </div>
   );
 
-  /** The Starred tab's Manager setups: the duck, name, Manager, Workers and Answers requests of each. */
+  /** The Starred list's Manager setups: the duck, name, Manager, Workers and Answers requests of each. */
   const setupSection = setupCount > 0 && (
     <div className="mp-sec">
       <div className="mp-sec-head">
@@ -1009,8 +933,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         const on = matching?.id === one.id;
         const jump = i < 9 ? i + 1 : null;
         const theirs = offered[one.lead.agent];
-        const leadName =
-          one.lead.model === null ? "Default model" : (theirs?.models.find((m) => m.value === one.lead.model)?.name ?? one.lead.model);
+        const leadName = one.lead.model === null ? "Default model" : (theirs?.models.find((m) => m.value === one.lead.model)?.name ?? one.lead.model);
         const asked = Object.entries(one.team.members)
           .filter(([, member]) => member.on)
           .map(([id]) => id);
@@ -1021,14 +944,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           </span>
         );
         return (
-          <div
-            className="mp-row mp-setup-row"
-            key={one.id}
-            data-row={i}
-            data-on={on}
-            data-cursor={i === active}
-            data-off={!ready || undefined}
-          >
+          <div className="mp-row mp-setup-row" key={one.id} data-row={i} data-on={on} data-cursor={i === active} data-off={!ready || undefined}>
             {renaming === one.id ? (
               <div className="mp-pick mp-setup">
                 {face}
@@ -1079,29 +995,23 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
               </button>
             )}
             {renaming !== one.id && (
-            <>
-            <button
-              type="button"
-              className="mp-iconbtn mp-hov"
-              aria-label={`Open ${one.name} in Ruddy’s tab`}
-              title="Open in Ruddy tab"
-              disabled={!ready}
-              onClick={() => {
-                if (applySetup(one)) showTab(RUDDY);
-              }}
-            >
-              <Icon name="sliders" small />
-            </button>
-            <button
-              type="button"
-              className="mp-iconbtn mp-hov"
-              aria-label={`Rename ${one.name}`}
-              title="Rename"
-              onClick={() => setRenaming(one.id)}
-            >
-              <Icon name="pencil" small />
-            </button>
-            </>
+              <>
+                <button
+                  type="button"
+                  className="mp-iconbtn mp-hov"
+                  aria-label={`Open ${one.name} in Team`}
+                  title="Open in Team"
+                  disabled={!ready}
+                  onClick={() => {
+                    if (applySetup(one)) showTab(RUDDY);
+                  }}
+                >
+                  <Icon name="sliders" small />
+                </button>
+                <button type="button" className="mp-iconbtn mp-hov" aria-label={`Rename ${one.name}`} title="Rename" onClick={() => setRenaming(one.id)}>
+                  <Icon name="pencil" small />
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1125,6 +1035,411 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       })}
     </div>
   );
+
+  /** The rows of the sections: Solo's list, or the manager's models in its pull-down (with a star that pins). */
+  const sectionRows = (inMenu: boolean) =>
+    sections.map((section) => (
+      <div className="mp-sec" key={section.id}>
+        {section.title && (
+          <div className="mp-sec-head">
+            {section.logo && <AgentLogo agent={section.logo} size={12} />}
+            <span>{section.title}</span>
+            <span className="n">{section.count}</span>
+          </div>
+        )}
+        {section.rows.map((r) => {
+          const at = indexOf.get(r);
+          const i = at === undefined ? -1 : at + before;
+          // In Starred, Ruddy leading is shown on its setup's row, not on a single model's.
+          const keepsTeam = threadRuddy && leading && r.agentId === threadAgent && tab !== "starred";
+          // Checked once: on its pin, when the manager in use is pinned and shown above.
+          const on = inUse(r.agentId, r.model) && (leads === leading || keepsTeam) && !(leads && pinShowsOn);
+          // In the manager's list the star pins the model, with its level, as a manager.
+          const rowPin = leads ? pinFor(r) : null;
+          const isStarred = rowPin ? isPinned(pins, rowPin) : starred.includes(r.key);
+          const jump = !inMenu && i >= 0 && i < 9 ? i + 1 : null;
+          return (
+            <div className="mp-row" key={`${section.id}-${r.key}`} data-row={inMenu ? undefined : i} data-on={on} data-cursor={!inMenu && i === active}>
+              <button
+                type="button"
+                className="mp-pick"
+                data-item={inMenu ? "" : undefined}
+                aria-pressed={on}
+                aria-keyshortcuts={jump ? `Meta+${jump}` : undefined}
+                // What the model is for shows on hover; the row keeps to one line.
+                title={r.model.description || undefined}
+                // The mark stands for the agent; said aloud, it is named.
+                aria-label={leads ? `${r.label}, ${nameOf(r.agentId)}` : undefined}
+                onClick={() => choose(r, false)}
+              >
+                {r.showLogo && <AgentLogo agent={r.agentId} size={inMenu ? 13 : 14} />}
+                <span className="mp-name">{r.label}</span>
+                {r.sub && <span className="mp-sub">{r.sub}</span>}
+                {r.older && <span className="mp-older">older</span>}
+                <span className="mp-fill" />
+                {on && <Icon name="check" small />}
+              </button>
+              {rowPin ? (
+                <button
+                  type="button"
+                  className="mp-starbtn"
+                  aria-pressed={isStarred}
+                  aria-label={`${isStarred ? "Unpin" : "Pin"} ${r.label}${rowPin.effort ? ` ${levelName(rowPin.effort)}` : ""} as a manager`}
+                  title={`${isStarred ? "Unpin" : "Pin"} with ${rowPin.effort ? levelName(rowPin.effort) : "Default"} reasoning`}
+                  onClick={() => togglePin(rowPin)}
+                >
+                  <Glyph name="star" size={13} filled={isStarred} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="mp-starbtn"
+                  aria-pressed={isStarred}
+                  aria-label={`${isStarred ? "Unstar" : "Star"} ${r.label}`}
+                  title={isStarred ? "Unstar" : "Star"}
+                  onClick={() => setStarred(toggleStarred(r.key))}
+                >
+                  <Glyph name="star" size={14} filled={isStarred} />
+                </button>
+              )}
+              {/* Past the ninth row there is no shortcut; the empty label keeps the stars in line. */}
+              {!inMenu && (
+                <kbd className="mp-kbd" aria-hidden="true">
+                  {jump ? keys(`⌘${jump}`) : ""}
+                </kbd>
+              )}
+            </div>
+          );
+        })}
+        {section.fold && (
+          <button type="button" className="mp-fold" aria-expanded={section.fold.open} onClick={() => setOlderOpen(!section.fold?.open)}>
+            <Icon name={section.fold.open ? "up" : "down"} small />
+            {section.fold.open ? "Hide older models" : `${section.fold.hidden} older model${section.fold.hidden === 1 ? "" : "s"}`}
+          </button>
+        )}
+      </div>
+    ));
+
+  /** The manager's pull-down, by its chip: pins, the agents' marks and every model that can lead, beside the reasoning. */
+  const leadMenu = pop === "lead" && teamMode && (
+    <PickerFloat
+      id="lead"
+      anchor={() => mgrChip.current}
+      className="m2-mm m2-lead"
+      role="dialog"
+      label="The manager’s model and reasoning"
+      onClose={(refocus) => {
+        setPop(null);
+        if (refocus) mgrChip.current?.focus();
+      }}
+    >
+      <div className="m2-mm-cols wide">
+        <div className="m2-mm-col" role="group" aria-label="The manager’s model">
+          {pinSection}
+          {filterTabs}
+          {sectionRows(true)}
+          {!flat.length && <p className="m2-mm-none">No agent is ready to lead.</p>}
+        </div>
+        <div className="m2-mm-col side" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`}>
+          <div className="m2-mm-head">
+            <Icon name="thought" small />
+            <span>Reasoning</span>
+          </div>
+          {!leading ? (
+            <p className="m2-mm-none">Choose a model</p>
+          ) : levels.length > 0 ? (
+            levelChoices("lead")
+          ) : (
+            <p className="m2-mm-none">None</p>
+          )}
+        </div>
+      </div>
+      {(Boolean(leading && model.fast) || teamBox) && (
+        <div className="m2-mm-foot">
+          {leading && model.fast && (
+            <button type="button" role="switch" className="m2-toggle" aria-checked={fast} onClick={() => change({ speed: fast ? null : "fast" })}>
+              <span className="m2-sw" aria-hidden="true" />
+              <Glyph name="bolt" size={12} filled />
+              Fast
+            </button>
+          )}
+          <span className="m2-fill" />
+          {teamBox && (
+            <button
+              type="button"
+              className="m2-ibtn"
+              onClick={() => {
+                setPop(null);
+                setSheet("ruddy-instructions");
+              }}
+            >
+              <Icon name="pencil" small />
+              Instructions
+            </button>
+          )}
+        </div>
+      )}
+    </PickerFloat>
+  );
+
+  /** More, in the Team head: the team's switches, the setup's star, and the texts. */
+  const moreMenu = pop === "more" && teamMode && teamBox && team && (
+    <PickerFloat
+      id="more"
+      anchor={() => moreBtn.current}
+      align="right"
+      className="m2-list"
+      label="More"
+      onClose={(refocus) => {
+        setPop(null);
+        if (refocus) moreBtn.current?.focus();
+      }}
+    >
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        data-item=""
+        className="m2-li"
+        aria-checked={answersOf(team)}
+        title={ANSWERS_TITLE}
+        onClick={() => {
+          const next = { ...team, answers: !answersOf(team) };
+          teamBox.onDraft(sameTeam(next, startingTeam(teamBox.setup)) ? null : next);
+        }}
+      >
+        <Icon name="comment" small />
+        <span className="m2-li-name">Answers requests</span>
+        <span className="m2-sw" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        data-item=""
+        className="m2-li"
+        aria-checked={teamBox.once}
+        title={working ? "After this turn, back to the thread’s team" : "After this message, back to the thread’s team"}
+        onClick={() => teamBox.onOnce(!teamBox.once)}
+      >
+        <Icon name="clock" small />
+        <span className="m2-li-name">{working ? "Only this turn" : "Only this message"}</span>
+        <span className="m2-sw" aria-hidden="true" />
+      </button>
+      <div className="m2-sep" role="separator" />
+      <button
+        type="button"
+        role="menuitem"
+        data-item=""
+        className="m2-li"
+        disabled={!leading}
+        title={!leading ? "Choose the manager’s model first" : matching ? `Unstar “${matching.name}”` : "Keep this manager and its workers in Starred"}
+        onClick={() => {
+          starSetup();
+          setPop(null);
+        }}
+      >
+        <Glyph name="star" size={14} filled={Boolean(matching)} />
+        <span className="m2-li-name">{matching ? "Unstar this setup" : "Star this setup"}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-item=""
+        className="m2-li"
+        onClick={() => {
+          setPop(null);
+          setSheet("ruddy-instructions");
+        }}
+      >
+        <Icon name="pencil" small />
+        <span className="m2-li-name">Instructions…</span>
+      </button>
+    </PickerFloat>
+  );
+
+  /** Access, by its button in the foot: what the agent may do without asking. */
+  const accessMenu = pop === "access" && mode && (
+    <PickerFloat
+      id="access"
+      anchor={() => accessBtn.current}
+      prefer="up"
+      align="right"
+      className="m2-list"
+      label={`What ${nameOf(agent)} may do without asking`}
+      onClose={(refocus) => {
+        setPop(null);
+        if (refocus) accessBtn.current?.focus();
+      }}
+    >
+      {modes.map((m) => (
+        <button
+          key={m.value}
+          type="button"
+          role="menuitemradio"
+          data-item=""
+          aria-checked={m.value === mode?.value}
+          className={m.risky ? "m2-li bad" : "m2-li"}
+          onClick={() => {
+            change({ mode: m.value });
+            setPop(null);
+            accessBtn.current?.focus();
+          }}
+        >
+          <ModeIcon mode={m} small />
+          <span className="m2-li-name">{m.name}</span>
+          {m.value === mode?.value && <Icon name="check" small />}
+        </button>
+      ))}
+    </PickerFloat>
+  );
+
+  /** A narrow Solo side has no reasoning column: its levels are a menu from the foot. */
+  const levelMenu = pop === "reasoning" && levels.length > 0 && (
+    <PickerFloat
+      id="reasoning"
+      anchor={() => levelBtn.current}
+      prefer="up"
+      className="m2-list"
+      label={`Reasoning for ${modelLabel}`}
+      onClose={(refocus) => {
+        setPop(null);
+        if (refocus) levelBtn.current?.focus();
+      }}
+    >
+      <div className="m2-list-label">Reasoning</div>
+      {levelChoices("menu")}
+    </PickerFloat>
+  );
+
+  /** Solo: the rail of agents, the search and the models, and the reasoning column. */
+  const soloBody = (
+    <div className="m2-solo">
+      <nav className="m2-rail" aria-label="Agents">
+        <button
+          type="button"
+          className="m2-rail-btn"
+          aria-pressed={!q && tab === "starred"}
+          aria-label={teamBox ? "Starred" : "Starred models"}
+          title={teamBox ? "Starred" : "Starred models"}
+          onClick={() => showTab("starred")}
+        >
+          <Glyph name="star" size={15} filled />
+        </button>
+        {agentList.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className={usable(a) ? "m2-rail-btn" : "m2-rail-btn off"}
+            aria-pressed={!q && tab === a.id}
+            aria-label={usable(a) ? a.name : `${a.name}, not available`}
+            title={a.name}
+            onClick={() => showTab(a.id)}
+          >
+            <AgentLogo agent={a.id} size={17} />
+            {!usable(a) && <span className="m2-unavailable" aria-hidden="true" />}
+          </button>
+        ))}
+      </nav>
+      <div className="m2-mid">
+        <label className="m2-search">
+          <Icon name="search" small />
+          <input
+            ref={search}
+            type="text"
+            value={query}
+            placeholder={!q && modelsOf(tab).length > 0 ? `Search ${modelsOf(tab).length} ${nameOf(tab)} models` : "Search all models"}
+            aria-label="Search models"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setRenaming(null);
+              setCursor(null);
+            }}
+          />
+          {q && (
+            <button
+              type="button"
+              className="m2-clear"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery("");
+                setCursor(null);
+                search.current?.focus();
+              }}
+            >
+              <Icon name="close" small />
+            </button>
+          )}
+        </label>
+        <div className="mp-list m2-models" ref={list}>
+          {blocked && (
+            <div className="mp-blocked">
+              <h3>{blockedText(blocked).title}</h3>
+              <p>{blockedText(blocked).body}</p>
+              {blockedText(blocked).action && onSettings && (
+                <button
+                  type="button"
+                  className="set-btn primary tap"
+                  onClick={() => {
+                    close(false);
+                    // An agent that runs on providers is put right on their page.
+                    if (blocked?.providers && blocked.installed) openPiProviders();
+                    onSettings();
+                  }}
+                >
+                  {blockedText(blocked).action}
+                </button>
+              )}
+            </div>
+          )}
+          {setupSection}
+          {sectionRows(false)}
+          {!q && !blocked && onSettings && agentList.find((one) => one.id === tab)?.providers && (
+            <button
+              type="button"
+              className="mp-fold"
+              onClick={() => {
+                close(false);
+                openPiProviders();
+                onSettings();
+              }}
+            >
+              <Icon name="plus" small />
+              Add a provider
+            </button>
+          )}
+          {!blocked && !flat.length && !setupCount && (
+            <p className="mp-empty">
+              {q ? `No models match “${query.trim()}”.` : teamBox ? "Star a model, or a setup from Team’s ⋯." : "Star a model to keep it here."}
+            </p>
+          )}
+        </div>
+      </div>
+      {!narrow && (
+        <div className="m2-levels" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`}>
+          <div className="m2-levels-head" title={modelLabel}>
+            <Icon name="thought" small />
+            <span>Reasoning</span>
+          </div>
+          {levels.length > 0 ? levelChoices("column") : <p className="m2-mm-none">None</p>}
+        </div>
+      )}
+    </div>
+  );
+
+  /** Team without a team to give (a fork being written): the manager alone. */
+  const leadOnly = (
+    <section className="m2-team" aria-label="Manager">
+      <div className="m2-mgr">
+        <span className="m2-duck" title="Ruddy">
+          <Logo cell={1.15} />
+        </span>
+        <span className="m2-mgr-name">Ruddy</span>
+        {managerChip}
+        {pillStrip}
+      </div>
+    </section>
+  );
+
+  const soloAgent = agentList.find((a) => a.id === agent) ? agent : (leadAgents[0]?.id ?? agent);
 
   return (
     <div className="mp-wrap" ref={wrap}>
@@ -1160,17 +1475,23 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       {open && (
         <section
           ref={panel}
-          className={["mp", place?.below ? "below" : "", narrow ? "narrow" : "", tab === RUDDY && teamBox ? "setup" : ""]
+          className={[
+            "mp m2",
+            teamMode ? "team" : "solo",
+            place?.below ? "below" : "",
+            narrow ? "narrow" : "",
+            startsNewThread && threadAgent ? "noticed" : "",
+          ]
             .filter(Boolean)
             .join(" ")}
           style={place ? { maxHeight: place.height } : undefined}
           role="dialog"
-          aria-label={tab === RUDDY && teamBox ? "Manager and workers" : "Model and reasoning"}
+          aria-label={teamMode ? "Manager and workers" : "Model and reasoning"}
           onKeyDown={onKeyDown}
         >
           {startsNewThread && threadAgent && (
-            <div className="mp-notice" role="status">
-              <span>Sending will start a new thread with {leading ? "Ruddy" : nameOf(agent)}.</span>
+            <div className="m2-notice" role="status">
+              <span>Sending starts a new thread with {leading ? "Ruddy" : nameOf(agent)}.</span>
               {onStay && (
                 <button
                   type="button"
@@ -1185,425 +1506,129 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
             </div>
           )}
 
-          <div className="mp-body">
-            <nav className="mp-rail" aria-label="Agents">
-              <button
-                type="button"
-                className="mp-agent"
-                aria-pressed={!q && tab === "starred"}
-                aria-label={teamBox ? "Starred" : "Starred models"}
-                title={teamBox ? "Starred" : "Starred models"}
-                onClick={() => showTab("starred")}
-              >
-                <Glyph name="star" size={15} filled />
+          <header className="m2-head">
+            <div className="m2-seg" role="tablist" aria-label="Solo or team">
+              <button type="button" role="tab" aria-selected={!teamMode} tabIndex={teamMode ? -1 : undefined} title="One agent" onClick={() => showMode(false)}>
+                <AgentLogo agent={soloAgent} size={14} />
+                <span>Solo</span>
               </button>
-              <button
-                type="button"
-                className="mp-agent"
-                // Its list is searched in place, so it stays picked while it is.
-                aria-pressed={leads}
-                aria-label={teamBox ? "Ruddy: manager and workers" : "Ruddy"}
-                title="Ruddy"
-                onClick={() => showTab(RUDDY)}
-              >
-                <Logo cell={1} />
+              <button type="button" role="tab" aria-selected={teamMode} tabIndex={teamMode ? undefined : -1} title="Ruddy leads a team" onClick={() => showMode(true)}>
+                <Logo cell={0.85} />
+                <span>Team</span>
               </button>
-              {agentList.map((a) => (
+            </div>
+            <span className="m2-fill" />
+            {teamMode && teamBox && (
+              <>
+                <span className="m2-head-tools" ref={headSlot} />
                 <button
-                  key={a.id}
+                  ref={moreBtn}
                   type="button"
-                  className={usable(a) ? "mp-agent" : "mp-agent off"}
-                  aria-pressed={!q && tab === a.id}
-                  aria-label={usable(a) ? a.name : `${a.name}, not available`}
-                  title={a.name}
-                  onClick={() => showTab(a.id)}
+                  className="m2-ibtn sq outlined"
+                  aria-haspopup="menu"
+                  aria-expanded={pop === "more"}
+                  aria-label="More"
+                  title="More"
+                  onClick={() => setPop(pop === "more" ? null : "more")}
                 >
-                  <AgentLogo agent={a.id} size={18} />
-                  {!usable(a) && <span className="mp-unavailable" aria-hidden="true" />}
+                  <Icon name="more" small />
                 </button>
-              ))}
-            </nav>
+              </>
+            )}
+          </header>
 
-            {setupShown && teamBox && (
+          <div className="m2-body">
+            {teamMode && teamBox ? (
               <TeamControl
                 setup={teamBox.setup}
                 draft={teamBox.draft}
-                once={teamBox.once}
                 onDraft={teamBox.onDraft}
-                onOnce={teamBox.onOnce}
-                manager={managerRow}
-                managerExtra={setupStar}
+                manager={
+                  <>
+                    {managerChip}
+                    {pillStrip}
+                    {!pillStrip && <span className="m2-fill" />}
+                  </>
+                }
                 lead={leading ? { agent, model: model.value, name: modelLabel, mode: picked.mode } : null}
                 message={teamBox.message ?? ""}
-                foot={footBox}
+                head={headBox}
                 narrow={narrow}
+                sheet={sheet}
+                onSheet={setSheet}
+                closeSignal={teamClose}
+                onFloatOpen={() => setPop(null)}
                 onApply={teamBox.onApply}
                 onDone={() => close(true)}
               />
-            )}
-
-            {!setupShown && (
-            <div className="mp-models">
-              {leadView && tab === RUDDY && teamBox && team && (
-                <div className="mp-lead-head">
-                  <button type="button" className="mp-back" aria-label="Back to manager and workers" title="Back" onClick={() => showLeads(false)}>
-                    <Icon name="back" small />
-                  </button>
-                  <Logo cell={1} />
-                  <h2>Manager’s model</h2>
-                </div>
-              )}
-              <label className={q ? "mp-search on" : "mp-search"}>
-                <Icon name="search" small />
-                <input
-                  ref={search}
-                  type="text"
-                  value={query}
-                  placeholder={
-                    leads && teamBox
-                      ? "Search models"
-                      : leads
-                      ? "Search lead models"
-                      : !q && modelsOf(tab).length > 0
-                        ? `Search ${modelsOf(tab).length} ${nameOf(tab)} models`
-                        : "Search all models"
-                  }
-                  aria-label={leads ? (teamBox ? "Search models for the manager" : "Search lead models") : "Search models"}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setRenaming(null);
-                    setCursor(null);
-                  }}
-                />
-                {q && (
-                  <button
-                    type="button"
-                    className="mp-clear"
-                    aria-label="Clear search"
-                    onClick={() => {
-                      setQuery("");
-                      setCursor(null);
-                      search.current?.focus();
-                    }}
-                  >
-                    <Icon name="close" small />
-                  </button>
-                )}
-              </label>
-              {filterTabs}
-
-              <div className="mp-list" ref={list} role={leads ? "group" : undefined} aria-label={leads ? (teamBox ? "The manager’s model" : "The model that leads") : undefined}>
-                {blocked && (
-                  <div className="mp-blocked">
-                    <h3>{blockedText(blocked).title}</h3>
-                    <p>{blockedText(blocked).body}</p>
-                    {blockedText(blocked).action && onSettings && (
-                      <button
-                        type="button"
-                        className="set-btn primary tap"
-                        onClick={() => {
-                          close(false);
-                          // An agent that runs on providers is put right on their page.
-                          if (blocked?.providers && blocked.installed) openPiProviders();
-                          onSettings();
-                        }}
-                      >
-                        {blockedText(blocked).action}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {setupSection}
-                {pinSection}
-                {sections.map((section) => (
-                  <div className="mp-sec" key={section.id}>
-                    {section.title && (
-                      <div className="mp-sec-head">
-                        {section.logo && <AgentLogo agent={section.logo} size={12} />}
-                        <span>{section.title}</span>
-                        <span className="n">{section.count}</span>
-                      </div>
-                    )}
-                    {section.rows.map((r) => {
-                      const at = indexOf.get(r);
-                      const i = at === undefined ? -1 : at + before;
-                      // In Starred, Ruddy leading is shown on its setup's row, not on a single model's.
-                      const keepsTeam = threadRuddy && leading && r.agentId === threadAgent && tab !== "starred";
-                      // Checked once: on its pin, when the manager in use is pinned and shown above.
-                      const on = inUse(r.agentId, r.model) && (leads === leading || keepsTeam) && !(leads && pinShowsOn);
-                      // In the manager's list the star pins the model, with its level, as a manager.
-                      const rowPin = leads ? pinFor(r) : null;
-                      const isStarred = rowPin ? isPinned(pins, rowPin) : starred.includes(r.key);
-                      const jump = i >= 0 && i < 9 ? i + 1 : null;
-                      return (
-                        <div className="mp-row" key={`${section.id}-${r.key}`} data-row={i} data-on={on} data-cursor={i === active}>
-                          <button
-                            type="button"
-                            className="mp-pick"
-                            aria-pressed={on}
-                            aria-keyshortcuts={jump ? `Meta+${jump}` : undefined}
-                            // What the model is for shows on hover; the row keeps to one line.
-                            title={r.model.description || undefined}
-                            // The mark stands for the agent; said aloud, it is named.
-                            aria-label={leads ? `${r.label}, ${nameOf(r.agentId)}` : undefined}
-                            onClick={() => choose(r, false)}
-                          >
-                            {r.showLogo && <AgentLogo agent={r.agentId} size={14} />}
-                            <span className="mp-name">{r.label}</span>
-                            {r.sub && <span className="mp-sub">{r.sub}</span>}
-                            {r.older && <span className="mp-older">older</span>}
-                            <span className="mp-fill" />
-                            {on && <Icon name="check" small />}
-                          </button>
-                          {/* A star keeps a model; in the manager's list it pins the model, with its level, as a manager. */}
-                          {rowPin ? (
-                            <button
-                              type="button"
-                              className="mp-starbtn"
-                              aria-pressed={isStarred}
-                              aria-label={`${isStarred ? "Unpin" : "Pin"} ${r.label}${rowPin.effort ? ` ${levelName(rowPin.effort)}` : ""} as a manager`}
-                              title={`${isStarred ? "Unpin" : "Pin"} with ${rowPin.effort ? levelName(rowPin.effort) : "Default"} reasoning`}
-                              onClick={() => togglePin(rowPin)}
-                            >
-                              <Glyph name="star" size={14} filled={isStarred} />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="mp-starbtn"
-                              aria-pressed={isStarred}
-                              aria-label={`${isStarred ? "Unstar" : "Star"} ${r.label}`}
-                              title={isStarred ? "Unstar" : "Star"}
-                              onClick={() => setStarred(toggleStarred(r.key))}
-                            >
-                              <Glyph name="star" size={14} filled={isStarred} />
-                            </button>
-                          )}
-                          {/* Past the ninth row there is no shortcut; the empty label keeps the stars in line. */}
-                          <kbd className="mp-kbd" aria-hidden="true">
-                            {jump ? keys(`⌘${jump}`) : ""}
-                          </kbd>
-                        </div>
-                      );
-                    })}
-                    {section.fold && (
-                      <button
-                        type="button"
-                        className="mp-fold"
-                        aria-expanded={section.fold.open}
-                        onClick={() => setOlderOpen(!section.fold?.open)}
-                      >
-                        <Icon name={section.fold.open ? "up" : "down"} small />
-                        {section.fold.open
-                          ? "Hide older models"
-                          : `Show ${section.fold.hidden} older model${section.fold.hidden === 1 ? "" : "s"}`}
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {!q && !blocked && onSettings && agentList.find((one) => one.id === tab)?.providers && (
-                  <button
-                    type="button"
-                    className="mp-fold"
-                    onClick={() => {
-                      close(false);
-                      openPiProviders();
-                      onSettings();
-                    }}
-                  >
-                    <Icon name="plus" small />
-                    Add a provider
-                  </button>
-                )}
-                {!blocked && !flat.length && !setupCount && (
-                  <p className="mp-empty">
-                    {q
-                      ? `No models match “${query.trim()}”.`
-                      : leads
-                        ? "No agent is ready to lead."
-                        : teamBox
-                          ? "Star a model, or a Manager setup in Ruddy’s tab."
-                          : "Star a model to keep it here."}
-                  </p>
-                )}
-              </div>
-            </div>
-            )}
-
-            {!narrow && !setupShown && starMgr && (
-              <div className="mp-levels mp-mgr-side">
-                <div className="mp-levels-head">
-                  <h3>Manager</h3>
-                  <button
-                    type="button"
-                    className="mp-iconbtn"
-                    aria-label="Manager and workers in Ruddy’s tab"
-                    title="Open in Ruddy tab"
-                    onClick={() => showTab(RUDDY)}
-                  >
-                    <Icon name="sliders" small />
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="mp-side-mgr"
-                  aria-haspopup="dialog"
-                  aria-label={`The manager’s model: ${modelLabel}`}
-                  title="The manager’s model"
-                  onClick={openLeads}
-                >
-                  <Logo cell={1} />
-                  <AgentLogo agent={agent} size={13} />
-                  <span className="mp-side-mgr-name">{modelLabel}</span>
-                  <Icon name="down" small />
-                </button>
-                <div className="mp-side-sub">Reasoning</div>
-                {levels.length > 0 ? (
-                  <div className="mp-level-list" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`}>
-                    {levelChoices(false)}
-                  </div>
-                ) : (
-                  <p className="mp-none">{modelLabel} has no reasoning levels.</p>
-                )}
-              </div>
-            )}
-
-            {!narrow && !setupShown && !starMgr && (
-              <div className="mp-levels">
-                <div className="mp-levels-head">
-                  <h3>Reasoning</h3>
-                  <span className="of">{modelLabel}</span>
-                </div>
-                {levels.length > 0 ? (
-                  <div className="mp-level-list" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`}>
-                    {levelChoices(false)}
-                  </div>
-                ) : (
-                  <p className="mp-none">{modelLabel} has no reasoning levels.</p>
-                )}
-                {leads && <div className="mp-pin-box">{pinButton(false)}</div>}
-              </div>
+            ) : teamMode ? (
+              leadOnly
+            ) : (
+              soloBody
             )}
           </div>
 
           {toast}
 
-          <div className="mp-foot" ref={foot}>
-            {narrow && !setupShown && levels.length > 0 && (
+          <footer className="m2-foot">
+            {/* Fast is the manager's on the Team side, the agent's on Solo; shown where the model has a fast output. */}
+            {model.fast && (!teamMode || leading) && (
+              <button type="button" className="m2-ibtn outlined m2-fast" aria-pressed={fast} title={fast ? "Fast output: on" : "Fast output"} onClick={() => change({ speed: fast ? null : "fast" })}>
+                <Glyph name="bolt" size={13} filled={fast} />
+                Fast
+              </button>
+            )}
+            {!teamMode && narrow && levels.length > 0 && (
               <button
+                ref={levelBtn}
                 type="button"
-                className="mp-foot-btn"
-                data-menu="reasoning"
+                className="m2-ibtn outlined"
                 aria-haspopup="menu"
-                aria-expanded={menu === "reasoning"}
+                aria-expanded={pop === "reasoning"}
                 aria-label={`Reasoning: ${effortText}`}
                 title="Reasoning"
-                onClick={() => setMenu(menu === "reasoning" ? null : "reasoning")}
+                onClick={() => setPop(pop === "reasoning" ? null : "reasoning")}
               >
-                <Glyph name="gauge" size={15} />
+                <Icon name="thought" small />
                 {effortText}
-                <Icon name={menu === "reasoning" ? "down" : "up"} small />
+                <Icon name={pop === "reasoning" ? "down" : "up"} small />
               </button>
             )}
-            {/* A narrow manager's list has no reasoning column: pinning the manager is in the foot. */}
-            {narrow && leads && !setupShown && pinButton(true)}
-            {/* In the setup, beside its own switches, Fast is one button so the foot stays one line. */}
-            {model.fast &&
-              (narrow || setupShown || starMgr ? (
-                <button
-                  type="button"
-                  className="mp-foot-btn mp-fast"
-                  aria-pressed={fast}
-                  onClick={() => change({ speed: fast ? null : "fast" })}
-                >
-                  <Glyph name="bolt" size={13} filled />
-                  Fast
-                </button>
-              ) : (
-                <div className="mp-speed" role="group" aria-label="Speed">
-                  <button type="button" aria-pressed={!fast} onClick={() => change({ speed: null })}>
-                    Standard
-                  </button>
-                  <button type="button" aria-pressed={fast} onClick={() => change({ speed: "fast" })}>
-                    <Glyph name="bolt" size={12} filled />
-                    Fast
-                  </button>
-                </div>
-              ))}
-            {/* In the Starred tab while Ruddy leads: whether it answers requests, as in Ruddy's tab. */}
-            {starMgr && team && teamBox && (
+            {teamMode && teamBox?.once && (
               <button
                 type="button"
-                className="mp-foot-btn mp-answers"
-                role="switch"
-                aria-checked={answersOf(team)}
-                aria-label="Answers requests"
-                title={ANSWERS_TITLE}
-                onClick={() => {
-                  const next = { ...team, answers: !answersOf(team) };
-                  teamBox.onDraft(sameTeam(next, startingTeam(teamBox.setup)) ? null : next);
-                }}
+                className="m2-ibtn m2-once"
+                aria-pressed="true"
+                title={`${working ? "Only this turn" : "Only this message"}: click to keep the change for the thread`}
+                onClick={() => teamBox.onOnce(false)}
               >
-                <span className="mp-mini-switch" aria-hidden="true" />
-                {narrow ? "Answers" : "Answers requests"}
+                <Icon name="clock" small />
+                {working ? "Only this turn" : "Only this message"}
+                <Icon name="close" small />
               </button>
             )}
-            {/* The setup's Only this message and Advanced, between the manager's speed and its access. */}
-            {setupShown && <span className="mp-slot" ref={footSlot} />}
+            <span className="m2-fill" />
             {mode && (
               <button
+                ref={accessBtn}
                 type="button"
-                className={risky ? "mp-foot-btn mp-access risky" : "mp-foot-btn mp-access"}
-                data-menu="access"
+                className={risky ? "m2-ibtn outlined m2-access risky" : "m2-ibtn outlined m2-access"}
                 aria-haspopup="menu"
-                aria-expanded={menu === "access"}
-                onClick={() => setMenu(menu === "access" ? null : "access")}
+                aria-expanded={pop === "access"}
+                title="What it may do without asking"
+                onClick={() => setPop(pop === "access" ? null : "access")}
               >
                 <ModeIcon mode={mode} small />
                 {mode.name}
-                <Icon name={menu === "access" ? "down" : "up"} small />
+                <Icon name={pop === "access" ? "down" : "up"} small />
               </button>
             )}
-            {narrow && menu === "reasoning" && levels.length > 0 && (
-              <div
-                className="mp-menu reasoning"
-                role="menu"
-                aria-label={`Reasoning for ${modelLabel}`}
-              >
-                <div className="mp-menu-head">
-                  <span>Reasoning</span>
-                  <span className="of">{modelLabel}</span>
-                </div>
-                {levelChoices(true)}
-              </div>
-            )}
-            {menu === "access" && (
-              <div
-                className="mp-menu access"
-                role="menu"
-                aria-label={`What ${nameOf(agent)} may do without asking`}
-              >
-                {modes.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={m.value === mode?.value}
-                    className={m.risky ? "mp-mode risky" : "mp-mode"}
-                    onClick={() => {
-                      change({ mode: m.value });
-                      setMenu(null);
-                      backTo("access");
-                    }}
-                  >
-                    <ModeIcon mode={m} />
-                    <span className="name">{m.name}</span>
-                    {m.value === mode?.value && <Icon name="check" small />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          </footer>
+
+          {leadMenu}
+          {moreMenu}
+          {accessMenu}
+          {levelMenu}
         </section>
       )}
     </div>

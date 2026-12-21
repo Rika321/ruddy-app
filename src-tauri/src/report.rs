@@ -11,9 +11,10 @@
 //! way; who is signed in is what Settings shows of it.
 //! The window puts what Ruddy itself knows in front: the model, level and mode picked.
 
-use crate::model::{GoalState, Thread, Tokens};
+use crate::model::{GoalState, Status, Thread, Tokens};
 use crate::runner::tokens;
-use crate::{agents, agy, codex, context, dsh, runner, update_thread, AppState};
+use crate::{agents, agy, codex, context, dsh, runner, update_thread, update_threads, AppState};
+use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Runtime};
@@ -538,7 +539,215 @@ fn context_of<R: Runtime>(app: &AppHandle<R>, thread: Option<&Thread>, cwd: &str
             return Ok(Report { context: Some(figures), ..Default::default() });
         }
     }
+    // Antigravity names the model's whole window as it works; the card shows where it compacts in it.
+    if thread.agent == agy::ID {
+        let saved = app.state::<AppState>().store.lock().unwrap().data.agy_auto_compact.clone();
+        if let Some(figures) = agy_figures(thread, &saved, context::agy_env_override().as_deref()) {
+            return Ok(Report { context: Some(figures), ..Default::default() });
+        }
+    }
+    // Codex and Pi: where each compacts in the model's window, and the points the card offers.
+    if thread.agent == "codex" {
+        let saved = app.state::<AppState>().store.lock().unwrap().data.codex_auto_compact.clone();
+        if let Some(figures) = context::codex_figures(thread, &saved, context::codex_config_compact_limit()) {
+            return Ok(Report { context: Some(figures), ..Default::default() });
+        }
+    }
+    if thread.agent == "pi" {
+        if let Some(figures) = context::pi_figures(thread, cwd, crate::pi::home().as_deref()) {
+            return Ok(Report { context: Some(figures), ..Default::default() });
+        }
+    }
     Ok(Report { context: thread.tokens.as_ref().map(context::Figures::of), ..Default::default() })
+}
+
+/// Whether the thread is at work, or waits on the user: where it compacts waits for its turn to end.
+fn at_work(thread: &Thread) -> bool {
+    matches!(thread.status, Status::Working | Status::Waiting)
+}
+
+/// A point the user picked on the Context card for Codex to compact at, checked against the
+/// thread. Gives the model the pick is for.
+fn codex_pick_for(thread: &Thread, value: Option<u64>) -> Result<String, String> {
+    if thread.agent != "codex" {
+        return Err("Only a Codex thread takes this point.".into());
+    }
+    if at_work(thread) {
+        return Err("Codex is at work in this thread. Pick a point once its turn is over.".into());
+    }
+    let model = thread.model.clone().ok_or("Codex has not said which model this thread is on yet.")?;
+    let window = thread.tokens.as_ref().and_then(|count| count.window).filter(|window| *window > 0).ok_or("Codex has not said how big this model's window is yet.")?;
+    if let Some(value) = value {
+        context::codex_pick_ok(value, window, thread.tokens.as_ref().map_or(0, |count| count.context))?;
+    }
+    Ok(model)
+}
+
+/// Has Codex compact at `value` tokens on the thread's model from the next time a thread is
+/// opened, or where it does by itself (`None`). Kept per model: the model's other threads that
+/// are not at work show it at once.
+#[tauri::command]
+pub fn set_codex_auto_compact<R: Runtime>(app: AppHandle<R>, thread_id: String, value: Option<u64>) -> Result<context::Figures, String> {
+    let limit = context::codex_config_compact_limit();
+    let (figures, ids, saved) = {
+        let state = app.state::<AppState>();
+        let mut store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|thread| thread.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
+        let model = codex_pick_for(&thread, value)?;
+        match value {
+            Some(value) => store.data.codex_auto_compact.insert(model.clone(), value),
+            None => store.data.codex_auto_compact.remove(&model),
+        };
+        store.save_index();
+        let saved = store.data.codex_auto_compact.clone();
+        let figures = context::codex_figures(&thread, &saved, limit).unwrap_or_default();
+        let ids: Vec<String> = store
+            .data
+            .threads
+            .iter()
+            .filter(|other| other.agent == "codex" && other.model.as_deref() == Some(model.as_str()) && other.tokens.is_some())
+            .filter(|other| other.id == thread_id || !at_work(other))
+            .map(|other| other.id.clone())
+            .collect();
+        (figures, ids, saved)
+    };
+    update_threads(&app, &ids, |thread| {
+        if let Some(now) = context::codex_figures(thread, &saved, limit) {
+            if let Some(count) = thread.tokens.as_mut() {
+                count.compacts_at = now.compacts_at;
+            }
+        }
+    });
+    Ok(figures)
+}
+
+/// A point the user picked on the Context card for Pi to compact at, checked against the thread
+/// and Pi's settings for its project. Gives the model, and what Pi is to keep free on it.
+fn pi_pick_for(thread: &Thread, cwd: &str, home: Option<&std::path::Path>, value: Option<u64>) -> Result<(String, Option<u64>), String> {
+    if thread.agent != "pi" {
+        return Err("Only a Pi thread takes this point.".into());
+    }
+    if at_work(thread) {
+        return Err("Pi is at work in this thread. Pick a point once its turn is over.".into());
+    }
+    let model = thread.model.clone().ok_or("Pi has not said which model this thread is on yet.")?;
+    let window = thread.tokens.as_ref().and_then(|count| count.window).filter(|window| *window > 0).ok_or("Pi has not said how big this model's window is yet.")?;
+    match context::pi_reserve_detail(cwd, home, Some(&model)).1 {
+        "disabled" => return Err("Pi does not compact by itself here: its settings turn that off.".into()),
+        "project" => return Err("This project's own Pi settings say where it compacts.".into()),
+        _ => {}
+    }
+    let reserve = match value {
+        Some(value) => {
+            context::pi_pick_ok(value, window, thread.tokens.as_ref().map_or(0, |count| count.context))?;
+            Some(window - value)
+        }
+        None => None,
+    };
+    Ok((model, reserve))
+}
+
+/// Has Pi compact at `value` tokens on the thread's model, or where it does by itself (`None`):
+/// written into Pi's own settings, as what it keeps free on the model. The model's other
+/// threads that are not at work, and whose projects do not say otherwise, show it at once.
+#[tauri::command]
+pub fn set_pi_auto_compact<R: Runtime>(app: AppHandle<R>, thread_id: String, value: Option<u64>) -> Result<context::Figures, String> {
+    let home = crate::pi::home().ok_or("Ruddy could not find Pi's folder.")?;
+    let (thread, cwd, others) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let cwd_of = |thread: &Thread| store.data.projects.iter().find(|project| project.id == thread.project_id).map(|project| project.path.clone());
+        let thread = store.data.threads.iter().find(|thread| thread.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
+        let cwd = cwd_of(&thread).ok_or("That project is no longer in Ruddy.")?;
+        let others: Vec<(String, String)> = store
+            .data
+            .threads
+            .iter()
+            .filter(|other| other.agent == "pi" && other.model == thread.model && other.tokens.is_some())
+            .filter(|other| other.id == thread_id || !at_work(other))
+            .filter_map(|other| Some((other.id.clone(), cwd_of(other)?)))
+            .collect();
+        (thread, cwd, others)
+    };
+    let (model, reserve) = pi_pick_for(&thread, &cwd, Some(&home), value)?;
+    context::pi_set_model_reserve(&home, &model, reserve)?;
+    let figures = context::pi_figures(&thread, &cwd, Some(&home)).unwrap_or_default();
+    let places: std::collections::HashMap<String, String> = others.into_iter().collect();
+    let ids: Vec<String> = places.keys().cloned().collect();
+    update_threads(&app, &ids, |thread| {
+        let Some(cwd) = places.get(&thread.id) else { return };
+        if let Some(now) = context::pi_figures(thread, cwd, Some(&home)).filter(|now| !matches!(now.source.as_deref(), Some("project" | "disabled"))) {
+            if let Some(count) = thread.tokens.as_mut() {
+                count.compacts_at = now.compacts_at;
+            }
+        }
+    });
+    Ok(figures)
+}
+
+/// An Antigravity thread's figures for the Context card, with who chose its window.
+fn agy_figures(thread: &Thread, saved: &BTreeMap<String, u64>, env_override: Option<&str>) -> Option<context::Figures> {
+    let (count, source) = context::agy_figures(thread, saved, env_override)?;
+    Some(context::Figures { source: Some(source.to_string()), ..context::Figures::of(&count) })
+}
+
+/// What the user picked on the Context card for where Antigravity compacts, checked against
+/// the thread: the model's window, what the thread has in use, and whether it is at work.
+/// Gives the model the pick is for, and the model's whole window.
+fn agy_pick_for(thread: &Thread, value: Option<u64>) -> Result<String, String> {
+    if thread.agent != agy::ID {
+        return Err("Only an Antigravity thread takes this window.".into());
+    }
+    if matches!(thread.status, Status::Working | Status::Waiting) {
+        return Err("Antigravity is at work in this thread. Pick a window once its turn is over.".into());
+    }
+    let model = thread.model.clone().ok_or("Antigravity has not said which model this thread is on yet.")?;
+    let raw = context::agy_raw_window(Some(&model), thread.tokens.as_ref().and_then(|count| count.window))
+        .filter(|raw| context::agy_default_compacts_at(Some(&model), *raw).is_some())
+        .ok_or_else(|| format!("Ruddy does not know where Antigravity compacts on {model}."))?;
+    if let Some(value) = value {
+        context::agy_pick_ok(value, raw, thread.tokens.as_ref().map_or(0, |count| count.context))?;
+    }
+    Ok(model)
+}
+
+/// Has Antigravity compact at `value` tokens on the thread's model from its next run, or where
+/// it does by itself (`None`). Kept per model, as Claude Code keeps `/autocompact`: the model's
+/// other threads that are not at work are measured against it at once.
+#[tauri::command]
+pub fn set_agy_auto_compact<R: Runtime>(app: AppHandle<R>, thread_id: String, value: Option<u64>) -> Result<context::Figures, String> {
+    let env_override = context::agy_env_override();
+    let (figures, ids, saved) = {
+        let state = app.state::<AppState>();
+        let mut store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|thread| thread.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
+        let model = agy_pick_for(&thread, value)?;
+        match value {
+            Some(value) => store.data.agy_auto_compact.insert(model.clone(), value),
+            None => store.data.agy_auto_compact.remove(&model),
+        };
+        store.save_index();
+        let saved = store.data.agy_auto_compact.clone();
+        let figures = agy_figures(&thread, &saved, env_override.as_deref()).unwrap_or_default();
+        let ids: Vec<String> = store
+            .data
+            .threads
+            .iter()
+            .filter(|other| other.agent == agy::ID && other.model.as_deref() == Some(model.as_str()) && other.tokens.is_some())
+            .filter(|other| other.id == thread_id || !matches!(other.status, Status::Working | Status::Waiting))
+            .map(|other| other.id.clone())
+            .collect();
+        (figures, ids, saved)
+    };
+    update_threads(&app, &ids, |thread| {
+        if let Some((now, _)) = context::agy_figures(thread, &saved, env_override.as_deref()) {
+            if let Some(count) = thread.tokens.as_mut() {
+                count.window = now.window;
+                count.compacts_at = now.compacts_at;
+            }
+        }
+    });
+    Ok(figures)
 }
 
 #[cfg(test)]
@@ -576,6 +785,128 @@ mod tests {
         assert_eq!(labels(&home[0]), [said("Version", "0.2.2-rc.5"), said("Signed in with", "an API key")]);
         let out = agents::AgentStatus { signed_in: Some(false), plan: None, ..about };
         assert_eq!(labels(&dsh_status(&out, None)[0]).last(), Some(&said("Signed in", "No. Open DeepSeek Harness to sign in.")));
+    }
+
+    fn an_agy_thread(model: &str, status: &str, tokens: Option<Tokens>) -> Thread {
+        let mut thread: Thread = serde_json::from_value(json!({
+            "id": "a", "projectId": "p", "title": "t", "agent": "agy", "sessionId": "s", "model": model, "parentId": null,
+            "createdAt": 0, "lastActiveAt": 0, "status": status, "items": [],
+        }))
+        .unwrap();
+        thread.tokens = tokens;
+        thread
+    }
+
+    #[test]
+    fn the_context_card_shows_where_antigravity_compacts_and_who_chose_it() {
+        let count = Some(Tokens { context: 30_000, window: Some(1_048_576), ..Default::default() });
+        let thread = an_agy_thread("gemini-4-neon", "idle", count.clone());
+        let mut saved = BTreeMap::new();
+        let shown = |saved: &BTreeMap<String, u64>, env: Option<&str>| agy_figures(&thread, saved, env).map(|f| (f.used, f.window, f.compacts_at, f.source));
+        assert_eq!(shown(&saved, None), Some((30_000, Some(512_000), Some(512_000), Some("model-default".into()))));
+        assert_eq!(shown(&saved, Some("700k")), Some((30_000, Some(700_000), Some(700_000), Some("env".into()))));
+        saved.insert("gemini-4-neon".into(), 400_000);
+        assert_eq!(shown(&saved, Some("700k")), Some((30_000, Some(400_000), Some(400_000), Some("settings".into()))));
+        // Claude inside Antigravity: on Auto at 400k, as Claude Code's auto, still "model-default".
+        let claude = an_agy_thread("claude-opus-5-5", "idle", Some(Tokens { context: 30_000, window: Some(1_000_000), ..Default::default() }));
+        let on_claude = |saved: &BTreeMap<String, u64>| agy_figures(&claude, saved, None).map(|f| (f.window, f.compacts_at, f.source));
+        assert_eq!(on_claude(&BTreeMap::new()), Some((Some(400_000), Some(400_000), Some("model-default".into()))));
+        assert_eq!(on_claude(&BTreeMap::from([("claude-opus-5-5".to_string(), 800_000)])), Some((Some(800_000), Some(800_000), Some("settings".into()))));
+        let other = an_agy_thread("gpt-oss-120b", "idle", Some(Tokens { context: 1, window: Some(131_072), ..Default::default() }));
+        assert_eq!(agy_figures(&other, &saved, None).and_then(|f| f.source), Some("unknown-model".into()));
+    }
+
+    #[test]
+    fn a_window_for_antigravity_is_picked_only_where_it_can_be() {
+        let count = |context| Some(Tokens { context, window: Some(512_000), compacts_at: Some(512_000), ..Default::default() });
+        assert_eq!(agy_pick_for(&an_agy_thread("gemini-4-neon", "idle", count(30_000)), Some(400_000)), Ok("gemini-4-neon".into()));
+        // The whole window is the model's own, not the smaller one the thread keeps.
+        assert!(agy_pick_for(&an_agy_thread("gemini-4-neon", "idle", count(30_000)), Some(1_000_000)).is_ok());
+        assert!(agy_pick_for(&an_agy_thread("gemini-4-neon", "idle", count(30_000)), None).is_ok());
+        assert!(agy_pick_for(&an_agy_thread("claude-opus-5-5", "idle", count(0)), Some(1_000_000)).is_ok());
+        assert!(agy_pick_for(&an_agy_thread("gemini-4-neon", "idle", count(30_000)), Some(1_100_000)).is_err());
+        assert!(agy_pick_for(&an_agy_thread("gemini-4-neon", "idle", count(30_000)), Some(90_000)).is_err());
+        assert!(agy_pick_for(&an_agy_thread("gemini-4-neon", "idle", count(380_000)), Some(400_000)).is_err());
+        assert!(agy_pick_for(&an_agy_thread("gemini-4-neon", "working", count(30_000)), Some(400_000)).is_err());
+        assert!(agy_pick_for(&an_agy_thread("gemini-4-neon", "waiting", count(30_000)), None).is_err());
+        assert!(agy_pick_for(&an_agy_thread("gpt-oss-120b", "idle", count(30_000)), Some(400_000)).is_err());
+        let mut claude = an_agy_thread("gemini-4-neon", "idle", count(30_000));
+        claude.agent = "claude".into();
+        assert!(agy_pick_for(&claude, Some(400_000)).is_err());
+        let mut no_model = an_agy_thread("gemini-4-neon", "idle", count(30_000));
+        no_model.model = None;
+        assert!(agy_pick_for(&no_model, Some(400_000)).is_err());
+    }
+
+    fn a_thread_of(agent: &str, model: &str, status: &str, tokens: Option<Tokens>) -> Thread {
+        let mut thread = an_agy_thread(model, status, tokens);
+        thread.agent = agent.into();
+        thread
+    }
+
+    #[test]
+    fn the_context_card_shows_where_codex_compacts_and_what_it_offers() {
+        let count = |window| Some(Tokens { context: 30_000, window: Some(window), ..Default::default() });
+        let thread = a_thread_of("codex", "gpt-6.3-astra", "idle", count(258_400));
+        let mut saved = BTreeMap::new();
+        let shown = |thread: &Thread, saved: &BTreeMap<String, u64>, limit| context::codex_figures(thread, saved, limit).map(|f| (f.window, f.compacts_at, f.source, f.sizes));
+        assert_eq!(shown(&thread, &saved, None), Some((Some(258_400), Some(244_800), Some("model-default".into()), vec![200_000, 150_000, 100_000])));
+        assert_eq!(shown(&thread, &saved, Some(180_000)).map(|s| (s.1, s.2)), Some((Some(180_000), Some("env".into()))));
+        saved.insert("gpt-6.3-astra".into(), 150_000);
+        assert_eq!(shown(&thread, &saved, Some(180_000)).map(|s| (s.0, s.1, s.2)), Some((Some(258_400), Some(150_000), Some("settings".into()))));
+        let large = a_thread_of("codex", "gpt-6.3-astra", "idle", count(950_000));
+        assert_eq!(shown(&large, &BTreeMap::new(), None).map(|s| (s.1, s.3)), Some((Some(900_000), vec![800_000, 600_000, 400_000, 200_000])));
+        // No window said yet: nothing to offer.
+        assert_eq!(shown(&a_thread_of("codex", "gpt-6.3-astra", "idle", None), &saved, None), None);
+    }
+
+    #[test]
+    fn a_point_for_codex_is_picked_only_where_it_can_be() {
+        let count = |context| Some(Tokens { context, window: Some(258_400), compacts_at: Some(244_800), ..Default::default() });
+        assert_eq!(codex_pick_for(&a_thread_of("codex", "gpt-6.3-astra", "idle", count(30_000)), Some(200_000)), Ok("gpt-6.3-astra".into()));
+        assert!(codex_pick_for(&a_thread_of("codex", "gpt-6.3-astra", "idle", count(30_000)), None).is_ok());
+        assert!(codex_pick_for(&a_thread_of("codex", "gpt-6.3-astra", "idle", count(30_000)), Some(250_000)).is_err(), "past Codex's own 90%");
+        assert!(codex_pick_for(&a_thread_of("codex", "gpt-6.3-astra", "idle", count(30_000)), Some(90_000)).is_err());
+        assert!(codex_pick_for(&a_thread_of("codex", "gpt-6.3-astra", "idle", count(160_000)), Some(200_000)).is_err(), "no room");
+        assert!(codex_pick_for(&a_thread_of("codex", "gpt-6.3-astra", "working", count(30_000)), Some(200_000)).is_err());
+        assert!(codex_pick_for(&a_thread_of("codex", "gpt-6.3-astra", "idle", None), Some(200_000)).is_err());
+        assert!(codex_pick_for(&a_thread_of("pi", "gpt-6.3-astra", "idle", count(30_000)), Some(200_000)).is_err());
+        let mut no_model = a_thread_of("codex", "gpt-6.3-astra", "idle", count(30_000));
+        no_model.model = None;
+        assert!(codex_pick_for(&no_model, Some(200_000)).is_err());
+    }
+
+    #[test]
+    fn a_point_for_pi_is_written_as_what_it_keeps_free_unless_its_settings_say_otherwise() {
+        let root = std::env::temp_dir().join(format!("ruddy-report-pi-{}-{}", std::process::id(), crate::model::new_id()));
+        let (home, project) = (root.join("agent"), root.join("project"));
+        std::fs::create_dir_all(project.join(".pi")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let cwd = project.to_string_lossy().to_string();
+        let model = "openai/gpt-6.3";
+        let count = |context| Some(Tokens { context, window: Some(272_000), compacts_at: Some(255_616), ..Default::default() });
+        let thread = a_thread_of("pi", model, "idle", count(30_000));
+        assert_eq!(pi_pick_for(&thread, &cwd, Some(&home), Some(200_000)), Ok((model.to_string(), Some(72_000))));
+        assert_eq!(pi_pick_for(&thread, &cwd, Some(&home), None), Ok((model.to_string(), None)));
+        assert!(pi_pick_for(&thread, &cwd, Some(&home), Some(260_000)).is_err(), "Pi keeps 16,384 free at least");
+        assert!(pi_pick_for(&a_thread_of("pi", model, "idle", count(170_000)), &cwd, Some(&home), Some(200_000)).is_err());
+        assert!(pi_pick_for(&a_thread_of("pi", model, "waiting", count(30_000)), &cwd, Some(&home), Some(200_000)).is_err());
+        assert!(pi_pick_for(&a_thread_of("codex", model, "idle", count(30_000)), &cwd, Some(&home), Some(200_000)).is_err());
+        // Picked: the card shows it, from Pi's settings.
+        let (_, reserve) = pi_pick_for(&thread, &cwd, Some(&home), Some(200_000)).unwrap();
+        context::pi_set_model_reserve(&home, model, reserve).unwrap();
+        let shown = context::pi_figures(&thread, &cwd, Some(&home)).unwrap();
+        assert_eq!((shown.compacts_at, shown.source.as_deref(), shown.sizes), (Some(200_000), Some("settings"), vec![200_000, 150_000, 100_000]));
+        // Turned off, or set by a project Pi trusts: shown, and not picked.
+        std::fs::write(home.join("settings.json"), r#"{ "compaction": { "enabled": false } }"#).unwrap();
+        assert_eq!(context::pi_figures(&thread, &cwd, Some(&home)).map(|f| (f.compacts_at, f.source)), Some((None, Some("disabled".into()))));
+        assert!(pi_pick_for(&thread, &cwd, Some(&home), Some(200_000)).is_err());
+        std::fs::write(home.join("settings.json"), "{}").unwrap();
+        std::fs::write(home.join("trust.json"), serde_json::to_string(&json!({ project.canonicalize().unwrap().to_string_lossy(): true })).unwrap()).unwrap();
+        std::fs::write(project.join(".pi/settings.json"), r#"{ "compaction": { "reserveTokens": 50000 } }"#).unwrap();
+        assert_eq!(context::pi_figures(&thread, &cwd, Some(&home)).map(|f| (f.compacts_at, f.source)), Some((Some(222_000), Some("project".into()))));
+        assert!(pi_pick_for(&thread, &cwd, Some(&home), None).is_err());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     fn labels(section: &Section) -> Vec<(String, String)> {

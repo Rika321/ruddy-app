@@ -4,7 +4,7 @@ import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../
 import { shotsOf } from "../lib/pictures";
 import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
 import type { ApprovalItem, AskedItem, BackgroundItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
-import type { Answer, Project, ThreadSummary } from "../lib/types";
+import type { Answer, Item, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
 import "../notes.css";
@@ -12,7 +12,7 @@ import { LOADING_ICONS, LOADING_VIEWBOX } from "../lib/loadingIcons";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
 import { DetailCard, LogsCleaned, LogsCleanedContext, StepMarks, ThoughtLine } from "./StepDetail";
-import { musingFor } from "../lib/musings";
+import { liveMusing, musingKindForWork } from "../lib/musings";
 import type { MusingKind } from "../lib/musings";
 import { copiedMessage, keptOf } from "../lib/kept";
 import { CommandIcon, Sent } from "./CommandMenu";
@@ -41,6 +41,8 @@ interface Props {
   compacting?: number | null;
   /** Which phrases the live line draws from: the thread's kind of work. Left out, the old crafts. */
   musingKind?: MusingKind;
+  /** The thread the turn is in: its live line's phrases take turns across the thread's turns. */
+  musingThread?: string;
   /** The thread stopped with an error on this turn. */
   failed: boolean;
   /** Whether a finished turn's steps are shown. */
@@ -693,7 +695,7 @@ function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: b
         </div>
       )}
       {lines.length > 0 && (
-        <div className="note-steps">
+        <div className={all ? "note-steps open" : "note-steps"}>
           <div className={all ? "note-list all" : "note-list"}>
             {shown.map((line) =>
               line.kind === "thought" ? <ThoughtLine key={line.id} text={line.text} ms={line.ms} redacted={line.redacted} /> : <Step key={line.id} tool={line} />,
@@ -910,7 +912,19 @@ function Reply({ items, sentPaths }: { items: TextItem[]; sentPaths?: string[] }
 }
 
 /** The live line under a running turn. It ticks on its own, so the thread does not redraw each second. */
-function Working({ since, compacting, musingKind }: { since: number; compacting?: number | null; musingKind?: MusingKind }) {
+function Working({
+  since,
+  work,
+  compacting,
+  musingKind,
+  musingThread,
+}: {
+  since: number;
+  work: readonly Item[];
+  compacting?: number | null;
+  musingKind?: MusingKind;
+  musingThread?: string;
+}) {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
@@ -918,13 +932,21 @@ function Working({ since, compacting, musingKind }: { since: number; compacting?
     return () => window.clearInterval(tick);
   }, []);
 
-  // The phrase and its picture go together, kept for the turn.
-  const musing = musingFor(since, musingKind);
+  // The phrase and its picture go together: of what the agent is at, held a few seconds before
+  // following it elsewhere, and giving way to the next every so often. The count runs on from
+  // the turn's start all the while.
+  const wanted = musingKindForWork(work, musingKind ?? "craft");
+  const musing = liveMusing(musingThread ?? "", since, wanted, now);
   return (
     // The count is not read out each second; the reply is announced when it lands.
+    // Keyed by the phrase: only a new phrase settles in, not each tick of the count.
     <div className="working" aria-live="off">
-      <LoadingIcon name={musing.icon} />
-      <span className="shine">{compacting ? `Compacting for ${elapsed(now - compacting)}` : `${musing.text} for ${elapsed(now - since)}`}</span>
+      <span key={`icon:${musing.text}`} className="musing-icon musing-in">
+        <LoadingIcon name={musing.icon} />
+      </span>
+      <span key={`text:${musing.text}`} className="shine musing-in">
+        {compacting ? `Compacting for ${elapsed(now - compacting)}` : `${musing.text} for ${elapsed(now - since)}`}
+      </span>
     </div>
   );
 }
@@ -1068,7 +1090,7 @@ export function TurnView(props: Props) {
         <Notice key={item.id} item={item} bad={props.failed && index === turn.tail.length - 1} />
       ))}
 
-      {working && <Working since={turn.since} compacting={props.compacting} musingKind={props.musingKind} />}
+      {working && <Working since={turn.since} compacting={props.compacting} musingKind={props.musingKind} musingThread={props.musingThread} work={turn.work} />}
     </section>
   );
 }

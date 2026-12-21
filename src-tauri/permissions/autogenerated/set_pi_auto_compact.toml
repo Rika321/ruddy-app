@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-pi-auto-compact"
+description = "Enables the set_pi_auto_compact command without any pre-configured scope."
+commands.allow = ["set_pi_auto_compact"]
+
+[[permission]]
+identifier = "deny-set-pi-auto-compact"
+description = "Denies the set_pi_auto_compact command without any pre-configured scope."
+commands.deny = ["set_pi_auto_compact"]

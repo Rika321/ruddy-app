@@ -109,14 +109,22 @@ fn tested(bin: &Path, timeout: Duration) -> Result<String, String> {
     }
 }
 
+/// The versions each copy said, and the time of the file they were read from.
+type Known = HashMap<PathBuf, (Option<SystemTime>, Option<String>)>;
+static VERSIONS: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
+
+/// Forgets every version that was read, so each command is asked again. An update can leave the
+/// path and even its time as they were while the command behind it (a link's target) has changed.
+pub(crate) fn forget_versions() {
+    VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+}
+
 /// The executable's own version, e.g. `2.1.292`. Each copy is asked once: the
 /// answer is kept until the file changes, since this is read every time the
 /// window comes to the front.
 pub(crate) fn version(bin: &Path) -> Option<String> {
-    type Known = HashMap<PathBuf, (Option<SystemTime>, Option<String>)>;
-    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
     let changed = bin.metadata().and_then(|meta| meta.modified()).ok();
-    if let Some((at, version)) = KNOWN.lock().unwrap().get(bin) {
+    if let Some((at, version)) = VERSIONS.lock().unwrap().get(bin) {
         if *at == changed {
             return version.clone();
         }
@@ -128,7 +136,7 @@ pub(crate) fn version(bin: &Path) -> Option<String> {
         .output()
         .ok()
         .and_then(|out| version_in(&String::from_utf8_lossy(&out.stdout)));
-    KNOWN.lock().unwrap().insert(bin.to_path_buf(), (changed, version.clone()));
+    VERSIONS.lock().unwrap().insert(bin.to_path_buf(), (changed, version.clone()));
     version
 }
 

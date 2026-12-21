@@ -2957,6 +2957,68 @@ fn carried_on(wire: &Wire, thread: &mut Thread, first: &str) -> Run {
 }
 
 #[test]
+fn a_point_picked_to_compact_at_goes_with_the_thread_and_nothing_else_with_it() {
+    let mut thread = a_thread();
+    // A new thread: the point, and no instructions of Ruddy's, as there is no browser.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions { model: Some("gpt-6.3-astra".into()), ..Default::default() }, "m");
+    run.saved_compact = Some(200_000);
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let asked = wire.asked("thread/start");
+    assert_eq!(asked["params"]["config"], json!({ "model_auto_compact_token_limit": 200_000 }));
+    assert!(asked["params"].get("developerInstructions").is_none(), "{asked}");
+    // Carried on: the same.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume("th-1".into()), RunOptions::default(), "m");
+    run.saved_compact = Some(150_000);
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    let asked = wire.asked("thread/resume");
+    assert_eq!(asked["params"]["config"]["model_auto_compact_token_limit"], 150_000);
+    assert!(asked["params"].get("developerInstructions").is_none(), "{asked}");
+    // Copied: the same, with the browser and its note beside it.
+    let wire = Wire::default();
+    let mut run = a_run_with_a_browser(&wire, Opening::Fork(RECORDED_THREAD.into(), None), RunOptions::default(), true);
+    run.saved_compact = Some(400_000);
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "error": { "code": -32600, "message": "no settings" } }));
+    let asked = wire.asked("thread/fork");
+    assert_eq!(asked["params"]["config"]["model_auto_compact_token_limit"], 400_000);
+    assert_eq!(asked["params"]["config"]["mcp_servers.ruddy-browser"], a_browser(true).server);
+    assert_eq!(asked["params"]["developerInstructions"], "About the browser.");
+    // None picked: no config at all.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    assert!(wire.asked("thread/start")["params"].get("config").is_none());
+}
+
+#[test]
+fn codex_s_count_keeps_the_point_the_thread_compacts_at() {
+    let count = |window: u64| json!({ "threadId": "th-1", "tokenUsage": {
+        "total": { "totalTokens": 30_000, "inputTokens": 29_000, "cachedInputTokens": 0, "outputTokens": 1_000 },
+        "last": { "totalTokens": 30_000 },
+        "modelContextWindow": window,
+    } });
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = carried_on(&wire, &mut thread, "hello");
+    play(&mut run, &mut thread, &says("thread/tokenUsage/updated", count(258_400)));
+    assert_eq!(thread.tokens.as_ref().map(|c| (c.window, c.compacts_at)), Some((Some(258_400), Some(244_800))), "Codex's own 90%");
+    run.saved_compact = Some(200_000);
+    play(&mut run, &mut thread, &says("thread/tokenUsage/updated", count(258_400)));
+    assert_eq!(thread.tokens.as_ref().map(|c| (c.context, c.window, c.compacts_at)), Some((30_000, Some(258_400), Some(200_000))), "the window stays the model's");
+    // Never past Codex's own, on a smaller model.
+    run.saved_compact = Some(400_000);
+    play(&mut run, &mut thread, &says("thread/tokenUsage/updated", count(258_400)));
+    assert_eq!(thread.tokens.as_ref().and_then(|c| c.compacts_at), Some(244_800));
+    // Codex's own config.toml, with nothing picked.
+    run.saved_compact = None;
+    run.config_compact = Some(180_000);
+    play(&mut run, &mut thread, &says("thread/tokenUsage/updated", count(258_400)));
+    assert_eq!(thread.tokens.as_ref().and_then(|c| c.compacts_at), Some(180_000));
+}
+
+#[test]
 fn compact_is_asked_for_in_place_of_a_turn_and_the_thread_says_it_was_done() {
     let wire = Wire::default();
     let mut thread = a_thread();

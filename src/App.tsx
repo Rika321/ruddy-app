@@ -50,7 +50,7 @@ import { answering, asMessage, canAnswerAside, unseen, useSideChats, useSideSeen
 import { askable, atWorkFor, sameTeam, withRuddy } from "./lib/team";
 import type { TeamSetup } from "./lib/team";
 import { useTheme } from "./lib/theme";
-import { setUpdateBusy, startUpdateChecks } from "./lib/updates";
+import { onCliUpdateDone, setCliBusy, setUpdateBusy, startCliUpdateChecks, startUpdateChecks } from "./lib/updates";
 import { UpdateDot } from "./components/Updates";
 import type { How } from "./lib/types";
 import type {
@@ -483,6 +483,16 @@ export default function App() {
       onSignInDone((agent) => {
         refreshAgents();
         refreshOptions(agent);
+      }),
+    [refreshAgents, refreshOptions],
+  );
+
+  // An updated command may be another version with other models: both are asked again.
+  useEffect(
+    () =>
+      onCliUpdateDone((agent) => {
+        refreshAgents();
+        refreshOptions(agent, true);
       }),
     [refreshAgents, refreshOptions],
   );
@@ -1366,6 +1376,9 @@ export default function App() {
   // Updates: checked on a schedule, and the restart into one waits for running threads.
   useEffect(() => startUpdateChecks(), []);
   useEffect(() => setUpdateBusy(allThreads.filter(isBusy).length), [allThreads]);
+  // The agents' own commands: checked quietly, and an update waits for that agent's running threads.
+  useEffect(() => startCliUpdateChecks(), []);
+  useEffect(() => setCliBusy(runningByAgent), [runningByAgent]);
 
   /** A thread is open and the next message goes to it: not a fork being written, nor a message for another agent. */
   const inThread = Boolean(threadId) && !draft && !picked;
@@ -1617,13 +1630,33 @@ export default function App() {
     setCard(null);
     void reply("/compact", [], false, threadBusy ? { queue: true } : undefined);
   };
-  // Claude Code's auto-compact window, offered in the card as Claude's app offers it.
+  // The auto-compact window, offered in the card as Claude's app offers it: Claude Code takes
+  // /autocompact; Antigravity's is kept by Ruddy per model and passed to its next run.
+  // Antigravity, Codex and Pi: Ruddy keeps the pick (or writes it into Pi's settings), and the open card shows it.
+  const pickAutoCompact = (value: "auto" | number) => {
+    if (!threadId || card?.kind !== "context") return;
+    const id = card.id;
+    const set = threadAgent === "codex" ? api.setCodexAutoCompact : threadAgent === "pi" ? api.setPiAutoCompact : api.setAgyAutoCompact;
+    set(threadId, value === "auto" ? null : value)
+      .then((figures) =>
+        setCard((was) => (was?.id === id ? { ...was, error: undefined, report: { ...(was.report ?? { sections: [] }), context: figures } } : was)),
+      )
+      .catch((err) => setCard((was) => (was?.id === id ? { ...was, error: String(err) } : was)));
+  };
   const autoWindow =
-    card?.kind === "context" && threadAgent === "claude" && counted
-      ? autoWindowOf(card.report?.context ?? null, counted.used, (value) => {
-          setCard(null);
-          void reply(`/autocompact ${value}`, [], false);
-        })
+    card?.kind === "context" && counted && threadAgent && ["claude", "agy", "codex", "pi"].includes(threadAgent)
+      ? autoWindowOf(
+          card.report?.context ?? null,
+          counted.used,
+          threadAgent === "claude"
+            ? (value) => {
+                setCard(null);
+                void reply(`/autocompact ${value}`, [], false);
+              }
+            : pickAutoCompact,
+          threadAgentName,
+          threadAgent,
+        )
       : null;
   const reportCard =
     card &&

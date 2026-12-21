@@ -46,6 +46,9 @@
     "allow-side-chats",
     "allow-side-clear",
     "allow-report",
+    "allow-set-agy-auto-compact",
+    "allow-set-codex-auto-compact",
+    "allow-set-pi-auto-compact",
     "allow-rename-thread",
     "allow-export-thread",
     "allow-open-export",
@@ -118,6 +121,10 @@
     "allow-phone-revoke",
     "allow-phone-update-server",
     "allow-prepare-app-update",
-    "allow-restart-to-update"
+    "allow-restart-to-update",
+    "allow-cli-updates",
+    "allow-cli-update",
+    "allow-cli-update-cancel",
+    "allow-cli-update-open-app"
   ]
 }

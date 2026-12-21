@@ -31,6 +31,8 @@ import type {
   PullRequest,
   Review,
   SignInEvent,
+  CliUpdate,
+  CliUpdateEvent,
   Thread,
   ThreadEvent,
   ThreadSummary,
@@ -1837,6 +1839,61 @@ function changed(t: Thread) {
   listeners.forEach((listener) => listener(event));
 }
 
+/** Where Antigravity compacts on a model, picked on the Context card (the app keeps this per model). */
+const agySaved = new Map<string, number>();
+
+/** Where Antigravity compacts on a model on Auto: null for one Ruddy does not know. */
+function agyDefaultAt(model: string): number | null {
+  // On Claude, 400k as Claude Code's auto, not the 840k Antigravity would pick by itself.
+  return model.startsWith("gemini-") ? 512_000 : model.startsWith("claude-") ? 400_000 : null;
+}
+
+/** Where Codex and Pi compact on a model, picked on the Context card (the app keeps Codex's per model, and writes Pi's into its settings). */
+const codexSaved = new Map<string, number>();
+const piSaved = new Map<string, number>();
+
+/** Where Codex (90% of the model's window, of the 95% it says) or Pi (16,384 below it) compacts by itself. */
+function ownAt(agent: "codex" | "pi", window: number): number {
+  return agent === "codex" ? Math.round((window / 0.95) * 0.9) : window - 16_384;
+}
+
+/** The points the card offers, as the app works them out (`context::compact_sizes`): below where the agent compacts by itself. */
+function compactSizes(window: number, own: number): number[] {
+  const smallest = window >= 200_000 ? 100_000 : 64_000;
+  const sizes = [800_000, 600_000, 400_000, 300_000, 200_000, 150_000, 100_000, 64_000].filter((size) => size < own && size >= smallest);
+  while (sizes.length > 4) {
+    const between = sizes.map((size, at) => ([300_000, 150_000, 64_000].includes(size) ? at : -1)).filter((at) => at >= 0);
+    sizes.splice(between.length ? between[between.length - 1] : sizes.length - 1, 1);
+  }
+  return sizes;
+}
+
+/** As the app's set_codex_auto_compact and set_pi_auto_compact. */
+function setPoint(threadId: string, agent: "codex" | "pi", value: number | null) {
+  const target = find(threadId);
+  const name = agent === "codex" ? "Codex" : "Pi";
+  if (target.agent !== agent) throw `Only a ${name} thread takes this point.`;
+  if (target.status === "working" || target.status === "waiting") throw `${name} is at work in this thread. Pick a point once its turn is over.`;
+  const window = target.tokens?.window;
+  if (!target.model || !window) throw `${name} has not said how big this model's window is yet.`;
+  const own = ownAt(agent, window);
+  const used = target.tokens?.context ?? 0;
+  const smallest = window >= 200_000 ? 100_000 : 64_000;
+  const room = window < 150_000 ? 32_000 : 50_000;
+  if (value !== null && (value < smallest || value > own)) throw "Pick a point the model's window allows.";
+  if (value !== null && used > 0 && used >= value - room) throw "That much is in use already: pick a larger point, or compact first.";
+  const saved = agent === "codex" ? codexSaved : piSaved;
+  if (value === null) saved.delete(target.model);
+  else saved.set(target.model, value);
+  for (const other of threads) {
+    if (other.agent !== agent || other.model !== target.model || !other.tokens) continue;
+    if (other.id !== threadId && (other.status === "working" || other.status === "waiting")) continue;
+    other.tokens = { ...other.tokens, compactsAt: value ?? ownAt(agent, other.tokens.window ?? window) };
+    changed(other);
+  }
+  return { used, window, compactsAt: value ?? own, parts: [], source: value === null ? "model-default" : "settings", sizes: compactSizes(window, own) };
+}
+
 function find(threadId: string): Thread {
   const found = threads.find((t) => t.id === threadId);
   if (!found) throw "That thread is no longer there.";
@@ -2335,6 +2392,59 @@ function endDemoSignIn(agent: string, how: "ok" | "wrong" | "cancelled") {
   });
 }
 
+// The preview's agent commands: three have a newer version out. Claude Code and Codex can be
+// updated from Settings, DeepSeek Harness is left to its app, and Antigravity is up to date.
+// `?cliupdate=fail` makes Codex's update fail, `?cliupdate=none` has every agent up to date.
+const cliAt = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("cliupdate");
+const DEMO_CLI: Record<string, Omit<CliUpdate, "agent" | "current" | "newer" | "checkedAt">> = {
+  claude: { latest: "2.1.354", kind: "native", canUpdate: true, command: "claude update", via: "its own installer", app: null },
+  codex: { latest: "0.179.0", kind: "npm", canUpdate: true, command: "npm install -g @openai/codex@latest", via: "npm", app: null },
+  agy: { latest: "1.5.31", kind: "native", canUpdate: true, command: "agy update", via: "its own installer", app: null },
+  dsh: { latest: "0.3.0-rc.4", kind: "app", canUpdate: false, command: null, via: "the DeepSeek Harness app", app: "DeepSeek Harness" },
+  pi: { latest: "1.5.2", kind: "native", canUpdate: true, command: "pi update --self", via: "its own installer", app: null },
+};
+
+/** The preview's versions: a newer one is any that is not the one there. */
+function demoCliUpdates(): CliUpdate[] {
+  return demoAgents
+    .filter((agent) => agent.installed && DEMO_CLI[agent.id])
+    .map((agent) => {
+      const known = DEMO_CLI[agent.id];
+      const latest = cliAt === "none" ? (agent.version ?? null) : known.latest;
+      const chosen = agent.source === "chosen";
+      return {
+        agent: agent.id,
+        current: agent.version ?? null,
+        ...known,
+        latest,
+        newer: Boolean(latest && agent.version && latest !== agent.version),
+        ...(chosen ? { kind: "custom" as const, canUpdate: false, via: "the command chosen in Settings" } : {}),
+        checkedAt: Date.now() - 4 * 60_000,
+      };
+    });
+}
+
+const cliHearers = new Set<(event: CliUpdateEvent) => void>();
+const demoCliRuns = new Map<string, { session: number; timers: number[] }>();
+
+type CliNews = CliUpdateEvent extends infer E ? (E extends CliUpdateEvent ? Omit<E, "agent" | "session"> : never) : never;
+
+function tellCli(agent: string, session: number, news: CliNews) {
+  for (const hear of cliHearers) hear({ agent, session, ...news } as CliUpdateEvent);
+}
+
+function endDemoCli(agent: string, how: "ok" | "fail" | "cancelled") {
+  const run = demoCliRuns.get(agent);
+  if (!run) return;
+  demoCliRuns.delete(agent);
+  run.timers.forEach((timer) => window.clearTimeout(timer));
+  const status = demoAgents.find((a) => a.id === agent);
+  if (how === "ok" && status) status.version = DEMO_CLI[agent]?.latest ?? status.version;
+  const message = how === "fail" ? "npm error code EACCES: permission denied, rename '/usr/local/lib/node_modules/@openai/codex'" : null;
+  if (message) tellCli(agent, run.session, { type: "line", text: message });
+  tellCli(agent, run.session, { type: "ended", ok: how === "ok", cancelled: how === "cancelled", message, version: status?.version ?? null });
+}
+
 /** As in the app: a message sent under a command of Ruddy's keeps it, and one that starts a loop starts it. */
 function sentAs(target: Thread, text: string, how?: import("./types").How) {
   if (!how) return;
@@ -2627,6 +2737,39 @@ export const demoApi: Api = {
     signInHearers.add(handler);
     return () => signInHearers.delete(handler);
   },
+  async cliUpdates() {
+    await new Promise((done) => window.setTimeout(done, 500));
+    return demoCliUpdates();
+  },
+  async cliUpdate(agent) {
+    const known = demoCliUpdates().find((update) => update.agent === agent);
+    if (!known) throw "That agent is not installed.";
+    if (!known.canUpdate) throw known.app ? `${known.app} updates it.` : "Ruddy does not update a command chosen in Settings.";
+    if (demoCliRuns.has(agent)) throw "That update is already running.";
+    const session = ++demoSession;
+    const at = (ms: number, news: CliNews) => window.setTimeout(() => tellCli(agent, session, news), ms);
+    const fails = agent === "codex" && cliAt === "fail";
+    const said: Array<[number, CliNews]> = [
+      [0, { type: "started", command: known.command ?? agent }],
+      [400, { type: "line", text: `Current version: ${known.current}` }],
+      [900, { type: "line", text: `Checking for updates to latest version...` }],
+      [1700, { type: "line", text: `Downloading ${known.latest}…` }],
+      [2600, { type: "line", text: fails ? "Unpacking…" : `Successfully updated from ${known.current} to version ${known.latest}` }],
+    ];
+    demoCliRuns.set(agent, {
+      session,
+      timers: [...said.map(([ms, news]) => at(ms, news)), window.setTimeout(() => endDemoCli(agent, fails ? "fail" : "ok"), 3200)],
+    });
+    return session;
+  },
+  async cancelCliUpdate(agent) {
+    endDemoCli(agent, "cancelled");
+  },
+  async openCliApp() {},
+  onCliUpdate(handler) {
+    cliHearers.add(handler);
+    return () => cliHearers.delete(handler);
+  },
   pickProject: async () => null,
   chooseFolder: async () => "/Users/you/code/new-idea",
   async addProject(path) {
@@ -2706,8 +2849,24 @@ export const demoApi: Api = {
           ? [{ name: "Messages", tokens: used - 25_758, kind: "used" as const }, ...named, { name: "Autocompact buffer", tokens: 33_000, kind: "buffer" as const }]
           : [];
       // Claude Code says who chose the window: on auto here, or a size picked with /autocompact.
-      const source = who === "claude" ? (count.window < 1_000_000 ? "settings" : "model-default") : undefined;
-      return { sections: [], context: { used, window: count.window, compactsAt: count.compactsAt ?? null, parts, source } };
+      // Antigravity's is the user's pick on the card for the model, or where it compacts by itself.
+      const source =
+        who === "claude"
+          ? count.window < 1_000_000
+            ? "settings"
+            : "model-default"
+          : who === "agy" && target?.model && agyDefaultAt(target.model)
+            ? agySaved.has(target.model)
+              ? "settings"
+              : "model-default"
+            : (who === "codex" || who === "pi") && target?.model
+              ? (who === "codex" ? codexSaved : piSaved).has(target.model)
+                ? "settings"
+                : "model-default"
+              : undefined;
+      // Codex and Pi offer points that fit the model's window.
+      const sizes = who === "codex" || who === "pi" ? compactSizes(count.window, ownAt(who, count.window)) : undefined;
+      return { sections: [], context: { used, window: count.window, compactsAt: count.compactsAt ?? null, parts, source, sizes } };
     }
     // As in the app: DeepSeek Harness says what it is and how full the thread is, and has no limits to report.
     if (who === "dsh" && kind === "status") {
@@ -2781,6 +2940,34 @@ export const demoApi: Api = {
         },
       ],
     };
+  },
+  async setAgyAutoCompact(threadId, value) {
+    const target = find(threadId);
+    if (target.agent !== "agy") throw "Only an Antigravity thread takes this window.";
+    if (target.status === "working" || target.status === "waiting") throw "Antigravity is at work in this thread. Pick a window once its turn is over.";
+    const model = target.model;
+    const fallback = model ? agyDefaultAt(model) : null;
+    if (!model || !fallback) throw `Ruddy does not know where Antigravity compacts on ${model ?? "this model"}.`;
+    const raw = model.startsWith("gemini-") ? 1_048_576 : 1_000_000;
+    const used = target.tokens?.context ?? 0;
+    if (value !== null && (value < 100_000 || value > raw)) throw "Pick between 100k and 1m tokens.";
+    if (value !== null && used > 0 && used >= value - 50_000) throw "That much is in use already: pick a larger window, or compact first.";
+    if (value === null) agySaved.delete(model);
+    else agySaved.set(model, value);
+    const window = value ?? fallback;
+    for (const other of threads) {
+      if (other.agent !== "agy" || other.model !== model || !other.tokens) continue;
+      if (other.id !== threadId && (other.status === "working" || other.status === "waiting")) continue;
+      other.tokens = { ...other.tokens, window, compactsAt: window };
+      changed(other);
+    }
+    return { used, window, compactsAt: window, parts: [], source: value === null ? "model-default" : "settings" };
+  },
+  async setCodexAutoCompact(threadId, value) {
+    return setPoint(threadId, "codex", value);
+  },
+  async setPiAutoCompact(threadId, value) {
+    return setPoint(threadId, "pi", value);
   },
   async renameThread(threadId, title) {
     const target = find(threadId);

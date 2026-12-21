@@ -1194,3 +1194,54 @@
 .set-two .up-status {
   margin-left: 0;
 }
+
+/* Agent updates (cli_update.rs): the newer version beside the agent's own, the command in its
+   Update row, and a dot on the Agents tab while one is out. */
+/* The newer version, a small pill beside the agent's own: mustard where Ruddy can install it,
+   muted where an app or the user's own path looks after it. */
+.up-new {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 7px 0 5px;
+  background: var(--primary);
+  border-radius: 999px;
+  color: var(--on-primary);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.up-new .i {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3;
+}
+
+.up-new.muted {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text-1);
+  opacity: 0.85;
+}
+
+.set-upd-cmd {
+  margin-left: 8px;
+}
+
+.set-seg button {
+  position: relative;
+}
+
+.set-tab-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  background: var(--primary);
+  border-radius: 50%;
+}

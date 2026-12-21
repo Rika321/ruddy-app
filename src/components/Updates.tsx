@@ -1,7 +1,7 @@
 import { version } from "../../package.json";
 import { inApp } from "../lib/api";
 import { ago } from "../lib/format";
-import { checkForUpdate, openArrivalNotes, restartToUpdate, setAutoUpdate, useUpdates } from "../lib/updates";
+import { checkForUpdate, openArrivalNotes, outdated, restartToUpdate, setAutoUpdate, useCliUpdates, useUpdates } from "../lib/updates";
 import type { Updates } from "../lib/updates";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
@@ -58,6 +58,21 @@ function Pill({ updates }: { updates: Updates }) {
 export function UpdateDot() {
   const { readyVersion } = useUpdates();
   return readyVersion ? <span className="up-dot" aria-label="Update ready" /> : null;
+}
+
+/**
+ * On the Settings button: a small dot while an agent's command has a newer version Ruddy can
+ * install. Settings › Agents has the rest.
+ */
+export function CliUpdateDot() {
+  const count = outdated(useCliUpdates()).length;
+  if (count === 0) return null;
+  return (
+    <>
+      <span className="up-dot cli" aria-hidden="true" />
+      <span className="sr-only">{count === 1 ? ", an agent update is available" : `, ${count} agent updates are available`}</span>
+    </>
+  );
 }
 
 /** Settings › General, Updates: scheduled checks on or off, and a check now. */

@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Ruddy · 保留原设计，消除 steps 右侧占位</title>
+<style>
+@font-face {
+  font-family: "Baloo 2";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../node_modules/@fontsource/baloo-2/files/baloo-2-latin-700-normal.woff2") format("woff2");
+}
+
+/* Exact Ruddy Soft A1 tokens (src/styles.css + src/boxlook.css) */
+:root {
+  color-scheme: light;
+  --page: #fff8e8;
+  --surface: #fffdf7;
+  --inset: #fff8e8;
+  --band3: #faf1dc;
+  --active: #f8e9bf;
+  --bub: #f6e4b8;
+  --bubble: #f8e9bf;
+  --line: #9a825f;
+  --line-soft: #decfaf;
+  --text: #33271b;
+  --text-1: #4c3d2c;
+  --text-2: #725f48;
+  --primary: #e9b949;
+  --on-primary: #33271b;
+  --good-text: #2f6b42;
+  --bad-text: #b43c2a;
+  --icon-fill: #f8e9bf;
+  --box-rim: #ecdcb4;
+  --box-pill: color-mix(in srgb, var(--text) 4%, var(--inset));
+  --guide: rgba(233, 185, 73, 0.32);
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Baloo 2", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #211c14;
+  --surface: #2d261b;
+  --inset: #211c14;
+  --band3: #332b1e;
+  --active: #4b3c20;
+  --bub: #3b3223;
+  --bubble: #4b3c20;
+  --line: #8b7b59;
+  --line-soft: #4b3c20;
+  --text: #fbf3dd;
+  --text-1: #e3d6b9;
+  --text-2: #c8b998;
+  --good-text: #7ed49a;
+  --bad-text: #f4917f;
+  --icon-fill: #5a4826;
+  --box-rim: #3d3220;
+  --guide: rgba(242, 199, 92, 0.25);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.45;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+p, pre { margin: 0; }
+
+.i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.i.small { width: 14px; height: 14px; }
+.i .f { fill: var(--icon-fill); }
+
+/* Control strip */
+.bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 9px 16px;
+  background: var(--page);
+  border-bottom: 1.5px solid var(--line-soft);
+}
+.bar h1 {
+  margin: 0 6px 0 0;
+  font: 700 17px/1 var(--display);
+  white-space: nowrap;
+}
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bub);
+  border-radius: 999px;
+}
+.seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+.bar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chip {
+  height: 28px;
+  padding: 0 10px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chip:hover,
+.chip[aria-pressed="true"] {
+  border-color: var(--line);
+  color: var(--text);
+  background: var(--active);
+}
+
+.desc {
+  flex: none;
+  padding: 7px 18px;
+  background: var(--band3);
+  border-bottom: 1.5px solid var(--line-soft);
+  font-size: 12.5px;
+  color: var(--text-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.desc strong { color: var(--text); }
+.desc .hint {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+/* Exact Ruddy conversation pane */
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  position: relative;
+}
+
+.guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+}
+.show-guides .guides { display: block; }
+.guides-inner {
+  width: 100%;
+  max-width: 46rem;
+  height: 100%;
+  margin: 0 auto;
+  border-left: 1px dashed var(--guide);
+  border-right: 1px dashed var(--guide);
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 24px 20px;
+}
+
+/* Exact .items lane (46rem = 736px) */
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
+.mine {
+  display: flex;
+  justify-content: flex-end;
+}
+.bubble {
+  max-width: 78%;
+  padding: 9px 14px;
+  background: var(--bubble);
+  border-radius: 20px 20px 6px 20px;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+/* =====================================================================
+   EXACT CURRENT RUDDY STEP ROWS (src/styles.css + src/notes.css)
+   ===================================================================== */
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+  color: var(--text-1);
+  font-size: 13px;
+  cursor: pointer;
+}
+.step .i { color: var(--text-2); }
+.step .what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step .what:hover { color: var(--text); }
+.step .what code,
+.step .what .detail {
+  margin-left: 3px;
+  color: var(--text-2);
+}
+.step .what code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.step.thought .what {
+  color: var(--text-2);
+  font-style: italic;
+}
+.step-marks {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Current detail / run card (unchanged Ruddy style) */
+.run-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 4px 0 8px 22px;
+  overflow: hidden;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+.run-command {
+  padding: 6px 12px 4px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text-1);
+  border-bottom: 1px solid var(--line-soft);
+  word-break: break-all;
+}
+.run-out {
+  padding: 6px 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-1);
+  overflow-x: auto;
+  white-space: pre;
+}
+.detail-thought {
+  margin: 2px 0 8px 22px;
+  padding: 8px 12px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.55;
+  background: var(--band3);
+  border-radius: 12px;
+}
+
+/* Exact step-count pill from src/notes.css */
+button.step-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 6px 0 9px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  transition: background 0.14s, color 0.14s, opacity 0.16s;
+}
+button.step-count:hover,
+button.step-count[aria-expanded="true"] {
+  color: var(--text);
+}
+button.step-count:hover {
+  background: var(--band3);
+}
+
+/* Live working line (exact screenshot) */
+.working {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.load-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--band3);
+  border-radius: 10px;
+  color: var(--text-1);
+}
+.shine {
+  background: linear-gradient(to right, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shine 2.2s linear infinite;
+}
+@keyframes shine {
+  from { background-position: 100% 0; }
+  to { background-position: -66% 0; }
+}
+
+/* =====================================================================
+   MODE 0: BEFORE (Exact current src/notes.css)
+   ===================================================================== */
+.mode-before .note-steps {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.mode-before .note-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 3px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line-soft);
+}
+.mode-before .note-list.all {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+.mode-before .note-list > * { flex: none; }
+.mode-before .note-count {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  min-height: 24px;
+}
+.mode-before button.step-count[aria-expanded="true"] {
+  background: var(--band3);
+}
+.wasted-tag {
+  display: none;
+  margin-top: 12px;
+  width: 82px;
+  padding: 5px 6px;
+  border: 1px dashed var(--bad-text);
+  border-radius: 8px;
+  color: var(--bad-text);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+}
+.show-guides .mode-before .wasted-tag { display: block; }
+
+/* =====================================================================
+   MODE 1: FLOAT RIGHT (Zero redesign! Only row 1 shares top-right;
+           rows 2..36 and all opened cards reclaim 100% full width)
+   ===================================================================== */
+.mode-float .note-steps {
+  min-width: 0;
+}
+.mode-float .note-list {
+  display: block; /* allows float: right to carve ONLY row 1's 22px height */
+  min-width: 0;
+  margin-left: 3px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line-soft);
+}
+.mode-float .note-list.all {
+  /* Full natural flow or generous cap */
+}
+.mode-float .note-count {
+  float: right;
+  height: 22px; /* strictly <= 24px row height so row 2 ALWAYS clears cleanly */
+  margin: 0 0 2px 12px;
+  display: inline-flex;
+  align-items: center;
+}
+.mode-float button.step-count {
+  height: 22px;
+}
+.mode-float button.step-count[aria-expanded="true"] {
+  background: var(--band3);
+}
+
+/* =====================================================================
+   MODE 2: HIDE WHEN EXPANDED, REVEAL ON HOVER (Truly hides that spot!)
+   ===================================================================== */
+.mode-hover .note-steps {
+  position: relative;
+  min-width: 0;
+}
+.mode-hover .note-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 3px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line-soft);
+}
+.mode-hover .note-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  /* Soft left fade so when hovered over a long row 1, text never collides harshly */
+  padding-left: 24px;
+  background: linear-gradient(to right, transparent, var(--surface) 22px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+/* Collapsed: visible cleanly in top-right (row 1 gets right padding or sits neatly) */
+.mode-hover .note-steps.folded .note-list .step:first-child {
+  padding-right: 92px;
+}
+/* Expanded: HIDDEN until pointer hovers the steps area (or keyboard focuses it) */
+.mode-hover .note-steps.open .note-count {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+}
+.mode-hover .note-steps.open:hover .note-count,
+.mode-hover .note-steps.open:focus-within .note-count {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.mode-hover .note-steps.open button.step-count {
+  background: var(--band3);
+  border: 1px solid var(--line-soft);
+}
+
+/* =====================================================================
+   MODE 3: OUTER MARGIN GUTTER (Steps 100% full width; pill sits OUTSIDE
+           the 46rem right edge in desktop margin; hover fallback on narrow)
+   ===================================================================== */
+.mode-gutter .note-steps {
+  position: relative;
+  min-width: 0;
+}
+.mode-gutter .note-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 3px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line-soft);
+}
+.mode-gutter .note-count {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 12px);
+  display: inline-flex;
+  align-items: center;
+}
+.mode-gutter button.step-count[aria-expanded="true"] {
+  background: var(--band3);
+}
+/* Graceful fallback when viewport is too narrow for an outer gutter */
+@media (max-width: 960px) {
+  .mode-gutter .note-count {
+    left: auto;
+    right: 0;
+    padding-left: 22px;
+    background: linear-gradient(to right, transparent, var(--surface) 20px);
+  }
+  .mode-gutter .note-steps.open .note-count { opacity: 0; pointer-events: none; }
+  .mode-gutter .note-steps.open:hover .note-count { opacity: 1; pointer-events: auto; }
+}
+
+/* =====================================================================
+   MODE 4: EXPANDED -> TUCK AT BOTTOM-LEFT (Always visible, 0% right loss)
+   ===================================================================== */
+.mode-bottom .note-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mode-bottom .note-steps.folded {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+}
+.mode-bottom .note-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 3px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line-soft);
+}
+.mode-bottom .note-steps.open .note-count {
+  margin-left: 9px;
+  margin-top: 2px;
+}
+.mode-bottom .note-steps.open button.step-count {
+  padding-left: 8px;
+  color: var(--text-2);
+}
+
+/* Composer (exact Ruddy 46rem) */
+.foot {
+  flex: none;
+  padding: 10px 24px 14px;
+  background: linear-gradient(to top, var(--surface) 78%, transparent);
+}
+.composer {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 8px 12px;
+  background: var(--inset);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 22px;
+}
+.composer-input {
+  padding: 2px 6px 4px;
+  color: var(--text-2);
+  font-size: 14.5px;
+  opacity: 0.78;
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.c-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--text-1);
+}
+.c-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  background: var(--box-pill);
+  border: 1.5px solid var(--box-rim);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.c-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  display: grid;
+  place-items: center;
+  font: 700 10px/1 var(--display);
+}
+.c-right {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+.c-round {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--box-pill);
+  color: var(--text);
+}
+.c-stop {
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <h1>原设计微调 · 隐藏 steps 占位</h1>
+  <div class="seg" role="group">
+    <button type="button" data-mode="before" aria-pressed="false">现状</button>
+    <button type="button" data-mode="hover" aria-pressed="true">1 · 展开隐藏 / Hover 浮出</button>
+    <button type="button" data-mode="float" aria-pressed="false">2 · 原位 Float（第 2 行起满宽）</button>
+    <button type="button" data-mode="gutter" aria-pressed="false">3 · 放到右侧外边距</button>
+    <button type="button" data-mode="bottom" aria-pressed="false">4 · 展开移到左下角</button>
+  </div>
+  <div class="bar-right">
+    <button type="button" class="chip" id="guides-btn" aria-pressed="true">对话框对齐线</button>
+    <button type="button" class="chip" id="theme-btn" aria-pressed="false">浅色</button>
+  </div>
+</header>
+
+<div class="desc" id="desc"></div>
+
+<main class="stage show-guides" id="stage">
+  <div class="guides" aria-hidden="true"><div class="guides-inner"></div></div>
+
+  <div class="scroll">
+    <div class="items">
+      <div class="mine">
+        <div class="bubble">查一下 Antigravity 的 compaction 阈值和 context.rs 里的配置</div>
+      </div>
+
+      <div id="mount"></div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="composer">
+      <div class="composer-input">Message Antigravity…</div>
+      <div class="composer-row">
+        <span class="c-icon"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16" stroke-width="2.6"/></svg></span>
+        <span class="c-pill"><span class="c-dot">A</span>Antigravity · High</span>
+        <div class="c-right">
+          <span class="c-round"><svg class="i small" viewBox="0 0 24 24"><rect class="f" x="8.3" y="2.3" width="7.4" height="11.3" rx="3.7"/><path d="M4.3 10.2a7.7 7.7 0 0 0 15.4 0M12 18v3.6"/></svg></span>
+          <span class="c-round c-stop"><svg class="i small" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3" fill="currentColor" stroke="none"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const STEPS = [
+  { id: "1", icon: "thought", thought: true, verb: "Thought for 2s", detail: "", marks: "", body: { kind: "thought", text: "Let's read the builtin antigravity_guide skill first and grep the repo for compaction constants." } },
+  { id: "2", icon: "file", verb: "Read", code: "/Users/rika/.gemini/antigravity-cli/builtin/skills/antigravity_guide/SKILL.md", marks: "160 lines" },
+  { id: "3", icon: "terminal", verb: "Ran", code: 'agy --help 2>&1 || true; rg -n -i "compact|compaction|1000000|1_000_000" src-tauri/src/', body: { kind: "run", cmd: 'agy --help 2>&1 || true; rg -n -i "compact|compaction|1000000|1_000_000" src-tauri/src/', out: "src-tauri/src/context.rs:42:const AGY_DEFAULT_WINDOW: u64 = 1_000_000;\nsrc-tauri/src/context.rs:88:    let compacts_at = (window as f64 * 0.85) as u64;" } },
+  { id: "4", icon: "thought", thought: true, verb: "Thought for 3s", body: { kind: "thought", text: "Checking references/urls.md and searching the web for Antigravity auto-compaction thresholds." } },
+  { id: "5", icon: "file", verb: "Read", code: "/Users/rika/.gemini/antigravity-cli/builtin/skills/antigravity_guide/references/urls.md", marks: "56 lines" },
+  { id: "6", icon: "globe", verb: "Searched the web for", plain: "compact compaction context window token limit threshold settings" },
+  { id: "7", icon: "globe", verb: "Searched the web for", plain: '"antigravity" OR "agy" compaction token context window default 1 million tokens' },
+  { id: "8", icon: "terminal", verb: "Ran", code: 'rg -n -i "compact|contextWindow|context_window|maxTokens|1_000_000|1000000" src/ src-tauri/' },
+  { id: "9", icon: "thought", thought: true, verb: "Thought for 4s", body: { kind: "thought", text: "Now fetching live docs via curl to verify exact /compact behavior." } },
+  { id: "10", icon: "terminal", verb: "Ran", code: 'rg -n -i "compacts_at|compactsAt|context_window|1_000_000|1000000|200_000" src-tauri/src/' },
+  { id: "11", icon: "terminal", verb: "Ran", code: 'curl -fsSL https://antigravity.google/docs/cli/reference.md | grep -in -C 3 "compact\\|window"' },
+  { id: "12", icon: "terminal", verb: "Ran", code: 'curl -fsSL https://antigravity.google/docs/cli/features.md | grep -in -C 4 "compact\\|context"' },
+  { id: "13", icon: "thought", thought: true, verb: "Thought for 3s", body: { kind: "thought", text: "Inspecting src-tauri/src/context.rs to see how Ruddy computes compacts_at." } },
+  { id: "14", icon: "terminal", verb: "Ran", code: 'for url in https://antigravity.google/docs/cli/reference.md https://antigravity.google/docs/cli/features.md; do curl -fsSL "$url"; done' },
+  { id: "15", icon: "file", verb: "Read", code: "src-tauri/src/context.rs", marks: "219 lines" }
+];
+
+const ICONS = {
+  thought: '<svg class="i small" viewBox="0 0 24 24"><path class="f" d="M8.2 15.6c-2.9 0-4.9-1.8-4.9-4.3 0-2 1.3-3.5 3.2-4 .7-2.3 2.8-3.8 5.4-3.8 2.2 0 4.1 1.1 5 2.8 2.5.2 4.3 2 4.3 4.4 0 2.6-2.1 4.6-4.9 4.6-.9 1.1-2.4 1.8-4 1.8-1.7 0-3.2-.6-4.1-1.5Z"/><circle cx="6.3" cy="19.2" r="1.5"/><circle cx="3.6" cy="21.6" r=".9"/></svg>',
+  file: '<svg class="i small" viewBox="0 0 24 24"><path class="f" d="M4.8 7.2c0-3.2 1.5-4.7 4.7-4.7H13c1 0 1.8.3 2.5 1l3.2 3.2c.7.7 1 1.5 1 2.5v7.6c0 3.2-1.5 4.7-4.7 4.7H9.5c-3.2 0-4.7-1.5-4.7-4.7Z"/><path d="M13 2.9v3.4c0 2 1 3 3 3h3.3" stroke-width="2"/></svg>',
+  terminal: '<svg class="i small" viewBox="0 0 24 24"><path d="m4 5.7 5.2 5a1.7 1.7 0 0 1 0 2.6l-5.2 5M13.2 18.6H21" stroke-width="2.6"/></svg>',
+  globe: '<svg class="i small" viewBox="0 0 24 24"><circle class="f" cx="12" cy="12" r="9.2"/><path d="M2.8 12h18.4M12 2.7c-5.2 4-5.2 14.6 0 18.6 5.2-4 5.2-14.6 0-18.6Z" stroke-width="1.9"/></svg>',
+  down: '<svg class="i small" viewBox="0 0 24 24"><path d="m5.1 8.8 5.5 5.4q1.4 1.4 2.8 0l5.5-5.4" stroke-width="2.7"/></svg>',
+  right: '<svg class="i small" viewBox="0 0 24 24"><path d="m8.8 5.1 5.4 5.5q1.4 1.4 0 2.8l-5.4 5.5" stroke-width="2.7"/></svg>',
+  up: '<svg class="i small" viewBox="0 0 24 24"><path d="m5.1 15.2 5.5-5.4q1.4-1.4 2.8 0l5.5 5.4" stroke-width="2.7"/></svg>',
+  quill: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 3.8C15 4 9.5 8 7 15l-3 5 5-3c7-2.5 11-8 11.2-13.2Z" fill="var(--primary)"/><path d="M4 20 15 9"/></svg>'
+};
+
+const DESC = {
+  before: [
+    "<strong>现状：</strong>右侧 <code>36 steps ⌄</code> 独占一列，导致左侧每一行白白损失 ~110px 宽度。",
+    "点击 36 steps 可体验收起/展开"
+  ],
+  hover: [
+    "<strong>1 · 展开隐藏 / Hover 浮出（推荐）：</strong>完全保留现有样式！展开后右上角 <code>36 steps ⌄</code> 自动隐藏，<strong>全部 15 行（含第 1 行）100% 铺满对话框宽度</strong>；鼠标移入步骤区才带柔边浮现。",
+    "试试把鼠标移进/移出步骤区！"
+  ],
+  float: [
+    "<strong>2 · 原位 Float：</strong><code>36 steps ⌄</code> 一步都不挪窝，只占第 1 行右上角 22px 高度，<strong>从第 2 行到底部全部自动 100% 满宽</strong>（第 1 行通常是短小的 Thought for 2s，几乎零损失）。",
+    "零交互成本，永远可见"
+  ],
+  gutter: [
+    "<strong>3 · 放到右侧外边距：</strong>大屏下把 <code>36 steps ⌄</code> 放到 736px 对话框<strong>右侧外面的空白区</strong>——列表 100% 满宽、不隐藏、不挡任何一行字！（窗口变窄自动退化为 Hover 浮出）",
+    "大屏体验极佳，试试拉宽/拉窄窗口"
+  ],
+  bottom: [
+    "<strong>4 · 展开移到左下角：</strong>收起时保持原位；展开后 <code>36 steps ∧</code> 轻放到左竖线最底部，全部行 100% 满宽且不遮挡。",
+    "点击下方 36 steps ∧ 可收起"
+  ]
+};
+
+const state = {
+  mode: "hover",
+  all: true,
+  openIds: new Set()
+};
+
+const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+function renderStep(s) {
+  const open = state.openIds.has(s.id);
+  const arg = s.code ? `<code>${esc(s.code)}</code>` : s.plain ? `<span class="detail">${esc(s.plain)}</span>` : "";
+  const marks = s.marks ? `<span class="step-marks">${esc(s.marks)}</span>` : "";
+  let detail = "";
+  if (open && s.body) {
+    if (s.body.kind === "thought") {
+      detail = `<div class="detail-thought">${esc(s.body.text)}</div>`;
+    } else if (s.body.kind === "run") {
+      detail = `<div class="run-card"><div class="run-command">$ ${esc(s.body.cmd)}</div><pre class="run-out">${esc(s.body.out)}</pre></div>`;
+    }
+  }
+  return `
+    <div class="step ${s.thought ? "thought" : ""}" data-step="${s.id}">
+      ${ICONS[s.icon]}
+      <span class="what">${esc(s.verb)} ${arg}</span>
+      ${marks}
+    </div>
+    ${detail}
+  `;
+}
+
+function render() {
+  const [text, hint] = DESC[state.mode];
+  document.getElementById("desc").innerHTML = `<div>${text}</div><div class="hint">${hint}</div>`;
+
+  const shown = state.all ? STEPS : STEPS.slice(-3);
+  const chev = state.all ? (state.mode === "bottom" ? ICONS.up : ICONS.down) : ICONS.right;
+  const countBtn = `<button type="button" class="step-count" aria-expanded="${state.all}" data-toggle>36 steps ${chev}</button>`;
+  const rowsHtml = shown.map(renderStep).join("");
+
+  let stepsHtml = "";
+  if (state.mode === "float") {
+    // Count sits floated inside .note-list before row 1!
+    stepsHtml = `
+      <div class="note-steps ${state.all ? "open" : "folded"}">
+        <div class="note-list ${state.all ? "all" : ""}">
+          <div class="note-count">${countBtn}</div>
+          ${rowsHtml}
+        </div>
+      </div>
+    `;
+  } else {
+    stepsHtml = `
+      <div class="note-steps ${state.all ? "open" : "folded"}">
+        <div class="note-list ${state.all ? "all" : ""}">
+          ${rowsHtml}
+        </div>
+        <div class="note-count">
+          ${countBtn}
+          ${state.mode === "before" ? '<div class="wasted-tag">浪费 ~110px</div>' : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  document.getElementById("mount").innerHTML = `
+    <div class="mode-${state.mode}">
+      ${stepsHtml}
+      <div class="working">
+        <span class="load-icon">${ICONS.quill}</span>
+        <span class="shine">Mending the goose-quill nib for 3m 18s</span>
+      </div>
+    </div>
+  `;
+
+  document.querySelector("[data-toggle]")?.addEventListener("click", () => {
+    state.all = !state.all;
+    render();
+  });
+  document.querySelectorAll("[data-step]").forEach(el => {
+    el.addEventListener("click", () => {
+      const id = el.dataset.step;
+      if (state.openIds.has(id)) state.openIds.delete(id);
+      else state.openIds.add(id);
+      render();
+    });
+  });
+}
+
+document.querySelectorAll("[data-mode]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.mode = btn.dataset.mode;
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+    state.all = true;
+    render();
+  });
+});
+
+document.getElementById("guides-btn").addEventListener("click", (e) => {
+  const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+  e.currentTarget.setAttribute("aria-pressed", String(on));
+  document.getElementById("stage").classList.toggle("show-guides", on);
+});
+
+document.getElementById("theme-btn").addEventListener("click", (e) => {
+  const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+  e.currentTarget.textContent = dark ? "深色" : "浅色";
+  e.currentTarget.setAttribute("aria-pressed", String(dark));
+});
+
+render();
+</script>
+</body>
+</html>

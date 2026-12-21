@@ -1,0 +1,2005 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Ruddy · Rock-Solid Dropdown Menus (M1–M3)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Inter:wght@450;500;550;600;650&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    color-scheme: light;
+    --page: #fff8e8;
+    --canvas: #fdf4df;
+    --surface: #fffdf7;
+    --band3: #faf1dc;
+    --inset: #f5ebd3;
+    --active: #f8e9bf;
+    --hover: rgba(154, 130, 95, 0.11);
+
+    --line: #9a825f;
+    --line-soft: #decfaf;
+    --hairline: rgba(154, 130, 95, 0.22);
+    --hairline-strong: rgba(154, 130, 95, 0.36);
+
+    --text: #33271b;
+    --text-1: #4c3d2c;
+    --text-2: #7a664e;
+    --text-3: #a28f76;
+
+    --primary: #e9b949;
+    --on-primary: #33271b;
+    --bad: #c94632;
+    --bad-bg: rgba(201, 70, 50, 0.10);
+    --icon-fill: #f8e9bf;
+
+    /* Ruddy capability pastel palette */
+    --cap-code: #dbe8fb; --cap-code-text: #2f5d9e;
+    --cap-make: #fbdde6; --cap-make-text: #a8395e;
+    --cap-lookup: #d9f0de; --cap-lookup-text: #2a6b3d;
+    --cap-computer: #e7defa; --cap-computer-text: #6542a8;
+    --cap-words: #fde3cc; --cap-words-text: #8f4815;
+    --cap-manner: #fbefc4; --cap-manner-text: #765510;
+
+    --shadow-panel:
+      0 1px 2px rgba(51, 39, 27, 0.06),
+      0 12px 30px -6px rgba(68, 46, 16, 0.14),
+      0 24px 54px -16px rgba(68, 46, 16, 0.14);
+    --shadow-menu:
+      0 1px 2px rgba(51, 39, 27, 0.08),
+      0 10px 28px -4px rgba(68, 46, 16, 0.18),
+      0 22px 48px -12px rgba(68, 46, 16, 0.16);
+    --shadow-seg: 0 1px 2px rgba(51, 39, 27, 0.10), 0 0 0 0.5px rgba(51, 39, 27, 0.07);
+
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --display: "Baloo 2", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --page: #211c14;
+    --canvas: #1a150f;
+    --surface: #2c251b;
+    --band3: #332b1e;
+    --inset: #241e15;
+    --active: #4c3d22;
+    --hover: rgba(251, 243, 221, 0.07);
+
+    --line: #8b7b59;
+    --line-soft: #4b3c20;
+    --hairline: rgba(235, 218, 184, 0.13);
+    --hairline-strong: rgba(235, 218, 184, 0.25);
+
+    --text: #fbf3dd;
+    --text-1: #e3d6b9;
+    --text-2: #b8a88b;
+    --text-3: #84755d;
+
+    --primary: #e9b949;
+    --on-primary: #211c14;
+    --bad: #f4917f;
+    --bad-bg: rgba(244, 145, 127, 0.14);
+    --icon-fill: #5a4826;
+
+    --cap-code: rgba(120, 160, 230, 0.20); --cap-code-text: #b3cff7;
+    --cap-make: rgba(230, 120, 160, 0.20); --cap-make-text: #f4b3c8;
+    --cap-lookup: rgba(110, 190, 130, 0.20); --cap-lookup-text: #a8dcb5;
+    --cap-computer: rgba(170, 140, 240, 0.22); --cap-computer-text: #cdbdf5;
+    --cap-words: rgba(240, 150, 90, 0.20); --cap-words-text: #f5c19b;
+    --cap-manner: rgba(230, 195, 90, 0.20); --cap-manner-text: #eed78e;
+
+    --shadow-panel:
+      0 2px 4px rgba(0, 0, 0, 0.36),
+      0 16px 42px -6px rgba(0, 0, 0, 0.56);
+    --shadow-menu:
+      0 2px 6px rgba(0, 0, 0, 0.44),
+      0 18px 46px -6px rgba(0, 0, 0, 0.68);
+    --shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.35;
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  button:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+
+  /* Authentic Ruddy two-tone sticker icons */
+  svg.st {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    overflow: visible;
+  }
+  svg.st .f { fill: var(--icon-fill); }
+  svg.st.sm { width: 14px; height: 14px; }
+  svg.st.xs { width: 12px; height: 12px; }
+
+  /* ── Top Variant Switcher Bar ── */
+  .topbar {
+    flex: none;
+    height: 46px;
+    padding: 0 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .tb-brand {
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .seg-bar {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--band3);
+    border: 1px solid var(--hairline);
+  }
+  .seg-bar button {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .seg-bar button:hover { color: var(--text); }
+  .seg-bar button[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 650;
+    box-shadow: var(--shadow-seg);
+  }
+  .tb-note {
+    font-size: 11.5px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sp { flex: 1; }
+  .tb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline);
+    background: var(--band3);
+    color: var(--text-1);
+    font-size: 12px;
+    font-weight: 550;
+  }
+  .tb-btn:hover { background: var(--active); border-color: var(--hairline-strong); color: var(--text); }
+  .tb-btn.sq { width: 30px; padding: 0; }
+
+  /* ── Miniature Ruddy Window ── */
+  .app {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    background: var(--page);
+  }
+  .sb {
+    width: 190px;
+    flex: none;
+    padding: 12px 10px;
+    background: var(--band3);
+    border-right: 1px solid var(--hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sb-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 8px 6px;
+    font-family: var(--display);
+    font-size: 19px;
+    font-weight: 800;
+  }
+  .sb-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 9px;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .sb-item.on { background: var(--active); color: var(--text); font-weight: 600; }
+
+  .stage {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .chat {
+    flex: 1;
+    min-height: 0;
+    padding: 24px 28px 12px;
+    display: flex;
+    justify-content: center;
+  }
+  .chat-col {
+    width: 100%;
+    max-width: 680px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .bubble {
+    align-self: flex-end;
+    padding: 10px 15px;
+    border-radius: 16px 16px 4px 16px;
+    background: var(--active);
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+  .hint-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    align-self: flex-start;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    color: var(--text-2);
+    font-size: 12px;
+  }
+
+  /* ── Composer ── */
+  .composer-zone {
+    flex: none;
+    padding: 8px 28px 22px;
+    display: flex;
+    justify-content: center;
+  }
+  .anchor {
+    position: relative;
+    width: 100%;
+    max-width: 680px;
+  }
+  .composer {
+    background: var(--surface);
+    border: 2px solid var(--line-soft);
+    border-radius: 18px;
+    padding: 12px 13px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .composer:focus-within { border-color: var(--line); }
+  .composer textarea {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    resize: none;
+    outline: none;
+  }
+  .c-foot { display: flex; align-items: center; gap: 6px; }
+  .c-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    color: var(--text-2);
+  }
+  .c-icon:hover { background: var(--hover); color: var(--text); }
+
+  /* Trigger pill (Ruddy 2px tactile pill) */
+  .trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 10px 0 9px;
+    border-radius: 999px;
+    background: var(--band3);
+    border: 2px solid var(--line-soft);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .trigger:hover, .trigger[aria-expanded="true"] {
+    background: var(--surface);
+    border-color: var(--line);
+  }
+  .t-sep { width: 1px; height: 14px; background: var(--hairline-strong); }
+  .t-lvl { color: var(--text-2); font-weight: 500; }
+  .t-stack { display: inline-flex; align-items: center; }
+  .t-av {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 1.5px solid var(--band3);
+    box-shadow: 0 0 0 1px var(--hairline);
+    display: grid;
+    place-items: center;
+    margin-left: -4px;
+  }
+  .t-av:first-child { margin-left: 0; }
+  .t-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+
+  .send {
+    margin-left: auto;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--on-primary);
+    display: grid;
+    place-items: center;
+  }
+
+  /* ══════════════════════════════════════════════════
+     ROCK-SOLID FIXED-FRAME PANEL (ZERO SHAKE, ZERO RESIZE!)
+     ══════════════════════════════════════════════════ */
+  .panel {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 10px);
+    z-index: 30;
+    /* Fixed size shared by BOTH Solo and Team — NEVER jumps or shifts! */
+    width: 540px;
+    height: 378px;
+    max-width: calc(100vw - 32px);
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 16px;
+    box-shadow: var(--shadow-panel);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    opacity: 1;
+    transition: opacity 0.1s linear;
+  }
+  .panel.v-m2 { width: 572px; height: 384px; }
+  .panel.v-m3 { width: 492px; height: 372px; border-radius: 14px; }
+  .panel.closed {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Header — fixed height 46px, rock-solid */
+  .p-head {
+    flex: none;
+    height: 46px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .mode-seg {
+    display: inline-grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 2px;
+    border-radius: 10px;
+    background: var(--band3);
+    border: 1px solid var(--hairline);
+  }
+  .mode-seg button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .mode-seg button[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-seg);
+  }
+
+  .ibtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 28px;
+    min-width: 28px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 550;
+    white-space: nowrap;
+  }
+  .ibtn.sq { width: 28px; padding: 0; }
+  .ibtn:hover, .ibtn[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .ibtn.outlined {
+    background: var(--surface);
+    border-color: var(--hairline);
+    color: var(--text-1);
+  }
+  .ibtn.outlined:hover, .ibtn.outlined[aria-expanded="true"] {
+    border-color: var(--hairline-strong);
+    background: var(--band3);
+    color: var(--text);
+  }
+  .ibtn[aria-pressed="true"] {
+    background: var(--active);
+    border-color: var(--hairline-strong);
+    color: var(--text);
+  }
+  .ibtn.primary {
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 650;
+  }
+  .ibtn.danger {
+    color: var(--bad);
+    background: var(--bad-bg);
+    border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+  }
+
+  /* Body — fixed flex region */
+  .p-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ═══ TEAM ROSTER (100% Stationary Rows) ═══ */
+  .mgr-row {
+    flex: none;
+    height: 46px;
+    margin: 7px 8px 4px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: var(--band3);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .panel.v-m3 .mgr-row {
+    margin: 0;
+    padding: 0 12px;
+    border-radius: 0;
+    background: transparent;
+    border-bottom: 1px solid var(--hairline);
+    height: 44px;
+  }
+  .mgr-name { font-size: 13.5px; font-weight: 650; }
+
+  .wk-list {
+    flex: 1;
+    min-height: 0;
+    padding: 2px 8px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    overflow-y: auto;
+  }
+  .panel.v-m3 .wk-list { padding: 4px 6px; }
+
+  .wk-row {
+    flex: none;
+    height: 44px;
+    padding: 0 8px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .wk-row:hover { background: var(--hover); }
+  .wk-row[data-menu-open="true"] { background: var(--hover); }
+  .wk-row[data-on="false"] .wk-name,
+  .wk-row[data-on="false"] .wk-logo { opacity: 0.45; }
+
+  /* M2 Column Alignment: Name & Model Chip align cleanly across all rows */
+  .panel.v-m2 .wk-who {
+    width: 112px;
+    flex: none;
+  }
+  .wk-who {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .wk-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--band3);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .panel.v-m3 .wk-logo { background: transparent; width: 20px; height: 20px; }
+  .wk-name {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Model Dropdown Trigger Chip (Clean, Clickable, Anchors the Menu!) */
+  .m-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    max-width: 220px;
+    padding: 0 7px 0 8px;
+    border-radius: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-1);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .m-chip:hover, .m-chip[aria-expanded="true"] {
+    background: var(--surface);
+    border-color: var(--hairline-strong);
+    color: var(--text);
+  }
+  .mgr-row .m-chip {
+    background: var(--surface);
+    border-color: var(--hairline);
+  }
+  .mgr-row .m-chip:hover, .mgr-row .m-chip[aria-expanded="true"] {
+    border-color: var(--line);
+  }
+  .panel.v-m2 .m-chip {
+    background: var(--band3);
+    border-color: var(--hairline);
+  }
+  .panel.v-m2 .m-chip:hover, .panel.v-m2 .m-chip[aria-expanded="true"] {
+    background: var(--surface);
+    border-color: var(--line);
+  }
+  .m-chip[aria-expanded="true"] {
+    background: var(--active) !important;
+    border-color: var(--line) !important;
+    color: var(--text) !important;
+  }
+  .m-chip .mc-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-chip .mc-eff {
+    color: var(--text-2);
+    font-weight: 450;
+  }
+  .m-chip .mc-car { color: var(--text-3); display: grid; place-items: center; }
+
+  .wk-off {
+    font-size: 12px;
+    color: var(--text-3);
+    padding-left: 4px;
+  }
+
+  /* Monochrome Studio Switch */
+  .sw {
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 16px;
+    border-radius: 999px;
+    background: var(--hairline-strong);
+    transition: background 0.14s;
+  }
+  .sw::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    transition: transform 0.14s;
+  }
+  .sw[aria-checked="true"] { background: var(--text); }
+  .sw[aria-checked="true"]::after { transform: translateX(12px); }
+  .sw.danger[aria-checked="true"] { background: var(--bad); }
+
+  /* Right-aligned Ruddy Sticker Capability Tiles (Always visible at a glance!) */
+  .cap-shelf {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  .cap-tile {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: var(--look-bg);
+    color: var(--look-fg);
+    border: 1px solid transparent;
+    position: relative;
+  }
+  .cap-tile:hover {
+    border-color: color-mix(in srgb, var(--look-fg) 45%, transparent);
+  }
+  .cap-tile svg.st { width: 14px; height: 14px; }
+  .cap-tile svg.st .f { fill: color-mix(in srgb, var(--look-fg) 18%, transparent); }
+
+  .cap-add {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    border: 1px dashed var(--hairline-strong);
+    color: var(--text-3);
+  }
+  .cap-add:hover, .cap-add[aria-expanded="true"] {
+    border-style: solid;
+    border-color: var(--line);
+    background: var(--active);
+    color: var(--text);
+  }
+
+  [data-look="code"] { --look-bg: var(--cap-code); --look-fg: var(--cap-code-text); }
+  [data-look="make"] { --look-bg: var(--cap-make); --look-fg: var(--cap-make-text); }
+  [data-look="lookup"] { --look-bg: var(--cap-lookup); --look-fg: var(--cap-lookup-text); }
+  [data-look="computer"] { --look-bg: var(--cap-computer); --look-fg: var(--cap-computer-text); }
+  [data-look="words"] { --look-bg: var(--cap-words); --look-fg: var(--cap-words-text); }
+  [data-look="manner"] { --look-bg: var(--cap-manner); --look-fg: var(--cap-manner-text); }
+
+  /* ═══ SOLO VIEW (Exact Same Fixed Frame — Zero Resize!) ═══ */
+  .solo-wrap {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 44px 1fr 144px;
+  }
+  .solo-rail {
+    border-right: 1px solid var(--hairline);
+    background: var(--band3);
+    padding: 6px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+  .rail-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    color: var(--text-2);
+  }
+  .rail-btn:hover { background: var(--hover); color: var(--text); }
+  .rail-btn[aria-pressed="true"] {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-seg);
+  }
+  .solo-mid {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .solo-search {
+    flex: none;
+    height: 36px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text-2);
+  }
+  .solo-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  .solo-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .solo-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 8px;
+  }
+  .solo-row:hover { background: var(--hover); }
+  .solo-row[data-on="true"] { background: var(--active); }
+  .solo-pick {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .solo-row[data-on="true"] .solo-pick { font-weight: 600; }
+  .solo-right {
+    border-left: 1px solid var(--hairline);
+    background: var(--band3);
+    padding: 8px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .solo-rhead {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .lvl-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-1);
+    text-align: left;
+  }
+  .lvl-btn:hover { background: var(--hover); color: var(--text); }
+  .lvl-btn[aria-checked="true"] {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: var(--shadow-seg);
+  }
+
+  /* Footer — fixed height 42px */
+  .p-foot {
+    flex: none;
+    height: 42px;
+    padding: 0 10px;
+    border-top: 1px solid var(--hairline);
+    background: var(--band3);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .panel.v-m3 .p-foot { background: transparent; }
+
+  /* ══════════════════════════════════════════════════
+     FLOATING DROPDOWN / CASCADING SUBMENUS (Zero Shake!)
+     Drawn in fixed viewport coordinates so NOTHING clips or shifts!
+     ══════════════════════════════════════════════════ */
+  .float-menu {
+    position: fixed;
+    z-index: 80;
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 13px;
+    box-shadow: var(--shadow-menu);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: menuFade 0.09s ease-out;
+  }
+  @keyframes menuFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  /* Two-column Model + Full-Word Reasoning Dropdown Menu */
+  .mm-cols {
+    display: grid;
+    grid-template-columns: 186px 136px;
+  }
+  .mm-cols.wide {
+    grid-template-columns: 204px 136px;
+  }
+  .mm-col {
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: 252px;
+    overflow-y: auto;
+  }
+  .mm-col.side {
+    background: var(--band3);
+    border-left: 1px solid var(--hairline);
+  }
+  .mm-head {
+    padding: 3px 8px 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .mm-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-1);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .mm-item:hover { background: var(--hover); color: var(--text); }
+  .mm-item[aria-checked="true"] {
+    background: var(--active);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .mm-item .mi-name { overflow: hidden; text-overflow: ellipsis; }
+  .mm-item .mi-ck { margin-left: auto; display: grid; place-items: center; }
+
+  .mm-foot {
+    padding: 6px 8px;
+    border-top: 1px solid var(--hairline);
+    background: var(--band3);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mm-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--text-1);
+    cursor: pointer;
+  }
+  .mm-toggle.danger { color: var(--bad); }
+
+  /* Floating Sticker Skill Picker Dropdown */
+  .cap-menu {
+    width: 244px;
+    padding: 8px;
+    gap: 8px;
+  }
+  .cap-menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-2);
+    min-height: 18px;
+  }
+  .cap-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+  }
+  .cap-menu-tile {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    background: var(--look-bg);
+    color: var(--look-fg);
+    border: 1.5px solid transparent;
+  }
+  .cap-menu-tile[aria-pressed="false"] {
+    background: var(--band3);
+    color: var(--text-3);
+    opacity: 0.6;
+  }
+  .cap-menu-tile:hover {
+    opacity: 1;
+    border-color: color-mix(in srgb, var(--look-fg) 50%, transparent);
+    color: var(--look-fg);
+    background: var(--look-bg);
+  }
+  .cap-menu-tile svg.st { width: 16px; height: 16px; }
+  .cap-menu-tile svg.st .f { fill: color-mix(in srgb, var(--look-fg) 18%, transparent); }
+
+  /* Simple Action List Dropdown (Preset, More, Access) */
+  .list-menu {
+    min-width: 188px;
+    padding: 5px;
+    gap: 1px;
+  }
+  .lm-sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--hairline);
+  }
+  .lm-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-1);
+    text-align: left;
+  }
+  .lm-item:hover { background: var(--hover); color: var(--text); }
+  .lm-item.on { background: var(--active); color: var(--text); font-weight: 600; }
+  .lm-item.bad { color: var(--bad); }
+
+  /* Single Clean Tooltip (Never overlaps) */
+  .tip {
+    position: fixed;
+    z-index: 120;
+    pointer-events: none;
+    padding: 4px 8px;
+    border-radius: 7px;
+    background: var(--text);
+    color: var(--page);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+    opacity: 0;
+    transition: opacity 0.08s;
+  }
+  .tip.show { opacity: 1; }
+
+  /* Instructions Modal */
+  .sheet-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 110;
+    background: rgba(30, 22, 12, 0.35);
+    backdrop-filter: blur(3px);
+    display: grid;
+    place-items: center;
+    padding: 20px;
+  }
+  .sheet {
+    width: min(640px, 100%);
+    height: min(420px, 80vh);
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 16px;
+    box-shadow: var(--shadow-menu);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sheet-head {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sheet-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 160px 1fr;
+  }
+  .sheet-nav {
+    padding: 8px;
+    border-right: 1px solid var(--hairline);
+    background: var(--band3);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sheet-tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 550;
+    color: var(--text-2);
+    text-align: left;
+  }
+  .sheet-tab:hover { background: var(--hover); color: var(--text); }
+  .sheet-tab.on { background: var(--active); color: var(--text); font-weight: 600; }
+  .sheet-edit { padding: 12px; display: flex; }
+  .sheet-edit textarea {
+    flex: 1;
+    padding: 11px;
+    border-radius: 10px;
+    border: 1px solid var(--hairline);
+    background: var(--band3);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    resize: none;
+  }
+
+  .hidden { display: none !important; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: 99px; }
+  @media (max-width: 780px) { .sb { display: none; } }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="tb-brand">Dropdown Menus</span>
+    <nav class="seg-bar" role="tablist" aria-label="Variants">
+      <button type="button" role="tab" data-v="m1" aria-selected="true">M1 · Side Cascade</button>
+      <button type="button" role="tab" data-v="m2" aria-selected="false">M2 · Aligned Pull-Down</button>
+      <button type="button" role="tab" data-v="m3" aria-selected="false">M3 · Native Menu</button>
+    </nav>
+    <span class="tb-note" id="tb-note">Zero layout shift · menus cascade cleanly beside the fixed panel</span>
+    <span class="sp"></span>
+    <button type="button" class="tb-btn sq" id="btn-theme" data-tip="Toggle theme"></button>
+    <button type="button" class="tb-btn sq" id="btn-reset" data-tip="Reset"></button>
+  </header>
+
+  <div class="app">
+    <aside class="sb">
+      <div class="sb-head"><span id="sb-duck"></span><span>ruddy</span></div>
+      <div class="sb-item on"><span id="sb-f1"></span><span>ruddy-app</span></div>
+      <div class="sb-item"><span id="sb-f2"></span><span>dev-movie</span></div>
+      <div class="sb-item"><span id="sb-f3"></span><span>pond-quest</span></div>
+    </aside>
+
+    <main class="stage">
+      <div class="chat">
+        <div class="chat-col">
+          <div class="bubble">下拉菜单模式，主面板稳如泰山不晃动，无缩写</div>
+          <div class="hint-pill" id="live-status"></div>
+        </div>
+      </div>
+
+      <div class="composer-zone">
+        <div class="anchor">
+          <!-- ROCK-SOLID FIXED-SIZE PANEL -->
+          <section class="panel v-m1" id="panel" role="dialog" aria-label="Agent configuration">
+            <div class="p-head">
+              <div class="mode-seg" role="tablist">
+                <button type="button" role="tab" id="tab-solo" aria-selected="false"></button>
+                <button type="button" role="tab" id="tab-team" aria-selected="true"></button>
+              </div>
+              <span class="sp"></span>
+              <div id="head-team-tools" style="display:flex;align-items:center;gap:4px;">
+                <button type="button" class="ibtn outlined" id="btn-preset" aria-expanded="false"></button>
+                <button type="button" class="ibtn sq outlined" id="btn-wand" data-tip="Assemble"></button>
+                <button type="button" class="ibtn primary hidden" id="btn-save">Save</button>
+                <button type="button" class="ibtn sq outlined" id="btn-more" aria-expanded="false" data-tip="More options"></button>
+              </div>
+            </div>
+
+            <div class="p-body" id="p-body"></div>
+
+            <div class="p-foot">
+              <button type="button" class="ibtn outlined" id="foot-fast" aria-pressed="false"></button>
+              <button type="button" class="ibtn outlined hidden" id="foot-once" aria-pressed="false"></button>
+              <span class="sp"></span>
+              <button type="button" class="ibtn outlined" id="foot-access" aria-expanded="false"></button>
+            </div>
+          </section>
+
+          <!-- Composer -->
+          <div class="composer">
+            <textarea rows="1" placeholder="Ask Ruddy…"></textarea>
+            <div class="c-foot">
+              <button type="button" class="c-icon" id="ic-plus" data-tip="Attach"></button>
+              <button type="button" class="trigger" id="trigger" aria-expanded="true"></button>
+              <button type="button" class="send" id="ic-send" data-tip="Send"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Floating Submenu Container (Fixed viewport coords — ZERO layout shift!) -->
+  <div id="float-root"></div>
+  <!-- Single Clean Tooltip -->
+  <div class="tip" id="tip"></div>
+
+  <!-- Instructions Sheet -->
+  <div class="sheet-bg hidden" id="sheet-bg">
+    <div class="sheet" role="dialog" aria-label="Instructions">
+      <div class="sheet-head">
+        <span id="sheet-ic"></span>
+        <strong style="font-size:13.5px;">Instructions</strong>
+        <span class="sp"></span>
+        <button type="button" class="ibtn outlined" id="sheet-close">Done</button>
+      </div>
+      <div class="sheet-body">
+        <nav class="sheet-nav" id="sheet-nav"></nav>
+        <div class="sheet-edit"><textarea id="sheet-ta" spellcheck="false"></textarea></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const DUCK = (w, h) => `<svg viewBox="0 0 20 16" width="${w}" height="${h}" shape-rendering="crispEdges" aria-hidden="true"><path fill="#4d3a2e" d="M5 0h2v1h-2zM4 1h2v1h-2zM3 2h1v1h-1z"/><path fill="#2e211a" d="M7 0h3v1h-3zM6 1h6v1h-6zM4 2h8v1h-8zM3 3h9v1h-9zM9 4h3v1h-3zM10 5h2v1h-2zM11 6h1v1h-1zM11 7h1v1h-1z"/><path fill="#3a261d" d="M18 1h2v1h-2zM17 2h2v1h-2zM17 3h1v1h-1zM19 3h1v1h-1zM16 4h2v1h-2zM16 5h1v1h-1zM18 5h1v1h-1zM15 6h2v1h-2zM15 7h1v1h-1zM17 7h1v1h-1z"/><path fill="#4c2d21" d="M19 2h1v1h-1zM18 3h1v1h-1zM18 4h1v1h-1zM17 5h1v1h-1zM17 6h1v1h-1zM16 7h1v1h-1zM16 8h2v1h-2zM11 9h9v1h-9zM11 10h1v1h-1zM15 10h4v1h-4z"/><path fill="#b9d7f0" d="M1 4h3v1h-3z"/><path fill="#fdf5e8" d="M4 4h1v1h-1zM6 4h3v1h-3zM4 5h6v1h-6zM4 6h6v1h-6zM5 7h5v1h-5z"/><path fill="#120c09" d="M5 4h1v1h-1z"/><path fill="#8db9df" d="M0 5h4v1h-4z"/><path fill="#3d3d42" d="M0 6h1v1h-1z"/><path fill="#6b98c4" d="M1 6h3v1h-3z"/><path fill="#e6d7c1" d="M10 6h1v1h-1zM4 7h1v1h-1zM10 7h1v1h-1z"/><path fill="#c9542f" d="M3 8h2v1h-2zM2 9h2v1h-2zM1 10h2v1h-2zM1 11h1v1h-1z"/><path fill="#ad3b1f" d="M5 8h6v1h-6zM4 9h7v1h-7zM3 10h8v1h-8zM2 11h17v1h-17zM1 12h17v1h-17zM2 13h14v1h-14zM5 14h9v1h-9z"/><path fill="#6a4433" d="M11 8h5v1h-5z"/><path fill="#a57a57" d="M12 10h3v1h-3z"/><path fill="#86301a" d="M18 12h1v1h-1zM16 13h2v1h-2zM3 14h2v1h-2zM14 14h3v1h-3zM5 15h10v1h-10z"/></svg>`;
+
+const LOGOS = {
+  claude: { vb: "0 0 256 257", fill: "#d97757", d: "m50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.36v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z" },
+  codex: { vb: "100 100 411 411", fill: "currentColor", d: "M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z" },
+  agy: { vb: "0 0 9 7", fill: "#4285f4", d: "M2 0h5v1h-5z M1 1h7v1h-7z M0 2h3v1h-3z M6 2h3v1h-3z M0 3h2v4h-2z M7 3h2v4h-2z" },
+  dsh: { vb: "0 0 12 7", fill: "#5b78ff", d: "M9 0h1v1h-1z M11 0h1v1h-1z M9 1h3v1h-3z M10 2h1v1h-1z M2 1h5v1h-5z M1 2h7v1h-7z M0 3h11v1h-11z M0 4h2v1h-2z M3 4h7v1h-7z M1 5h8v1h-8z M2 6h5v1h-5z" },
+  pi: { vb: "0 0 7 7", fill: "currentColor", d: "M0 1h7v1h-7z M1 2h1v4h-1z M4 2h1v3h-1z M4 5h2v1h-2z" }
+};
+const logo = (id, sz = 15) => `<svg viewBox="${LOGOS[id].vb}" width="${sz}" height="${sz}" style="flex:none;display:block;" aria-hidden="true"><path d="${LOGOS[id].d}" fill="${LOGOS[id].fill}"/></svg>`;
+
+const STICKERS = {
+  star: `<path d="M10.5 3.9q1.5-3.1 3 0l2.1 4.3 4.6.6c1.8.2 2.3 1.6 1 2.9l-3.4 3.2.9 4.6q.5 3.1-2.4 1.6L12 18.8l-4.3 2.3q-2.9 1.5-2.4-1.6l.9-4.6-3.4-3.2c-1.3-1.3-.8-2.7 1-2.9l4.6-.6Z" stroke-width="2.45" class="f"/>`,
+  search: `<path d="M15.6 15.6 20.8 20.8" stroke-width="3.4"/><path d="M2.95 10.2a7.25 7.25 0 1 0 14.5 0a7.25 7.25 0 1 0 -14.5 0Z" stroke-width="2.6" class="f"/>`,
+  thought: `<path class="f" d="M8.2 15.6c-2.9 0-4.9-1.8-4.9-4.3 0-2 1.3-3.5 3.2-4 .7-2.3 2.8-3.8 5.4-3.8 2.2 0 4.1 1.1 5 2.8 2.5.2 4.3 2 4.3 4.4 0 2.6-2.1 4.6-4.9 4.6-.9 1.1-2.4 1.8-4 1.8-1.7 0-3.2-.6-4.1-1.5Z"/><circle cx="6.3" cy="19.2" r="1.5"/><circle cx="3.6" cy="21.6" r=".9"/>`,
+  bolt: `<path d="M14 2.8C14.8 2 16 2.4 15.7 4l-1.4 6h4.5q2 0 .7 1.7L10 21.2c-.9.9-2 .4-1.7-1l1.4-6.3H5.1q-2 0-.6-1.7Z" stroke-width="2.4" class="f"/>`,
+  wand: `<path d="M3.3 16.8 11 9.1a2.75 2.75 0 0 1 3.9 3.9l-7.7 7.7a2.75 2.75 0 0 1-3.9-3.9Z" stroke-width="2.4" class="f"/><path d="m8.9 11.4 3.7 3.7" stroke-width="2"/><path d="M17.5 1.9q.5-1.7 1 0c.6 2.3 1.1 2.8 3.5 3.5q1.8.5 0 1c-2.4.7-2.9 1.2-3.5 3.5q-.5 1.8-1 0c-.6-2.3-1.1-2.8-3.5-3.5q-1.8-.5 0-1c2.4-.7 2.9-1.2 3.5-3.5Z" fill="currentColor" stroke="none"/>`,
+  ask: `<path d="M12 2.4c6 0 9.8 3.2 9.8 8.4s-3.8 8.6-9.8 8.6l-1.9-.1L5.5 21.6q-1.4.7-1.1-1l.7-3.9a7.8 7.8 0 0 1-2.9-5.9C2.2 5.6 6 2.4 12 2.4Z" stroke-width="2.35" class="f"/><path d="M9.1 8.3c.4-1.2 1.5-1.9 3-1.9 1.8 0 3 .9 3 2.3 0 1.9-3.1 1.9-3.1 3.1" stroke-width="2.1"/><circle cx="12" cy="15.5" r="1.35" fill="currentColor" stroke="none"/>`,
+  shieldCheck: `<path class="f" d="M12 2.5c1.6 0 3.8 1.9 7 2.7 1 .2 1.5.9 1.5 1.9v3.5c0 5.3-3.4 8.9-7.4 10.7a2.7 2.7 0 0 1-2.2 0c-4-1.8-7.4-5.4-7.4-10.7V7.1c0-1 .5-1.7 1.5-1.9 3.2-.8 5.4-2.7 7-2.7Z"/><path d="m8.2 11.8 2.6 2.7 5.2-5.4" stroke-width="2.3"/>`,
+  unlock: `<path d="M7.4 10V7.5c0-5.6 7-6.6 8.9-2.2"/><rect class="f" x="4.2" y="10" width="15.6" height="11.4" rx="3.8"/><path d="M12 14.5v2.4" stroke-width="2.6"/>`,
+  pencil: `<path class="f" d="m14.9 3.7-10.3 10a4 4 0 0 0-1.1 2l-.8 4a.7.7 0 0 0 .9.9l4-.9a4 4 0 0 0 2-1.1L19.7 8.3a3.33 3.33 0 0 0-4.8-4.6Z"/><path d="m13.1 5.6 4.7 4.7" stroke-width="2"/><path d="M14 20.4h7"/>`,
+  clock: `<circle class="f" cx="12" cy="12" r="8.7" stroke-width="2.4"/><path d="M12 7.6v4.2q0 .6.5 1l2.8 2" stroke-width="2.4"/>`,
+  reset: `<path d="M3.5 4.1v4.7Q3.5 10 4.7 10h4.7M3.9 9.8a8.6 8.6 0 1 1 1.3 7.4" stroke-width="2.6"/>`,
+  more: `<circle cx="4.4" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="19.6" cy="12" r="2.2" fill="currentColor" stroke="none"/>`,
+  folder: `<path class="f" d="M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z"/>`,
+  plus: `<path d="M4 12h16M12 4v16" stroke-width="2.8"/>`,
+  send: `<path class="f" d="M9 18.6v-6.1H5.6c-1.7 0-2.5-1.7-1.3-3l5.8-6a2.6 2.6 0 0 1 3.8 0l5.8 6c1.2 1.3.4 3-1.3 3H15v6.1c0 1.7-1.2 2.6-3 2.6s-3-.9-3-2.6Z"/>`,
+  check: `<path d="M3.5 12.1 8 17q1 1.1 2 0L20.5 6.4" stroke-width="3"/>`,
+  down: `<path d="m5.1 8.8 5.5 5.4q1.4 1.4 2.8 0l5.5-5.4" stroke-width="2.7"/>`,
+  up: `<path d="m5.1 15.2 5.5-5.4q1.4-1.4 2.8 0l5.5 5.4" stroke-width="2.7"/>`,
+  right: `<path d="m8.8 5.1 5.4 5.5q1.4 1.4 0 2.8l-5.4 5.5" stroke-width="2.7"/>`,
+  sun: `<circle class="f" cx="12" cy="12" r="4.7" stroke-width="2.3"/><path d="M12 1.9v1.5M12 20.6v1.5M1.9 12h1.5M20.6 12h1.5M4.85 4.85l1.1 1.1m12.1 12.1 1.1 1.1M4.85 19.15l1.1-1.1m12.1-12.1 1.1-1.1" stroke-width="2.3"/>`,
+  moon: `<path class="f" d="M10.6 2.8a9.3 9.3 0 1 0 10.6 10.6A7.8 7.8 0 0 1 10.6 2.8Z"/>`,
+  apps: `<rect class="f" x="3" y="3.2" width="7" height="7" rx="2.5" stroke-width="2.2"/><rect class="f" x="14" y="3" width="7" height="7" rx="2.5" transform="rotate(12 17.5 6.5)" stroke-width="2.2"/><rect class="f" x="3" y="14" width="7" height="7" rx="2.5" stroke-width="2.2"/><rect class="f" x="14" y="14" width="7" height="7" rx="2.5" stroke-width="2.2"/>`,
+  /* Capabilities */
+  "writes code": `<path d="M8.4 5.7 3.2 10.6q-1.5 1.4 0 2.8l5.2 4.9m7.2-12.6 5.2 4.9q1.5 1.4 0 2.8l-5.2 4.9" stroke-width="2.9"/>`,
+  "fixes bugs": `<path d="M8.6 5.6 6.5 2.9m8.9 2.7 2.1-2.7M2.8 8.2l2.8 2M2 14h3.2m-2.4 5.8 3.3-2.2M21.2 8.2l-2.8 2M22 14h-3.2m2.4 5.8-3.3-2.2" stroke-width="2.2"/><path d="M5.8 12q0-7.4 6.2-7.4t6.2 7.4v1.8q0 7.4-6.2 7.4t-6.2-7.4Z" stroke-width="2.3" class="f"/><path d="M6 10.2h12M12 10.2v5.6" stroke-width="2"/>`,
+  "writes tests": `<path d="M3.5 12.1 8 17q1 1.1 2 0L20.5 6.4" stroke-width="3"/>`,
+  "reviews code": `<path d="M2.1 12C2.1 10.4 6 5.2 12 5.2s9.9 5.2 9.9 6.8-3.9 6.8-9.9 6.8S2.1 13.6 2.1 12Z" stroke-width="2.4" class="f"/><circle cx="12" cy="12" r="3.3" fill="currentColor" stroke="none"/>`,
+  "makes pictures": `<path d="M2.4 9q0-5.6 5.6-5.6h8q5.6 0 5.6 5.6v6q0 5.6-5.6 5.6H8q-5.6 0-5.6-5.6Z" stroke-width="2.4" class="f"/><circle cx="8" cy="9.1" r="1.9" fill="currentColor" stroke="none"/><path d="m4.4 18.7 3.1-3.2q1.6-1.7 3.2 0l1 1 4.1-4.7q1.5-1.7 3-.1l2.6 2.9" stroke-width="2.1"/>`,
+  "makes video": `<path d="M15 9.6 20 6.8q1.7-.9 1.7 1.1v8.2q0 2-1.7 1.1L15 14.4Z" stroke-width="2.4" class="f"/><path d="M2.2 10q0-5 5-5h3q5 0 5 5v4q0 5-5 5h-3q-5 0-5-5Z" stroke-width="2.4" class="f"/>`,
+  "makes 3D models": `<path d="M10.2 2.9q1.8-.9 3.6 0l5.8 2.9q1.7.9 1.7 2.9v6.6q0 2-1.7 2.9l-5.8 2.9q-1.8.9-3.6 0l-5.8-2.9q-1.7-.9-1.7-2.9V8.7q0-2 1.7-2.9Z" stroke-width="2.4" class="f"/><path d="M3.6 7.3 12 11.5l8.4-4.2M12 11.5v9.7" stroke-width="2.1"/>`,
+  "makes sound": `<path d="M8.6 17.8V7.7q0-2.4 2.2-2.9l7.4-1.7q2-.5 2 1.7v10.5" stroke-width="2.6"/><circle cx="5.9" cy="17.9" r="3.8" fill="currentColor" stroke="none"/><circle cx="17.6" cy="15.5" r="3.8" fill="currentColor" stroke="none"/>`,
+  "searches the web": `<circle cx="12" cy="12" r="9.4" stroke-width="2.4" class="f"/><path d="M2.6 12h18.8M12 2.5c-5.3 4-5.3 15 0 19 5.3-4 5.3-15 0-19Z" stroke-width="2"/>`,
+  "reads long files": `<path d="M12 6.1q-3.5-2.2-8-1.9-1.8.2-1.8 2v10.6q0 2 2 2 4.4-.2 7.8 2 3.4-2.2 7.8-2 2 0 2-2V6.2q0-1.8-1.8-2-4.5-.3-8 1.9Z" stroke-width="2.4" class="f"/><path d="M12 6.1v14.2" stroke-width="2.3"/>`,
+  "uses a browser": `<path d="M2.4 10.6V9q0-5.6 5.5-5.6h8.2q5.5 0 5.5 5.6v1.6Z" stroke-width="2.4" class="f"/><path d="M2.4 10.6v4.6q0 5.4 5.5 5.4h8.2q5.5 0 5.5-5.4v-4.6" stroke-width="2.4"/><circle cx="7.3" cy="7.1" r="1.3" fill="currentColor" stroke="none"/>`,
+  "writes docs": `<path d="M4 7.4q0-5 5-5h3.2q1.8 0 3.2 1.4L18.6 7Q20 8.4 20 10.2v6.4q0 5-5 5H9q-5 0-5-5Z" stroke-width="2.4" class="f"/><path d="M12.8 2.7v3.6q0 3.2 3.2 3.2h3.6M8.9 15h5.8" stroke-width="2.1"/>`,
+  "writes articles": `<path d="M2.5 8.7q0-5.2 5.2-5.2h8.6q5.2 0 5.2 5.2v6.6q0 5.2-5.2 5.2H7.7q-5.2 0-5.2-5.2Z" stroke-width="2.4" class="f"/><path d="M7 8.7h10M14.7 13h2.5m-2.5 3h2.5" stroke-width="2"/><rect x="6.6" y="11.9" width="4.7" height="5.2" rx="1.1" fill="currentColor" stroke="none"/>`,
+  "plans the work": `<path d="M8 4.9q-4.4 0-4.4 4.6v7.2q0 4.9 4.8 4.9h7.2q4.8 0 4.8-4.9V9.5q0-4.6-4.4-4.6Z" stroke-width="2.4" class="f"/><path d="M7.9 4.9q0-2.6 2.6-2.6h3q2.6 0 2.6 2.6t-2.6 2.6h-3q-2.6 0-2.6-2.6Z" stroke-width="2.1" class="f"/><path d="m8.4 14.3 2.4 2.2 4.9-4.7" stroke-width="2.3"/>`,
+};
+const st = (n, cls = "") => `<svg class="st ${cls}" viewBox="0 0 24 24" aria-hidden="true">${STICKERS[n] || ""}</svg>`;
+
+const CAPS = [
+  { id: "writes code", look: "code" },
+  { id: "reviews code", look: "code" },
+  { id: "writes tests", look: "code" },
+  { id: "fixes bugs", look: "code" },
+  { id: "makes pictures", look: "make" },
+  { id: "makes video", look: "make" },
+  { id: "makes 3D models", look: "make" },
+  { id: "makes sound", look: "make" },
+  { id: "searches the web", look: "lookup" },
+  { id: "reads long files", look: "lookup" },
+  { id: "uses a browser", look: "computer" },
+  { id: "writes docs", look: "words" },
+  { id: "writes articles", look: "words" },
+  { id: "plans the work", look: "manner" },
+];
+
+const AGENTS = [
+  { id: "claude", name: "Claude Code", models: [
+    { id: "opus-5.5", name: "Opus 5.5", efforts: ["Default","Low","Medium","High","Extra high","Max"], fast: true },
+    { id: "sonnet-5.5", name: "Sonnet 5.5", efforts: ["Default","Low","Medium","High"], fast: true },
+    { id: "haiku-4.5", name: "Haiku 4.5", efforts: [], fast: false },
+  ]},
+  { id: "codex", name: "Codex", models: [
+    { id: "gpt-6.3-astra", name: "GPT-6.3-Astra", efforts: ["Default","Low","Medium","High","Extra high"], fast: true },
+    { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", efforts: ["Default","Low","Medium","High"], fast: true },
+  ]},
+  { id: "agy", name: "Antigravity", models: [
+    { id: "gemini-4-neon", name: "Gemini 4 Neon", efforts: ["Default","Low","Medium","High"], fast: false },
+    { id: "gemini-4-carbon", name: "Gemini 4 Carbon", efforts: ["Default","Low","Medium","High"], fast: false },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", efforts: ["Default","Low","Medium"], fast: false },
+  ]},
+  { id: "dsh", name: "DeepSeek Harness", models: [
+    { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", efforts: ["Default","Low","Medium","High"], fast: false },
+  ]},
+  { id: "pi", name: "Pi", models: [
+    { id: "or-sonnet-5.5", name: "Sonnet 5.5", efforts: ["Default","Low","Medium","High"], fast: false },
+  ]},
+];
+
+const PRESETS = [
+  { id: "game", name: "Game maker", icon: "makes pictures", apply(s) {
+    s.lead = { agent: "claude", model: "opus-5.5", effort: "Extra high", fast: false, answers: true };
+    s.workers.claude = { on: true, model: "opus-5.5", effort: "High", fast: false, full: false, caps: ["writes code", "plans the work"] };
+    s.workers.codex = { on: true, model: "gpt-6.3-astra", effort: "High", fast: false, full: false, caps: ["makes pictures", "makes sound"] };
+    s.workers.agy = { on: true, model: "gemini-4-neon", effort: "High", fast: false, full: false, caps: ["makes pictures", "uses a browser"] };
+    s.workers.dsh = { on: true, model: "deepseek-v4-pro", effort: "Default", fast: false, full: false, caps: ["writes tests"] };
+    s.workers.pi = { on: false, model: null, effort: "Default", fast: false, full: false, caps: [] };
+  }},
+  { id: "code", name: "Coding", icon: "writes code", apply(s) {
+    s.lead = { agent: "claude", model: "opus-5.5", effort: "High", fast: false, answers: true };
+    s.workers.claude = { on: true, model: "sonnet-5.5", effort: "Medium", fast: false, full: false, caps: ["writes code", "reviews code"] };
+    s.workers.codex = { on: true, model: "gpt-6.3-astra", effort: "Extra high", fast: false, full: false, caps: ["writes code", "fixes bugs"] };
+    s.workers.agy = { on: true, model: "gemini-4-neon", effort: "Medium", fast: false, full: false, caps: ["searches the web", "reads long files"] };
+    s.workers.dsh = { on: true, model: "deepseek-v4-pro", effort: "High", fast: false, full: false, caps: ["writes tests"] };
+    s.workers.pi.on = false;
+  }},
+  { id: "film", name: "Movie maker", icon: "makes video", apply(s) {
+    s.lead = { agent: "agy", model: "gemini-4-neon", effort: "High", fast: false, answers: true };
+    s.workers.claude = { on: true, model: "sonnet-5.5", effort: "Medium", fast: false, full: false, caps: ["writes code", "makes video"] };
+    s.workers.codex = { on: true, model: "gpt-6.3-astra", effort: "Medium", fast: false, full: false, caps: ["makes pictures", "makes sound"] };
+    s.workers.agy = { on: true, model: "gemini-4-neon", effort: "High", fast: false, full: false, caps: ["writes articles", "plans the work"] };
+    s.workers.dsh.on = false;
+    s.workers.pi.on = false;
+  }},
+];
+
+const ACCESS = [
+  { id: "ask", name: "Ask first", icon: "ask", bad: false },
+  { id: "auto", name: "Auto-edit", icon: "shieldCheck", bad: false },
+  { id: "full", name: "Full access", icon: "unlock", bad: true },
+];
+
+const VARIANT_NOTES = {
+  m1: "Zero layout shift · menus cascade cleanly beside the fixed panel",
+  m2: "Aligned model columns · crisp pull-down menus anchored to each chip",
+  m3: "Compact macOS-style menu · borderless rows with right-cascading submenus",
+};
+
+function makeInitial() {
+  const s = {
+    variant: "m1",
+    open: true,
+    mode: "team",
+    soloTab: "claude",
+    soloQuery: "",
+    starred: new Set(["claude:opus-5.5", "codex:gpt-6.3-astra", "agy:gemini-4-neon"]),
+    solo: { agent: "claude", model: "opus-5.5", effort: "Extra high", fast: false },
+    lead: { agent: "claude", model: "opus-5.5", effort: "Extra high", fast: false, answers: true },
+    preset: "game",
+    dirty: false,
+    once: false,
+    access: "ask",
+    // Active floating submenu: { kind: 'lead' | 'worker' | 'caps' | 'preset' | 'more' | 'access', id?: string, anchorEl: HTMLElement }
+    floatMenu: null,
+    sheet: null,
+    notes: {
+      ruddy: "Coordinate cleanly and delegate code, pictures, audio, and testing to specialists.",
+      claude: "Keep diffs clean and stay faithful to Ruddy's sticker icon grammar.",
+      codex: "Generate clean vector art and audio assets.",
+      agy: "Verify visual states in the browser and synthesize references.",
+      dsh: "Write thorough verification tests.",
+      pi: "Run fast alternate model passes."
+    },
+    workers: {
+      claude: { on: true, model: "opus-5.5", effort: "High", fast: false, full: false, caps: ["writes code", "plans the work"] },
+      codex: { on: true, model: "gpt-6.3-astra", effort: "High", fast: false, full: false, caps: ["makes pictures", "makes sound"] },
+      agy: { on: true, model: "gemini-4-neon", effort: "High", fast: false, full: false, caps: ["makes pictures", "uses a browser"] },
+      dsh: { on: true, model: "deepseek-v4-pro", effort: "Default", fast: false, full: false, caps: ["writes tests"] },
+      pi: { on: false, model: null, effort: "Default", fast: false, full: false, caps: [] },
+    }
+  };
+  return s;
+}
+
+let state = makeInitial();
+
+const getModel = (aid, mid) => {
+  const ag = AGENTS.find(a => a.id === aid);
+  return (mid && ag.models.find(m => m.id === mid)) || ag.models[0];
+};
+const activeWorkers = () => AGENTS.filter(a => state.workers[a.id].on);
+
+// Static mounts
+document.getElementById("sb-duck").innerHTML = DUCK(24, 19);
+document.getElementById("sb-f1").innerHTML = st("folder", "sm");
+document.getElementById("sb-f2").innerHTML = st("folder", "sm");
+document.getElementById("sb-f3").innerHTML = st("folder", "sm");
+document.getElementById("ic-plus").innerHTML = st("plus", "sm");
+document.getElementById("ic-send").innerHTML = st("send", "sm");
+document.getElementById("btn-wand").innerHTML = st("wand", "sm");
+document.getElementById("btn-more").innerHTML = st("more", "sm");
+document.getElementById("btn-reset").innerHTML = st("reset", "sm");
+document.getElementById("sheet-ic").innerHTML = st("pencil", "sm");
+document.getElementById("tab-team").innerHTML = `${DUCK(16, 13)}<span>Team</span>`;
+
+function renderThemeIcon() {
+  const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  document.getElementById("btn-theme").innerHTML = st(dark ? "sun" : "moon", "sm");
+}
+
+function renderTrigger() {
+  const tr = document.getElementById("trigger");
+  tr.setAttribute("aria-expanded", String(state.open));
+  const status = document.getElementById("live-status");
+
+  if (state.mode === "solo") {
+    const m = getModel(state.solo.agent, state.solo.model);
+    const eff = state.solo.effort !== "Default" ? `<span class="t-lvl">· ${state.solo.effort}</span>` : "";
+    const bolt = state.solo.fast ? st("bolt", "xs") : "";
+    tr.innerHTML = `${logo(state.solo.agent, 15)}<span>${m.name}</span>${eff}${bolt}${st(state.open ? "down" : "up", "xs")}`;
+    status.innerHTML = `${logo(state.solo.agent, 14)} <strong>${m.name}</strong> · ${state.solo.effort}${state.solo.fast ? " · Fast" : ""}`;
+  } else {
+    const m = getModel(state.lead.agent, state.lead.model);
+    const aw = activeWorkers();
+    const eff = state.lead.effort !== "Default" ? `<span class="t-lvl">· ${state.lead.effort}</span>` : "";
+    const stack = aw.length
+      ? `<span class="t-sep"></span><span class="t-stack">${aw.map(a => `<span class="t-av">${logo(a.id, 11)}</span>`).join("")}</span>`
+      : "";
+    tr.innerHTML = `${DUCK(17, 14)}<span>${m.name}</span>${eff}${stack}${state.dirty ? `<span class="t-dot"></span>` : ""}${st(state.open ? "down" : "up", "xs")}`;
+    status.innerHTML = `${DUCK(16, 13)} <strong>${m.name} · ${state.lead.effort}</strong> → ${aw.map(a => logo(a.id, 13)).join(" ") || "No workers"}`;
+  }
+}
+
+function renderTeamBody() {
+  const body = document.getElementById("p-body");
+  const lm = getModel(state.lead.agent, state.lead.model);
+  const caretIcon = state.variant === "m2" ? "down" : "right";
+  const leadOpen = state.floatMenu?.kind === "lead";
+
+  body.innerHTML = `
+    <div class="mgr-row">
+      ${DUCK(19, 15)}
+      <span class="mgr-name">Ruddy</span>
+      <button type="button" class="m-chip" id="chip-lead" aria-expanded="${leadOpen}">
+        ${logo(state.lead.agent, 13)}
+        <span class="mc-text">${lm.name}${state.lead.effort !== "Default" ? ` <span class="mc-eff">· ${state.lead.effort}</span>` : ""}</span>
+        ${state.lead.fast ? st("bolt", "xs") : ""}
+        <span class="mc-car">${st(caretIcon, "xs")}</span>
+      </button>
+      <span class="sp"></span>
+      <span style="font-size:11.5px;color:var(--text-2);font-weight:550;">${activeWorkers().length}/${AGENTS.length}</span>
+    </div>
+
+    <div class="wk-list">
+      ${AGENTS.map(ag => {
+        const w = state.workers[ag.id];
+        const wm = w.model ? getModel(ag.id, w.model) : null;
+        const mOpen = state.floatMenu?.kind === "worker" && state.floatMenu.id === ag.id;
+        const cOpen = state.floatMenu?.kind === "caps" && state.floatMenu.id === ag.id;
+        const modelText = wm
+          ? `${wm.name}${w.effort !== "Default" ? ` <span class="mc-eff">· ${w.effort}</span>` : ""}`
+          : `<span class="mc-eff">Default</span>`;
+        return `
+          <div class="wk-row" data-on="${w.on}" data-menu-open="${mOpen || cOpen}">
+            <button type="button" role="switch" class="sw" data-sw="${ag.id}" aria-checked="${w.on}" data-tip="Toggle ${ag.name}"></button>
+            <span class="wk-who">
+              <span class="wk-logo">${logo(ag.id, 15)}</span>
+              <span class="wk-name">${ag.name}</span>
+            </span>
+            ${w.on ? `
+              <button type="button" class="m-chip" data-wchip="${ag.id}" aria-expanded="${mOpen}">
+                ${w.full ? `<span style="color:var(--bad);display:grid;place-items:center;" data-tip="Full control">${st("unlock", "xs")}</span>` : ""}
+                <span class="mc-text">${modelText}</span>
+                ${w.fast ? st("bolt", "xs") : ""}
+                <span class="mc-car">${st(caretIcon, "xs")}</span>
+              </button>
+              <div class="cap-shelf">
+                ${w.caps.map(cid => {
+                  const meta = CAPS.find(c => c.id === cid) || { look: "code" };
+                  return `<button type="button" class="cap-tile" data-look="${meta.look}" data-rmcap="${ag.id}|${cid}" data-tip="${cid} · click to remove">${st(cid, "sm")}</button>`;
+                }).join("")}
+                <button type="button" class="cap-add" data-addcap="${ag.id}" aria-expanded="${cOpen}" data-tip="Edit skills">${st("plus", "xs")}</button>
+              </div>
+            ` : `<span class="wk-off">Off</span>`}
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+
+  body.querySelector("#chip-lead").onclick = (e) => {
+    e.stopPropagation();
+    toggleFloat({ kind: "lead", anchorEl: e.currentTarget });
+  };
+  body.querySelectorAll("[data-sw]").forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.sw;
+      state.workers[id].on = !state.workers[id].on;
+      state.dirty = true;
+      state.floatMenu = null;
+      render();
+    };
+  });
+  body.querySelectorAll("[data-wchip]").forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      toggleFloat({ kind: "worker", id: btn.dataset.wchip, anchorEl: e.currentTarget });
+    };
+  });
+  body.querySelectorAll("[data-addcap]").forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      toggleFloat({ kind: "caps", id: btn.dataset.addcap, anchorEl: e.currentTarget });
+    };
+  });
+  body.querySelectorAll("[data-rmcap]").forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const [aid, cid] = btn.dataset.rmcap.split("|");
+      state.workers[aid].caps = state.workers[aid].caps.filter(c => c !== cid);
+      state.dirty = true;
+      hideTip();
+      render();
+    };
+  });
+}
+
+function renderSoloBody() {
+  const body = document.getElementById("p-body");
+  const activeM = getModel(state.solo.agent, state.solo.model);
+  const q = state.soloQuery.trim().toLowerCase();
+
+  let rowsHtml = "";
+  for (const ag of AGENTS) {
+    if (!q && state.soloTab !== "star" && state.soloTab !== ag.id) continue;
+    for (const m of ag.models) {
+      const k = `${ag.id}:${m.id}`;
+      if (!q && state.soloTab === "star" && !state.starred.has(k)) continue;
+      if (q && !`${m.name} ${ag.name}`.toLowerCase().includes(q)) continue;
+      const on = state.solo.agent === ag.id && state.solo.model === m.id;
+      const star = state.starred.has(k);
+      rowsHtml += `
+        <div class="solo-row" data-on="${on}">
+          <button type="button" class="solo-pick" data-sa="${ag.id}" data-sm="${m.id}">
+            ${(q || state.soloTab === "star") ? logo(ag.id, 13) : ""}
+            <span>${m.name}</span>
+            <span class="sp"></span>
+            ${on ? st("check", "xs") : ""}
+          </button>
+          <button type="button" class="ibtn sq" data-star="${k}" style="width:22px;height:22px;opacity:${star ? 1 : 0.35};" data-tip="Star">
+            ${st("star", "xs")}
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  const efforts = activeM.efforts.length ? activeM.efforts : ["Default"];
+
+  body.innerHTML = `
+    <div class="solo-wrap">
+      <nav class="solo-rail">
+        <button type="button" class="rail-btn" data-rtab="star" aria-pressed="${state.soloTab === "star"}" data-tip="Starred">${st("star", "sm")}</button>
+        ${AGENTS.map(a => `
+          <button type="button" class="rail-btn" data-rtab="${a.id}" aria-pressed="${state.soloTab === a.id}" data-tip="${a.name}">${logo(a.id, 16)}</button>
+        `).join("")}
+      </nav>
+      <div class="solo-mid">
+        <label class="solo-search">
+          ${st("search", "sm")}
+          <input type="text" id="solo-q" value="${state.soloQuery.replace(/"/g, "&quot;")}" placeholder="Search models" autocomplete="off" />
+        </label>
+        <div class="solo-list">${rowsHtml || `<div style="padding:18px;text-align:center;color:var(--text-3);">No models</div>`}</div>
+      </div>
+      <div class="solo-right" role="radiogroup" aria-label="Reasoning">
+        <div class="solo-rhead">${st("thought", "xs")}<span>Reasoning</span></div>
+        ${efforts.map(lvl => `
+          <button type="button" class="lvl-btn" role="radio" aria-checked="${state.solo.effort === lvl}" data-slvl="${lvl}">
+            <span>${lvl}</span>
+            ${state.solo.effort === lvl ? st("check", "xs") : ""}
+          </button>
+        `).join("")}
+      </div>
+    </div>
+  `;
+
+  body.querySelectorAll("[data-rtab]").forEach(b => { b.onclick = () => { state.soloTab = b.dataset.rtab; state.soloQuery = ""; renderSoloBody(); }; });
+  const qi = body.querySelector("#solo-q");
+  qi.oninput = () => { state.soloQuery = qi.value; renderSoloBody(); const n = document.getElementById("solo-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  body.querySelectorAll("[data-sm]").forEach(b => {
+    b.onclick = () => {
+      state.solo.agent = b.dataset.sa;
+      state.solo.model = b.dataset.sm;
+      const m = getModel(state.solo.agent, state.solo.model);
+      if (!m.efforts.includes(state.solo.effort)) state.solo.effort = "Default";
+      render();
+    };
+  });
+  body.querySelectorAll("[data-star]").forEach(b => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const k = b.dataset.star;
+      state.starred.has(k) ? state.starred.delete(k) : state.starred.add(k);
+      renderSoloBody();
+    };
+  });
+  body.querySelectorAll("[data-slvl]").forEach(b => { b.onclick = () => { state.solo.effort = b.dataset.slvl; render(); }; });
+}
+
+function toggleFloat(spec) {
+  const cur = state.floatMenu;
+  if (cur && cur.kind === spec.kind && cur.id === spec.id) {
+    state.floatMenu = null;
+  } else {
+    state.floatMenu = spec;
+  }
+  render();
+}
+
+function findAnchor(fm) {
+  if (!fm) return null;
+  if (fm.kind === "lead") return document.getElementById("chip-lead");
+  if (fm.kind === "worker") return document.querySelector(`[data-wchip="${fm.id}"]`);
+  if (fm.kind === "caps") return document.querySelector(`[data-addcap="${fm.id}"]`);
+  if (fm.kind === "preset") return document.getElementById("btn-preset");
+  if (fm.kind === "more") return document.getElementById("btn-more");
+  if (fm.kind === "access") return document.getElementById("foot-access");
+  return null;
+}
+
+function placeFloat(el, fm, mode) {
+  const anchor = findAnchor(fm);
+  if (!anchor) return;
+  const a = anchor.getBoundingClientRect();
+  const panelRect = document.getElementById("panel").getBoundingClientRect();
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const pad = 10;
+  let left, top;
+
+  if (mode === "cascade") {
+    // Cascade cleanly beside the fixed panel aligned with the clicked row!
+    left = panelRect.right + 8;
+    if (left + w > window.innerWidth - pad) {
+      left = Math.max(pad, panelRect.left - w - 8);
+    }
+    top = a.top - 10;
+    if (top + h > window.innerHeight - pad) top = window.innerHeight - h - pad;
+    if (top < 54) top = 54;
+  } else if (mode === "above-right") {
+    left = Math.max(pad, Math.min(a.right - w, window.innerWidth - w - pad));
+    top = a.top - h - 6;
+    if (top < 54) top = a.bottom + 6;
+  } else {
+    // Anchored pull-down right under the trigger chip (or above if near bottom)
+    left = Math.max(pad, Math.min(a.left, window.innerWidth - w - pad));
+    top = a.bottom + 6;
+    if (top + h > window.innerHeight - pad) {
+      top = Math.max(54, a.top - h - 6);
+    }
+  }
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+}
+
+function renderFloatMenu() {
+  const root = document.getElementById("float-root");
+  root.innerHTML = "";
+  const fm = state.floatMenu;
+  if (!fm || !state.open) return;
+
+  const box = document.createElement("div");
+  box.className = "float-menu";
+  box.setAttribute("role", "menu");
+  const isCascade = state.variant !== "m2";
+
+  if (fm.kind === "lead") {
+    const lm = getModel(state.lead.agent, state.lead.model);
+    const efforts = lm.efforts.length ? lm.efforts : ["Default"];
+    box.innerHTML = `
+      <div class="mm-cols wide">
+        <div class="mm-col">
+          <div class="mm-head">${DUCK(14, 11)}<span>Manager model</span></div>
+          ${AGENTS.flatMap(ag => ag.models.map(m => {
+            const on = state.lead.agent === ag.id && state.lead.model === m.id;
+            return `
+              <button type="button" class="mm-item" role="menuitemradio" aria-checked="${on}" data-la="${ag.id}" data-lm="${m.id}">
+                ${logo(ag.id, 13)}
+                <span class="mi-name">${m.name}</span>
+                ${on ? `<span class="mi-ck">${st("check", "xs")}</span>` : ""}
+              </button>
+            `;
+          })).join("")}
+        </div>
+        <div class="mm-col side">
+          <div class="mm-head">${st("thought", "xs")}<span>Reasoning</span></div>
+          ${efforts.map(lvl => `
+            <button type="button" class="mm-item" role="menuitemradio" aria-checked="${state.lead.effort === lvl}" data-le="${lvl}">
+              <span class="mi-name">${lvl}</span>
+              ${state.lead.effort === lvl ? `<span class="mi-ck">${st("check", "xs")}</span>` : ""}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="mm-foot">
+        <label class="mm-toggle">
+          <button type="button" role="switch" class="sw" id="fm-lfast" aria-checked="${state.lead.fast}"></button>
+          ${st("bolt", "xs")}<span>Fast</span>
+        </label>
+        <span class="sp"></span>
+        <button type="button" class="ibtn" id="fm-linst">${st("pencil", "xs")}<span>Instructions</span></button>
+      </div>
+    `;
+    root.appendChild(box);
+    placeFloat(box, fm, isCascade ? "cascade" : "dropdown");
+
+    box.querySelectorAll("[data-lm]").forEach(b => {
+      b.onclick = () => {
+        state.lead.agent = b.dataset.la;
+        state.lead.model = b.dataset.lm;
+        const m = getModel(state.lead.agent, state.lead.model);
+        if (!m.efforts.includes(state.lead.effort)) state.lead.effort = "Default";
+        state.dirty = true;
+        render();
+      };
+    });
+    box.querySelectorAll("[data-le]").forEach(b => {
+      b.onclick = () => { state.lead.effort = b.dataset.le; state.dirty = true; render(); };
+    });
+    box.querySelector("#fm-lfast").onclick = () => { state.lead.fast = !state.lead.fast; state.dirty = true; render(); };
+    box.querySelector("#fm-linst").onclick = () => { state.floatMenu = null; state.sheet = "ruddy"; render(); renderSheet(); };
+  }
+
+  else if (fm.kind === "worker") {
+    const ag = AGENTS.find(a => a.id === fm.id);
+    const w = state.workers[ag.id];
+    const wm = getModel(ag.id, w.model);
+    const efforts = wm.efforts.length ? wm.efforts : ["Default"];
+    box.innerHTML = `
+      <div class="mm-cols">
+        <div class="mm-col">
+          <div class="mm-head">${logo(ag.id, 13)}<span>${ag.name}</span></div>
+          <button type="button" class="mm-item" role="menuitemradio" aria-checked="${!w.model}" data-wm="">
+            <span class="mi-name">Default</span>
+            ${!w.model ? `<span class="mi-ck">${st("check", "xs")}</span>` : ""}
+          </button>
+          ${ag.models.map(m => `
+            <button type="button" class="mm-item" role="menuitemradio" aria-checked="${w.model === m.id}" data-wm="${m.id}">
+              <span class="mi-name">${m.name}</span>
+              ${w.model === m.id ? `<span class="mi-ck">${st("check", "xs")}</span>` : ""}
+            </button>
+          `).join("")}
+        </div>
+        <div class="mm-col side">
+          <div class="mm-head">${st("thought", "xs")}<span>Reasoning</span></div>
+          ${efforts.map(lvl => `
+            <button type="button" class="mm-item" role="menuitemradio" aria-checked="${w.effort === lvl}" data-we="${lvl}">
+              <span class="mi-name">${lvl}</span>
+              ${w.effort === lvl ? `<span class="mi-ck">${st("check", "xs")}</span>` : ""}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="mm-foot">
+        <label class="mm-toggle">
+          <button type="button" role="switch" class="sw" id="fm-wfast" aria-checked="${w.fast}"></button>
+          ${st("bolt", "xs")}<span>Fast</span>
+        </label>
+        <label class="mm-toggle ${w.full ? "danger" : ""}">
+          <button type="button" role="switch" class="sw danger" id="fm-wfull" aria-checked="${w.full}"></button>
+          <span>Full control</span>
+        </label>
+        <span class="sp"></span>
+        <button type="button" class="ibtn sq" id="fm-winst" data-tip="Edit brief">${st("pencil", "xs")}</button>
+      </div>
+    `;
+    root.appendChild(box);
+    placeFloat(box, fm, isCascade ? "cascade" : "dropdown");
+
+    box.querySelectorAll("[data-wm]").forEach(b => {
+      b.onclick = () => {
+        w.model = b.dataset.wm || null;
+        if (!w.model) w.effort = "Default";
+        state.dirty = true;
+        render();
+      };
+    });
+    box.querySelectorAll("[data-we]").forEach(b => {
+      b.onclick = () => { w.effort = b.dataset.we; state.dirty = true; render(); };
+    });
+    box.querySelector("#fm-wfast").onclick = () => { w.fast = !w.fast; state.dirty = true; render(); };
+    box.querySelector("#fm-wfull").onclick = () => { w.full = !w.full; state.dirty = true; render(); };
+    box.querySelector("#fm-winst").onclick = () => { state.floatMenu = null; state.sheet = ag.id; render(); renderSheet(); };
+  }
+
+  else if (fm.kind === "caps") {
+    const ag = AGENTS.find(a => a.id === fm.id);
+    const w = state.workers[ag.id];
+    box.classList.add("cap-menu");
+    box.innerHTML = `
+      <div class="cap-menu-head">
+        <span>${ag.name}</span>
+        <span id="cm-hover" style="color:var(--text);">Skills</span>
+      </div>
+      <div class="cap-menu-grid">
+        ${CAPS.map(c => {
+          const on = w.caps.includes(c.id);
+          return `<button type="button" class="cap-menu-tile" data-look="${c.look}" data-fc="${c.id}" aria-pressed="${on}">${st(c.id, "sm")}</button>`;
+        }).join("")}
+      </div>
+    `;
+    root.appendChild(box);
+    placeFloat(box, fm, isCascade ? "cascade" : "dropdown");
+
+    const hv = box.querySelector("#cm-hover");
+    box.querySelectorAll("[data-fc]").forEach(b => {
+      b.onmouseenter = () => { hv.textContent = b.dataset.fc; };
+      b.onmouseleave = () => { hv.textContent = "Skills"; };
+      b.onclick = () => {
+        const cid = b.dataset.fc;
+        w.caps = w.caps.includes(cid) ? w.caps.filter(x => x !== cid) : [...w.caps, cid];
+        state.dirty = true;
+        render();
+      };
+    });
+  }
+
+  else if (fm.kind === "preset") {
+    box.classList.add("list-menu");
+    box.innerHTML = PRESETS.map(p => `
+      <button type="button" class="lm-item ${state.preset === p.id ? "on" : ""}" data-pid="${p.id}">
+        ${st(p.icon, "sm")}<span>${p.name}</span><span class="sp"></span>${state.preset === p.id ? st("check", "xs") : ""}
+      </button>
+    `).join("");
+    root.appendChild(box);
+    placeFloat(box, fm, "dropdown");
+    box.querySelectorAll("[data-pid]").forEach(b => {
+      b.onclick = () => {
+        const p = PRESETS.find(x => x.id === b.dataset.pid);
+        p.apply(state);
+        state.preset = p.id;
+        state.dirty = false;
+        state.floatMenu = null;
+        render();
+      };
+    });
+  }
+
+  else if (fm.kind === "more") {
+    box.classList.add("list-menu");
+    box.innerHTML = `
+      <button type="button" class="lm-item" id="more-ans">
+        ${st("ask", "sm")}<span>Answers requests</span><span class="sp"></span>
+        <span class="sw" aria-checked="${state.lead.answers}" style="pointer-events:none;"></span>
+      </button>
+      <button type="button" class="lm-item" id="more-once">
+        ${st("clock", "sm")}<span>Only this message</span><span class="sp"></span>
+        <span class="sw" aria-checked="${state.once}" style="pointer-events:none;"></span>
+      </button>
+      <div class="lm-sep"></div>
+      <button type="button" class="lm-item" id="more-inst">
+        ${st("pencil", "sm")}<span>Instructions…</span>
+      </button>
+    `;
+    root.appendChild(box);
+    placeFloat(box, fm, "dropdown");
+    box.querySelector("#more-ans").onclick = () => { state.lead.answers = !state.lead.answers; state.dirty = true; render(); };
+    box.querySelector("#more-once").onclick = () => { state.once = !state.once; render(); };
+    box.querySelector("#more-inst").onclick = () => { state.floatMenu = null; state.sheet = "ruddy"; render(); renderSheet(); };
+  }
+
+  else if (fm.kind === "access") {
+    box.classList.add("list-menu");
+    box.innerHTML = ACCESS.map(a => `
+      <button type="button" class="lm-item ${state.access === a.id ? "on" : ""} ${a.bad ? "bad" : ""}" data-aid="${a.id}">
+        ${st(a.icon, "sm")}<span>${a.name}</span><span class="sp"></span>${state.access === a.id ? st("check", "xs") : ""}
+      </button>
+    `).join("");
+    root.appendChild(box);
+    placeFloat(box, fm, "above-right");
+    box.querySelectorAll("[data-aid]").forEach(b => {
+      b.onclick = () => { state.access = b.dataset.aid; state.floatMenu = null; render(); };
+    });
+  }
+}
+
+function renderSheet() {
+  const bg = document.getElementById("sheet-bg");
+  bg.classList.toggle("hidden", !state.sheet);
+  if (!state.sheet) return;
+  const tabs = [{ id: "ruddy", name: "Ruddy" }, ...AGENTS.map(a => ({ id: a.id, name: a.name }))];
+  const nav = document.getElementById("sheet-nav");
+  nav.innerHTML = tabs.map(t => `
+    <button type="button" class="sheet-tab ${state.sheet === t.id ? "on" : ""}" data-st="${t.id}">
+      ${t.id === "ruddy" ? DUCK(15, 12) : logo(t.id, 14)}<span>${t.name}</span>
+    </button>
+  `).join("");
+  nav.querySelectorAll("button").forEach(b => { b.onclick = () => { state.sheet = b.dataset.st; renderSheet(); }; });
+  const ta = document.getElementById("sheet-ta");
+  ta.value = state.notes[state.sheet] || "";
+  ta.oninput = () => { state.notes[state.sheet] = ta.value; };
+}
+
+function render() {
+  const panel = document.getElementById("panel");
+  panel.className = `panel v-${state.variant}${state.open ? "" : " closed"}`;
+
+  document.querySelectorAll("[data-v]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === state.variant)));
+  document.getElementById("tb-note").textContent = VARIANT_NOTES[state.variant];
+
+  const isTeam = state.mode === "team";
+  document.getElementById("tab-solo").innerHTML = `${logo(state.solo.agent, 13)}<span>Solo</span>`;
+  document.getElementById("tab-solo").setAttribute("aria-selected", String(!isTeam));
+  document.getElementById("tab-team").setAttribute("aria-selected", String(isTeam));
+  document.getElementById("head-team-tools").classList.toggle("hidden", !isTeam);
+
+  const p = PRESETS.find(x => x.id === state.preset);
+  const pBtn = document.getElementById("btn-preset");
+  pBtn.innerHTML = `${st(p.icon, "xs")}<span>${p.name}</span>${st("down", "xs")}`;
+  pBtn.setAttribute("aria-expanded", String(state.floatMenu?.kind === "preset"));
+  document.getElementById("btn-save").classList.toggle("hidden", !state.dirty);
+  document.getElementById("btn-more").setAttribute("aria-expanded", String(state.floatMenu?.kind === "more"));
+
+  const fastOn = isTeam ? state.lead.fast : state.solo.fast;
+  const fFast = document.getElementById("foot-fast");
+  fFast.setAttribute("aria-pressed", String(fastOn));
+  fFast.innerHTML = `${st("bolt", "xs")}<span>Fast</span>`;
+
+  const fOnce = document.getElementById("foot-once");
+  fOnce.classList.toggle("hidden", !isTeam || !state.once);
+  fOnce.setAttribute("aria-pressed", String(state.once));
+  fOnce.innerHTML = `${st("clock", "xs")}<span>Only this message</span>`;
+
+  const acc = ACCESS.find(a => a.id === state.access);
+  const fAcc = document.getElementById("foot-access");
+  fAcc.classList.toggle("danger", acc.bad);
+  fAcc.setAttribute("aria-expanded", String(state.floatMenu?.kind === "access"));
+  fAcc.innerHTML = `${st(acc.icon, "xs")}<span>${acc.name}</span>${st("up", "xs")}`;
+
+  renderThemeIcon();
+  renderTrigger();
+  if (isTeam) renderTeamBody();
+  else renderSoloBody();
+  renderFloatMenu();
+}
+
+// Single Clean Tooltip Handler
+const tipEl = document.getElementById("tip");
+function showTip(el) {
+  const txt = el.getAttribute("data-tip");
+  if (!txt) return;
+  tipEl.textContent = txt;
+  tipEl.classList.add("show");
+  const r = el.getBoundingClientRect();
+  const tw = tipEl.offsetWidth;
+  const left = Math.max(8, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 8));
+  const top = r.top - 30 > 8 ? r.top - 30 : r.bottom + 6;
+  tipEl.style.left = `${Math.round(left)}px`;
+  tipEl.style.top = `${Math.round(top)}px`;
+}
+function hideTip() { tipEl.classList.remove("show"); }
+document.addEventListener("mouseover", (e) => {
+  const t = e.target.closest("[data-tip]");
+  if (t) showTip(t); else hideTip();
+});
+document.addEventListener("mouseout", (e) => {
+  if (e.target.closest("[data-tip]")) hideTip();
+});
+
+// Events
+document.querySelectorAll("[data-v]").forEach(b => {
+  b.onclick = () => { state.variant = b.dataset.v; state.floatMenu = null; render(); };
+});
+document.getElementById("btn-theme").onclick = () => {
+  const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+  renderThemeIcon();
+};
+document.getElementById("btn-reset").onclick = () => {
+  const v = state.variant;
+  state = makeInitial();
+  state.variant = v;
+  render();
+};
+document.getElementById("trigger").onclick = () => { state.open = !state.open; state.floatMenu = null; render(); };
+document.getElementById("tab-solo").onclick = () => { state.mode = "solo"; state.floatMenu = null; render(); };
+document.getElementById("tab-team").onclick = () => { state.mode = "team"; state.floatMenu = null; render(); };
+document.getElementById("btn-preset").onclick = (e) => { e.stopPropagation(); toggleFloat({ kind: "preset", anchorEl: e.currentTarget }); };
+document.getElementById("btn-more").onclick = (e) => { e.stopPropagation(); toggleFloat({ kind: "more", anchorEl: e.currentTarget }); };
+document.getElementById("btn-wand").onclick = () => {
+  const next = PRESETS[(PRESETS.findIndex(p => p.id === state.preset) + 1) % PRESETS.length];
+  next.apply(state);
+  state.preset = next.id;
+  state.dirty = false;
+  state.floatMenu = null;
+  render();
+};
+document.getElementById("btn-save").onclick = () => { state.dirty = false; render(); };
+document.getElementById("foot-fast").onclick = () => {
+  if (state.mode === "team") state.lead.fast = !state.lead.fast;
+  else state.solo.fast = !state.solo.fast;
+  render();
+};
+document.getElementById("foot-once").onclick = () => { state.once = false; render(); };
+document.getElementById("foot-access").onclick = (e) => { e.stopPropagation(); toggleFloat({ kind: "access", anchorEl: e.currentTarget }); };
+document.getElementById("sheet-close").onclick = () => { state.sheet = null; renderSheet(); };
+document.getElementById("sheet-bg").onclick = (e) => { if (e.target.id === "sheet-bg") { state.sheet = null; renderSheet(); } };
+
+document.addEventListener("mousedown", (e) => {
+  if (state.floatMenu && !e.target.closest(".float-menu") && !e.target.closest("[aria-expanded='true']")) {
+    state.floatMenu = null;
+    render();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (state.sheet) { state.sheet = null; renderSheet(); }
+    else if (state.floatMenu) { state.floatMenu = null; render(); }
+    else if (state.open) { state.open = false; render(); }
+  }
+});
+window.addEventListener("resize", () => { if (state.floatMenu) { state.floatMenu = null; render(); } });
+
+render();
+</script>
+</body>
+</html>

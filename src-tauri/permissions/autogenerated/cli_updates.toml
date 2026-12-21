@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cli-updates"
+description = "Enables the cli_updates command without any pre-configured scope."
+commands.allow = ["cli_updates"]
+
+[[permission]]
+identifier = "deny-cli-updates"
+description = "Denies the cli_updates command without any pre-configured scope."
+commands.deny = ["cli_updates"]

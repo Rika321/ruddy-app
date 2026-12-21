@@ -33,6 +33,14 @@ pub struct Data {
     /// by thread id, until its next message goes (`thread_reset_session`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fresh_starts: BTreeMap<String, String>,
+    /// Where Antigravity compacts, by model (its base id, `gemini-4-neon`), where the user picked
+    /// it on the Context card. A model not named here compacts where Antigravity says.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agy_auto_compact: BTreeMap<String, u64>,
+    /// Where Codex compacts, by model (`gpt-6.3-astra`), where the user picked it on the Context
+    /// card. Passed to Codex as `model_auto_compact_token_limit` when a thread is opened.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub codex_auto_compact: BTreeMap<String, u64>,
 }
 
 /// A thread as `index.json` lists it: enough for a list, without its conversation.
@@ -82,6 +90,10 @@ struct Index {
     retention: RetentionPolicy,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     fresh_starts: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    agy_auto_compact: BTreeMap<String, u64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    codex_auto_compact: BTreeMap<String, u64>,
     /// Every thread, in the order Ruddy keeps them. Only a thread listed here is read back.
     threads: Vec<ThreadMeta>,
 }
@@ -224,6 +236,8 @@ impl Store {
             project_teams: index.project_teams,
             retention: index.retention,
             fresh_starts: index.fresh_starts,
+            agy_auto_compact: index.agy_auto_compact,
+            codex_auto_compact: index.codex_auto_compact,
         };
     }
 
@@ -402,6 +416,8 @@ impl Store {
             project_teams: data.project_teams.clone(),
             retention: data.retention.clone(),
             fresh_starts: data.fresh_starts.clone(),
+            agy_auto_compact: data.agy_auto_compact.clone(),
+            codex_auto_compact: data.codex_auto_compact.clone(),
             threads: data.threads.iter().filter(|t| plain(&t.id)).map(ThreadMeta::of).collect(),
         };
         let bytes = match serde_json::to_vec_pretty(&index) {
@@ -494,6 +510,49 @@ mod tests {
         // A state.json that turns up again is passed over once the index is there.
         fs::write(&file, b"{\"threads\":[]}").unwrap();
         assert_eq!(Store::load(file).data.threads.len(), 2);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn antigravity_compaction_picks_are_kept_in_the_index_only_when_there_are_some() {
+        let dir = root();
+        let file = old_file(&dir);
+        let mut store = Store::load(file.clone());
+        store.save();
+        let index = || serde_json::from_slice::<serde_json::Value>(&fs::read(dir.join("index.json")).unwrap()).unwrap();
+        assert!(index().get("agyAutoCompact").is_none(), "none picked, nothing written");
+        store.data.agy_auto_compact.insert("gemini-4-neon".into(), 400_000);
+        store.save_index();
+        assert_eq!(index()["agyAutoCompact"], serde_json::json!({ "gemini-4-neon": 400_000 }));
+        let again = Store::load(file.clone());
+        assert_eq!(again.data.agy_auto_compact.get("gemini-4-neon"), Some(&400_000));
+        drop(again);
+        store.data.agy_auto_compact.clear();
+        store.save_index();
+        assert!(index().get("agyAutoCompact").is_none());
+        assert!(Store::load(file).data.agy_auto_compact.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn codex_compaction_picks_are_kept_in_the_index_only_when_there_are_some() {
+        let dir = root();
+        let file = old_file(&dir);
+        let mut store = Store::load(file.clone());
+        store.save();
+        let index = || serde_json::from_slice::<serde_json::Value>(&fs::read(dir.join("index.json")).unwrap()).unwrap();
+        assert!(index().get("codexAutoCompact").is_none(), "none picked, nothing written");
+        store.data.codex_auto_compact.insert("gpt-6.3-astra".into(), 200_000);
+        store.save_index();
+        assert_eq!(index()["codexAutoCompact"], serde_json::json!({ "gpt-6.3-astra": 200_000 }));
+        assert!(index().get("agyAutoCompact").is_none(), "each agent's picks apart");
+        let again = Store::load(file.clone());
+        assert_eq!(again.data.codex_auto_compact.get("gpt-6.3-astra"), Some(&200_000));
+        drop(again);
+        store.data.codex_auto_compact.clear();
+        store.save_index();
+        assert!(index().get("codexAutoCompact").is_none());
+        assert!(Store::load(file).data.codex_auto_compact.is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 

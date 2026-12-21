@@ -6,6 +6,7 @@ mod assemble;
 mod attach;
 mod browser;
 mod chrome;
+mod cli_update;
 mod codex;
 mod commit;
 mod context;
@@ -1580,6 +1581,9 @@ pub fn run() {
             side::side_chats,
             side::side_clear,
             report::report,
+            report::set_agy_auto_compact,
+            report::set_codex_auto_compact,
+            report::set_pi_auto_compact,
             rename_thread,
             export::export_thread,
             export::open_export,
@@ -1655,6 +1659,10 @@ pub fn run() {
             phone::phone_update_server,
             app_update::prepare_app_update,
             app_update::restart_to_update,
+            cli_update::cli_updates,
+            cli_update::cli_update,
+            cli_update::cli_update_cancel,
+            cli_update::cli_update_open_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ruddy");
@@ -1671,6 +1679,7 @@ pub fn run() {
             runner::stop_all(app);
             dictation::stop_all(app);
             signin::stop_all();
+            cli_update::stop_all();
             pi::providers::stop_all();
             // A downloaded update goes in now, for the next launch.
             app_update::install_on_exit(app);

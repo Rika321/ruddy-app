@@ -72,3 +72,12 @@ button.up-pill:hover:not(:disabled) {
   margin-left: 6px;
   font-weight: 400;
 }
+
+/* An agent's command has a newer version: smaller and softer than the app's own. */
+.up-dot.cli {
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  background: color-mix(in srgb, var(--primary) 75%, transparent);
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cli-update-open-app"
+description = "Enables the cli_update_open_app command without any pre-configured scope."
+commands.allow = ["cli_update_open_app"]
+
+[[permission]]
+identifier = "deny-cli-update-open-app"
+description = "Denies the cli_update_open_app command without any pre-configured scope."
+commands.deny = ["cli_update_open_app"]

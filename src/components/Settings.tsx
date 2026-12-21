@@ -13,7 +13,18 @@ import type { Theme } from "../lib/theme";
 import { resetWords } from "../lib/report";
 import { SETTINGS_PAGES, onFindSetting } from "../lib/settingsPages";
 import type { SettingsPage } from "../lib/settingsPages";
-import type { AgentOptions, AgentStatus, AgyQuota, Team } from "../lib/types";
+import type { AgentOptions, AgentStatus, AgyQuota, CliUpdate, Team } from "../lib/types";
+import {
+  canRunCliUpdate,
+  cancelCliUpdate,
+  checkCliUpdates,
+  dismissCliUpdate,
+  outdated,
+  runCliUpdate,
+  updateAllCli,
+  useCliUpdates,
+} from "../lib/updates";
+import type { CliRun } from "../lib/updates";
 import "../settings.css";
 import { AgentLogo } from "./AgentLogo";
 import { AppTile } from "./AppTile";
@@ -524,8 +535,208 @@ function CommandField({ agent, onCheck }: { agent: AgentStatus; onCheck(): void 
   );
 }
 
+/** "Waits for the running thread", as the app's own Update says it. */
+function waitWords(busy: number): string {
+  return busy === 1 ? "Waits for the running thread" : `Waits for ${busy} running threads`;
+}
+
+/** What an update printed, closed until asked for. */
+function UpdateLog({ run }: { run: CliRun }) {
+  const [open, setOpen] = useState(false);
+  if (!run.command && run.lines.length === 0) return null;
+  return (
+    <>
+      <div className="set-sign-foot">
+        <button type="button" className="set-said-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name={open ? "down" : "right"} small />
+          {run.running ? "Output" : "What it said"}
+        </button>
+      </div>
+      {open && (
+        <div className="set-said" role="log" aria-label="Update output">
+          {run.command && (
+            <div className="cmd">
+              <span aria-hidden="true">% </span>
+              {run.command}
+            </div>
+          )}
+          {run.lines.map((line, index) => (
+            <div key={index}>{line}</div>
+          ))}
+          {run.lines.length === 0 && <div className="quiet">Nothing yet.</div>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * The agent's version, and beside it a small pill with the newer one when one is out: mustard
+ * where Ruddy can install it, muted where its app, or the user, looks after it.
+ */
+function VersionTag({ version, update }: { version: string; update: CliUpdate | undefined }) {
+  const plain = <span className="set-version">v{version}</span>;
+  if (!update?.newer || !update.latest) return plain;
+  const by =
+    update.kind === "app" && update.app
+      ? `Updated in ${update.app}`
+      : update.kind === "custom"
+        ? "Your own path: Ruddy leaves it as it is"
+        : update.canUpdate
+          ? `${update.latest} is out`
+          : `Installed by ${update.via}: Ruddy leaves it as it is`;
+  return (
+    <>
+      {plain}
+      <span className={update.canUpdate ? "up-new" : "up-new muted"} title={by}>
+        <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 20V4.6M5.8 10.2l5.1-5.1q1.1-1.1 2.2 0l5.1 5.1" />
+        </svg>
+        <span className="sr-only">newer version </span>
+        {update.latest}
+      </span>
+    </>
+  );
+}
+
+/**
+ * The agent's command and its update, under the open row: Update where Ruddy can run it, the
+ * app that keeps it where one does, and the command to run by hand where Ruddy leaves it alone.
+ * A running update shows its output; one that failed says why.
+ */
+function UpdateDetail({ agent, update, run, busy }: { agent: AgentStatus; update: CliUpdate | undefined; run: CliRun | undefined; busy: number }) {
+  const [trouble, setTrouble] = useState<string | null>(null);
+  if (run && !run.running && !run.queued && run.problem) {
+    return (
+      <div className="set-signin">
+        <div className="set-fail" role="alert">
+          <Icon name="alert" />
+          <div className="set-two">
+            <strong>The update did not finish</strong>
+            <span>{run.problem}</span>
+          </div>
+          <button type="button" className="set-btn quiet" onClick={() => dismissCliUpdate(agent.id)}>
+            Dismiss
+          </button>
+        </div>
+        <UpdateLog run={run} />
+      </div>
+    );
+  }
+  if (run && (run.running || run.queued)) {
+    return (
+      <div className="set-signin">
+        <div className="set-wait" role="status">
+          <Dots />
+          <div className="set-two">
+            <strong>{run.queued ? "Waiting its turn" : `Updating ${agent.name}`}</strong>
+            <span>{run.queued ? "One update at a time" : (run.lines[run.lines.length - 1] ?? update?.command ?? "Starting")}</span>
+          </div>
+          <div className="set-wait-acts">
+            <button type="button" className="set-btn" onClick={() => cancelCliUpdate(agent.id)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+        <UpdateLog run={run} />
+      </div>
+    );
+  }
+  if (!update?.newer || !update.latest) return null;
+  const versions = `v${update.current ?? agent.version} → v${update.latest}`;
+
+  if (update.canUpdate) {
+    return (
+      <Detail
+        title="Update"
+        tip={busy > 0 ? waitWords(busy) : undefined}
+        action={
+          <button
+            type="button"
+            className="set-btn primary"
+            disabled={busy > 0}
+            title={busy > 0 ? waitWords(busy) : `Runs ${update.command}`}
+            onClick={() => void runCliUpdate(agent.id)}
+          >
+            Update
+          </button>
+        }
+      >
+        {versions} · {update.via}
+        {update.command && <code className="set-upd-cmd">{update.command}</code>}
+      </Detail>
+    );
+  }
+
+  if (update.kind === "app" && update.app) {
+    const app = update.app;
+    return (
+      <>
+        <Detail
+          title="Update"
+          tip={`${agent.name} comes inside ${app}. Ruddy leaves it to ${app}, which updates it.`}
+          action={
+            // An agent signed in from the same app already has its button, in the row below.
+            agent.app !== app && (
+              <button
+                type="button"
+                className="set-btn"
+                onClick={() => {
+                  setTrouble(null);
+                  api.openCliApp(agent.id).catch((error) => setTrouble(message(error)));
+                }}
+              >
+                Open {app}
+              </button>
+            )
+          }
+        >
+          {versions} · updated by {app}
+          {update.command && (
+            <>
+              <code className="set-upd-cmd">{update.command}</code>
+              <CopyButton text={update.command} label="Copy the command" />
+            </>
+          )}
+        </Detail>
+        {trouble && (
+          <div className="set-fail" role="alert">
+            <Icon name="alert" />
+            <div className="set-two">
+              <strong>{app} did not open</strong>
+              <span>{trouble}</span>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // A command chosen in Settings, or one Ruddy cannot tell the owner of: shown, never run.
+  return (
+    <Detail
+      title="Update"
+      tip={update.kind === "custom" ? "Ruddy never writes over a command you chose." : `Installed by ${update.via}. Ruddy leaves it alone.`}
+    >
+      {versions}
+      {update.command ? (
+        <>
+          <code className="set-upd-cmd">{update.command}</code>
+          <CopyButton text={update.command} label="Copy the command" />
+        </>
+      ) : (
+        ` · update it with ${update.via === "Nix" ? "Nix" : "what installed it"}`
+      )}
+    </Detail>
+  );
+}
+
 interface RowProps {
   agent: AgentStatus;
+  /** Its command's newest version and how it is updated. Undefined until the servers are asked. */
+  update?: CliUpdate;
+  /** An update of it that is running, queued, or failed. */
+  run?: CliRun;
   /** The models it has listed. Undefined until it has. */
   models: string[] | undefined;
   on: boolean;
@@ -544,7 +755,7 @@ interface RowProps {
  * it says is a click away. An agent that is signed in and out in an app of its
  * own (`agent.app`) gets a button that opens that app, and no sign-out here.
  */
-function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, onCheck }: RowProps) {
+function AgentRow({ agent, update, run, models, on, open, signIn, running, onOpen, onToggle, onCheck }: RowProps) {
   const [emailShown, setEmailShown] = useState(false);
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -553,8 +764,10 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
   const state = stateOf(agent);
   const signing = Boolean(signIn?.running);
   const failed = Boolean(signIn && !signIn.running && signIn.problem);
-  // A sign-in under way, or one that failed, is shown whether or not the row was opened.
-  const expanded = open || signing || failed;
+  const updating = Boolean(run?.running || run?.queued);
+  const updateFailed = Boolean(run && !updating && run.problem);
+  // A sign-in under way, or one that failed, is shown whether or not the row was opened; so is an update that failed.
+  const expanded = open || signing || failed || updateFailed;
 
   // A sign-out that was being asked about is forgotten once the agent is signed out.
   useEffect(() => {
@@ -626,8 +839,32 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
     );
   }
 
+  // Update sits beside the row's other action; while one runs, the row says so and offers Cancel.
+  let updateAction: ReactNode = null;
+  if (updating) {
+    updateAction = (
+      <button type="button" className="set-btn quiet" onClick={() => cancelCliUpdate(agent.id)}>
+        Cancel
+      </button>
+    );
+  } else if (!expanded && state !== "missing" && !signing && update && canRunCliUpdate(update)) {
+    // Open, the row's Update row below has the one button.
+    updateAction = (
+      <button
+        type="button"
+        className="set-btn"
+        disabled={running > 0}
+        title={running > 0 ? waitWords(running) : `Update to v${update.latest}`}
+        onClick={() => void runCliUpdate(agent.id)}
+      >
+        <Icon name="refresh" small />
+        Update
+      </button>
+    );
+  }
+
   // Green means ready to work. An agent Ruddy cannot run yet is not, however well it is signed in.
-  const dot = signing ? "dot busy" : state === "in" && agent.supported ? "dot good" : "dot off";
+  const dot = signing || updating ? "dot busy" : state === "in" && agent.supported ? "dot good" : "dot off";
   const where = <CommandField agent={agent} onCheck={onCheck} />;
 
   const notOpened = trouble && agent.app && (
@@ -844,13 +1081,14 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
         <div className="set-names">
           <div className="set-name">
             <h3>{agent.name}</h3>
-            {agent.version && <span className="set-version">v{agent.version}</span>}
+            {agent.version && <VersionTag version={agent.version} update={update} />}
           </div>
           <div className="set-state">
             <span className={dot} aria-hidden="true" />
-            <span>{signing ? "Signing in" : stateWords(agent)}</span>
+            <span>{signing ? "Signing in" : run?.queued ? "Waiting to update" : run?.running ? "Updating" : stateWords(agent)}</span>
           </div>
         </div>
+        {updateAction}
         {action}
         {agent.supported ? (
           <Switch on={on && state !== "missing"} label={`Show ${agent.name} in the model picker`} disabled={state === "missing"} onChange={onToggle} />
@@ -871,6 +1109,7 @@ function AgentRow({ agent, models, on, open, signIn, running, onOpen, onToggle, 
           <Icon name={expanded ? "up" : "down"} />
         </button>
       </div>
+      {expanded && state !== "missing" && !signing && <UpdateDetail agent={agent} update={update} run={run} busy={running} />}
       {expanded && details}
     </div>
   );
@@ -929,6 +1168,7 @@ export function Settings({
   tabs,
 }: Props) {
   const signIns = useSignIns();
+  const cliUpdates = useCliUpdates();
   const browser = useBrowserStatus();
   const browsers = useBrowsers();
   const [open, setOpen] = useState<string | null>(null);
@@ -942,6 +1182,13 @@ export function Settings({
     const timer = window.setInterval(() => tick((count) => count + 1), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Opening Settings asks quietly whether the agents' commands have a newer version out.
+  useEffect(() => void checkCliUpdates(), []);
+  // Update all: the newer versions Ruddy can install whose agents have no running thread.
+  const toUpdate = outdated(cliUpdates).filter((update) => canRunCliUpdate(update, cliUpdates));
+  const readyToUpdate = toUpdate.filter((update) => !(running[update.agent] > 0));
+  const nameOf = (id: string) => agents?.find((agent) => agent.id === id)?.name ?? id;
 
   // Another page starts at its top.
   useEffect(() => {
@@ -978,6 +1225,12 @@ export function Settings({
                 {SETTINGS_PAGES.map((p) => (
                   <button key={p.id} type="button" role="radio" aria-checked={p.id === page} onClick={() => onPage(p.id)}>
                     {p.name}
+                    {p.id === "agents" && toUpdate.length > 0 && (
+                      <>
+                        <span className="set-tab-dot" aria-hidden="true" />
+                        <span className="sr-only">, updates available</span>
+                      </>
+                    )}
                   </button>
                 ))}
               </div>
@@ -991,7 +1244,33 @@ export function Settings({
                 <span className="set-checked" role="status">
                   {checking ? "Checking" : checkedAt ? `Checked ${ago(checkedAt)}` : ""}
                 </span>
-                <button type="button" className="rb" aria-label="Check again" title="Check again" disabled={checking} onClick={() => onCheck(true)}>
+                {toUpdate.length > 0 && (
+                  <button
+                    type="button"
+                    className="set-btn small"
+                    disabled={readyToUpdate.length === 0}
+                    title={
+                      readyToUpdate.length === 0
+                        ? "Waits for running threads"
+                        : `Updates ${listed(readyToUpdate.map((update) => nameOf(update.agent)))}, one at a time` +
+                          (readyToUpdate.length < toUpdate.length ? ". Agents with running threads wait." : "")
+                    }
+                    onClick={() => void updateAllCli()}
+                  >
+                    Update all
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="rb"
+                  aria-label="Check again"
+                  title="Check again"
+                  disabled={checking}
+                  onClick={() => {
+                    onCheck(true);
+                    void checkCliUpdates(true);
+                  }}
+                >
                   <Icon name="refresh" />
                 </button>
               </div>
@@ -1006,6 +1285,8 @@ export function Settings({
                   <AgentRow
                     key={agent.id}
                     agent={agent}
+                    update={cliUpdates.byAgent[agent.id]}
+                    run={cliUpdates.runs[agent.id]}
                     models={models?.[agent.id]}
                     on={!off.includes(agent.id)}
                     open={open === agent.id}

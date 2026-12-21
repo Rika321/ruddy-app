@@ -27,7 +27,7 @@ use crate::model::{Thread, Tokens};
 use crate::{pi, runner, update_thread, AppState};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -124,6 +124,339 @@ pub fn dsh_compacts_at(window: u64, reserve: u64) -> Option<u64> {
     let budget = window.checked_sub(reserve)?.checked_sub(DSH_HEADROOM)?;
     let at = ((window as f64 * DSH_SHARE).floor() as u64).min(budget);
     (at > 0).then_some(at)
+}
+
+/// The setting `agy acp` reads, per session, for where it compacts: tokens (`400000`), with K
+/// or M (`400K`, `0.5M`), or a share of the model's window (`80%`).
+pub const AGY_OVERRIDE_ENV: &str = "AGY_CLI_AUTO_COMPACT_OVERRIDE";
+
+/// Where Antigravity compacts on a model when the user picked nothing. On its Gemini and
+/// Orchestrator models, where it compacts by itself, as its own `/context` says (agy 1.6.1):
+/// 512.0k. On Claude it would compact at 840.0k by itself; Ruddy has it compact at 400k
+/// instead, Claude Code's own auto for 1M models, by starting it with
+/// `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`agy_spawn_override`). Its `usage_update` names the
+/// model's whole window instead (1,048,576 or 1,000,000), whatever the ceiling is.
+pub const AGY_GEMINI_COMPACTS_AT: u64 = 512_000;
+pub const AGY_CLAUDE_COMPACTS_AT: u64 = 400_000;
+
+/// The smallest window the Context card lets the user pick for Antigravity, and the room it
+/// must leave above what is in use already.
+pub const AGY_SMALLEST: u64 = 100_000;
+pub const AGY_ROOM: u64 = 50_000;
+
+/// Where Antigravity compacts by itself on a model whose whole window is `raw_window`. `None`
+/// for a model Ruddy does not know.
+pub fn agy_default_compacts_at(model: Option<&str>, raw_window: u64) -> Option<u64> {
+    if raw_window == 0 {
+        return None;
+    }
+    let model = model?;
+    if model.starts_with("gemini-") {
+        Some(AGY_GEMINI_COMPACTS_AT.min(raw_window))
+    } else if model.starts_with("claude-") {
+        Some(AGY_CLAUDE_COMPACTS_AT.min(raw_window))
+    } else {
+        None
+    }
+}
+
+/// What `agy acp` is started with as `AGY_CLI_AUTO_COMPACT_OVERRIDE` on a model: the user's
+/// pick on the Context card; nothing when Ruddy has the setting from its own environment, which
+/// the process then has as it is; on Claude, 400k, as Claude Code's auto, in place of the 840k
+/// Antigravity would pick; nothing on its other models, where it compacts at 512k by itself.
+pub fn agy_spawn_override(model: Option<&str>, saved: Option<u64>, env_override: Option<&str>) -> Option<u64> {
+    if saved.is_some() {
+        return saved;
+    }
+    if env_override.is_some() {
+        return None;
+    }
+    model.filter(|model| model.starts_with("claude-")).map(|_| AGY_CLAUDE_COMPACTS_AT)
+}
+
+/// The model's whole window in Antigravity: what it said, when that is the whole of it (a
+/// thread keeps the smaller ceiling it compacts at), or else the model's own.
+pub fn agy_raw_window(model: Option<&str>, seen: Option<u64>) -> Option<u64> {
+    if let Some(seen) = seen.filter(|seen| *seen >= 1_000_000) {
+        return Some(seen);
+    }
+    match model {
+        Some(model) if model.starts_with("gemini-") => Some(1_048_576),
+        Some(model) if model.starts_with("claude-") => Some(1_000_000),
+        _ => seen.filter(|seen| *seen > 0),
+    }
+}
+
+/// Reads `AGY_CLI_AUTO_COMPACT_OVERRIDE` as Antigravity does: tokens, K or M with or without a
+/// decimal, or a share of the model's window. Never more than the window; `None` for anything else.
+pub fn parse_agy_override(text: &str, raw_window: u64) -> Option<u64> {
+    let text = text.trim();
+    if raw_window == 0 || text.is_empty() {
+        return None;
+    }
+    let number = |digits: &str| -> Option<f64> {
+        let digits = digits.trim();
+        let plain = !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit() || c == '.') && digits.matches('.').count() <= 1 && digits != ".";
+        plain.then(|| digits.parse::<f64>().ok()).flatten()
+    };
+    let tokens = if let Some(share) = text.strip_suffix('%') {
+        let share = number(share).filter(|share| *share > 0.0 && *share <= 100.0)?;
+        (raw_window as f64 * share / 100.0).round()
+    } else if let Some(thousands) = text.strip_suffix(['k', 'K']) {
+        (number(thousands)? * 1_000.0).round()
+    } else if let Some(millions) = text.strip_suffix(['m', 'M']) {
+        (number(millions)? * 1_000_000.0).round()
+    } else if text.chars().all(|c| c.is_ascii_digit()) {
+        text.parse::<u64>().ok()? as f64
+    } else {
+        return None;
+    };
+    (tokens >= 1.0).then(|| (tokens as u64).min(raw_window))
+}
+
+/// The window Antigravity measures a thread against, where it compacts in it, and who chose
+/// that: the user on the Context card (`settings`), Ruddy's own setting (`env`), the model's
+/// own (`model-default`), or nothing Ruddy knows (`unknown-model`, the whole window).
+pub fn agy_resolve(model: Option<&str>, raw_window: u64, saved: Option<u64>, env_override: Option<&str>) -> (u64, Option<u64>, &'static str) {
+    if let Some(saved) = saved.filter(|saved| *saved > 0) {
+        let at = saved.min(raw_window);
+        return (at, Some(at), "settings");
+    }
+    if let Some(at) = env_override.and_then(|text| parse_agy_override(text, raw_window)) {
+        return (at, Some(at), "env");
+    }
+    match agy_default_compacts_at(model, raw_window) {
+        Some(at) => (at, Some(at), "model-default"),
+        None => (raw_window, None, "unknown-model"),
+    }
+}
+
+/// `AGY_CLI_AUTO_COMPACT_OVERRIDE` as Ruddy was started with it: every `agy` it starts has it too.
+pub fn agy_env_override() -> Option<String> {
+    std::env::var(AGY_OVERRIDE_ENV).ok().filter(|text| !text.trim().is_empty())
+}
+
+/// An Antigravity thread's window and where it compacts, from what it last said and the user's
+/// picks by model. `None` before it has said how big its window is, on a model Ruddy does not know.
+pub fn agy_figures(thread: &Thread, saved: &BTreeMap<String, u64>, env_override: Option<&str>) -> Option<(Tokens, &'static str)> {
+    let count = thread.tokens.as_ref()?;
+    let model = thread.model.as_deref();
+    let raw = agy_raw_window(model, count.window)?;
+    let (window, compacts_at, source) = agy_resolve(model, raw, model.and_then(|model| saved.get(model)).copied(), env_override);
+    Some((Tokens { window: Some(window), compacts_at, ..count.clone() }, source))
+}
+
+/// Whether the user may have Antigravity compact at `value` on a model whose whole window is
+/// `raw_window`, with `used` of it in use: not below 100k, not past the window, and with room
+/// left above what is in use.
+pub fn agy_pick_ok(value: u64, raw_window: u64, used: u64) -> Result<(), String> {
+    if value < AGY_SMALLEST || value > raw_window {
+        return Err(format!("Pick between {} and {} tokens.", runner::tokens(AGY_SMALLEST), runner::tokens(raw_window)));
+    }
+    if used > 0 && used >= value.saturating_sub(AGY_ROOM) {
+        return Err(format!("{} tokens are in use already: pick a larger window, or compact first.", runner::tokens(used)));
+    }
+    Ok(())
+}
+
+/// Where Codex compacts, when its `config.toml` says (`model_auto_compact_token_limit`, at its
+/// top level): in `$CODEX_HOME`, or else `~/.codex`.
+pub fn codex_config_compact_limit() -> Option<u64> {
+    let dir = std::env::var_os("CODEX_HOME").filter(|dir| !dir.is_empty()).map(PathBuf::from).or_else(|| home().map(|home| home.join(".codex")))?;
+    codex_config_compact_limit_in(&dir.join("config.toml"))
+}
+
+/// As `codex_config_compact_limit`, from the file at `path`. Only a whole number before the
+/// first `[section]` counts: a limit under a profile is that profile's.
+pub fn codex_config_compact_limit_in(path: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(path).ok()?;
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.starts_with('[') {
+            return None;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if key.trim().trim_matches(['"', '\'']) != "model_auto_compact_token_limit" {
+            continue;
+        }
+        let value = value.trim();
+        let digits = value.strip_prefix('+').unwrap_or(value);
+        let plain = !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit() || c == '_') && !digits.starts_with('_') && !digits.ends_with('_');
+        return plain.then(|| digits.replace('_', "").parse::<u64>().ok()).flatten().filter(|limit| *limit > 0);
+    }
+    None
+}
+
+/// Where Codex compacts in a window it said (`modelContextWindow`), and who chose that: the
+/// user on the Context card (`settings`, never past Codex's own 90%), its `config.toml` (`env`,
+/// which Ruddy leaves alone), or Codex itself (`model-default`).
+pub fn codex_resolve(window: u64, saved: Option<u64>, config_limit: Option<u64>) -> (Option<u64>, &'static str) {
+    if window == 0 {
+        return (None, "unknown-model");
+    }
+    let own = codex_compacts_at(window);
+    if let Some(saved) = saved.filter(|saved| *saved > 0) {
+        return (Some(saved.min(own)), "settings");
+    }
+    if let Some(limit) = config_limit.filter(|limit| *limit > 0) {
+        return (Some(limit.min(window)), "env");
+    }
+    (Some(own), "model-default")
+}
+
+/// The smallest point the card lets the user have Codex or Pi compact at, on a window: 100k,
+/// or 64k on a model whose window is under 200k.
+pub fn smallest_compact(window: u64) -> u64 {
+    if window >= 200_000 { 100_000 } else { 64_000 }
+}
+
+/// The room a point to compact at must leave above what is in use: 50k, or 32k on a window under 150k.
+pub fn compact_room(window: u64) -> u64 {
+    if window < 150_000 { 32_000 } else { AGY_ROOM }
+}
+
+/// Checks a point to compact at against the smallest, the largest and what is in use.
+fn compact_pick_ok(value: u64, smallest: u64, largest: u64, used: u64, room: u64) -> Result<(), String> {
+    if largest < smallest {
+        return Err("This model's window is too small to pick where it compacts.".into());
+    }
+    if value < smallest || value > largest {
+        return Err(format!("Pick between {} and {} tokens.", runner::tokens(smallest), runner::tokens(largest)));
+    }
+    if used > 0 && used >= value.saturating_sub(room) {
+        return Err(format!("{} tokens are in use already: pick a larger point, or compact first.", runner::tokens(used)));
+    }
+    Ok(())
+}
+
+/// Whether the user may have Codex compact at `value` in a window it said, with `used` of it in
+/// use: no later than Codex compacts by itself, which only a larger window would move.
+pub fn codex_pick_ok(value: u64, window: u64, used: u64) -> Result<(), String> {
+    compact_pick_ok(value, smallest_compact(window), codex_compacts_at(window), used, compact_room(window))
+}
+
+/// Whether the user may have Pi compact at `value` in the model's window, with `used` of it in
+/// use: Pi keeps at least its own 16,384 free.
+pub fn pi_pick_ok(value: u64, window: u64, used: u64) -> Result<(), String> {
+    let largest = window.checked_sub(PI_RESERVE).ok_or("This model's window is too small to pick where it compacts.")?;
+    compact_pick_ok(value, smallest_compact(window), largest, used, compact_room(window))
+}
+
+/// Round sizes the card may offer for Codex and Pi; the second kind go first when there are too many.
+const COMPACT_SIZES: [u64; 8] = [800_000, 600_000, 400_000, 300_000, 200_000, 150_000, 100_000, 64_000];
+const IN_BETWEEN: [u64; 3] = [300_000, 150_000, 64_000];
+
+/// The sizes the card offers for where Codex or Pi compacts, below where it does by itself
+/// (`own`): at most four, not below the smallest the window allows.
+pub fn compact_sizes(window: u64, own: u64) -> Vec<u64> {
+    let smallest = smallest_compact(window);
+    let mut sizes: Vec<u64> = COMPACT_SIZES.iter().copied().filter(|size| *size < own && *size >= smallest).collect();
+    while sizes.len() > 4 {
+        let drop = sizes.iter().rposition(|size| IN_BETWEEN.contains(size)).unwrap_or(sizes.len() - 1);
+        sizes.remove(drop);
+    }
+    sizes
+}
+
+/// What Pi keeps free on a model, with its own folder at `home`, and who chose that: nobody, as
+/// Pi does not compact by itself (`disabled`); the project's own settings, which Ruddy leaves
+/// alone (`project`); the user's entry for the model, which the Context card writes
+/// (`settings`); or the user's plain setting or Pi's own (`model-default`).
+pub fn pi_reserve_detail(cwd: &str, home: Option<&Path>, model: Option<&str>) -> (Option<u64>, &'static str) {
+    let read = |path: PathBuf| std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).map(|settings| settings["compaction"].clone());
+    let project = home.filter(|home| pi_trusts(Path::new(cwd), home)).and_then(|_| read(Path::new(cwd).join(".pi").join("settings.json"))).unwrap_or_default();
+    let user = home.and_then(|home| read(home.join("settings.json"))).unwrap_or_default();
+    let enabled = [&project, &user].iter().find_map(|compaction| compaction["enabled"].as_bool());
+    if enabled == Some(false) {
+        return (None, "disabled");
+    }
+    let own = |compaction: &Value| model.and_then(|model| compaction["modelOverrides"][model]["reserveTokens"].as_u64());
+    let plain = |compaction: &Value| compaction["reserveTokens"].as_u64();
+    // The number is Pi's, as it lays the files over each other (`pi_reserve_in`).
+    let reserve = own(&project).or_else(|| own(&user)).or_else(|| plain(&project)).or_else(|| plain(&user)).unwrap_or(PI_RESERVE);
+    let source = if own(&project).is_some() || plain(&project).is_some() {
+        "project"
+    } else if own(&user).is_some() {
+        "settings"
+    } else {
+        "model-default"
+    };
+    (Some(reserve), source)
+}
+
+/// Writes what Pi keeps free on a model into its `settings.json` in `home`
+/// (`compaction.modelOverrides[model].reserveTokens`), or takes it out (`None`), leaving the
+/// rest of the file as it was. A file Ruddy cannot read as settings is left alone.
+pub fn pi_set_model_reserve(home: &Path, model: &str, reserve: Option<u64>) -> Result<(), String> {
+    let path = home.join("settings.json");
+    let mut settings: Value = match std::fs::read_to_string(&path) {
+        Ok(text) if text.trim().is_empty() => json!({}),
+        Ok(text) => serde_json::from_str(&text).map_err(|err| format!("Pi's settings could not be read, so Ruddy left them alone: {err}"))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(err) => return Err(format!("Pi's settings could not be read: {err}")),
+    };
+    if !settings.is_object() {
+        return Err("Pi's settings are not what Ruddy expects, so Ruddy left them alone.".into());
+    }
+    match reserve {
+        Some(reserve) => {
+            let mut at = &mut settings;
+            for key in ["compaction", "modelOverrides", model] {
+                if !at[key].is_object() {
+                    at[key] = json!({});
+                }
+                at = &mut at[key];
+            }
+            at["reserveTokens"] = json!(reserve);
+        }
+        None => {
+            let Some(compaction) = settings.get_mut("compaction").and_then(Value::as_object_mut) else { return Ok(()) };
+            let Some(overrides) = compaction.get_mut("modelOverrides").and_then(Value::as_object_mut) else { return Ok(()) };
+            let Some(entry) = overrides.get_mut(model).and_then(Value::as_object_mut) else { return Ok(()) };
+            if entry.remove("reserveTokens").is_none() {
+                return Ok(());
+            }
+            if entry.is_empty() {
+                overrides.remove(model);
+            }
+            if overrides.is_empty() {
+                compaction.remove("modelOverrides");
+            }
+            if compaction.is_empty() {
+                settings.as_object_mut().map(|all| all.remove("compaction"));
+            }
+        }
+    }
+    std::fs::create_dir_all(home).map_err(|err| format!("Pi's folder could not be made: {err}"))?;
+    let text = serde_json::to_string_pretty(&settings).map_err(|err| err.to_string())? + "\n";
+    let temporary = home.join(format!(".settings.json.ruddy-{}-{}", std::process::id(), crate::model::new_id()));
+    std::fs::write(&temporary, text).map_err(|err| format!("Pi's settings could not be written: {err}"))?;
+    std::fs::rename(&temporary, &path).map_err(|err| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("Pi's settings could not be written: {err}")
+    })
+}
+
+/// A Codex thread's count with where Codex compacts in it, and who chose that.
+pub fn codex_figures(thread: &Thread, saved: &BTreeMap<String, u64>, config_limit: Option<u64>) -> Option<Figures> {
+    let count = thread.tokens.as_ref()?;
+    let window = count.window.filter(|window| *window > 0)?;
+    let (compacts_at, source) = codex_resolve(window, thread.model.as_deref().and_then(|model| saved.get(model)).copied(), config_limit);
+    let source = if thread.model.is_none() && source != "env" { "unknown-model" } else { source };
+    let sizes = compact_sizes(window, codex_compacts_at(window));
+    Some(Figures { compacts_at, source: Some(source.into()), sizes, ..Figures::of(count) })
+}
+
+/// A Pi thread's count with where Pi compacts in it, and who chose that, by its settings for
+/// the project in `cwd` with its own folder at `home`.
+pub fn pi_figures(thread: &Thread, cwd: &str, home: Option<&Path>) -> Option<Figures> {
+    let count = thread.tokens.as_ref()?;
+    let window = count.window.filter(|window| *window > 0)?;
+    let (reserve, source) = pi_reserve_detail(cwd, home, thread.model.as_deref());
+    let compacts_at = reserve.and_then(|reserve| pi_compacts_at(window, reserve));
+    let source = if thread.model.is_none() { "unknown-model" } else { source };
+    let sizes = window.checked_sub(PI_RESERVE).map(|own| compact_sizes(window, own + 1)).unwrap_or_default();
+    Some(Figures { compacts_at, source: Some(source.into()), sizes, ..Figures::of(count) })
 }
 
 /// The thread's notice after an agent compacted, when it said how full the conversation was before.
@@ -267,11 +600,15 @@ pub struct Figures {
     /// Context card offers Claude's choice of window by it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Where the user may have the agent compact, the largest first, where the card offers
+    /// sizes of the model's own (Codex, Pi): their windows differ from model to model.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sizes: Vec<u64>,
 }
 
 impl Figures {
     pub fn of(count: &Tokens) -> Self {
-        Self { used: count.context, window: count.window, compacts_at: count.compacts_at, parts: Vec::new(), source: None }
+        Self { used: count.context, window: count.window, compacts_at: count.compacts_at, parts: Vec::new(), source: None, sizes: Vec::new() }
     }
 }
 
@@ -527,10 +864,20 @@ struct Wanting {
 }
 
 /// Gives a count to threads that have none, from the agents' own records of their sessions.
+/// An Antigravity thread whose count was kept before Ruddy knew where Antigravity compacts:
+/// its window and where it compacts now, by the user's pick for its model, Ruddy's setting or
+/// the model's own. `None` where nothing would change, or the model is not one Ruddy knows.
+fn agy_placed(thread: &Thread, saved: &BTreeMap<String, u64>, env_override: Option<&str>) -> Option<Tokens> {
+    let count = thread.tokens.as_ref().filter(|count| count.compacts_at.is_none())?;
+    let (now, _) = agy_figures(thread, saved, env_override)?;
+    now.compacts_at?;
+    Some(Tokens { context: count.context, window: now.window, compacts_at: now.compacts_at, ..Default::default() })
+}
+
 /// Run once, off the main thread, as Ruddy starts. A thread that runs meanwhile counts for itself.
 pub fn backfill<R: Runtime>(app: AppHandle<R>) {
     std::thread::spawn(move || {
-        let (wanting, mut windows, placed) = {
+        let (wanting, mut windows, placed, codex_saved) = {
             let state = app.state::<AppState>();
             let store = state.store.lock().unwrap();
             let data = &store.data;
@@ -549,6 +896,7 @@ pub fn backfill<R: Runtime>(app: AppHandle<R>) {
                     })
                 })
                 .collect();
+            let codex_saved = data.codex_auto_compact.clone();
             let mut windows: HashMap<(String, String), u64> = HashMap::new();
             for thread in &data.threads {
                 if let (Some(model), Some(window)) = (&thread.model, thread.tokens.as_ref().and_then(|count| count.window)) {
@@ -556,24 +904,30 @@ pub fn backfill<R: Runtime>(app: AppHandle<R>) {
                 }
             }
             // Counts kept before Ruddy knew where each agent compacts get that too.
+            let env_override = agy_env_override();
+            let codex_limit_now = codex_config_compact_limit();
             let placed: Vec<(String, Tokens)> = data
                 .threads
                 .iter()
                 .filter_map(|thread| {
                     let count = thread.tokens.as_ref().filter(|count| count.compacts_at.is_none())?;
+                    if thread.agent == "agy" {
+                        return agy_placed(thread, &data.agy_auto_compact, env_override.as_deref()).map(|count| (thread.id.clone(), count));
+                    }
                     let window = count.window?;
                     let at = match thread.agent.as_str() {
                         "claude" => claude_compacts_at(window),
-                        "codex" => Some(codex_compacts_at(window)),
+                        "codex" => codex_resolve(window, thread.model.as_ref().and_then(|model| data.codex_auto_compact.get(model)).copied(), codex_limit_now).0,
                         "pi" => pi_compacts_at(window, PI_RESERVE),
                         _ => None,
                     }?;
                     Some((thread.id.clone(), Tokens { context: count.context, window: Some(window), compacts_at: Some(at), ..Default::default() }))
                 })
                 .collect();
-            (wanting, windows, placed)
+            (wanting, windows, placed, codex_saved)
         };
         let mut pi_known: Option<HashMap<String, u64>> = None;
+        let codex_limit = codex_config_compact_limit();
         let mut found: Vec<(String, Tokens)> = placed;
         // A compacted Claude Code thread is asked, and the window it says serves the others on its model.
         let mut claude: Vec<(&Wanting, ClaudeEnd)> = wanting
@@ -603,7 +957,12 @@ pub fn backfill<R: Runtime>(app: AppHandle<R>) {
         for thread in &wanting {
             match thread.agent.as_str() {
                 "codex" => {
-                    if let Some(count) = codex_record(&thread.session).and_then(|path| codex_end(&path)) {
+                    if let Some(mut count) = codex_record(&thread.session).and_then(|path| codex_end(&path)) {
+                        // A point the user picked, or Codex's settings, stand over Codex's own 90%.
+                        if let Some(window) = count.window {
+                            let saved = thread.model.as_ref().and_then(|model| codex_saved.get(model)).copied();
+                            count.compacts_at = codex_resolve(window, saved, codex_limit).0;
+                        }
                         found.push((thread.id.clone(), count));
                     }
                 }
@@ -674,6 +1033,349 @@ mod tests {
         .unwrap();
         thread.tokens = Some(Tokens { context: 120_000, window: Some(window), compacts_at: Some(compacts_at), ..Default::default() });
         thread
+    }
+
+    fn an_agy_thread(model: Option<&str>, tokens: Option<Tokens>) -> Thread {
+        let mut thread: Thread = serde_json::from_value(json!({
+            "id": "a", "projectId": "p", "title": "t", "agent": "agy", "sessionId": "s", "parentId": null,
+            "createdAt": 0, "lastActiveAt": 0, "status": "idle", "items": [],
+        }))
+        .unwrap();
+        thread.model = model.map(str::to_string);
+        thread.tokens = tokens;
+        thread
+    }
+
+    #[test]
+    fn antigravity_compacts_where_its_own_context_command_says() {
+        for model in ["gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-4-hydrogen", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator"] {
+            assert_eq!(agy_default_compacts_at(Some(model), 1_048_576), Some(512_000), "{model}");
+        }
+        for model in ["claude-opus-5-5", "claude-sonnet-5-5"] {
+            // Claude Code's auto for 1M models, not the 840k Antigravity would pick by itself.
+            assert_eq!(agy_default_compacts_at(Some(model), 1_000_000), Some(400_000), "{model}");
+        }
+        // Never past the window, nothing for a model Ruddy does not know or a window of nothing.
+        assert_eq!(agy_default_compacts_at(Some("gemini-4-neon"), 300_000), Some(300_000));
+        assert_eq!(agy_default_compacts_at(Some("claude-opus-5-5"), 300_000), Some(300_000));
+        assert_eq!(agy_default_compacts_at(Some("claude-opus-5-5"), 500_000), Some(400_000));
+        assert_eq!(agy_default_compacts_at(Some("gpt-oss-120b"), 1_000_000), None);
+        assert_eq!(agy_default_compacts_at(None, 1_000_000), None);
+        assert_eq!(agy_default_compacts_at(Some("gemini-4-neon"), 0), None);
+    }
+
+    #[test]
+    fn antigravity_s_whole_window_is_what_it_said_or_the_model_s_own() {
+        assert_eq!(agy_raw_window(Some("gemini-4-neon"), Some(1_048_576)), Some(1_048_576));
+        assert_eq!(agy_raw_window(Some("claude-opus-5-5"), Some(1_000_000)), Some(1_000_000));
+        // A thread keeps the smaller ceiling: the model's own whole window stands in.
+        assert_eq!(agy_raw_window(Some("gemini-4-neon"), Some(512_000)), Some(1_048_576));
+        assert_eq!(agy_raw_window(Some("gemini-4-neon"), Some(400_000)), Some(1_048_576));
+        assert_eq!(agy_raw_window(Some("claude-sonnet-5-5"), Some(400_000)), Some(1_000_000));
+        assert_eq!(agy_raw_window(Some("gemini-4-neon"), None), Some(1_048_576));
+        assert_eq!(agy_raw_window(Some("claude-opus-5-5"), None), Some(1_000_000));
+        // A model Ruddy does not know: what it said, if anything.
+        assert_eq!(agy_raw_window(Some("gpt-oss-120b"), Some(131_072)), Some(131_072));
+        assert_eq!(agy_raw_window(Some("gpt-oss-120b"), Some(2_000_000)), Some(2_000_000));
+        assert_eq!(agy_raw_window(None, None), None);
+        assert_eq!(agy_raw_window(None, Some(0)), None);
+    }
+
+    #[test]
+    fn antigravity_s_override_is_read_as_antigravity_reads_it() {
+        let raw = 1_048_576;
+        assert_eq!(parse_agy_override("400000", raw), Some(400_000));
+        assert_eq!(parse_agy_override(" 400000 ", raw), Some(400_000));
+        assert_eq!(parse_agy_override("400K", raw), Some(400_000));
+        assert_eq!(parse_agy_override("400k", raw), Some(400_000));
+        assert_eq!(parse_agy_override("0.5M", raw), Some(500_000));
+        assert_eq!(parse_agy_override("1m", raw), Some(1_000_000));
+        assert_eq!(parse_agy_override("12.5k", raw), Some(12_500));
+        assert_eq!(parse_agy_override("80%", raw), Some(838_861));
+        assert_eq!(parse_agy_override("50%", 1_000_000), Some(500_000));
+        assert_eq!(parse_agy_override("100%", raw), Some(raw));
+        // Never past the window.
+        assert_eq!(parse_agy_override("2000000", raw), Some(raw));
+        assert_eq!(parse_agy_override("5M", 1_000_000), Some(1_000_000));
+        // Nothing else.
+        for bad in ["", "  ", "0", "0k", "0%", "150%", "-5", "-5k", "abc", "4 00k", "1.2.3k", ".k", "k", "%", "40e3", "1g"] {
+            assert_eq!(parse_agy_override(bad, raw), None, "{bad:?}");
+        }
+        assert_eq!(parse_agy_override("400000", 0), None);
+    }
+
+    #[test]
+    fn antigravity_s_window_is_the_user_s_then_ruddy_s_setting_then_the_model_s() {
+        let gemini = Some("gemini-4-neon");
+        assert_eq!(agy_resolve(gemini, 1_048_576, Some(400_000), Some("600k")), (400_000, Some(400_000), "settings"));
+        assert_eq!(agy_resolve(gemini, 1_048_576, Some(2_000_000), None), (1_048_576, Some(1_048_576), "settings"));
+        assert_eq!(agy_resolve(gemini, 1_048_576, None, Some("600k")), (600_000, Some(600_000), "env"));
+        // A setting Antigravity would not read is passed over.
+        assert_eq!(agy_resolve(gemini, 1_048_576, None, Some("lots")), (512_000, Some(512_000), "model-default"));
+        assert_eq!(agy_resolve(gemini, 1_048_576, None, None), (512_000, Some(512_000), "model-default"));
+        assert_eq!(agy_resolve(Some("claude-opus-5-5"), 1_000_000, None, None), (400_000, Some(400_000), "model-default"));
+        assert_eq!(agy_resolve(Some("gpt-oss-120b"), 131_072, None, None), (131_072, None, "unknown-model"));
+        assert_eq!(agy_resolve(None, 1_000_000, None, Some("80%")), (800_000, Some(800_000), "env"));
+    }
+
+    #[test]
+    fn an_antigravity_thread_is_measured_against_where_it_compacts() {
+        let mut saved = BTreeMap::new();
+        let count = |context, window| Some(Tokens { input: 9, context, window: Some(window), ..Default::default() });
+        let thread = an_agy_thread(Some("gemini-4-neon"), count(12_000, 1_048_576));
+        let (now, source) = agy_figures(&thread, &saved, None).unwrap();
+        assert_eq!((now.context, now.window, now.compacts_at, now.input, source), (12_000, Some(512_000), Some(512_000), 9, "model-default"));
+        saved.insert("gemini-4-neon".to_string(), 400_000);
+        let (now, source) = agy_figures(&thread, &saved, Some("600k")).unwrap();
+        assert_eq!((now.window, now.compacts_at, source), (Some(400_000), Some(400_000), "settings"));
+        // Picked 400k, then back to auto: the model's whole window is known still.
+        let narrowed = an_agy_thread(Some("gemini-4-neon"), count(12_000, 400_000));
+        let (now, _) = agy_figures(&narrowed, &BTreeMap::new(), None).unwrap();
+        assert_eq!(now.window, Some(512_000));
+        assert!(agy_figures(&an_agy_thread(Some("gemini-4-neon"), None), &saved, None).is_none());
+        let unknown = an_agy_thread(Some("gpt-oss-120b"), count(1_000, 131_072));
+        assert_eq!(agy_figures(&unknown, &saved, None).map(|(now, source)| (now.window, now.compacts_at, source)), Some((Some(131_072), None, "unknown-model")));
+    }
+
+    #[test]
+    fn antigravity_is_started_on_claude_s_auto_and_never_over_the_user_s_setting() {
+        // On auto: Claude models get 400k, as Claude Code's auto; the others compact at 512k by themselves.
+        assert_eq!(agy_spawn_override(Some("claude-opus-5-5"), None, None), Some(400_000));
+        assert_eq!(agy_spawn_override(Some("claude-sonnet-5-5"), None, None), Some(400_000));
+        assert_eq!(agy_spawn_override(Some("gemini-4-neon"), None, None), None);
+        assert_eq!(agy_spawn_override(Some("gemini-pro-orchestrator"), None, None), None);
+        assert_eq!(agy_spawn_override(Some("gpt-oss-120b"), None, None), None);
+        assert_eq!(agy_spawn_override(None, None, None), None);
+        // The user's own setting outside Ruddy is left as it is.
+        assert_eq!(agy_spawn_override(Some("claude-opus-5-5"), None, Some("700k")), None);
+        assert_eq!(agy_spawn_override(Some("gemini-4-neon"), None, Some("700k")), None);
+        // A pick on the Context card comes first, on any model.
+        assert_eq!(agy_spawn_override(Some("claude-opus-5-5"), Some(800_000), Some("700k")), Some(800_000));
+        assert_eq!(agy_spawn_override(Some("gemini-4-neon"), Some(300_000), None), Some(300_000));
+        // What it is started with is where the card says it compacts.
+        for model in ["claude-opus-5-5", "gemini-4-neon"] {
+            let raw = agy_raw_window(Some(model), None).unwrap();
+            let (_, at, _) = agy_resolve(Some(model), raw, None, None);
+            assert_eq!(agy_spawn_override(Some(model), None, None).or(agy_default_compacts_at(Some(model), raw)), at, "{model}");
+        }
+    }
+
+    #[test]
+    fn a_window_picked_for_antigravity_leaves_room() {
+        assert_eq!(agy_pick_ok(400_000, 1_048_576, 0), Ok(()));
+        assert_eq!(agy_pick_ok(100_000, 1_048_576, 0), Ok(()));
+        assert_eq!(agy_pick_ok(1_048_576, 1_048_576, 0), Ok(()));
+        assert!(agy_pick_ok(99_999, 1_048_576, 0).is_err());
+        assert!(agy_pick_ok(1_048_577, 1_048_576, 0).is_err());
+        assert!(agy_pick_ok(1_000_000, 840_000, 0).is_err());
+        assert_eq!(agy_pick_ok(400_000, 1_048_576, 349_999), Ok(()));
+        assert!(agy_pick_ok(400_000, 1_048_576, 350_000).is_err());
+        assert!(agy_pick_ok(200_000, 1_048_576, 300_000).is_err());
+    }
+
+    #[test]
+    fn old_antigravity_counts_get_where_it_compacts() {
+        let mut saved = BTreeMap::new();
+        let raw = Some(Tokens { context: 30_000, window: Some(1_048_576), ..Default::default() });
+        let gemini = an_agy_thread(Some("gemini-4-carbon"), raw.clone());
+        assert_eq!(agy_placed(&gemini, &saved, None), Some(Tokens { context: 30_000, window: Some(512_000), compacts_at: Some(512_000), ..Default::default() }));
+        let claude = an_agy_thread(Some("claude-sonnet-5-5"), Some(Tokens { context: 5, window: Some(1_000_000), ..Default::default() }));
+        assert_eq!(agy_placed(&claude, &saved, None).and_then(|count| count.compacts_at), Some(400_000));
+        assert_eq!(agy_placed(&gemini, &saved, Some("700k")).and_then(|count| count.compacts_at), Some(700_000));
+        saved.insert("gemini-4-carbon".to_string(), 300_000);
+        assert_eq!(agy_placed(&gemini, &saved, Some("700k")).map(|count| (count.window, count.compacts_at)), Some((Some(300_000), Some(300_000))));
+        // Nothing for a count that knows already, a model Ruddy does not know, or no count.
+        let placed = an_agy_thread(Some("gemini-4-carbon"), Some(Tokens { context: 1, window: Some(512_000), compacts_at: Some(512_000), ..Default::default() }));
+        assert_eq!(agy_placed(&placed, &saved, None), None);
+        assert_eq!(agy_placed(&an_agy_thread(Some("gpt-oss-120b"), raw.clone()), &saved, None), None);
+        assert_eq!(agy_placed(&an_agy_thread(Some("gemini-4-carbon"), None), &saved, None), None);
+    }
+
+    fn a_place() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ruddy-context-{}-{}", std::process::id(), crate::model::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn codex_s_own_limit_is_read_from_the_top_of_its_config() {
+        let dir = a_place();
+        let file = dir.join("config.toml");
+        let read = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            codex_config_compact_limit_in(&file)
+        };
+        assert_eq!(read("model = \"gpt-6.3-astra\"\nmodel_auto_compact_token_limit = 200000\n"), Some(200_000));
+        assert_eq!(read("  model_auto_compact_token_limit=180_000   # smaller\n"), Some(180_000));
+        assert_eq!(read("# model_auto_compact_token_limit = 1\nmodel_auto_compact_token_limit = 150000"), Some(150_000));
+        // Under a section it is that section's, not Codex's own.
+        assert_eq!(read("model = \"x\"\n[profiles.fast]\nmodel_auto_compact_token_limit = 100000\n"), None);
+        assert_eq!(read("[mcp_servers.x]\ncommand = \"y\"\n"), None);
+        for bad in ["model_auto_compact_token_limit = 0", "model_auto_compact_token_limit = \"200000\"", "model_auto_compact_token_limit = -5", "model_auto_compact_token_limit = 2e5", "model_auto_compact_token_limit =", ""] {
+            assert_eq!(read(bad), None, "{bad:?}");
+        }
+        assert_eq!(codex_config_compact_limit_in(&dir.join("missing.toml")), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn codex_compacts_where_the_user_picked_its_config_says_or_at_its_own_90_percent() {
+        assert_eq!(codex_resolve(258_400, None, None), (Some(244_800), "model-default"));
+        assert_eq!(codex_resolve(475_000, None, None), (Some(450_000), "model-default"));
+        assert_eq!(codex_resolve(950_000, None, None), (Some(900_000), "model-default"));
+        assert_eq!(codex_resolve(258_400, Some(200_000), Some(150_000)), (Some(200_000), "settings"));
+        assert_eq!(codex_resolve(258_400, Some(400_000), None), (Some(244_800), "settings"), "never past its own");
+        assert_eq!(codex_resolve(258_400, None, Some(150_000)), (Some(150_000), "env"));
+        assert_eq!(codex_resolve(258_400, None, Some(900_000)), (Some(258_400), "env"));
+        assert_eq!(codex_resolve(258_400, Some(0), Some(0)), (Some(244_800), "model-default"));
+        assert_eq!(codex_resolve(0, Some(200_000), None), (None, "unknown-model"));
+    }
+
+    #[test]
+    fn a_point_picked_for_codex_or_pi_fits_the_model_s_window() {
+        assert_eq!(codex_pick_ok(200_000, 258_400, 30_000), Ok(()));
+        assert_eq!(codex_pick_ok(244_800, 258_400, 0), Ok(()));
+        assert!(codex_pick_ok(244_801, 258_400, 0).is_err());
+        assert!(codex_pick_ok(99_999, 258_400, 0).is_err());
+        assert_eq!(codex_pick_ok(100_000, 258_400, 49_999), Ok(()));
+        assert!(codex_pick_ok(100_000, 258_400, 50_000).is_err());
+        // A small window: 64k at the least, 32k of room.
+        assert_eq!(codex_pick_ok(64_000, 128_000, 31_999), Ok(()));
+        assert!(codex_pick_ok(64_000, 128_000, 32_000).is_err());
+        assert!(codex_pick_ok(100_000, 50_000, 0).is_err());
+
+        assert_eq!(pi_pick_ok(255_616, 272_000, 0), Ok(()));
+        assert!(pi_pick_ok(255_617, 272_000, 0).is_err(), "Pi keeps its 16,384");
+        assert_eq!(pi_pick_ok(100_000, 272_000, 0), Ok(()));
+        assert!(pi_pick_ok(64_000, 272_000, 0).is_err());
+        assert_eq!(pi_pick_ok(64_000, 128_000, 0), Ok(()));
+        assert_eq!(pi_pick_ok(100_000, 128_000, 67_999), Ok(()));
+        assert!(pi_pick_ok(100_000, 128_000, 68_000).is_err());
+        assert!(pi_pick_ok(200_000, 272_000, 150_000).is_err());
+        assert!(pi_pick_ok(64_000, 10_000, 0).is_err());
+        assert!(pi_pick_ok(64_000, 70_000, 0).is_err(), "too small to offer anything");
+    }
+
+    #[test]
+    fn the_points_offered_fit_each_model_s_window() {
+        // Codex: below its own 90%.
+        assert_eq!(compact_sizes(258_400, codex_compacts_at(258_400)), [200_000, 150_000, 100_000]);
+        assert_eq!(compact_sizes(475_000, codex_compacts_at(475_000)), [400_000, 300_000, 200_000, 100_000]);
+        assert_eq!(compact_sizes(950_000, codex_compacts_at(950_000)), [800_000, 600_000, 400_000, 200_000]);
+        // Pi: no later than its own 16,384 below the window.
+        let pi = |window: u64| compact_sizes(window, window - PI_RESERVE + 1);
+        assert_eq!(pi(272_000), [200_000, 150_000, 100_000]);
+        assert_eq!(pi(200_000), [150_000, 100_000]);
+        assert_eq!(pi(128_000), [100_000, 64_000]);
+        assert_eq!(pi(1_000_000), [800_000, 600_000, 400_000, 200_000]);
+        assert_eq!(pi(400_000), [300_000, 200_000, 150_000, 100_000]);
+        assert!(compact_sizes(80_000, 63_616).is_empty());
+    }
+
+    /// A project Pi trusts and its own folder, for Pi's settings.
+    fn pi_places() -> (PathBuf, PathBuf, PathBuf, String) {
+        let root = a_place();
+        let (home, project) = (root.join("agent"), root.join("project"));
+        std::fs::create_dir_all(project.join(".pi")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let cwd = project.to_string_lossy().to_string();
+        (root, home, project, cwd)
+    }
+
+    #[test]
+    fn what_pi_keeps_free_says_who_chose_it() {
+        let (root, home, project, cwd) = pi_places();
+        let model = Some("openai/gpt-6.3");
+        let user = |text: &str| std::fs::write(home.join("settings.json"), text).unwrap();
+        let theirs = |text: &str| std::fs::write(project.join(".pi/settings.json"), text).unwrap();
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (Some(PI_RESERVE), "model-default"));
+        assert_eq!(pi_reserve_detail(&cwd, None, model), (Some(PI_RESERVE), "model-default"));
+        user(r#"{ "compaction": { "reserveTokens": 30000 } }"#);
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (Some(30_000), "model-default"));
+        user(r#"{ "compaction": { "reserveTokens": 30000, "modelOverrides": { "openai/gpt-6.3": { "reserveTokens": 72000 } } } }"#);
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (Some(72_000), "settings"));
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), Some("anthropic/claude-opus-5-5")), (Some(30_000), "model-default"));
+        // A project's settings count only where Pi trusts it.
+        theirs(r#"{ "compaction": { "modelOverrides": { "openai/gpt-6.3": { "reserveTokens": 50000 } } } }"#);
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (Some(72_000), "settings"));
+        std::fs::write(home.join("trust.json"), serde_json::to_string(&json!({ project.canonicalize().unwrap().to_string_lossy(): true })).unwrap()).unwrap();
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (Some(50_000), "project"));
+        assert_eq!(pi_reserve(&cwd, Some(&home), model), 50_000, "the same number Pi's count uses");
+        theirs(r#"{ "compaction": { "enabled": false } }"#);
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (None, "disabled"));
+        // The nearest file that says decides: the project's turns it back on.
+        theirs(r#"{ "compaction": { "enabled": true } }"#);
+        user(r#"{ "compaction": { "enabled": false } }"#);
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (Some(PI_RESERVE), "model-default"));
+        theirs("{}");
+        assert_eq!(pi_reserve_detail(&cwd, Some(&home), model), (None, "disabled"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ruddy_writes_pi_s_settings_for_one_model_and_leaves_the_rest() {
+        let (root, home, _, _) = pi_places();
+        let file = home.join("settings.json");
+        let read = || serde_json::from_str::<Value>(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        // No file yet, nor folder: both are made.
+        let fresh = root.join("new-agent");
+        pi_set_model_reserve(&fresh, "openai/gpt-6.3", Some(72_000)).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(fresh.join("settings.json")).unwrap()).unwrap(), json!({ "compaction": { "modelOverrides": { "openai/gpt-6.3": { "reserveTokens": 72_000 } } } }));
+        pi_set_model_reserve(&fresh, "openai/gpt-6.3", None).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(fresh.join("settings.json")).unwrap()).unwrap(), json!({}), "emptied, and tidied");
+
+        let theirs = json!({
+            "defaultProvider": "openai", "theme": "dark", "packages": ["a", "b"],
+            "compaction": { "reserveTokens": 20_000, "keepRecentTokens": 9_000, "modelOverrides": { "anthropic/claude-opus-5-5": { "reserveTokens": 40_000, "keepRecentTokens": 1 } } },
+        });
+        std::fs::write(&file, serde_json::to_string_pretty(&theirs).unwrap()).unwrap();
+        pi_set_model_reserve(&home, "openai/gpt-6.3", Some(72_000)).unwrap();
+        let mut want = theirs.clone();
+        want["compaction"]["modelOverrides"]["openai/gpt-6.3"] = json!({ "reserveTokens": 72_000 });
+        assert_eq!(read(), want);
+        pi_set_model_reserve(&home, "openai/gpt-6.3", Some(100_000)).unwrap();
+        assert_eq!(read()["compaction"]["modelOverrides"]["openai/gpt-6.3"]["reserveTokens"], 100_000);
+        pi_set_model_reserve(&home, "openai/gpt-6.3", None).unwrap();
+        assert_eq!(read(), theirs, "back as it was");
+        // Taking out a model's entry keeps what else it says.
+        pi_set_model_reserve(&home, "anthropic/claude-opus-5-5", None).unwrap();
+        assert_eq!(read()["compaction"]["modelOverrides"]["anthropic/claude-opus-5-5"], json!({ "keepRecentTokens": 1 }));
+        assert_eq!(read()["compaction"]["reserveTokens"], 20_000);
+        // Nothing to take out: the file stays as it is.
+        let before = std::fs::read_to_string(&file).unwrap();
+        pi_set_model_reserve(&home, "openai/nothing", None).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        // A file that is not settings is never written over.
+        std::fs::write(&file, "{ not json").unwrap();
+        assert!(pi_set_model_reserve(&home, "openai/gpt-6.3", Some(72_000)).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
+        std::fs::write(&file, "[1, 2]").unwrap();
+        assert!(pi_set_model_reserve(&home, "openai/gpt-6.3", Some(72_000)).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[1, 2]");
+        // No temporary file is left behind.
+        let left: Vec<String> = std::fs::read_dir(&home).unwrap().filter_map(|entry| entry.ok()).map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.contains("ruddy")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn codex_and_pi_threads_show_where_they_compact() {
+        let (root, home, _, cwd) = pi_places();
+        let mut pi = an_agy_thread(Some("openai/gpt-6.3"), Some(Tokens { context: 10, window: Some(272_000), ..Default::default() }));
+        pi.agent = "pi".into();
+        let shown = pi_figures(&pi, &cwd, Some(&home)).unwrap();
+        assert_eq!((shown.window, shown.compacts_at, shown.source.as_deref()), (Some(272_000), Some(255_616), Some("model-default")));
+        pi.model = None;
+        assert_eq!(pi_figures(&pi, &cwd, Some(&home)).and_then(|f| f.source), Some("unknown-model".into()));
+        let mut codex = an_agy_thread(Some("gpt-6.3-astra"), Some(Tokens { context: 10, window: Some(475_000), ..Default::default() }));
+        codex.agent = "codex".into();
+        let saved = BTreeMap::from([("gpt-6.3-astra".to_string(), 300_000)]);
+        let shown = codex_figures(&codex, &saved, None).unwrap();
+        assert_eq!((shown.window, shown.compacts_at, shown.source.as_deref(), shown.sizes), (Some(475_000), Some(300_000), Some("settings"), vec![400_000, 300_000, 200_000, 100_000]));
+        codex.model = None;
+        assert_eq!(codex_figures(&codex, &saved, None).and_then(|f| f.source), Some("unknown-model".into()));
+        assert_eq!(codex_figures(&codex, &saved, Some(200_000)).and_then(|f| f.source), Some("env".into()));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     fn notices(thread: &Thread) -> Vec<&str> {

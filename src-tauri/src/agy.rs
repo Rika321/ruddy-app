@@ -675,6 +675,35 @@ fn steered_now(ids: Vec<String>) -> Effect {
     })
 }
 
+/// What sets where a run's process compacts, apart from its model: the user's pick, passed to
+/// it, or else Ruddy's own `AGY_CLI_AUTO_COMPACT_OVERRIDE`, which it has too.
+#[derive(Clone, Debug, Default)]
+struct Ceiling {
+    saved: Option<u64>,
+    env: Option<String>,
+}
+
+/// Puts the thread's window where the run's process compacts on the thread's model: `raw` is
+/// the model's whole window, when Antigravity has said it.
+fn place_ceiling(thread: &mut Thread, raw: Option<u64>, ceiling: &Ceiling) {
+    let model = thread.model.clone();
+    let count = thread.tokens.get_or_insert_with(Tokens::default);
+    let Some(raw) = crate::context::agy_raw_window(model.as_deref(), raw.or(count.window)) else { return };
+    let (window, compacts_at, _) = crate::context::agy_resolve(model.as_deref(), raw, ceiling.saved, ceiling.env.as_deref());
+    count.window = Some(window);
+    count.compacts_at = compacts_at;
+}
+
+/// How `agy acp` is started for a run: with `saved`, where it compacts (`context::agy_spawn_override`), if anything.
+fn agy_command(bin: &Path, args: &[&str], cwd: &str, saved: Option<u64>) -> Command {
+    let mut command = Command::new(bin);
+    command.args(args).current_dir(cwd).env("PATH", agents::child_path()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(saved) = saved {
+        command.env(crate::context::AGY_OVERRIDE_ENV, saved.to_string());
+    }
+    command
+}
+
 pub struct Run {
     /// Tells this run from a later one of the same thread.
     serial: u64,
@@ -745,6 +774,14 @@ pub struct Run {
     checklist: Option<String>,
     /// A document Antigravity wrote this turn and asked the user to review: its plan.
     plan: Option<PlanMade>,
+    /// The model's whole window, as Antigravity last said it. A thread keeps where it compacts
+    /// instead, which may be smaller (`context::agy_resolve`).
+    raw_window: Option<u64>,
+    /// Where the user had Antigravity compact on the run's model, passed to the process as
+    /// `AGY_CLI_AUTO_COMPACT_OVERRIDE`.
+    saved_compact: Option<u64>,
+    /// `AGY_CLI_AUTO_COMPACT_OVERRIDE` as Ruddy has it, which the process has too when the user picked none.
+    env_compact: Option<String>,
 }
 
 /// What a turn is, for what Ruddy does around it.
@@ -905,6 +942,9 @@ impl Run {
             goal_end: None,
             checklist: None,
             plan: None,
+            raw_window: None,
+            saved_compact: None,
+            env_compact: None,
         }
     }
 
@@ -1308,30 +1348,45 @@ impl Run {
                 Vec::new()
             }
             // Antigravity changed the session's settings itself, as when it moves to another model.
+            // The new model has its own window, which its next count says.
             Some("config_option_update") => match state(&update["configOptions"]).model {
-                Some(model) => vec![change(true, move |thread| {
-                    if thread.model.as_deref() != Some(model.as_str()) {
-                        thread.model = Some(model);
-                    }
-                })],
+                Some(model) => {
+                    self.raw_window = None;
+                    let ceiling = self.ceiling();
+                    vec![change(true, move |thread| {
+                        if thread.model.as_deref() != Some(model.as_str()) {
+                            thread.model = Some(model);
+                            if thread.tokens.is_some() {
+                                place_ceiling(thread, None, &ceiling);
+                            }
+                        }
+                    })]
+                }
                 None => Vec::new(),
             },
-            // How full the context is, said during each turn.
+            // How full the context is, said during each turn. Antigravity names the model's whole
+            // window: the thread is measured against where it compacts in it, as its `/context` is.
             Some("usage_update") => {
                 let (Some(used), window) = (update["used"].as_u64(), update["size"].as_u64()) else { return Vec::new() };
                 if self.turn == Turn::Compact {
                     return Vec::new();
                 }
+                if let Some(window) = window.filter(|window| *window > 0) {
+                    self.raw_window = Some(window);
+                }
+                let (raw, ceiling) = (self.raw_window, self.ceiling());
                 vec![change(false, move |thread| {
-                    let count = thread.tokens.get_or_insert_with(Tokens::default);
-                    count.context = used;
-                    if window.is_some() {
-                        count.window = window;
-                    }
+                    thread.tokens.get_or_insert_with(Tokens::default).context = used;
+                    place_ceiling(thread, raw, &ceiling);
                 })]
             }
             _ => Vec::new(),
         }
+    }
+
+    /// What sets where this run's process compacts, apart from its model.
+    fn ceiling(&self) -> Ceiling {
+        Ceiling { saved: self.saved_compact, env: self.env_compact.clone() }
     }
 
     /// The agent's thinking, a piece at a time, under Antigravity's id of the message it belongs to.
@@ -2106,6 +2161,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         let store = state.store.lock().unwrap();
         options.model = store.data.threads.iter().find(|thread| thread.id == args.thread_id).and_then(|thread| thread.model.clone());
     }
+    // Where the user had Antigravity compact on this model, from the Context card.
+    let saved_compact = options.model.as_deref().and_then(|model| {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.data.agy_auto_compact.get(model).copied()
+    });
     let settings = Settings::from(&options)?;
     let agy_args = settings.args();
     for message in &args.messages {
@@ -2117,6 +2178,11 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         None => Opening::New,
     };
     let mut run = Run::new(&args.cwd, settings, opening, args.messages, args.options);
+    // On Auto the run keeps no pick, so the card stays on Auto; a Claude model is still started
+    // to compact at 400k, as Claude Code's auto, not at Antigravity's own 840k.
+    run.saved_compact = saved_compact;
+    run.env_compact = crate::context::agy_env_override();
+    let spawn_compact = crate::context::agy_spawn_override(options.model.as_deref(), saved_compact, run.env_compact.as_deref());
     let serial = run.serial;
     // A run of this thread whose turn is over may still be on its way out. It makes room
     // first. The run gets its browser and its place in the list in one go: a run that is
@@ -2143,8 +2209,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         }
         let mine = |run: &&mut Run| run.serial == serial;
         let begun = (|| {
-            let mut command = Command::new(&bin);
-            command.args(&agy_args).current_dir(&cwd).env("PATH", agents::child_path()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            let mut command = agy_command(&bin, &agy_args, &cwd, spawn_compact);
             let mut child = command.spawn().map_err(|err| format!("Could not start Antigravity: {err}"))?;
             crate::strays::started(&child, command.get_program());
             match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {

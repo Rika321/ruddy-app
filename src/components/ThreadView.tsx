@@ -352,6 +352,7 @@ export function ThreadView(props: Props) {
                     failed={!draft && thread.status === "failed" && index === turns.length - 1}
                     compacting={draft ? null : thread.compacting}
                     musingKind={musingKind}
+                    musingThread={thread.id}
                     open={opened[turn.key] ?? false}
                     onToggle={() => setOpened((was) => ({ ...was, [turn.key]: !was[turn.key] }))}
                     onAnswer={props.onAnswer}

@@ -41,6 +41,9 @@ fn main() {
             "side_chats",
             "side_clear",
             "report",
+            "set_agy_auto_compact",
+            "set_codex_auto_compact",
+            "set_pi_auto_compact",
             "rename_thread",
             "export_thread",
             "open_export",
@@ -114,6 +117,10 @@ fn main() {
             "phone_update_server",
             "prepare_app_update",
             "restart_to_update",
+            "cli_updates",
+            "cli_update",
+            "cli_update_cancel",
+            "cli_update_open_app",
         ]),
     ))
     .expect("failed to run tauri-build");

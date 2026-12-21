@@ -33,11 +33,14 @@ import type {
   PullRequest,
   Project,
   Report,
+  ContextFigures,
   Review,
   RunOptions,
   Saved,
   Sent,
   SignInEvent,
+  CliUpdate,
+  CliUpdateEvent,
   OpenThreadMenu,
   RetentionPolicy,
   StorageStats,
@@ -82,6 +85,14 @@ export interface Api {
   /** Signs the agent out with its own command. Its running threads stop first. */
   signOut(agent: string): Promise<void>;
   onSignIn(handler: (event: SignInEvent) => void): () => void;
+  /** Each installed agent's version, the newest out, and how it is updated. `fresh` asks the release servers again. */
+  cliUpdates(fresh?: boolean): Promise<CliUpdate[]>;
+  /** Starts the agent's update. What it prints and how it ends arrive through `onCliUpdate`. Refused while its threads run. */
+  cliUpdate(agent: string): Promise<number>;
+  cancelCliUpdate(agent: string): Promise<void>;
+  /** Opens the app that carries the agent's command (ChatGPT, DeepSeek Harness): it updates it. */
+  openCliApp(agent: string): Promise<void>;
+  onCliUpdate(handler: (event: CliUpdateEvent) => void): () => void;
   /** Pi's model providers: which it has, which are ready, and how each is signed in. Takes a moment. */
   piProviders(): Promise<PiListed>;
   /** Starts signing Pi in to a provider, with an account or a key. What Pi asks and how it ends arrive through `onPiSignIn`. */
@@ -171,6 +182,15 @@ export interface Api {
    * is sent and nothing joins the thread. With no thread, the agent picked at a project's home is asked.
    */
   report(kind: "status" | "usage" | "context", projectId: string, agent: string, threadId: string | null, model: string | null): Promise<Report>;
+  /**
+   * Where Antigravity compacts on the thread's model, from its next run: tokens, or null for where
+   * it compacts by itself. Kept per model; the thread's window changes at once.
+   */
+  setAgyAutoCompact(threadId: string, value: number | null): Promise<ContextFigures>;
+  /** Where Codex compacts on the thread's model, kept per model and sent when a thread is opened: tokens, or null for Codex's own. */
+  setCodexAutoCompact(threadId: string, value: number | null): Promise<ContextFigures>;
+  /** Where Pi compacts on the thread's model, written into Pi's own settings: tokens, or null for Pi's own. */
+  setPiAutoCompact(threadId: string, value: number | null): Promise<ContextFigures>;
   /** Gives the thread another title, here and in its agent's own record of it. */
   renameThread(threadId: string, title: string): Promise<void>;
   /** Asks where to save the thread as Markdown, and writes it. Null if no place was picked. */
@@ -356,6 +376,11 @@ const tauriApi: Api = {
   cancelSignIn: (agent) => invoke("agent_sign_in_cancel", { agent }),
   signOut: (agent) => invoke("agent_sign_out", { agent }),
   onSignIn: (handler) => subscribe("ruddy:sign-in", handler),
+  cliUpdates: (fresh) => invoke("cli_updates", { fresh: fresh ?? false }),
+  cliUpdate: (agent) => invoke("cli_update", { agent }),
+  cancelCliUpdate: (agent) => invoke("cli_update_cancel", { agent }),
+  openCliApp: (agent) => invoke("cli_update_open_app", { agent }),
+  onCliUpdate: (handler) => subscribe("ruddy:cli-update", handler),
   piProviders: () => invoke("pi_providers"),
   piSignIn: (provider, how) => invoke("pi_provider_sign_in", { provider, how }),
   piReply: (provider, id, value) => invoke("pi_provider_reply", { provider, id, value }),
@@ -417,6 +442,9 @@ const tauriApi: Api = {
   onSide: (handler) => subscribe("ruddy:side", handler),
   teamAssemble: (ask) => invoke("team_assemble", { ask }),
   report: (kind, projectId, agent, threadId, model) => invoke("report", { kind, projectId, agent, threadId, model }),
+  setAgyAutoCompact: (threadId, value) => invoke("set_agy_auto_compact", { threadId, value }),
+  setCodexAutoCompact: (threadId, value) => invoke("set_codex_auto_compact", { threadId, value }),
+  setPiAutoCompact: (threadId, value) => invoke("set_pi_auto_compact", { threadId, value }),
   renameThread: (threadId, title) => invoke("rename_thread", { threadId, title }),
   exportThread: (threadId) => invoke("export_thread", { threadId }),
   openExport: (path) => invoke("open_export", { path }),

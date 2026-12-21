@@ -24,7 +24,7 @@ import type { Showing } from "./ResizeHandle";
 import "../sections.css";
 import "../drafts.css";
 import "../phone.css";
-import { UpdatePill } from "./Updates";
+import { CliUpdateDot, UpdatePill } from "./Updates";
 import { useEdges } from "../lib/scrollEdges";
 import { keys, addsToPick } from "../lib/platform";
 import { prefs } from "../lib/prefs";
@@ -1232,6 +1232,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
           onClick={props.onSettings}
         >
           <Icon name="sliders" />
+          {!settingsOpen && <CliUpdateDot />}
         </button>
         <button
           type="button"

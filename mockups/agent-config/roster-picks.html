@@ -499,7 +499,8 @@ function teamOf(kind) {
   const w = {};
   for (const a of AGENTS) {
     const t = kind.m[a.id];
-    w[a.id] = { on: !!t, model: t?.model ?? null, effort: t?.effort ?? null, fast: false, full: !!t?.full, tags: [...(t?.tags ?? [])], reads: null, brief: null };
+    const first = MODELS[a.id][0];
+    w[a.id] = { on: !!t, model: t?.model ?? first.v, effort: t?.effort ?? (first.lv.includes("high") ? "high" : null), fast: false, full: !!t?.full, tags: [...(t?.tags ?? [])], reads: null, brief: null };
   }
   return w;
 }
@@ -653,11 +654,11 @@ function r2() {
   let side = "";
   if (sel === "manager") {
     side = `<aside class="side-ed" aria-label="Ruddy"><div class="side-head"><span class="face">${duck(1)}</span><span class="name">Ruddy</span><span class="fill"></span>${tool("close", "pane", "Close", { arg: "manager" })}</div>
-      <div class="side-body"><div>${mgrModels({ list: true })}</div><div>${reason(S.mgr.agent, S.mgr, "m-eff", "", { list: true })}</div><div class="trow">${mgrActs()}</div></div></aside>`;
+      <div class="side-body"><div><div class="sec-i" data-tip="Model">${I("model", "s")}</div>${mgrModels({ list: true })}</div><div><div class="sec-i" data-tip="Reasoning">${I("thought", "s")}</div>${reason(S.mgr.agent, S.mgr, "m-eff", "", { list: true })}</div><div class="trow">${mgrActs()}</div></div></aside>`;
   } else if (sel) {
     const w = S.workers[sel];
     side = `<aside class="side-ed" aria-label="${esc(agentOf(sel).name)}"><div class="side-head"><span class="face">${logo(sel, 18)}</span><span class="name">${esc(agentOf(sel).name)}</span><span class="fill"></span>${sw(w.on, "w-on", sel, agentOf(sel).name)}${tool("close", "pane", "Close", { arg: sel })}</div>
-      <div class="side-body">${modelPills(sel, { list: true })}${reason(sel, w, "w-eff", sel, { list: true })}<div class="trow">${acts(sel)}</div>${palette(sel)}</div></aside>`;
+      <div class="side-body"><div><div class="sec-i" data-tip="Model">${I("model", "s")}</div>${modelPills(sel, { list: true })}</div>${w.model && modelOf(sel, w.model)?.lv.length ? `<div><div class="sec-i" data-tip="Reasoning">${I("thought", "s")}</div>${reason(sel, w, "w-eff", sel, { list: true })}</div>` : ""}<div class="trow">${acts(sel)}</div>${palette(sel)}</div></aside>`;
   }
   return `<div class="r2"><div class="left">${lead}${rows}</div>${side}</div>`;
 }
@@ -691,7 +692,7 @@ function r4foot() {
   const acc = ACCESS.find((x) => x.v === S.mgr.access);
   return `<div class="pfoot"><span class="wrapr"><button type="button" class="qbtn ${acc.risky ? "risky" : ""}" data-act="menu" data-arg="access" aria-expanded="${S.menu === "access"}" data-tip="Access">${I(acc.icon, "s")}${acc.n}${I("up", "xs chev")}</button>
     ${S.menu === "access" ? `<div class="menu up l" role="menu" aria-label="Access">${ACCESS.map((x) => `<button type="button" role="menuitemradio" class="mi" aria-checked="${x.v === S.mgr.access}" data-act="m-acc" data-arg="${x.v}" ${x.risky ? 'style="color:var(--bad-text)"' : ""}>${I(x.icon, "s")}${x.n}${x.v === S.mgr.access ? `<span class="end">${I("check", "s")}</span>` : ""}</button>`).join("")}</div>` : ""}</span>
-    <span class="fill"></span>${tool("pencil", "drawer", "Instructions", { arg: "ruddy", badge: S.ruddyText !== null })}${moreBtn("up r")}</div>`;
+    <span class="fill"></span>${moreBtn("up r")}</div>`;
 }
 
 /* ── Solo: icon dock ── */

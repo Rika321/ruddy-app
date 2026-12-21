@@ -340,7 +340,7 @@ fn pump(
 
 /// A printed line as plain words: without the codes a terminal reads as colour or as a link,
 /// and, where a line was redrawn in place, only its last drawing.
-fn clean(raw: &str) -> String {
+pub(crate) fn clean(raw: &str) -> String {
     let mut text = String::new();
     let mut chars = raw.chars().peekable();
     while let Some(c) = chars.next() {

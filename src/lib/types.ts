@@ -497,6 +497,8 @@ export interface ContextFigures {
   parts: ContextPart[];
   /** Who chose the window, where the agent says: Claude Code's `autocompactSource` (`settings` is the user, with /autocompact). */
   source?: string | null;
+  /** Points the card offers to compact at, the largest first, where they depend on the model's window (Codex, Pi). */
+  sizes?: number[];
 }
 
 /** A message Ruddy sends again on a timer until it is stopped. */
@@ -715,6 +717,36 @@ export type SignInEvent = { agent: string; session: number } & (
   /** The page the agent opened to sign in on. It comes back to the agent by itself. */
   | { type: "page"; url: string }
   | { type: "ended"; ok: boolean; cancelled: boolean; message: string | null }
+);
+
+/** How an agent's command was installed, and so who updates it (cli_update.rs). */
+export type CliKind = "native" | "brewCask" | "brewFormula" | "npm" | "pnpm" | "bun" | "app" | "custom" | "unknown";
+
+/** One agent's command: its version, the newest out, and how it is updated (cli_update.rs). */
+export interface CliUpdate {
+  agent: string;
+  current: string | null;
+  latest: string | null;
+  /** The newest is newer than this copy. */
+  newer: boolean;
+  kind: CliKind;
+  /** Ruddy can run the update itself. Never for a command inside an app or chosen in Settings. */
+  canUpdate: boolean;
+  /** The update as words: what Ruddy runs, or what to run by hand. */
+  command: string | null;
+  /** How it was installed, in a few words: `Homebrew cask`, `its own installer`, `the ChatGPT app`. */
+  via: string;
+  /** The app that owns it, for a command inside one. */
+  app: string | null;
+  /** When the newest version was last found, in milliseconds. */
+  checkedAt: number | null;
+}
+
+/** What the app reports about an update it runs (cli_update.rs), tagged with the agent and the attempt. */
+export type CliUpdateEvent = { agent: string; session: number } & (
+  | { type: "started"; command: string }
+  | { type: "line"; text: string }
+  | { type: "ended"; ok: boolean; cancelled: boolean; message: string | null; version: string | null }
 );
 
 /** The browser each run is given (browser.rs): whether agents get it, and what is missing if not. */
