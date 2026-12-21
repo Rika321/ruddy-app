@@ -330,9 +330,12 @@ pub enum Item {
         id: String,
         at: u64,
         text: String,
-        /// About how long it thought: from the item before it to this.
+        /// About how long it thought: from the item before it to this, or as its thinking streamed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ms: Option<u64>,
+        /// The agent thought, but its words were kept from Ruddy (Claude's `redacted_thinking`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        redacted: bool,
     },
     Tool {
         id: String,

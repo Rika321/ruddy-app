@@ -129,6 +129,15 @@ fn ran(thread: &mut Thread, step: String, printed: crate::outputs::Printed) {
     PRINTED.with(|all| all.borrow_mut().push((step, printed)));
 }
 
+thread_local! {
+    /// What the steps on this thread did, kept for when each is opened, with the marks on its line.
+    static DETAILS: std::cell::RefCell<Vec<(String, details::Detail, Option<crate::model::Marks>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn kept_details() -> Vec<(String, details::Detail, Option<crate::model::Marks>)> {
+    DETAILS.with(|all| all.take())
+}
+
 fn shown() -> Vec<(String, usize)> {
     SHOWN.with(|all| all.take())
 }
@@ -138,6 +147,12 @@ fn apply(thread: &mut Thread, effect: Effect, ended: &mut Option<Outcome>) {
         Effect::Change { apply, .. } => apply(thread),
         Effect::Picture { step, images, .. } => SHOWN.with(|all| all.borrow_mut().push((step, images.len()))),
         Effect::Output { step, printed } => ran(thread, step, printed),
+        Effect::Detail { step, detail, marks } => {
+            if let Some(marks) = marks.clone() {
+                crate::agy::set_marks(thread, &step, marks);
+            }
+            DETAILS.with(|all| all.borrow_mut().push((step, detail, marks)));
+        }
         Effect::TurnEnded(outcome) => *ended = Some(outcome),
     }
 }
@@ -268,8 +283,10 @@ fn a_turn_becomes_a_reply_and_ends_once_pi_says_where_its_record_stands() {
     assert!(apply_all(&mut thread, run.prompt(&[message("m2", "run echo hi && false")])).is_none());
     assert!(play_all(&mut run, &wire, &mut thread, &recorded("bash-fails")).is_none());
     assert_eq!(steps(&thread), ["Bash: Ran echo hi && false [Error]"]);
-    // What it printed comes from the tool's own fields, with its code and how long it took.
-    let [(_, ran)] = &printed()[..] else { panic!("one command") };
+    // What it printed shows as it runs, then comes again from the tool's own fields at its end,
+    // with its code and how long it took. That is what stays.
+    let [(_, running), (_, ran)] = &printed()[..] else { panic!("one command, shown as it ran and at its end") };
+    assert_eq!((running.output.as_str(), running.code, running.ms), ("hi\n", None, None));
     assert_eq!((ran.output.as_str(), ran.code, ran.ms), ("hi\n", Some(1), Some(4)));
     let Some(Item::Tool { run: Some(command), .. }) = thread.items.iter().find(|item| matches!(item, Item::Tool { .. })) else { panic!("a command step") };
     assert_eq!((command.command.as_str(), command.code, command.bytes), ("echo hi && false", Some(1), 2));
@@ -298,12 +315,89 @@ fn a_place_pi_does_not_know_is_asked_for_again_without_it() {
     assert_eq!(thread.leaf.as_deref(), Some("leaf-9"));
 }
 
+/// What the agent thought and said, in the thread's order.
+fn thoughts_and_words(thread: &Thread) -> Vec<String> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Thought { text, redacted, .. } => Some(format!("thought{} {text}", if *redacted { " (kept)" } else { "" })),
+            Item::Text { text, .. } => Some(format!("says {text}")),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A line of what the agent is writing.
+fn writes(event: Value) -> Value {
+    json!({ "type": "message_update", "assistantMessageEvent": event })
+}
+
 #[test]
 fn what_the_agent_thinks_is_not_shown_as_what_it_says() {
     let (wire, mut thread) = (Wire::default(), a_thread());
     let mut run = an_open_run(&wire, &mut thread, on(None));
     play_all(&mut run, &wire, &mut thread, &recorded("thinks"));
     assert_eq!(texts(&thread), ["after thinking"]);
+    // The thought stands above what came after it, once, and its signature is never kept.
+    assert_eq!(thoughts_and_words(&thread), ["thought pondering it", "says after thinking"]);
+    let kept = serde_json::to_string(&thread).unwrap();
+    assert!(!kept.contains("thinkingSignature") && !kept.contains("reasoning_content"), "{kept}");
+    assert!(run.thinking.is_empty() && run.thought.is_empty(), "nothing is carried into the next message");
+}
+
+#[test]
+fn thinking_that_ends_after_the_words_began_stays_one_thought_above_them() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = an_open_run(&wire, &mut thread, on(None));
+    let assistant = |content: Value| json!({ "role": "assistant", "content": content, "provider": "standin", "model": "echo", "stopReason": "stop" });
+    let lines = [
+        json!({ "type": "message_start", "message": assistant(json!([])) }),
+        writes(json!({ "type": "thinking_start", "contentIndex": 0 })),
+        writes(json!({ "type": "thinking_delta", "contentIndex": 0, "delta": "weigh " })),
+        writes(json!({ "type": "thinking_delta", "contentIndex": 0, "delta": "it" })),
+        writes(json!({ "type": "text_start", "contentIndex": 1 })),
+        writes(json!({ "type": "text_delta", "contentIndex": 1, "delta": "the " })),
+        writes(json!({ "type": "text_delta", "contentIndex": 1, "delta": "answer" })),
+        // Pi says the thinking is over only now, with more words than streamed.
+        writes(json!({ "type": "thinking_end", "contentIndex": 0, "content": "weigh it all" })),
+        writes(json!({ "type": "text_end", "contentIndex": 1, "content": "the answer" })),
+        json!({ "type": "message_end", "message": assistant(json!([
+            { "type": "thinking", "thinking": "weigh it all, then answer", "thinkingSignature": "sig-secret" },
+            { "type": "text", "text": "the answer" },
+        ])) }),
+    ];
+    for line in &lines[..5] {
+        play(&mut run, &wire, &mut thread, line);
+    }
+    // The words began: the thought so far is in the thread first.
+    assert_eq!(thoughts_and_words(&thread), ["thought weigh it"]);
+    for line in &lines[5..] {
+        play(&mut run, &wire, &mut thread, line);
+    }
+    assert_eq!(thoughts_and_words(&thread), ["thought weigh it all, then answer", "says the answer"]);
+    assert!(!serde_json::to_string(&thread).unwrap().contains("sig-secret"));
+
+    // The next message thinks anew, in an item of its own.
+    play(&mut run, &wire, &mut thread, &json!({ "type": "message_start", "message": assistant(json!([])) }));
+    play(&mut run, &wire, &mut thread, &writes(json!({ "type": "thinking_start", "contentIndex": 0 })));
+    play(&mut run, &wire, &mut thread, &writes(json!({ "type": "thinking_delta", "contentIndex": 0, "delta": "and again" })));
+    // A step it goes on to stands below what it thought.
+    play(&mut run, &wire, &mut thread, &json!({ "type": "tool_execution_start", "toolCallId": "call-1", "toolName": "bash", "args": { "command": "ls" } }));
+    let said = thoughts_and_words(&thread);
+    assert_eq!(said, ["thought weigh it all, then answer", "says the answer", "thought and again"]);
+    let last_two: Vec<&str> = thread.items.iter().rev().take(2).map(|item| match item {
+        Item::Tool { .. } => "step",
+        Item::Thought { .. } => "thought",
+        _ => "other",
+    }).collect();
+    assert_eq!(last_two, ["step", "thought"]);
+    // Thinking whose only content is a signature is not shown.
+    play(&mut run, &wire, &mut thread, &json!({ "type": "message_end", "message": assistant(json!([
+        { "type": "thinking", "thinking": "and again" },
+        { "type": "thinking", "thinking": "", "thinkingSignature": "only-a-signature" },
+    ])) }));
+    assert_eq!(thoughts_and_words(&thread).len(), 3);
 }
 
 #[test]
@@ -1716,4 +1810,144 @@ fn a_long_command_is_shown_whole() {
     assert_eq!(step("bash", &json!({ "command": mkdir }), "/work", None).summary, format!("Ran {mkdir}"));
     let pattern = "/private/tmp/claude-501/-Users-rika-Desktop-project-ruddy-app/**/scratchpad/*.png";
     assert_eq!(step("find", &json!({ "pattern": pattern }), "/work", None).summary, format!("Searched for {pattern}"));
+}
+
+#[test]
+fn a_running_command_shows_what_it_printed_so_far_and_its_end_has_the_last_word() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = an_open_run(&wire, &mut thread, on(None));
+    printed();
+    let start = |id: &str, tool: &str| json!({ "type": "tool_execution_start", "toolCallId": id, "toolName": tool, "args": { "command": "cargo build", "path": "a.txt" } });
+    let update = |id: &str, text: &str| json!({ "type": "tool_execution_update", "toolCallId": id, "toolName": "bash",
+        "partialResult": { "content": [{ "type": "text", "text": text }], "details": {} } });
+    play(&mut run, &wire, &mut thread, &start("call-1", "bash"));
+    // Nothing printed yet shows nothing.
+    play(&mut run, &wire, &mut thread, &update("call-1", "  "));
+    assert!(printed().is_empty());
+    play(&mut run, &wire, &mut thread, &update("call-1", "Compiling ruddy"));
+    let so_far = printed();
+    assert_eq!(so_far.len(), 1);
+    assert_eq!((so_far[0].1.output.as_str(), so_far[0].1.code), ("Compiling ruddy", None));
+    let step = so_far[0].0.clone();
+    assert!(thread.items.iter().any(|item| matches!(item, Item::Tool { id, state: ToolState::Running, .. } if *id == step)));
+
+    // The end says it all again, with how it exited; a late update after it changes nothing.
+    let end = json!({ "type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash", "isError": false,
+        "result": { "content": [{ "type": "text", "text": "Compiling ruddy\nFinished" }] } });
+    play(&mut run, &wire, &mut thread, &end);
+    run.calls.get_mut("call-1").unwrap().printed_at = None;
+    play(&mut run, &wire, &mut thread, &update("call-1", "Compiling"));
+    let last = printed();
+    assert_eq!(last.len(), 1);
+    assert_eq!((last[0].1.output.as_str(), last[0].1.code), ("Compiling ruddy\nFinished", Some(0)));
+
+    // Another tool's progress is not a command's output.
+    play(&mut run, &wire, &mut thread, &start("call-2", "read"));
+    play(&mut run, &wire, &mut thread, &update("call-2", "line 1"));
+    assert!(printed().is_empty());
+}
+
+/// Starts a step and ends it with `result`: the detail kept for it, if any, and the marks on its line.
+fn a_step_detail(tool: &str, args: Value, result: Value, failed: bool) -> (Option<details::Detail>, Option<crate::model::Marks>) {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = an_open_run(&wire, &mut thread, on(None));
+    kept_details();
+    play(&mut run, &wire, &mut thread, &json!({ "type": "tool_execution_start", "toolCallId": "call-1", "toolName": tool, "args": args }));
+    let end = json!({ "type": "tool_execution_end", "toolCallId": "call-1", "toolName": tool, "isError": failed, "result": result });
+    play(&mut run, &wire, &mut thread, &end);
+    let mut kept = kept_details();
+    assert!(kept.len() <= 1, "{kept:?}");
+    let marks = thread.items.iter().find_map(|item| match item {
+        Item::Tool { marks, .. } => Some(marks.clone()),
+        _ => None,
+    });
+    (kept.pop().map(|(_, detail, _)| detail), marks.flatten())
+}
+
+fn said(text: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": text }] })
+}
+
+#[test]
+fn a_file_pi_read_opens_on_its_lines_where_they_start() {
+    use crate::model::Marks;
+    // The whole file.
+    let (detail, marks) = a_step_detail("read", json!({ "path": "/work/proj/src/a.rs" }), said("fn a() {}\nfn b() {}\n"), false);
+    assert_eq!(
+        detail,
+        Some(details::Detail::Read { path: "src/a.rs".into(), from: 1, lines: vec!["fn a() {}".into(), "fn b() {}".into()], total: None, cut: false })
+    );
+    assert_eq!(marks, Some(Marks { lines: Some(2), ..Marks::default() }));
+    // Part of it, with the note Pi ends such a read with: the note is no line of the file.
+    let text = "line 10\nline 11\n\n[Showing lines 10-11 of 80. Use offset=12 to continue.]";
+    let (detail, marks) = a_step_detail("read", json!({ "path": "src/a.rs", "offset": 10, "limit": 2 }), said(text), false);
+    assert_eq!(
+        detail,
+        Some(details::Detail::Read { path: "src/a.rs".into(), from: 10, lines: vec!["line 10".into(), "line 11".into()], total: Some(80), cut: false })
+    );
+    assert_eq!(marks, Some(Marks { lines: Some(2), ..Marks::default() }));
+    let text = "line 5\nline 6\n\n[3 more lines in file. Use offset=7 to continue.]";
+    let (detail, _) = a_step_detail("read", json!({ "path": "src/a.rs", "offset": 5, "limit": 2 }), said(text), false);
+    assert!(matches!(detail, Some(details::Detail::Read { from: 5, total: Some(9), ref lines, .. }) if lines.len() == 2), "{detail:?}");
+    // A read that failed shows what went wrong.
+    let (detail, marks) = a_step_detail("read", json!({ "path": "gone.rs" }), said("ENOENT: no such file"), true);
+    assert_eq!(detail, Some(details::Detail::Text { text: "ENOENT: no such file".into(), cut: false }));
+    assert_eq!(marks, None);
+}
+
+#[test]
+fn an_edit_pi_made_opens_as_its_diff() {
+    use crate::model::Marks;
+    // Pi's unified patch comes first.
+    let patch = "--- src/a.rs\n+++ src/a.rs\n@@ -3,3 +3,3 @@\n one\n-two\n+2\n three\n";
+    let result = json!({ "content": [{ "type": "text", "text": "Successfully replaced 1 block(s) in src/a.rs." }],
+        "details": { "diff": "ignored", "patch": patch, "firstChangedLine": 4 } });
+    let (detail, marks) = a_step_detail("edit", json!({ "path": "src/a.rs" }), result, false);
+    let Some(details::Detail::Diff { path, added, removed, hunks, .. }) = detail else { panic!("{detail:?}") };
+    assert_eq!((path.as_str(), added, removed, hunks[0].old_start), ("src/a.rs", 1, 1, 3));
+    assert_eq!(hunks[0].lines, [" one", "-two", "+2", " three"]);
+    assert_eq!(marks, Some(Marks { added: Some(1), removed: Some(1), ..Marks::default() }));
+
+    // Without one, its own diff, each line numbered, with "..." where lines are skipped.
+    let diff = "  2 a\n- 3 b\n+ 3 B\n+ 4 B2\n  4 c\n    ...\n 11 x\n-12 y\n 13 z";
+    let result = json!({ "content": [], "details": { "diff": diff, "firstChangedLine": 3 } });
+    let (detail, marks) = a_step_detail("edit", json!({ "path": "/work/proj/b.txt" }), result, false);
+    let Some(details::Detail::Diff { path, added, removed, hunks, .. }) = detail else { panic!("{detail:?}") };
+    assert_eq!((path.as_str(), added, removed), ("b.txt", 2, 2));
+    assert_eq!(hunks.len(), 2);
+    assert_eq!((hunks[0].old_start, hunks[0].new_start), (2, 2));
+    assert_eq!(hunks[0].lines, [" a", "-b", "+B", "+B2", " c"]);
+    assert_eq!((hunks[1].old_start, hunks[1].new_start), (11, 12));
+    assert_eq!(hunks[1].lines, [" x", "-y", " z"]);
+    assert_eq!(marks, Some(Marks { added: Some(2), removed: Some(2), ..Marks::default() }));
+
+    // Neither: its words.
+    let (detail, marks) = a_step_detail("edit", json!({ "path": "c.txt" }), said("Successfully replaced 1 block(s) in c.txt."), false);
+    assert_eq!(detail, Some(details::Detail::Text { text: "Successfully replaced 1 block(s) in c.txt.".into(), cut: false }));
+    assert_eq!(marks, None);
+}
+
+#[test]
+fn a_file_pi_wrote_opens_as_all_new() {
+    use crate::model::Marks;
+    let args = json!({ "path": "/work/proj/notes.md", "content": "# Notes\n\nhi\n" });
+    let (detail, marks) = a_step_detail("write", args, said("Successfully wrote 12 bytes to /work/proj/notes.md"), false);
+    let Some(details::Detail::Diff { path, added, removed, hunks, .. }) = detail else { panic!("{detail:?}") };
+    assert_eq!((path.as_str(), added, removed), ("notes.md", 3, 0));
+    assert_eq!((hunks[0].old_start, hunks[0].new_start), (0, 1));
+    assert_eq!(hunks[0].lines, ["+# Notes", "+", "+hi"]);
+    assert_eq!(marks, Some(Marks { added: Some(3), removed: Some(0), ..Marks::default() }));
+}
+
+#[test]
+fn any_other_step_of_pi_s_opens_on_its_words_and_a_command_keeps_none() {
+    let (detail, marks) = a_step_detail("grep", json!({ "pattern": "TODO" }), said("src/a.rs:3: // TODO"), false);
+    assert_eq!(detail, Some(details::Detail::Text { text: "src/a.rs:3: // TODO".into(), cut: false }));
+    assert_eq!(marks, None);
+    let (detail, _) = a_step_detail("ls", json!({ "path": "." }), json!({ "content": [] }), false);
+    assert_eq!(detail, None);
+    let (detail, _) = a_step_detail("bash", json!({ "command": "ls" }), said("a\nb"), false);
+    assert_eq!(detail, None);
 }

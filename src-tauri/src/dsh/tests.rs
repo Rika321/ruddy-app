@@ -132,6 +132,15 @@ fn ran(thread: &mut Thread, step: String, printed: crate::outputs::Printed) {
     PRINTED.with(|all| all.borrow_mut().push((step, printed)));
 }
 
+thread_local! {
+    /// What the steps on this thread did, kept for when each is opened, with the marks on its line.
+    static DETAILS: std::cell::RefCell<Vec<(String, details::Detail, Option<Marks>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn kept_details() -> Vec<(String, details::Detail, Option<Marks>)> {
+    DETAILS.with(|all| all.take())
+}
+
 fn shown() -> Vec<(String, usize)> {
     SHOWN.with(|all| all.take())
 }
@@ -151,6 +160,12 @@ fn apply(thread: &mut Thread, effect: Effect, ended: &mut Option<Outcome>) {
         Effect::Change { apply, .. } => apply(thread),
         Effect::Picture { step, images, .. } => SHOWN.with(|all| all.borrow_mut().push((step, images.len()))),
         Effect::Output { step, printed } => ran(thread, step, printed),
+        Effect::Detail { step, detail, marks } => {
+            if let Some(marks) = marks.clone() {
+                crate::agy::set_marks(thread, &step, marks);
+            }
+            DETAILS.with(|all| all.borrow_mut().push((step, detail, marks)));
+        }
         Effect::TurnEnded(outcome) => *ended = Some(outcome),
     }
 }
@@ -207,6 +222,27 @@ fn replies(thread: &Thread) -> Vec<&str> {
             Item::Text { text, .. } => Some(text.as_str()),
             _ => None,
         })
+        .collect()
+}
+
+fn thoughts(thread: &Thread) -> Vec<&str> {
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Thought { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the agent thought in the recorded session, as the harness sent it.
+fn recorded_thoughts() -> Vec<String> {
+    recorded()
+        .iter()
+        .map(|message| &message["params"]["update"])
+        .filter(|update| update["sessionUpdate"] == "agent_thought_chunk")
+        .map(|update| update["content"]["text"].as_str().unwrap().trim().to_string())
         .collect()
 }
 
@@ -296,6 +332,10 @@ fn a_recorded_session_becomes_a_thread_ruddy_can_carry_on() {
     let (outcome, left) = play_a_turn(&mut run, &mut thread, left);
     assert_eq!(outcome, Outcome::Interrupted);
     assert!(!run.cancel(), "there is no turn left to stop");
+    // Every thought the agent had is in the thread, the stopped turn's too, each once.
+    let had = recorded_thoughts();
+    assert_eq!(had.len(), 4);
+    assert_eq!(thoughts(&thread), had);
 
     // 6. The session takes the next turn as if nothing had happened.
     next_turn(&mut run, &mut thread, "m6");
@@ -580,13 +620,17 @@ fn what_the_agent_says_is_shown_once_however_it_arrives() {
     let mut thread = a_thread();
     let mut run = a_run_on_a_turn(&wire, &mut thread, USUAL_MODE);
     let says = |id: &str, text: &str| update(json!({ "sessionUpdate": "agent_message_chunk", "messageId": id, "content": { "type": "text", "text": text } }));
-    // Thinking is not shown, though it carries the id of the message it leads to.
-    play(&mut run, &mut thread, &update(json!({ "sessionUpdate": "agent_thought_chunk", "messageId": "a", "content": { "type": "text", "text": "Hm." } })));
+    // Thinking is a thought of its own, though it carries the id of the message it leads to.
+    let thinks = |id: &str, text: &str| update(json!({ "sessionUpdate": "agent_thought_chunk", "messageId": id, "content": { "type": "text", "text": text } }));
+    play(&mut run, &mut thread, &thinks("a", "  "));
+    play(&mut run, &mut thread, &thinks("a", "Hm."));
     play(&mut run, &mut thread, &says("a", "Hello "));
     play(&mut run, &mut thread, &says("a", "world.\n"));
     play(&mut run, &mut thread, &says("b", "  "));
     play(&mut run, &mut thread, &says("c", "Second."));
     assert_eq!(replies(&thread), ["Hello world.", "Second."]);
+    assert_eq!(thoughts(&thread), ["Hm."]);
+    assert!(matches!(thread.items[..], [Item::Thought { .. }, Item::Text { .. }, Item::Text { .. }]), "{:#?}", thread.items);
     // Another session's news is not this thread's.
     let theirs = json!({ "method": "session/update", "params": { "sessionId": "s-2",
         "update": { "sessionUpdate": "agent_message_chunk", "messageId": "z", "content": { "type": "text", "text": "Not here." } } } });
@@ -912,6 +956,33 @@ fn a_run_on_a_goal(wire: &Wire, thread: &mut Thread, session: &str) -> Run {
     play(&mut run, thread, &in_a_turn(session, true));
     play(&mut run, thread, &line(session, 31, "turn/start", json!({ "turn": 1 })));
     run
+}
+
+#[test]
+fn thinking_in_a_message_of_the_other_interface_is_shown_where_it_was_written() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = a_run_on_a_goal(&wire, &mut thread, "t-1");
+    thread.items.clear();
+    let blocks = json!([
+        { "type": "reasoning", "text": "First, the tests.\n" },
+        { "type": "text", "text": "Running them." },
+        { "type": "reasoning", "text": "   " },
+        { "type": "reasoning", "text": "Two failed." },
+    ]);
+    let message = json!({ "role": "assistant", "id": "a32", "content": blocks });
+    let written = line("t-1", 32, "assistant/message", json!({ "turn": 1, "step": 1, "message": message }));
+    play(&mut run, &mut thread, &written);
+    assert_eq!(thoughts(&thread), ["First, the tests.", "Two failed."]);
+    assert_eq!(replies(&thread), ["Running them."]);
+    assert!(matches!(thread.items[..], [Item::Thought { .. }, Item::Text { .. }, Item::Thought { .. }]), "{:#?}", thread.items);
+    // The same message told again changes nothing of its thoughts.
+    play(&mut run, &mut thread, &written);
+    assert_eq!(thoughts(&thread), ["First, the tests.", "Two failed."]);
+    // What `spoken` sends: its thinking is shown, then its words.
+    play(&mut run, &mut thread, &spoken("t-1", 33, "All pass."));
+    assert_eq!(thoughts(&thread).last(), Some(&"…"));
+    assert_eq!(replies(&thread).last(), Some(&"All pass."));
 }
 
 #[test]
@@ -1246,12 +1317,13 @@ fn a_plan_is_put_to_the_user_and_carried_out_once_it_is_approved() {
     let (_, title, detail, _) = the_approval(&thread);
     assert_eq!((title.as_str(), detail.as_str()), ("DeepSeek Harness wants to change a file", "escalate sandbox to danger-full-access: The plan says so."));
 
-    // A question that is no plan has no card: the agent is told nobody saw it.
-    let other = json!({ "jsonrpc": "2.0", "id": "req_5", "method": "user-question/ask", "params": { "requestId": "q-5", "sessionId": session, "questions": [{ "id": "q", "question": "Tabs or spaces?" }] } });
+    // A question that does not read as one has no card: the agent is told nobody saw it, and the thread says so.
+    let other = json!({ "jsonrpc": "2.0", "id": "req_5", "method": "user-question/ask", "params": { "requestId": "q-5", "sessionId": session, "questions": [{ "id": "q", "question": " " }] } });
     let before = thread.items.len();
     play(&mut run, &mut thread, &other);
     assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "req_5", "result": { "cancelled": true } }));
-    assert_eq!(thread.items.len(), before);
+    assert_eq!(thread.items.len(), before + 1);
+    assert!(matches!(thread.items.last(), Some(Item::Notice { text, .. }) if text.contains("went unanswered")));
     // And what Ruddy does not do at all is refused, so the harness is not left waiting.
     play(&mut run, &mut thread, &json!({ "jsonrpc": "2.0", "id": "req_6", "method": "session/request_permission", "params": {} }));
     assert_eq!(wire.last()["error"]["code"], json!(-32601));
@@ -2711,4 +2783,167 @@ fn a_long_command_is_shown_whole() {
     // Only the first line: the rest of a script is in the approval, not on the step.
     let script = format!("{mkdir}\necho done");
     assert_eq!(super::step("bash", &json!({ "command": script }), "/work", None).summary, format!("Ran {mkdir}"));
+}
+
+/// The harness asking the user questions, on the other interface.
+fn questions(request: &str, session: &str, questions: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": request, "method": "user-question/ask", "params": { "requestId": format!("q-{request}"), "sessionId": session, "questions": questions } })
+}
+
+/// The question card that waits, and what it asks.
+fn the_questions(thread: &Thread) -> (String, crate::model::Ask) {
+    thread
+        .items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            Item::Approval { id, title, tool, ask: Some(ask), state: ApprovalState::Pending, plan: false, .. } => {
+                assert_eq!((title.as_str(), tool.as_str()), ("DeepSeek Harness asks", "AskUserQuestion"));
+                Some((id.clone(), ask.clone()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no questions wait in {thread:#?}"))
+}
+
+#[test]
+fn the_harnesss_questions_are_a_card_and_go_back_in_its_own_form() {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let (mut run, session) = a_run_that_plans(&wire, &mut thread);
+    let asked = json!([
+        { "id": "indent", "header": "Indent", "question": "Tabs or spaces?", "options": [
+            { "label": "Tabs", "description": "One tab a level." }, { "label": "Spaces" }] },
+        { "id": "checks", "question": "Which checks?", "multiSelect": true, "options": [{ "label": "Lint" }, { "label": "Tests" }] },
+        { "id": "name", "question": "What is it called?" },
+    ]);
+    play(&mut run, &mut thread, &questions("req_1", &session, asked.clone()));
+    assert_eq!(thread.status, Status::Waiting);
+    assert!(wire.lines().iter().all(|line| line["id"] != "req_1"), "nothing is answered before the user");
+    let (approval, ask) = the_questions(&thread);
+    assert_eq!(ask.questions.len(), 3);
+    assert_eq!((ask.questions[0].header.as_str(), ask.questions[0].options[0].description.as_str()), ("Indent", "One tab a level."));
+    assert!(ask.questions[1].multi_select && ask.questions[2].options.is_empty());
+
+    // Picked labels go back as picked, several at once for a question that takes several,
+    // and the user's own words as their own.
+    let answers = ["Spaces".to_string(), "Lint, Tests".to_string(), "Ruddy".to_string()];
+    assert_eq!(run.answer_questions(&approval, &ask, &answers[..2]), Err("Answer every question first.".to_string()));
+    run.answer_questions(&approval, &ask, &answers).unwrap();
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "req_1", "result": { "answers": [
+        { "id": "indent", "selected": ["Spaces"] },
+        { "id": "checks", "selected": ["Lint", "Tests"] },
+        { "id": "name", "selected": [], "custom": "Ruddy" },
+    ] } }));
+    assert_eq!(run.answer_questions(&approval, &ask, &answers), Err("These questions were already answered.".to_string()));
+
+    // Words of the user's own in place of an option go as their own too.
+    play(&mut run, &mut thread, &questions("req_2", &session, asked.clone()));
+    let (approval, ask) = the_questions(&thread);
+    run.answer_questions(&approval, &ask, &["Two spaces".to_string(), "Lint, and more".to_string(), "x".to_string()]).unwrap();
+    assert_eq!(wire.last()["result"]["answers"][0], json!({ "id": "indent", "selected": [], "custom": "Two spaces" }));
+    assert_eq!(wire.last()["result"]["answers"][1], json!({ "id": "checks", "selected": [], "custom": "Lint, and more" }));
+
+    // Skipped: the harness is told the user dismissed them.
+    play(&mut run, &mut thread, &questions("req_3", &session, asked.clone()));
+    let (approval, _) = the_questions(&thread);
+    run.answer(&approval, Answer::Deny).unwrap();
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "req_3", "result": { "cancelled": true } }));
+
+    // Taken back by the harness: the card can no longer be answered.
+    play(&mut run, &mut thread, &questions("req_4", &session, asked));
+    let (approval, ask) = the_questions(&thread);
+    play(&mut run, &mut thread, &json!({ "jsonrpc": "2.0", "method": "user-question.cancelled", "params": { "requestId": "q-req_4", "sessionId": session } }));
+    assert!(run.answer_questions(&approval, &ask, &answers).is_err());
+
+    // Options that do not read as options leave the question unshown, and the thread says so.
+    let before = thread.items.len();
+    play(&mut run, &mut thread, &questions("req_5", &session, json!([{ "id": "q", "question": "Which?", "options": [{ "label": "" }] }])));
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "req_5", "result": { "cancelled": true } }));
+    assert_eq!(thread.items.len(), before + 1);
+}
+
+/// Starts a step and ends it with `ended` (the rest of its `tool_call_update`): the detail kept
+/// for it, if any, and the marks on its line.
+fn a_step_detail(tool: &str, input: Value, ended: Value) -> (Option<details::Detail>, Option<Marks>) {
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = a_run_on_a_turn(&wire, &mut thread, "workspace-write");
+    kept_details();
+    play(&mut run, &mut thread, &update(json!({ "sessionUpdate": "tool_call", "toolCallId": "c1", "title": tool, "status": "in_progress", "rawInput": input })));
+    let mut over = json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed" });
+    over.as_object_mut().unwrap().extend(ended.as_object().unwrap().clone());
+    play(&mut run, &mut thread, &update(over));
+    let mut kept = kept_details();
+    assert!(kept.len() <= 1, "{kept:?}");
+    let marks = thread.items.iter().find_map(|item| match item {
+        Item::Tool { marks, .. } => Some(marks.clone()),
+        _ => None,
+    });
+    (kept.pop().map(|(_, detail, _)| detail), marks.flatten())
+}
+
+fn words(text: &str) -> Value {
+    json!([{ "type": "content", "content": { "type": "text", "text": text } }])
+}
+
+#[test]
+fn a_file_the_harness_read_opens_on_its_lines() {
+    let said = "     3\tfn main() {\n     4\t    go();\n     5\t}\n";
+    let (detail, marks) = a_step_detail("read", json!({ "file_path": "/work/project/src/main.rs", "offset": 3 }), json!({ "content": words(said) }));
+    assert_eq!(
+        detail,
+        Some(details::Detail::Read {
+            path: "src/main.rs".into(),
+            from: 3,
+            lines: vec!["fn main() {".into(), "    go();".into(), "}".into()],
+            total: None,
+            cut: false
+        })
+    );
+    assert_eq!(marks, Some(Marks { lines: Some(3), ..Marks::default() }));
+    // A read that failed shows what went wrong, as words.
+    let over = json!({ "status": "failed", "content": words("Error: no such file") });
+    let (detail, marks) = a_step_detail("read", json!({ "file_path": "/work/project/gone.rs" }), over);
+    assert_eq!(detail, Some(details::Detail::Text { text: "Error: no such file".into(), cut: false }));
+    assert_eq!(marks, None);
+}
+
+#[test]
+fn a_change_the_harness_made_opens_as_a_diff() {
+    // From ACP's diff blocks.
+    let content = json!([
+        { "type": "diff", "path": "/work/project/src/a.rs", "oldText": "let a = 1;\nlet b = 2;\n", "newText": "let a = 1;\nlet b = 3;\nlet c = 4;\n" },
+        { "type": "content", "content": { "type": "text", "text": "Edited src/a.rs" } }
+    ]);
+    let input = json!({ "file_path": "/work/project/src/a.rs", "old_string": "let b = 2;", "new_string": "let b = 3;\nlet c = 4;" });
+    let (detail, marks) = a_step_detail("edit", input, json!({ "content": content }));
+    let Some(details::Detail::Diff { path, added, removed, hunks, .. }) = detail else { panic!("{detail:?}") };
+    assert_eq!((path.as_str(), added, removed), ("src/a.rs", 2, 1));
+    assert_eq!(hunks[0].lines, [" let a = 1;", "-let b = 2;", "+let b = 3;", "+let c = 4;"]);
+    assert_eq!(marks, Some(Marks { added: Some(2), removed: Some(1), ..Marks::default() }));
+
+    // From a diff in what it said.
+    let said = "--- a/src/b.rs\n+++ b/src/b.rs\n@@ -4,2 +4,2 @@\n keep\n-old\n+new\n";
+    let (detail, marks) = a_step_detail("patch", json!({ "path": "/work/project/src/b.rs" }), json!({ "content": words(said) }));
+    let Some(details::Detail::Diff { path, hunks, .. }) = detail else { panic!("{detail:?}") };
+    assert_eq!((path.as_str(), hunks[0].old_start), ("src/b.rs", 4));
+    assert_eq!(marks, Some(Marks { added: Some(1), removed: Some(1), ..Marks::default() }));
+
+    // Neither: its words.
+    let (detail, marks) = a_step_detail("write", json!({ "file_path": "/work/project/c.txt", "content": "c" }), json!({ "content": words("Wrote c.txt") }));
+    assert_eq!(detail, Some(details::Detail::Text { text: "Wrote c.txt".into(), cut: false }));
+    assert_eq!(marks, None);
+}
+
+#[test]
+fn any_other_step_of_the_harness_opens_on_its_words_and_a_command_keeps_none() {
+    let said = "src/a.rs:3: TODO tidy";
+    let (detail, marks) = a_step_detail("grep", json!({ "pattern": "TODO" }), json!({ "content": words(said) }));
+    assert_eq!(detail, Some(details::Detail::Text { text: said.into(), cut: false }));
+    assert_eq!(marks, None);
+    let (detail, _) = a_step_detail("web_fetch", json!({ "url": "https://example.com" }), json!({ "content": [] }));
+    assert_eq!(detail, None);
+    let (detail, _) = a_step_detail("bash", json!({ "command": "ls" }), json!({ "content": words("a\nb") }));
+    assert_eq!(detail, None);
 }

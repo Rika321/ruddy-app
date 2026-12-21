@@ -16,7 +16,7 @@ import { NEW_FILES_AT_ONCE } from "./lib/diff";
 import { spanCounts, spanPicked, spanShown } from "./lib/gallery";
 import { toTurns } from "./lib/turns";
 import { ReportCard } from "./components/RunStrip";
-import { ContextCard, ContextNote, ContextRing, autoWindowOf } from "./components/ContextMeter";
+import { ContextCard, ContextRing, autoWindowOf } from "./components/ContextMeter";
 import type { ReportAsked } from "./components/RunStrip";
 import { copy } from "./components/CopyButton";
 import { Settings } from "./components/Settings";
@@ -71,6 +71,9 @@ import { isMac, keys, menuKeyOf } from "./lib/platform";
 import { prefs } from "./lib/prefs";
 import { kindAt, setKindAt } from "./lib/assemble";
 import "./seam.css";
+import { ThreadConfirmDialog, expandWithAsked } from "./components/ThreadConfirmDialog";
+import type { ThreadConfirm } from "./components/ThreadConfirmDialog";
+import { keepTeamDraft, teamDrafts } from "./lib/teamDrafts";
 
 const LAST_PROJECT = "ruddy:last-project";
 const SIDEBAR = "ruddy:sidebar";
@@ -217,6 +220,8 @@ export default function App() {
   const [said, setSaid] = useState<string | Saved | null>(null);
   /** A line about what was just done to threads in the column, with Undo when it can be undone. */
   const [undo, setUndo] = useState<{ text: string; run?: () => void } | null>(null);
+  /** Delete, or Archive of threads at work, waiting on the user's word (ThreadConfirmDialog). */
+  const [confirming, setConfirming] = useState<ThreadConfirm | null>(null);
   /** A thread to fork once it is open: Fork on a thread in the column that is not on screen. */
   const forkWhenOpen = useRef<string | null>(null);
   /** Threads stopped from the column: their turn ending is the user's doing, not news. */
@@ -904,7 +909,7 @@ export default function App() {
           : await api.reply(threadId, text, outgoing, attachments, how);
       keepSent(sent.threadId);
       const was = summariesRef.current[threadId];
-      if (was?.archived) api.archiveThreads([was], false).catch(fail);
+      if (was?.archived) api.archiveThreads([was.id], false).catch(fail);
       // Sent with another agent's model, it started a thread of its own: the view follows it there.
       if (sent.threadId !== threadId && projectId) {
         setElsewhere(null);
@@ -1012,28 +1017,72 @@ export default function App() {
           if (saved) setSaid(saved);
           break;
         }
-        case "archive":
-          if (await api.archiveThreads(list, true)) {
-            leave(ids);
-            setUndo({
-              text: list.length > 1 ? `Archived ${list.length}` : "Archived",
-              run: () => void api.archiveThreads(list, false).catch(fail),
-            });
-          }
+        case "archive": {
+          const ask = confirmOf("archive", list);
+          // Nothing at work: put away at once, with Undo.
+          if (ask.targets.some(isBusy)) setConfirming(ask);
+          else await archiveNow(ask);
           break;
+        }
         case "unarchive":
-          await api.archiveThreads(list, false);
+          await api.archiveThreads(ids, false);
           break;
         case "delete":
-          if (await api.deleteThreads(list)) {
-            leave(ids);
-            setSummaries((was) => Object.fromEntries(Object.entries(was).filter(([id]) => !ids.includes(id))));
-          }
+          setConfirming(confirmOf("delete", list));
           break;
       }
     } catch (err) {
       fail(err);
     }
+  }
+
+  /** The threads an action on these reaches: each Manager's Workers too, and the forks that stay. */
+  function confirmOf(kind: ThreadConfirm["kind"], named: ThreadSummary[]): ThreadConfirm {
+    const all = Object.values(summariesRef.current);
+    const targets = expandWithAsked(all, named.map((t) => t.id))
+      .map((id) => summariesRef.current[id])
+      // A Worker archived before is not archived again, so it is not listed.
+      .filter((t): t is ThreadSummary => !!t && (kind === "delete" || !t.archived || named.includes(t)));
+    const reached = new Set(targets.map((t) => t.id));
+    const forks = all.filter((t) => t.parentId && reached.has(t.parentId) && !reached.has(t.id));
+    return { kind, named, targets, forks };
+  }
+
+  /** Puts the threads away, Workers with them, and offers Undo for every one of them. */
+  async function archiveNow(ask: ThreadConfirm) {
+    const ids = ask.named.map((t) => t.id);
+    const done = await api.archiveThreads(ids, true);
+    if (done.length === 0) return;
+    leave(done);
+    const workers = done.filter((id) => !ids.includes(id)).length;
+    const what = ids.length > 1 ? `Archived ${ids.length}` : "Archived";
+    setUndo({
+      text: workers ? `${what} and ${workers} Worker${workers === 1 ? "" : "s"}` : what,
+      run: () => void api.archiveThreads(done, false, true).catch(fail),
+    });
+  }
+
+  /** Deletes the threads, Workers with them, and lets go of what the window kept for them. */
+  async function deleteNow(ask: ThreadConfirm) {
+    const gone = await api.deleteThreads(ask.named.map((t) => t.id));
+    if (gone.length === 0) return;
+    leave(gone);
+    setSummaries((was) => Object.fromEntries(Object.entries(was).filter(([id]) => !gone.includes(id))));
+    const drafts = teamDrafts();
+    for (const id of gone) {
+      putSide({ threadId: id, exchanges: [] });
+      if (drafts[id]) keepTeamDraft(id, null);
+      if (kindAt(id)) setKindAt(id, null);
+    }
+  }
+
+  /** The dialog's answer: what it asked about is done now. */
+  function confirmed() {
+    const ask = confirming;
+    setConfirming(null);
+    if (!ask) return;
+    setError(null);
+    (ask.kind === "delete" ? deleteNow(ask) : archiveNow(ask)).catch(fail);
   }
 
   /** Renames the open thread in its row, showing the projects first if they are hidden. */
@@ -1551,8 +1600,6 @@ export default function App() {
           void reply(`/autocompact ${value}`, [], false);
         })
       : null;
-  const meterNote =
-    counted && threadAgent ? <ContextNote count={counted} agentName={threadAgentName} canCompact={compactable} busy={threadBusy} queued={compactQueued} onCompact={compactNow} /> : null;
   const reportCard =
     card &&
     (card.kind === "context" && counted ? (
@@ -1588,6 +1635,7 @@ export default function App() {
         onToggle={() => (contextOpen ? setCard(null) : openReport("context"))}
         card={contextPops ? reportCard : null}
         onClose={() => setCard(null)}
+        compact={compactable ? { busy: threadBusy, queued: compactQueued, onCompact: compactNow } : undefined}
       />
     ) : null;
 
@@ -1719,7 +1767,6 @@ export default function App() {
         onDo={threadDo}
         card={card && reportCard && !contextPops ? { id: card.id, node: reportCard } : null}
         meter={meter}
-        meterNote={meterNote}
         onSide={askSide}
       />
     ) : (
@@ -1863,6 +1910,14 @@ export default function App() {
   return (
     <div className={sidebarShown ? "app" : "app no-side"}>
       {document.documentElement.dataset.titlebar === "own" && <TitleBar sideShown={sidebarShown} />}
+      {confirming && (
+        <ThreadConfirmDialog
+          {...confirming}
+          agentName={(agent) => agents?.find((a) => a.id === agent)?.name ?? AGENT_NAMES[agent] ?? agent}
+          onConfirm={confirmed}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
       {undo && (
         <div className="undo-toast" role="status">
           <span>{undo.text}</span>

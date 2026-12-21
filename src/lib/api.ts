@@ -41,7 +41,6 @@ import type {
   OpenThreadMenu,
   Thread,
   ThreadEvent,
-  ThreadSummary,
 } from "./types";
 
 /** A box's words and cards as they were kept: `key` is `thread:<id>`, or `new:<project id>` for a project's new thread. */
@@ -166,12 +165,17 @@ export interface Api {
   pinThreads(threadIds: string[], pinned: boolean): Promise<void>;
   markUnread(threadIds: string[], unread: boolean): Promise<void>;
   /**
-   * Puts threads out of the column, or brings them back. Putting away one whose agent is at
-   * work asks first, and stops it. Resolves to whether it was done.
+   * Puts threads out of the column, or brings them back, each Manager's Workers with it. One put
+   * away while its agent works is stopped. Asks nothing: the window does (ThreadConfirmDialog).
+   * Resolves to the threads that changed: only those whose mark differed. With `exact`, the
+   * threads named and no Workers besides, as Undo gives back what was changed.
    */
-  archiveThreads(threads: ThreadSummary[], archived: boolean): Promise<boolean>;
-  /** Asks first. Resolves to whether they were deleted. The agents' own records stay. */
-  deleteThreads(threads: ThreadSummary[]): Promise<boolean>;
+  archiveThreads(threadIds: string[], archived: boolean, exact?: boolean): Promise<string[]>;
+  /**
+   * Deletes threads in Ruddy, each Manager's Workers with it (never a fork). Asks nothing: the
+   * window does. Resolves to the threads deleted. The agents' own records stay.
+   */
+  deleteThreads(threadIds: string[]): Promise<string[]>;
   /** Puts the agent's own id for the thread's session on the clipboard. */
   copySessionId(threadId: string): Promise<void>;
   /** Opens Terminal on the thread's session, with the agent's own command, in the project's folder. */
@@ -388,30 +392,8 @@ const tauriApi: Api = {
   openExport: (path) => invoke("open_export", { path }),
   pinThreads: (threadIds, pinned) => invoke("pin_threads", { threadIds, pinned }),
   markUnread: (threadIds, unread) => invoke("mark_unread", { threadIds, unread }),
-  async archiveThreads(threads, archived) {
-    const working = archived ? threads.filter((t) => t.status === "working" || t.status === "waiting") : [];
-    if (working.length) {
-      const yes = await ask("", {
-        title: threads.length === 1 ? `Stop and archive “${threads[0].title}”?` : `Stop and archive ${threads.length} threads?`,
-        kind: "warning",
-        okLabel: "Stop and Archive",
-        cancelLabel: "Cancel",
-      });
-      if (!yes) return false;
-    }
-    await invoke("archive_threads", { threadIds: threads.map((t) => t.id), archived });
-    return true;
-  },
-  async deleteThreads(threads) {
-    const yes = await ask(threads.length === 1 ? "The agent keeps its own record of it." : "The agents keep their own records of them.", {
-      title: threads.length === 1 ? `Delete “${threads[0].title}”?` : `Delete ${threads.length} threads?`,
-      kind: "warning",
-      okLabel: "Delete",
-      cancelLabel: "Cancel",
-    });
-    if (yes) await invoke("delete_threads", { threadIds: threads.map((t) => t.id) });
-    return yes;
-  },
+  archiveThreads: (threadIds, archived, exact) => invoke("archive_threads", { threadIds, archived, exact: exact ?? false }),
+  deleteThreads: (threadIds) => invoke("delete_threads", { threadIds }),
   copySessionId: (threadId) => invoke("copy_session_id", { threadId }),
   openInTerminal: (threadId) => invoke("open_in_terminal", { threadId }),
   threadMenu: (open) => invoke("thread_menu", { open }),

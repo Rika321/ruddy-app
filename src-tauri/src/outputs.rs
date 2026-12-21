@@ -136,9 +136,10 @@ pub fn read(dir: &Path, thread_id: &str, step_id: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Gives a fork copies of what the commands it takes along printed, so that they do not go
-/// when the thread they came from does.
+/// Gives a fork copies of what the commands it takes along printed, and of its steps' kept
+/// details (`details.rs`), so that they do not go when the thread they came from does.
 pub fn carry(dir: &Path, from: &str, to: &str, items: &[Item]) {
+    crate::details::carry(dir, from, to, items);
     for item in items {
         if let Item::Tool { id, run: Some(Ran { bytes: 1.., .. }), .. } = item {
             if let (Some(source), Some(target)) = (file(dir, from, id), file(dir, to, id)) {

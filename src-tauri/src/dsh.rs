@@ -52,11 +52,12 @@
 use crate::sys::RealPath;
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{
-    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState,
+    now_ms, new_id, ApprovalState, Ask, Attachment, AttachmentKind, Choice, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status,
+    Thread, Tokens, ToolState,
 };
-use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
+use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, context, outputs, pane, pictures, update_thread, AppState};
+use crate::{attach, browser, chrome, context, details, outputs, pane, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -1034,6 +1035,8 @@ enum Reply {
     Leave,
     /// A plan put up for review: the question's id, and the answer that approves.
     Plan { question: String, approve: String },
+    /// Questions for the user, on a card: the harness's id for each, in order.
+    Questions(Vec<String>),
 }
 
 impl Reply {
@@ -1042,7 +1045,7 @@ impl Reply {
         match self {
             Reply::Options { .. } => json!({ "outcome": { "outcome": "cancelled" } }),
             Reply::Leave => json!({ "outcome": "cancelled" }),
-            Reply::Plan { .. } => json!({ "cancelled": true }),
+            Reply::Plan { .. } | Reply::Questions(_) => json!({ "cancelled": true }),
         }
     }
 }
@@ -1077,12 +1080,43 @@ enum Effect {
     Picture { step: String, images: Vec<String>, said: Vec<String> },
     /// A command is over: keep what it printed, and say on its step how it ended.
     Output { step: String, printed: outputs::Printed },
+    /// What a step that is over did, kept for when it is opened, and the marks its line carries.
+    Detail { step: String, detail: details::Detail, marks: Option<Marks> },
     /// The turn is over.
     TurnEnded(Outcome),
 }
 
 fn change(save: bool, apply: impl FnOnce(&mut Thread) + Send + 'static) -> Effect {
     Effect::Change { save, apply: Box::new(apply) }
+}
+
+/// Shows a thought that came whole. It took about as long as it has been since the item before.
+fn written_thought(item: String, words: &str) -> Option<Effect> {
+    let text = words.trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    Some(change(false, move |thread| {
+        // A thought shown before keeps the time it was given then.
+        let known = thread.items.iter().any(|shown| matches!(shown, Item::Thought { id, .. } if *id == item));
+        let before = thread.items.last().filter(|_| !known).and_then(|item| serde_json::to_value(item).ok()).and_then(|item| item["at"].as_u64());
+        let ms = before.map(|before| now_ms().saturating_sub(before)).filter(|ms| *ms > 0);
+        show_thought(thread, item, text, ms, false);
+        thread.last_active_at = now_ms();
+    }))
+}
+
+/// Shows a thought as far as it has come, with how long it has taken so far. Nothing while it is only blanks.
+fn thought(item: String, words: &str, began: Instant) -> Option<Effect> {
+    let text = words.trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    let ms = u64::try_from(began.elapsed().as_millis()).ok().filter(|ms| *ms > 0);
+    Some(change(false, move |thread| {
+        show_thought(thread, item, text, ms, false);
+        thread.last_active_at = now_ms();
+    }))
 }
 
 pub struct Run {
@@ -1113,6 +1147,11 @@ pub struct Run {
     calls: HashMap<String, Call>,
     /// What the agent has said, by the harness's id of each message: its item in the thread, and its words.
     said: HashMap<String, (String, String)>,
+    /// What the agent is thinking, by the harness's id of each message: its item in the thread,
+    /// its words, and when it began. Apart from `said`, as thinking carries its reply's id.
+    thoughts: HashMap<String, (String, String, Instant)>,
+    /// The key of thinking that came without an id, until the agent says or does something.
+    unnamed_thought: Option<String>,
     /// The browser the run was given, if one was ready when it started.
     browser: Option<browser::ForAcp>,
     /// The user's own Chrome, through Claude Code's server for it (`chrome.rs`), in every mode.
@@ -1189,6 +1228,8 @@ impl Run {
             pending: HashMap::new(),
             calls: HashMap::new(),
             said: HashMap::new(),
+            thoughts: HashMap::new(),
+            unnamed_thought: None,
             browser: None,
             chrome: None,
             browser_at: None,
@@ -1644,11 +1685,14 @@ impl Run {
         self.prompting = true;
         self.ask("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Asked::Prompt);
         let ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
-        vec![change(true, move |thread| {
+        // Thinking from before is over: the next turn's is its own.
+        let mut effects = self.thought_over();
+        effects.push(change(true, move |thread| {
             for id in &ids {
                 thread.mark_read(id);
             }
-        })]
+        }));
+        effects
     }
 
     /// Asks the harness to stop the running turn. False if there is none it could stop.
@@ -1659,6 +1703,9 @@ impl Run {
         if self.sdk().is_none() {
             self.tell("session/cancel", json!({ "sessionId": session }));
         }
+        // What the agent was thinking stops here, and the thread is told with the next message.
+        let thought = self.thought_over();
+        self.later.extend(thought);
         // What the harness was waiting on is answered too, as the protocol asks.
         for (_, pending) in std::mem::take(&mut self.pending) {
             let _ = self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": pending.reply.unanswered() }));
@@ -1790,6 +1837,7 @@ impl Run {
                 self.prompting = false;
                 self.settled = true;
                 self.pending.clear();
+                let mut effects = self.thought_over();
                 let (outcome, note) = match answer {
                     Some(error) => (Outcome::Failed(why(&error)), None),
                     None => match result["stopReason"].as_str() {
@@ -1800,7 +1848,6 @@ impl Run {
                         _ => (Outcome::Completed, None),
                     },
                 };
-                let mut effects = Vec::new();
                 if let Some(note) = note {
                     effects.push(change(false, move |thread| thread.notice(note)));
                 }
@@ -1861,9 +1908,22 @@ impl Run {
                     return Vec::new();
                 };
                 let key = update["messageId"].as_str().map_or_else(new_id, str::to_string);
-                self.says(key, more)
+                let mut effects = self.thought_over();
+                effects.extend(self.says(key, more));
+                effects
             }
-            Some("tool_call") => self.step_started(update),
+            // What the agent thinks, a piece at a time, under the id of the message it leads to.
+            Some("agent_thought_chunk") => {
+                let Some(more) = update["content"]["text"].as_str().filter(|_| update["content"]["type"] == "text") else {
+                    return Vec::new();
+                };
+                self.thinks(update["messageId"].as_str(), more)
+            }
+            Some("tool_call") => {
+                let mut effects = self.thought_over();
+                effects.extend(self.step_started(update));
+                effects
+            }
             Some("tool_call_update") => self.step_changed(update),
             // How full the context is, said after every reply.
             Some("usage_update") => {
@@ -1878,6 +1938,24 @@ impl Run {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The agent's thinking, a piece at a time, under the harness's id of the message it belongs to.
+    fn thinks(&mut self, key: Option<&str>, more: &str) -> Vec<Effect> {
+        let key = match key.filter(|key| !key.is_empty()) {
+            Some(key) => key.to_string(),
+            None => self.unnamed_thought.get_or_insert_with(new_id).clone(),
+        };
+        let (item, words, began) = self.thoughts.entry(key).or_insert_with(|| (new_id(), String::new(), Instant::now()));
+        words.push_str(more);
+        thought(item.clone(), words, *began).into_iter().collect()
+    }
+
+    /// The agent says or does something, or the turn is over: what it was thinking is done,
+    /// with how long it took. Thinking after this is a thought of its own.
+    fn thought_over(&mut self) -> Vec<Effect> {
+        self.unnamed_thought = None;
+        self.thoughts.drain().filter_map(|(_, (item, words, began))| thought(item, &words, began)).collect()
     }
 
     /// Words of the agent's, under the harness's id of the message they belong to.
@@ -1937,9 +2015,18 @@ impl Run {
                 let message = &data["message"];
                 let key = message["id"].as_str().map_or_else(new_id, str::to_string);
                 let mut effects = Vec::new();
+                // The message comes whole, its thinking and its words in the order they were written.
+                let mut thoughts = 0;
                 for block in message["content"].as_array().into_iter().flatten() {
-                    if let Some(more) = block["text"].as_str().filter(|_| block["type"] == "text") {
-                        effects.extend(self.says(key.clone(), more));
+                    match (block["type"].as_str(), block["text"].as_str()) {
+                        (Some("text"), Some(more)) => effects.extend(self.says(key.clone(), more)),
+                        (Some("reasoning"), Some(words)) => {
+                            // Its own id from the message's, so a message told again is shown once.
+                            let item = format!("{key}-thought-{thoughts}");
+                            thoughts += 1;
+                            effects.extend(written_thought(item, words));
+                        }
+                        _ => {}
                     }
                 }
                 // What the request read and wrote is about what the conversation takes up now.
@@ -2142,6 +2229,11 @@ impl Run {
             }
         })];
         effects.extend(ran);
+        // What any other step did is kept, for when it is opened.
+        if tool != "bash" {
+            let detail = step_detail(&tool, &input, update, &texts, state == ToolState::Error, &self.cwd);
+            effects.extend(detail.map(|(detail, marks)| Effect::Detail { step: item.clone(), detail, marks }));
+        }
         // The agent's goal tools return the goal as it stands. On the usual interface nothing
         // else says that the agent set itself one.
         if self.sdk().is_none() && state == ToolState::Ok && matches!(tool.as_str(), "create_goal" | "update_goal" | "get_goal") {
@@ -2229,14 +2321,20 @@ impl Run {
         })]
     }
 
-    /// The harness has a question for the user. The one Ruddy has a card for is a plan put up
-    /// for review. Any other is answered as if nobody had seen it.
+    /// The harness has a question for the user: a plan put up for review, or questions to answer
+    /// on a card. Ones that do not read as questions are answered as if nobody had seen them, and
+    /// the thread says so.
     fn question_asked(&mut self, request: &Value, params: &Value) -> Vec<Effect> {
         let review = params["questions"].as_array().into_iter().flatten().find(|question| question["intent"]["kind"] == "plan-review");
         let asked = review.and_then(|review| Some((review["id"].as_str()?, review["intent"]["approve"].as_str()?, review)));
         let Some((question, approve, review)) = asked else {
+            if review.is_none() {
+                if let Some((ids, ask)) = questions_of(&params["questions"]) {
+                    return self.asks_questions(request, ids, params["requestId"].as_str().map(str::to_string), ask);
+                }
+            }
             let _ = self.send(&json!({ "jsonrpc": "2.0", "id": request, "result": { "cancelled": true } }));
-            return Vec::new();
+            return vec![change(true, |thread| thread.notice("DeepSeek Harness asked something Ruddy could not show, so it went unanswered."))];
         };
         let wanted = Wanted {
             title: "DeepSeek Harness has a plan".to_string(),
@@ -2246,6 +2344,44 @@ impl Run {
         };
         let reply = Reply::Plan { question: question.to_string(), approve: approve.to_string() };
         self.asks(request, reply, params["requestId"].as_str().map(str::to_string), wanted)
+    }
+
+    /// Puts the harness's questions in the thread as a card to answer.
+    fn asks_questions(&mut self, request: &Value, ids: Vec<String>, asked: Option<String>, ask: Ask) -> Vec<Effect> {
+        let id = new_id();
+        self.pending.insert(id.clone(), Pending { request: request.clone(), reply: Reply::Questions(ids), asked });
+        let item = Item::Approval {
+            id,
+            at: now_ms(),
+            title: "DeepSeek Harness asks".to_string(),
+            detail: ask.questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n"),
+            tool: "AskUserQuestion".to_string(),
+            can_always: false,
+            plan: false,
+            always_label: None,
+            always_note: None,
+            note: None,
+            app: None,
+            ask: Some(ask),
+            state: ApprovalState::Pending,
+        };
+        vec![change(true, move |thread| {
+            thread.status = Status::Waiting;
+            thread.items.push(item);
+        })]
+    }
+
+    /// Sends the user's answers to the harness's questions, one per question in order.
+    fn answer_questions(&mut self, approval: &str, ask: &Ask, answers: &[String]) -> Result<(), String> {
+        let Some(Pending { reply: Reply::Questions(ids), .. }) = self.pending.get(approval) else {
+            return Err("These questions were already answered.".into());
+        };
+        if ids.len() != answers.len() || ask.questions.len() != answers.len() || answers.iter().any(|answer| answer.trim().is_empty()) {
+            return Err("Answer every question first.".into());
+        }
+        let said = questions_answer(ids, &ask.questions, answers);
+        let pending = self.pending.remove(approval).ok_or("These questions were already answered.")?;
+        self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": said }))
     }
 
     /// The harness took a question back: nobody can answer it any more.
@@ -2288,6 +2424,8 @@ impl Run {
             }
             // Not yet: the harness ends the turn and stays in plan mode, for what the user writes next.
             reply @ Reply::Plan { .. } => reply.unanswered(),
+            // Questions skipped: the harness is told the user dismissed them.
+            reply @ Reply::Questions(_) => reply.unanswered(),
         };
         self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": result }))
     }
@@ -2519,6 +2657,26 @@ struct Step {
     page: Option<Page>,
 }
 
+/// What a step that is over did, to show when it is opened, and the marks its line carries: the
+/// lines a read read, what a change changed, what any other step returned. A step that failed
+/// shows what it said went wrong.
+fn step_detail(tool: &str, input: &Value, update: &Value, texts: &[&str], failed: bool, cwd: &str) -> Option<(details::Detail, Option<Marks>)> {
+    let said = crate::agy::said_by(texts, &update["rawOutput"]);
+    let as_text = || details::text(&said).map(|detail| (detail, None));
+    if failed {
+        return as_text();
+    }
+    let path = input["file_path"].as_str().or(input["path"].as_str()).unwrap_or_default();
+    match tool {
+        "read" | "read_file" | "view_file" => details::read_text(path, &said, cwd).or_else(as_text),
+        "edit" | "write" | "patch" | "apply_patch" | "multi_edit" | "write_file" | "edit_file" => {
+            crate::agy::acp_diffs(&update["content"], cwd).or_else(|| details::unified_diff(path, &said, cwd)).or_else(as_text)
+        }
+        // A tool Ruddy has no name for may still say what it changed.
+        _ => crate::agy::acp_diffs(&update["content"], cwd).or_else(as_text),
+    }
+}
+
 /// A tool of the harness as a step in the thread, worded as Claude Code's steps are.
 /// `at` is the address the run's browser is on.
 fn step(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Step {
@@ -2563,6 +2721,59 @@ fn step(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Step {
         }
     };
     Step { name: name.to_string(), summary, page }
+}
+
+/// The harness's questions as a card asks them, with the harness's id for each. None when there
+/// are none, or when one has no id or no words.
+fn questions_of(asked: &Value) -> Option<(Vec<String>, Ask)> {
+    let asked = asked.as_array().filter(|all| !all.is_empty())?;
+    let mut ids = Vec::new();
+    let mut questions = Vec::new();
+    for one in asked {
+        let id = one["id"].as_str().map(str::trim).filter(|id| !id.is_empty())?;
+        let question = one["question"].as_str().map(str::trim).filter(|said| !said.is_empty())?;
+        let options = match &one["options"] {
+            Value::Null => Vec::new(),
+            Value::Array(all) => all
+                .iter()
+                .map(|option| {
+                    let label = option["label"].as_str().map(str::trim).filter(|label| !label.is_empty())?;
+                    let description = option["description"].as_str().unwrap_or_default().trim().to_string();
+                    Some(Choice { label: label.to_string(), description, preview: None })
+                })
+                .collect::<Option<Vec<_>>>()?,
+            _ => return None,
+        };
+        ids.push(id.to_string());
+        questions.push(Question {
+            question: question.to_string(),
+            header: one["header"].as_str().unwrap_or_default().trim().to_string(),
+            multi_select: one["multiSelect"] == true,
+            options,
+        });
+    }
+    Some((ids, Ask { questions, answers: Vec::new() }))
+}
+
+/// The answers to the harness's questions in its form: each question's id with the labels picked,
+/// and the user's own words as `custom`. A card gives several labels joined by ", ".
+fn questions_answer(ids: &[String], questions: &[Question], answers: &[String]) -> Value {
+    let said: Vec<Value> = ids
+        .iter()
+        .zip(questions)
+        .zip(answers)
+        .map(|((id, question), answer)| {
+            let answer = answer.trim();
+            let is_label = |said: &str| question.options.iter().any(|option| option.label == said);
+            let picked: Vec<&str> = if question.multi_select { answer.split(", ").collect() } else { vec![answer] };
+            if picked.iter().all(|label| is_label(label)) {
+                json!({ "id": id, "selected": picked })
+            } else {
+                json!({ "id": id, "selected": [], "custom": answer })
+            }
+        })
+        .collect();
+    json!({ "answers": said })
 }
 
 /// What an approval says: its title, what is under it, and the tool it stands for.
@@ -2944,6 +3155,44 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
     Ok(())
 }
 
+/// The user answered the harness's questions on a card: one answer per question, in order.
+pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answers: Vec<String>) -> Result<(), String> {
+    let asked = {
+        let store = app.state::<AppState>();
+        let store = store.store.lock().unwrap();
+        store.data.threads.iter().find(|thread| thread.id == thread_id).and_then(|thread| {
+            thread.items.iter().find_map(|item| match item {
+                Item::Approval { id, ask: Some(ask), state: ApprovalState::Pending, .. } if id == approval_id => Some(ask.clone()),
+                _ => None,
+            })
+        })
+    };
+    let ask = asked.ok_or("These questions were already answered.")?;
+    {
+        let mut runs = RUNS.lock().unwrap();
+        let run = runs.get_mut(thread_id).ok_or("This run has already ended.")?;
+        run.answer_questions(approval_id, &ask, &answers)?;
+    }
+    update_thread(app, thread_id, true, |thread| {
+        for item in &mut thread.items {
+            if let Item::Approval { id, ask: Some(ask), state, .. } = item {
+                if id == approval_id {
+                    ask.answers.clone_from(&answers);
+                    *state = ApprovalState::Allowed;
+                }
+            }
+        }
+        let waiting = thread.items.iter().any(|item| matches!(item, Item::Approval { state: ApprovalState::Pending, .. }));
+        let working = RUNS.lock().unwrap().get(thread_id).is_some_and(|run| run.prompting);
+        if waiting {
+            thread.status = Status::Waiting;
+        } else if working {
+            thread.status = Status::Working;
+        }
+    });
+    Ok(())
+}
+
 /// Ends the thread's run, if it has one on DeepSeek Harness. The harness is asked to stop the
 /// turn, which also ends the command it is on; the reader records the outcome.
 pub fn stop(thread_id: &str) {
@@ -3147,6 +3396,12 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
         Effect::Output { step, printed } => {
             let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
             update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
+        }
+        Effect::Detail { step, detail, marks } => {
+            details::keep(&app.state::<AppState>().outputs, thread_id, &step, &detail);
+            if let Some(marks) = marks {
+                update_thread(app, thread_id, false, move |thread| crate::agy::set_marks(thread, &step, marks));
+            }
         }
         Effect::Picture { step, images, said } => {
             let state = app.state::<AppState>();

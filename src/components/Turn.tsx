@@ -690,7 +690,7 @@ function Note({ part, now }: { part: Extract<WorkPart, { kind: "note" }>; now: b
         <div className="note-steps">
           <div className={all ? "note-list all" : "note-list"}>
             {shown.map((line) =>
-              line.kind === "thought" ? <ThoughtLine key={line.id} text={line.text} ms={line.ms} /> : <Step key={line.id} tool={line} />,
+              line.kind === "thought" ? <ThoughtLine key={line.id} text={line.text} ms={line.ms} redacted={line.redacted} /> : <Step key={line.id} tool={line} />,
             )}
           </div>
           {/* Thinking alone is no step to count. */}

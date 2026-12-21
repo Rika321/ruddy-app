@@ -86,6 +86,8 @@ function Helper({ detail, step }: { detail: Extract<Detail, { type: "helper" }>;
               <p key={index} className="helper-note">
                 {item.text}
               </p>
+            ) : item.kind === "thought" ? (
+              <ThoughtLine key={index} text={item.text} />
             ) : (
               <div key={item.id}>{step({ ...item, kind: "tool", at: 0 })}</div>
             ),
@@ -127,7 +129,7 @@ export function DetailCard({ tool, step }: { tool: ToolItem; step: (tool: ToolIt
   if (detail === undefined) return <div className="detail-card loading" aria-busy="true" />;
   if (detail === null || detail.type === "nothing") {
     return (
-      <p className="detail-none" title="Claude Code's record of this session no longer has it.">
+      <p className="detail-none" title="Nothing was kept of what this step did.">
         Nothing to show
       </p>
     );
@@ -159,11 +161,21 @@ export function DetailCard({ tool, step }: { tool: ToolItem; step: (tool: ToolIt
   }
 }
 
-/** What the agent thought before what came next: a quiet line that opens to its words. */
-export function ThoughtLine({ text, ms }: { text: string; ms?: number }) {
+/** What the agent thought before what came next: a quiet line that opens to its words. Without
+ * words (thinking kept back, or none given) the line only says it thought, and does not open. */
+export function ThoughtLine({ text, ms, redacted }: { text: string; ms?: number; redacted?: boolean }) {
   const [open, setOpen] = useState(false);
   // Timed from the item before it: past a few minutes, that was not all thinking.
   const secs = ms && ms < 300_000 ? Math.max(1, Math.round(ms / 1000)) : null;
+  const words = secs ? `Thought for ${secs}s` : redacted ? "Thought · hidden" : "Thought";
+  if (!text) {
+    return (
+      <div className="step thought quiet">
+        <Icon name="thought" small />
+        <span className="what">{words}</span>
+      </div>
+    );
+  }
   return (
     <>
       <div className={open ? "step thought whole" : "step thought"}>
@@ -180,7 +192,7 @@ export function ThoughtLine({ text, ms }: { text: string; ms?: number }) {
             setOpen(!open);
           }}
         >
-          {secs ? `Thought for ${secs}s` : "Thought"}
+          {words}
         </span>
       </div>
       {open && <div className="detail-thought">{text}</div>}

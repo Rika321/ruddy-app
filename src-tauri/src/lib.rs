@@ -105,21 +105,32 @@ pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, chang
         let turn = (was_busy != now_busy)
             .then(|| store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| (now_busy, p.path.clone())))
             .flatten();
+        // A `wait` of the team's looks again at once only where it could find something new
+        // (`team.rs`): a worker's turn began or ended, it wants a step allowed, or it owes a
+        // report; a lead was saved, stopped, or written to. Not for each word an agent streams.
+        let wakes = thread.asked.as_ref().is_some_and(|asked| was_busy != now_busy || thread.status == Status::Waiting || (asked.owes && !now_busy))
+            || thread.team.as_ref().is_some_and(|lead| {
+                save || lead.held || matches!(thread.items.last(), Some(Item::User { follow_up: Some(FollowUp::Queued), .. }))
+            });
         (
             ThreadEvent {
                 summary: summarize(&thread, &store.data.threads),
                 thread,
             },
             turn,
+            wakes,
         )
     };
-    let (event, turn) = event;
+    let (event, turn, wakes) = event;
     match turn {
         Some((true, cwd)) => touched::begin(id, &cwd),
         Some((false, _)) => touched::end(id),
         None => {}
     }
     let _ = app.emit("ruddy:thread", event);
+    if wakes {
+        team::wake();
+    }
 }
 
 fn busy(thread: &Thread) -> bool {
@@ -537,7 +548,11 @@ fn dispatch_as<R: Runtime>(
         (thread_id, start, event)
     };
 
+    let wakes = event.thread.team.is_some() || event.thread.asked.is_some();
     let _ = app.emit("ruddy:thread", event);
+    if wakes {
+        team::wake();
+    }
     if let Some(start) = start {
         touched::begin(&thread_id, &start.cwd);
         if let Err(err) = runner::start(app, start) {
@@ -664,25 +679,27 @@ fn add_project(state: tauri::State<AppState>, path: String) -> Result<Project, S
 /// Forgets a project and its threads. The folder itself is not touched.
 #[tauri::command]
 fn remove_project<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, project_id: String) {
-    let running: Vec<String> = {
+    let (gone, kept_messages) = {
         let mut store = state.store.lock().unwrap();
-        let ids = store
-            .data
-            .threads
-            .iter()
-            .filter(|t| t.project_id == project_id)
-            .map(|t| t.id.clone())
-            .collect();
-        store.data.threads.retain(|t| t.project_id != project_id);
+        let (gone, kept): (Vec<Thread>, Vec<Thread>) =
+            std::mem::take(&mut store.data.threads).into_iter().partition(|t| t.project_id == project_id);
+        store.data.threads = kept;
         store.data.projects.retain(|p| p.id != project_id);
         store.save();
-        ids
+        (gone, threads::message_ids(&store.data.threads))
     };
-    for id in running {
-        runner::stop(&app, &id);
-        pictures::forget(&state.pictures, &id);
-        outputs::forget(&state.outputs, &id);
+    for thread in &gone {
+        let id = &thread.id;
+        runner::stop(&app, id);
+        touched::forget(id);
+        state.browser.forget(id);
+        pictures::forget(&state.pictures, id);
+        outputs::forget(&state.outputs, id);
         drafts::forget(&drafts::dir(&state), &format!("thread:{id}"));
+        side::forget(&app, id);
+        for message in threads::message_ids(std::slice::from_ref(thread)).difference(&kept_messages) {
+            attach::forget(&state.attachments, message);
+        }
     }
     drafts::forget(&drafts::dir(&state), &format!("new:{project_id}"));
 }
@@ -947,17 +964,21 @@ fn step_output(state: tauri::State<AppState>, thread_id: String, step_id: String
 /// (`details.rs`). None when the thread is not Claude Code's, or the record no longer has the step.
 #[tauri::command(async)]
 fn step_detail<R: Runtime>(app: AppHandle<R>, thread_id: String, step_id: String) -> Option<details::Detail> {
-    let (session, cwd) = {
-        let state = app.state::<AppState>();
+    let state = app.state::<AppState>();
+    let outputs = state.outputs.clone();
+    let claude = {
         let store = state.store.lock().unwrap();
         let thread = store.data.threads.iter().find(|thread| thread.id == thread_id)?;
-        if thread.agent != "claude" {
-            return None;
-        }
-        let cwd = store.data.projects.iter().find(|project| project.id == thread.project_id).map(|project| project.path.clone()).unwrap_or_default();
-        (thread.session_id.clone()?, cwd)
+        // Claude Code's steps are read from its own record; other agents' were kept as they ended.
+        (thread.agent == "claude").then(|| {
+            let cwd = store.data.projects.iter().find(|project| project.id == thread.project_id).map(|project| project.path.clone()).unwrap_or_default();
+            (thread.session_id.clone(), cwd)
+        })
     };
-    details::of_step(&session, &step_id, &cwd)
+    match claude {
+        Some((session, cwd)) => session.and_then(|session| details::of_step(&session, &step_id, &cwd)).or_else(|| details::read(&outputs, &thread_id, &step_id)),
+        None => details::read(&outputs, &thread_id, &step_id),
+    }
 }
 
 /// What the strip over the composer does to the thread's loop or goal.

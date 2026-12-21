@@ -2641,26 +2641,28 @@ export const demoApi: Api = {
       changed(target);
     }
   },
-  async archiveThreads(list, archived) {
-    const working = archived && list.some((t) => t.status === "working" || t.status === "waiting");
-    // As in the app, which asks with the system's own alert.
-    if (working && !window.confirm(list.length === 1 ? `Stop and archive “${list[0].title}”?` : `Stop and archive ${list.length} threads?`)) return false;
-    for (const { id } of list) {
+  async archiveThreads(threadIds, archived, exact) {
+    const done: string[] = [];
+    for (const id of exact ? threadIds : expandWithAsked(threads, threadIds)) {
       const target = threads.find((t) => t.id === id);
-      if (!target) continue;
+      // Only those whose mark changes, as in the app: Undo brings back no more than this did.
+      if (!target || !!target.archived === archived) continue;
       if (archived && (target.status === "working" || target.status === "waiting")) target.status = "idle";
       target.archived = archived;
       changed(target);
+      done.push(id);
     }
-    return true;
+    return done;
   },
-  async deleteThreads(list) {
-    if (!window.confirm(list.length === 1 ? `Delete “${list[0].title}”?` : `Delete ${list.length} threads?`)) return false;
-    for (const { id } of list) {
+  async deleteThreads(threadIds) {
+    const done: string[] = [];
+    for (const id of expandWithAsked(threads, threadIds)) {
       const at = threads.findIndex((t) => t.id === id);
-      if (at >= 0) threads.splice(at, 1);
+      if (at < 0) continue;
+      threads.splice(at, 1);
+      done.push(id);
     }
-    return true;
+    return done;
   },
   async copySessionId(threadId) {
     find(threadId);
@@ -3161,4 +3163,12 @@ function talk(locale: DictationLocale): number {
   }, 450);
   said.timers.push(start);
   return session;
+}
+
+/** As threads.rs has it: the threads named, then every Worker one of them leads, each once. Forks are not followed. */
+function expandWithAsked(all: { id: string; asked?: { by: string } | null }[], ids: string[]): string[] {
+  const named = new Set(ids);
+  const out = [...new Set(ids)];
+  for (const t of all) if (t.asked && named.has(t.asked.by) && !out.includes(t.id)) out.push(t.id);
+  return out;
 }

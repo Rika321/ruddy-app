@@ -153,8 +153,8 @@ export type Item =
       teamShown?: TeamShown[];
     }
   | { kind: "text"; id: string; at: number; text: string }
-  /** What the agent thought, when it came with words; `ms`: about how long. */
-  | { kind: "thought"; id: string; at: number; text: string; ms?: number }
+  /** What the agent thought; `ms`: about how long. Empty `text` when it came without words; `redacted`: its words were kept back. */
+  | { kind: "thought"; id: string; at: number; text: string; ms?: number; redacted?: boolean }
   | {
       kind: "tool";
       id: string;

@@ -61,20 +61,48 @@ pub fn mark_unread<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, unrea
     }
 }
 
-/// Puts threads away, or brings them back. One put away while its agent works is stopped
-/// first (the window has asked), and its loop is held, so nothing goes on out of sight.
+/// The threads named, and every Worker one of them leads (its `asked.by` is one of them),
+/// in order, each once. A fork is never followed: it is a thread of its own.
+pub fn expand_with_asked(threads: &[Thread], ids: &[String]) -> Vec<String> {
+    let named: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for id in ids {
+        if seen.insert(id.clone()) {
+            out.push(id.clone());
+        }
+    }
+    for thread in threads {
+        if thread.asked.as_ref().is_some_and(|a| named.contains(a.by.as_str())) && seen.insert(thread.id.clone()) {
+            out.push(thread.id.clone());
+        }
+    }
+    out
+}
+
+/// Puts threads away, or brings them back, a Manager's Workers with it. One put away while its
+/// agent works is stopped first (the window has asked), and its loop is held, so nothing goes on
+/// out of sight. Returns the threads that changed. `exact` acts on the threads named and no
+/// others: Undo gives back what was changed, and a Worker archived before stays so.
 #[tauri::command]
-pub fn archive_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, archived: bool) {
-    for id in &thread_ids {
-        if archived {
-            let working = {
-                let state = app.state::<AppState>();
-                let store = state.store.lock().unwrap();
-                store.data.threads.iter().any(|t| &t.id == id && busy(t))
-            };
-            if working {
-                runner::stop(&app, id);
-            }
+pub fn archive_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, archived: bool, exact: Option<bool>) -> Vec<String> {
+    let (targets, working) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let threads = &store.data.threads;
+        // Only those whose mark changes: Undo brings back what this did, and no more.
+        let named = if exact.unwrap_or(false) { thread_ids.clone() } else { expand_with_asked(threads, &thread_ids) };
+        let targets: Vec<String> = named
+            .into_iter()
+            .filter(|id| threads.iter().any(|t| &t.id == id && t.marks.archived != archived))
+            .collect();
+        let working: HashSet<String> = threads.iter().filter(|t| targets.contains(&t.id) && busy(t)).map(|t| t.id.clone()).collect();
+        (targets, working)
+    };
+    for id in &targets {
+        if archived && working.contains(id) {
+            crate::team::stopping(&app, id);
+            runner::stop(&app, id);
         }
         update_thread(&app, id, true, |thread| {
             thread.marks.archived = archived;
@@ -83,37 +111,60 @@ pub fn archive_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, a
             }
         });
     }
+    targets
 }
 
-/// Forgets threads: their conversation in Ruddy, the pictures their steps returned, and
-/// the attachments no other thread carries (a fork shares its parent's first messages).
-/// The agent's own record of each session stays where the agent keeps it.
+/// Forgets threads, a Manager's Workers with it (never its forks): their conversation in Ruddy,
+/// the pictures and outputs of their steps, their drafts, side chats and browser files, and the
+/// attachments no other thread carries (a fork shares its parent's first messages). The agent's
+/// own record of each session stays where the agent keeps it. Returns the threads deleted.
 #[tauri::command]
-pub fn delete_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>) {
-    for id in &thread_ids {
+pub fn delete_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>) -> Vec<String> {
+    let (targets, to_stop) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let threads = &store.data.threads;
+        let targets = expand_with_asked(threads, &thread_ids);
+        // Only what is at work, or about to start again, is stopped: each stop saves the store.
+        let to_stop: Vec<String> = threads
+            .iter()
+            .filter(|t| targets.contains(&t.id) && (busy(t) || t.asked.as_ref().is_some_and(|a| a.restart.is_some())))
+            .map(|t| t.id.clone())
+            .collect();
+        (targets, to_stop)
+    };
+    for id in &to_stop {
+        crate::team::stopping(&app, id);
         runner::stop(&app, id);
     }
     let state = app.state::<AppState>();
     let (gone, kept_messages) = {
         let mut store = state.store.lock().unwrap();
         let (gone, kept): (Vec<Thread>, Vec<Thread>) =
-            std::mem::take(&mut store.data.threads).into_iter().partition(|t| thread_ids.contains(&t.id));
+            std::mem::take(&mut store.data.threads).into_iter().partition(|t| targets.contains(&t.id));
         store.data.threads = kept;
         store.save();
         (gone, message_ids(&store.data.threads))
     };
+    // A `wait` on a worker that is gone, or by a leader that is, ends at once (`team.rs`).
+    if gone.iter().any(|t| t.team.is_some() || t.asked.is_some()) {
+        crate::team::wake();
+    }
     for thread in &gone {
         crate::touched::forget(&thread.id);
+        state.browser.forget(&thread.id);
         pictures::forget(&state.pictures, &thread.id);
         crate::outputs::forget(&state.outputs, &thread.id);
         crate::drafts::forget(&crate::drafts::dir(&state), &format!("thread:{}", thread.id));
+        crate::side::forget(&app, &thread.id);
         for id in message_ids(std::slice::from_ref(thread)).difference(&kept_messages) {
             attach::forget(&state.attachments, id);
         }
     }
+    gone.into_iter().map(|t| t.id).collect()
 }
 
-fn message_ids(threads: &[Thread]) -> HashSet<String> {
+pub(crate) fn message_ids(threads: &[Thread]) -> HashSet<String> {
     threads
         .iter()
         .flat_map(|t| &t.items)
@@ -457,7 +508,7 @@ mod tests {
     fn archive_holds_the_loop_and_comes_back_unchanged() {
         let (app, root) = with_threads(vec![thread("a", "idle", &["m1"])]);
         pin_threads(app.clone(), vec!["a".into()], true);
-        archive_threads(app.clone(), vec!["a".into()], true);
+        archive_threads(app.clone(), vec!["a".into()], true, None);
         assert_eq!(marks(&app, "a"), Marks { pinned: true, archived: true, unread: false, ..Default::default() });
         {
             let state = app.state::<AppState>();
@@ -465,7 +516,7 @@ mod tests {
             let held = store.data.threads[0].repeat.as_ref().and_then(|r| r.held.clone());
             assert_eq!(held.as_deref(), Some(loops::STOPPED), "a loop out of sight sends nothing");
         }
-        archive_threads(app.clone(), vec!["a".into()], false);
+        archive_threads(app.clone(), vec!["a".into()], false, None);
         mark_unread(app.clone(), vec!["a".into(), "not-there".into()], true);
         assert_eq!(marks(&app, "a"), Marks { pinned: true, archived: false, unread: true, ..Default::default() });
         let summary = crate::model::summarize(&app.state::<AppState>().store.lock().unwrap().data.threads[0], &[]);
@@ -475,6 +526,189 @@ mod tests {
         assert!(json.get("archived").is_none(), "an off mark is left out");
         assert_eq!(json["session"], true);
         assert_eq!(json["terminal"], true);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A thread as `thread` makes it, Ruddy asked for by `by`, or forked from `parent`.
+    fn worker(id: &str, by: &str, status: &str, messages: &[&str]) -> Thread {
+        let mut t = thread(id, status, messages);
+        t.asked = Some(crate::team::Asked { by: by.into(), name: id.into(), ..Default::default() });
+        t
+    }
+
+    fn fork_of(id: &str, parent: &str, messages: &[&str]) -> Thread {
+        let mut t = thread(id, "idle", messages);
+        t.parent_id = Some(parent.into());
+        t
+    }
+
+    fn ids(app: &AppHandle<tauri::test::MockRuntime>) -> Vec<String> {
+        app.state::<AppState>().store.lock().unwrap().data.threads.iter().map(|t| t.id.clone()).collect()
+    }
+
+    /// Leaves something of each kind Ruddy keeps for a thread on disk.
+    fn keep_files_for(state: &AppState, id: &str, messages: &[&str]) {
+        for dir in [&state.outputs, &state.pictures] {
+            std::fs::create_dir_all(dir.join(id)).unwrap();
+            std::fs::write(dir.join(id).join("x.txt"), "x").unwrap();
+        }
+        let drafts = crate::drafts::dir(state);
+        std::fs::create_dir_all(&drafts).unwrap();
+        std::fs::write(drafts.join(format!("thread-{id}.json")), "{}").unwrap();
+        std::fs::create_dir_all(&state.attachments).unwrap();
+        for m in messages {
+            std::fs::write(state.attachments.join(format!("{m}.json")), "[]").unwrap();
+        }
+    }
+
+    fn side_file(state: &AppState) -> PathBuf {
+        state.attachments.with_file_name("side.json")
+    }
+
+    #[test]
+    fn expand_follows_asked_only_in_order_and_once() {
+        let threads = vec![
+            thread("lead", "idle", &[]),
+            worker("w1", "lead", "idle", &[]),
+            fork_of("f1", "lead", &[]),
+            worker("w2", "lead", "idle", &[]),
+            worker("other", "elsewhere", "idle", &[]),
+        ];
+        let got = expand_with_asked(&threads, &["lead".into(), "w2".into(), "lead".into()]);
+        assert_eq!(got, ["lead", "w2", "w1"]);
+        assert!(expand_with_asked(&threads, &["f1".into()]) == ["f1"], "a fork leads no one");
+    }
+
+    #[test]
+    fn delete_lead_cascades_to_asked_workers_and_cleans_files() {
+        let (app, root) = with_threads(vec![
+            thread("lead", "idle", &["l1"]),
+            worker("w1", "lead", "working", &["a1"]),
+            worker("w2", "lead", "idle", &["a2"]),
+            thread("bystander", "idle", &["b1"]),
+        ]);
+        let state = app.state::<AppState>();
+        for (id, m) in [("lead", "l1"), ("w1", "a1"), ("w2", "a2"), ("bystander", "b1")] {
+            keep_files_for(&state, id, &[m]);
+        }
+        let side: serde_json::Value = serde_json::json!({
+            "lead": [{ "id": "q1", "question": "?", "answer": "!", "askedAt": 0 }],
+            "w1": [{ "id": "q2", "question": "?", "answer": "!", "askedAt": 0 }],
+            "bystander": [{ "id": "q3", "question": "?", "answer": "!", "askedAt": 0 }],
+        });
+        std::fs::write(side_file(&state), side.to_string()).unwrap();
+
+        let mut deleted = delete_threads(app.clone(), vec!["lead".into()]);
+        deleted.sort();
+        assert_eq!(deleted, ["lead", "w1", "w2"]);
+        assert_eq!(ids(&app), ["bystander"]);
+        let saved = std::fs::read_to_string(root.join("state.json")).unwrap();
+        for gone in ["\"lead\"", "\"w1\"", "\"w2\""] {
+            assert!(!saved.contains(&format!("\"id\":{gone}")), "{gone} left in state.json");
+        }
+        let drafts = crate::drafts::dir(&state);
+        for (id, m) in [("lead", "l1"), ("w1", "a1"), ("w2", "a2")] {
+            assert!(!state.outputs.join(id).exists(), "outputs of {id}");
+            assert!(!state.pictures.join(id).exists(), "pictures of {id}");
+            assert!(!drafts.join(format!("thread-{id}.json")).exists(), "draft of {id}");
+            assert!(!state.attachments.join(format!("{m}.json")).exists(), "attachments of {id}");
+        }
+        assert!(state.outputs.join("bystander").exists());
+        assert!(state.pictures.join("bystander").exists());
+        assert!(drafts.join("thread-bystander.json").exists());
+        assert!(state.attachments.join("b1.json").exists());
+        let side: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(side_file(&state)).unwrap()).unwrap();
+        let left: Vec<&String> = side.as_object().unwrap().keys().collect();
+        assert_eq!(left, ["bystander"]);
+        // Asking again for what is gone deletes nothing more.
+        assert!(delete_threads(app.clone(), vec!["lead".into()]).is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn delete_without_side_chats_makes_no_side_file() {
+        let (app, root) = with_threads(vec![thread("solo", "idle", &["m1"])]);
+        let state = app.state::<AppState>();
+        assert_eq!(delete_threads(app.clone(), vec!["solo".into()]), ["solo"]);
+        assert!(!side_file(&state).exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn delete_lead_keeps_forks_and_shared_attachments() {
+        // The lead's fork shares its first message; the worker's fork shares the worker's.
+        let (app, root) = with_threads(vec![
+            thread("lead", "idle", &["l1", "l2"]),
+            worker("w1", "lead", "idle", &["a1", "a2"]),
+            fork_of("leadfork", "lead", &["l1", "f1"]),
+            fork_of("workerfork", "w1", &["a1", "g1"]),
+        ]);
+        let state = app.state::<AppState>();
+        keep_files_for(&state, "lead", &["l1", "l2"]);
+        keep_files_for(&state, "w1", &["a1", "a2"]);
+        keep_files_for(&state, "leadfork", &["f1"]);
+        keep_files_for(&state, "workerfork", &["g1"]);
+
+        let mut deleted = delete_threads(app.clone(), vec!["lead".into()]);
+        deleted.sort();
+        assert_eq!(deleted, ["lead", "w1"]);
+        assert_eq!(ids(&app), ["leadfork", "workerfork"]);
+        for (m, kept) in [("l1", true), ("l2", false), ("a1", true), ("a2", false), ("f1", true), ("g1", true)] {
+            assert_eq!(state.attachments.join(format!("{m}.json")).exists(), kept, "attachments of {m}");
+        }
+        for id in ["leadfork", "workerfork"] {
+            assert!(state.outputs.join(id).exists() && state.pictures.join(id).exists(), "files of {id}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn archive_lead_cascades_to_asked_workers_and_unarchives_together() {
+        let (app, root) = with_threads(vec![
+            thread("lead", "idle", &["l1"]),
+            worker("w1", "lead", "idle", &["a1"]),
+            worker("w2", "lead", "idle", &["a2"]),
+            fork_of("leadfork", "lead", &["l1"]),
+            fork_of("workerfork", "w1", &["a1"]),
+            thread("bystander", "idle", &[]),
+        ]);
+        let mut put_away = archive_threads(app.clone(), vec!["lead".into()], true, None);
+        put_away.sort();
+        assert_eq!(put_away, ["lead", "w1", "w2"]);
+        for id in ["lead", "w1", "w2"] {
+            assert!(marks(&app, id).archived, "{id} archived");
+        }
+        for id in ["leadfork", "workerfork", "bystander"] {
+            assert!(!marks(&app, id).archived, "{id} left alone");
+        }
+        // A worker alone takes no one with it, and a name not there is passed over.
+        assert_eq!(archive_threads(app.clone(), vec!["workerfork".into(), "gone".into()], true, None), ["workerfork"]);
+        let mut back = archive_threads(app.clone(), vec!["lead".into()], false, None);
+        back.sort();
+        assert_eq!(back, ["lead", "w1", "w2"]);
+        for id in ["lead", "w1", "w2", "leadfork", "bystander"] {
+            assert!(!marks(&app, id).archived, "{id} back");
+        }
+        assert!(marks(&app, "workerfork").archived, "the fork stays where it was put");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn archive_returns_only_what_it_changed_so_undo_keeps_an_earlier_archive() {
+        let (app, root) = with_threads(vec![
+            thread("lead", "idle", &[]),
+            worker("old", "lead", "idle", &[]),
+            worker("live", "lead", "idle", &[]),
+        ]);
+        assert_eq!(archive_threads(app.clone(), vec!["old".into()], true, None), ["old"]);
+        // The lead and its active Worker change; the one archived before does not.
+        assert_eq!(archive_threads(app.clone(), vec!["lead".into()], true, None), ["lead", "live"]);
+        // Undo, as the window does it, with what came back.
+        assert_eq!(archive_threads(app.clone(), vec!["lead".into(), "live".into()], false, Some(true)), ["lead", "live"]);
+        assert!(!marks(&app, "lead").archived && !marks(&app, "live").archived);
+        assert!(marks(&app, "old").archived, "archived earlier, it stays archived");
+        // Archiving what is already archived changes nothing.
+        assert!(archive_threads(app.clone(), vec!["old".into()], true, None).is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
 

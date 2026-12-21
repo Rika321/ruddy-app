@@ -27,12 +27,12 @@
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{
-    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, Ran, RunOptions, Status, Thread, Todo, TodoState, Tokens,
-    ToolState,
+    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Marks, Page, Ran, RunOptions, Status, Thread, Todo, TodoState,
+    Tokens, ToolState,
 };
-use crate::runner::{first_line, relative, Answer, Message, StartArgs, WHOLE};
+use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, find, outputs, pane, pictures, update_thread, AppState, Choice, How};
+use crate::{attach, browser, chrome, details, find, outputs, pane, pictures, update_thread, AppState, Choice, How};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -639,12 +639,27 @@ enum Effect {
     Picture { step: String, images: Vec<String>, said: Vec<String> },
     /// A command is over: keep what it printed, and say on its step how it ended.
     Output { step: String, printed: outputs::Printed },
+    /// What a step that is over did, kept for when it is opened, and the marks its line carries.
+    Detail { step: String, detail: details::Detail, marks: Option<Marks> },
     /// The turn is over.
     TurnEnded(Outcome),
 }
 
 fn change(save: bool, apply: impl FnOnce(&mut Thread) + Send + 'static) -> Effect {
     Effect::Change { save, apply: Box::new(apply) }
+}
+
+/// Shows a thought as far as it has come, with how long it has taken so far. Nothing while it is only blanks.
+fn thought(item: String, words: &str, began: Instant) -> Option<Effect> {
+    let text = words.trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    let ms = u64::try_from(began.elapsed().as_millis()).ok().filter(|ms| *ms > 0);
+    Some(change(false, move |thread| {
+        show_thought(thread, item, text, ms, false);
+        thread.last_active_at = now_ms();
+    }))
 }
 
 fn read_now(ids: Vec<String>) -> Effect {
@@ -704,6 +719,11 @@ pub struct Run {
     calls: HashMap<String, Call>,
     /// What the agent has said, by Antigravity's id of each message: its item in the thread, and its words.
     said: HashMap<String, (String, String)>,
+    /// What the agent is thinking, by Antigravity's id of each message: its item in the thread, its
+    /// words, and when it began. Apart from `said`, as a step's thinking and its reply share an id.
+    thoughts: HashMap<String, (String, String, Instant)>,
+    /// The key of thinking that came without an id, until the agent says or does something.
+    unnamed_thought: Option<String>,
     /// The user denied a step, and Antigravity has done nothing since: the turn ends there.
     denied: bool,
     /// The browser the run was given, if one was ready when it started.
@@ -874,6 +894,8 @@ impl Run {
             pending: HashMap::new(),
             calls: HashMap::new(),
             said: HashMap::new(),
+            thoughts: HashMap::new(),
+            unnamed_thought: None,
             denied: false,
             browser: None,
             chrome: None,
@@ -981,14 +1003,13 @@ impl Run {
         self.plan = None;
         let ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
         let command = command_of(messages);
+        // Thinking from before is over: the next turn's is its own.
+        let mut effects = self.thought_over();
         // Antigravity keeps no goal past the turn it works on it in, so there is none of its own to end.
         if command == Some(Own::GoalEnds) {
             self.settled = true;
-            return vec![
-                read_now(ids),
-                change(true, |thread| thread.goal = None),
-                Effect::TurnEnded(Outcome::Completed),
-            ];
+            effects.extend([read_now(ids), change(true, |thread| thread.goal = None), Effect::TurnEnded(Outcome::Completed)]);
+            return effects;
         }
         let prompt = match blocks(messages, self.images) {
             Ok(prompt) => prompt,
@@ -998,7 +1019,7 @@ impl Run {
         self.prompting = true;
         self.denied = false;
         self.goal_end = None;
-        let mut effects = vec![read_now(ids)];
+        effects.push(read_now(ids));
         self.turn = match command {
             Some(Own::Goal(text)) => {
                 let options = self.options.clone();
@@ -1097,7 +1118,8 @@ impl Run {
         // What waited for an answer was never sent: it starts the next turn.
         self.held.clear();
         self.steers.clear();
-        let mut effects = vec![steered_now(std::mem::take(&mut self.steering))];
+        let mut effects = self.thought_over();
+        effects.push(steered_now(std::mem::take(&mut self.steering)));
         let (outcome, note) = match answer {
             Some(error) => (Outcome::Failed(why(&error)), None),
             None => match result["stopReason"].as_str() {
@@ -1267,17 +1289,37 @@ impl Run {
                 };
                 self.denied = false;
                 let key = update["messageId"].as_str().map_or_else(new_id, str::to_string);
-                self.says(key, more)
+                let mut effects = self.thought_over();
+                effects.extend(self.says(key, more));
+                effects
+            }
+            // What the agent thinks, a piece at a time. Its id is often the reply's own.
+            Some("agent_thought_chunk") => {
+                let Some(more) = update["content"]["text"].as_str().filter(|_| update["content"]["type"] == "text") else {
+                    return Vec::new();
+                };
+                self.thinks(update["messageId"].as_str(), more)
             }
             Some("tool_call") => {
                 self.denied = false;
-                self.step_started(update)
+                let mut effects = self.thought_over();
+                effects.extend(self.step_started(update));
+                effects
             }
             Some("tool_call_update") => self.step_changed(update),
             Some("available_commands_update") => {
                 keep_commands(&update["availableCommands"]);
                 Vec::new()
             }
+            // Antigravity changed the session's settings itself, as when it moves to another model.
+            Some("config_option_update") => match state(&update["configOptions"]).model {
+                Some(model) => vec![change(true, move |thread| {
+                    if thread.model.as_deref() != Some(model.as_str()) {
+                        thread.model = Some(model);
+                    }
+                })],
+                None => Vec::new(),
+            },
             // How full the context is, said during each turn.
             Some("usage_update") => {
                 let (Some(used), window) = (update["used"].as_u64(), update["size"].as_u64()) else { return Vec::new() };
@@ -1294,6 +1336,24 @@ impl Run {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The agent's thinking, a piece at a time, under Antigravity's id of the message it belongs to.
+    fn thinks(&mut self, key: Option<&str>, more: &str) -> Vec<Effect> {
+        let key = match key.filter(|key| !key.is_empty()) {
+            Some(key) => key.to_string(),
+            None => self.unnamed_thought.get_or_insert_with(new_id).clone(),
+        };
+        let (item, words, began) = self.thoughts.entry(key).or_insert_with(|| (new_id(), String::new(), Instant::now()));
+        words.push_str(more);
+        thought(item.clone(), words, *began).into_iter().collect()
+    }
+
+    /// The agent says or does something, or the turn is over: what it was thinking is done,
+    /// with how long it took. Thinking after this is a thought of its own.
+    fn thought_over(&mut self) -> Vec<Effect> {
+        self.unnamed_thought = None;
+        self.thoughts.drain().filter_map(|(_, (item, words, began))| thought(item, &words, began)).collect()
     }
 
     /// Words of the agent's, under Antigravity's id of the message they belong to.
@@ -1440,6 +1500,11 @@ impl Run {
         // without the picture. It shows on the step all the same.
         let named = images.is_empty() && state == ToolState::Ok && browser::action(&tool) == Some("take_screenshot");
         let said: Vec<String> = if named { texts.iter().map(|text| text.to_string()).collect() } else { Vec::new() };
+        // What any other step did is kept, for when it is opened.
+        if tool != "run_command" {
+            let detail = step_detail(&tool, &input, update, &texts, state == ToolState::Error, &self.cwd);
+            effects.extend(detail.map(|(detail, marks)| Effect::Detail { step: item.clone(), detail, marks }));
+        }
         if !images.is_empty() || !said.is_empty() {
             let images = images.iter().map(|image| image.to_string()).collect();
             effects.push(Effect::Picture { step: item, images, said });
@@ -1582,6 +1647,140 @@ fn path_in(input: &Value) -> &str {
         .iter()
         .find_map(|key| input[*key].as_str().filter(|path| !path.is_empty()))
         .unwrap_or_default()
+}
+
+/// What a step that is over did, to show when it is opened, and the marks its line carries: the
+/// lines a read read, what a change changed, what any other step returned. A step that failed
+/// shows what it said went wrong.
+fn step_detail(tool: &str, input: &Value, update: &Value, texts: &[&str], failed: bool, cwd: &str) -> Option<(details::Detail, Option<Marks>)> {
+    let said = said_by(texts, &update["rawOutput"]);
+    let as_text = || details::text(&said).map(|detail| (detail, None));
+    if failed {
+        return as_text();
+    }
+    let path = path_in(input);
+    match tool {
+        "read_file" | "view_file" | "view_file_outline" | "view_code_item" => details::read_text(path, &said, cwd).or_else(as_text),
+        "write_file" | "write_to_file" | "edit_file" | "replace_file_content" | "multi_replace_file_content" | "delete_file" => {
+            acp_diffs(&update["content"], cwd).or_else(|| details::unified_diff(path, &said, cwd)).or_else(as_text)
+        }
+        // A tool Ruddy has no name for may still say what it changed.
+        _ => acp_diffs(&update["content"], cwd).or_else(as_text),
+    }
+}
+
+/// What a step returned in words: its texts, or else its raw output.
+pub(crate) fn said_by(texts: &[&str], raw: &Value) -> String {
+    let said = texts.join("\n");
+    if !said.trim().is_empty() {
+        return said;
+    }
+    match raw {
+        Value::Null => String::new(),
+        Value::String(raw) => raw.clone(),
+        raw => serde_json::to_string_pretty(raw).unwrap_or_default(),
+    }
+}
+
+/// Lines of context around each change, as `diff -u` keeps.
+const AROUND: usize = 3;
+/// Past this many pairs of lines to weigh, a change is shown as one block, not line by line.
+const WEIGHED: usize = 1_000_000;
+
+/// What the ACP `{"type": "diff", "path", "oldText", "newText"}` blocks of a step's content
+/// changed, as one diff. None when there are none, or they change nothing. Used by every agent
+/// that speaks ACP.
+pub(crate) fn acp_diffs(content: &Value, cwd: &str) -> Option<(details::Detail, Option<Marks>)> {
+    let mut paths: Vec<&str> = Vec::new();
+    let mut whole = String::new();
+    for block in content.as_array().into_iter().flatten().filter(|block| block["type"] == "diff") {
+        let path = relative(block["path"].as_str().unwrap_or_default(), cwd);
+        let (old, new) = (block["oldText"].as_str().unwrap_or_default(), block["newText"].as_str().unwrap_or_default());
+        let hunks = line_diff(old, new);
+        if hunks.is_empty() {
+            continue;
+        }
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+        whole.push_str(&hunks);
+    }
+    if whole.is_empty() {
+        return None;
+    }
+    details::unified_diff(&paths.join(", "), &whole, cwd)
+}
+
+/// A change from one text to another as unified diff hunks, line by line. Empty when they are the same.
+fn line_diff(old: &str, new: &str) -> String {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    // The lines both start and end with are the same; only those between are weighed.
+    let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&old[start..old.len() - end], &new[start..new.len() - end]);
+    // Each line in turn: ' ' kept, '-' gone, '+' new.
+    let mut ops: Vec<(char, &str)> = old[..start].iter().map(|line| (' ', *line)).collect();
+    if a.len().saturating_mul(b.len()) > WEIGHED {
+        ops.extend(a.iter().map(|line| ('-', *line)));
+        ops.extend(b.iter().map(|line| ('+', *line)));
+    } else {
+        // The longest run of lines both keep, from each pair of places on.
+        let width = b.len() + 1;
+        let mut kept = vec![0u32; (a.len() + 1) * width];
+        for i in (0..a.len()).rev() {
+            for j in (0..b.len()).rev() {
+                kept[i * width + j] = if a[i] == b[j] { kept[(i + 1) * width + j + 1] + 1 } else { kept[(i + 1) * width + j].max(kept[i * width + j + 1]) };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() || j < b.len() {
+            if i < a.len() && j < b.len() && a[i] == b[j] {
+                ops.push((' ', a[i]));
+                (i, j) = (i + 1, j + 1);
+            } else if i < a.len() && (j == b.len() || kept[(i + 1) * width + j] >= kept[i * width + j + 1]) {
+                ops.push(('-', a[i]));
+                i += 1;
+            } else {
+                ops.push(('+', b[j]));
+                j += 1;
+            }
+        }
+    }
+    ops.extend(old[old.len() - end..].iter().map(|line| (' ', *line)));
+    // Changes closer than twice the context go in one hunk.
+    let changed: Vec<usize> = ops.iter().enumerate().filter(|(_, (sign, _))| *sign != ' ').map(|(at, _)| at).collect();
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    for at in changed {
+        match groups.last_mut() {
+            Some((_, last)) if at - *last <= 2 * AROUND + 1 => *last = at,
+            _ => groups.push((at, at)),
+        }
+    }
+    // How many old and new lines come before each place.
+    let mut before = Vec::with_capacity(ops.len() + 1);
+    let (mut olds, mut news) = (0usize, 0usize);
+    for (sign, _) in &ops {
+        before.push((olds, news));
+        olds += usize::from(*sign != '+');
+        news += usize::from(*sign != '-');
+    }
+    let mut out = String::new();
+    for (first, last) in groups {
+        let (from, to) = (first.saturating_sub(AROUND), (last + AROUND).min(ops.len() - 1));
+        let lines = &ops[from..=to];
+        let old_count = lines.iter().filter(|(sign, _)| *sign != '+').count();
+        let new_count = lines.iter().filter(|(sign, _)| *sign != '-').count();
+        let (olds, news) = before[from];
+        let old_start = if old_count == 0 { olds } else { olds + 1 };
+        let new_start = if new_count == 0 { news } else { news + 1 };
+        out.push_str(&format!("@@ -{old_start},{old_count} +{new_start},{new_count} @@\n"));
+        for (sign, line) in lines {
+            out.push(*sign);
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 /// The tool Antigravity sets out and ticks off the steps of its work with.
@@ -2195,12 +2394,29 @@ fn tidy(thread: &mut Thread) {
     }
 }
 
+/// Puts the marks on a step's line.
+pub(crate) fn set_marks(thread: &mut Thread, step: &str, marks: Marks) {
+    for item in &mut thread.items {
+        if let Item::Tool { id, marks: shown, .. } = item {
+            if id == step {
+                *shown = Some(marks.clone());
+            }
+        }
+    }
+}
+
 fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str, effect: Effect) {
     match effect {
         Effect::Change { save, apply } => update_thread(app, thread_id, save, apply),
         Effect::Output { step, printed } => {
             let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
             update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
+        }
+        Effect::Detail { step, detail, marks } => {
+            details::keep(&app.state::<AppState>().outputs, thread_id, &step, &detail);
+            if let Some(marks) = marks {
+                update_thread(app, thread_id, false, move |thread| set_marks(thread, &step, marks));
+            }
         }
         Effect::Picture { step, images, said } => {
             let state = app.state::<AppState>();

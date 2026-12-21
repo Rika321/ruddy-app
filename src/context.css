@@ -1,5 +1,5 @@
-/* How full a thread's context is: the ring beside the mic, its tip, the line under the box near
-   the end, and the card the ring opens. Candidate A from the mocks. */
+/* How full a thread's context is: the ring beside the mic, its tip, the pill with Compact it
+   becomes near the end, and the card the ring opens. Candidate A from the mocks. */
 
 :root {
   /* Amber and the deeper red keep 3:1 against the box and against the ring's track (WCAG 1.4.11). */
@@ -38,8 +38,7 @@
   flex-wrap: nowrap;
 }
 
-/* And in a box that narrow, the ring drops its number first: the tip still says it, and from
-   90% so does the line under the box. */
+/* And in a box that narrow, the ring drops its number first: the tip still says it. */
 .composer .controls:has(> .ctx-ring) {
   container-type: inline-size;
 }
@@ -171,60 +170,102 @@
   transition: none;
 }
 
-/* Close to compacting: one line under the box. */
+/* Close to compacting: the ring becomes a pill, tinted in its red, with Compact on it. */
 
-.ctx-note {
-  display: flex;
+.ctx-ring.near-end {
   align-items: center;
-  gap: 7px;
-  margin: 6px 0 0;
-  padding: 0 4px 0 16px;
-  color: var(--text-1);
-  font-size: 12.5px;
-  line-height: 1.4;
+  background: color-mix(in srgb, var(--ctx-full) 12%, transparent);
+  border-radius: 999px;
 }
 
-.ctx-warn {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--ctx-full);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.ctx-ring.near-end .ctx-ring-button {
+  padding-right: 8px;
 }
 
-.ctx-note-words {
-  min-width: 0;
+.ctx-ring.near-end .ctx-ring-button:hover,
+.ctx-ring.near-end.open .ctx-ring-button {
+  background: color-mix(in srgb, var(--ctx-full) 10%, transparent);
 }
 
-.ctx-note-words strong {
-  color: var(--ctx-full);
-  font-weight: 700;
-}
-
-.ctx-note-act {
+.ctx-ring-compact {
   flex: none;
   height: 24px;
-  padding: 0 9px;
-  background: transparent;
-  border: 2px solid var(--line-soft);
+  margin-right: 4px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 0;
   border-radius: 999px;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ctx-full) 30%, transparent);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.ctx-note-act:hover:not(:disabled) {
-  border-color: var(--line);
+/* Its icon shows only when the row is tight (below). */
+.ctx-ring-compact .cmd-i {
+  display: none;
+  width: 15px;
+  height: 15px;
 }
 
-.ctx-note-act:disabled {
-  opacity: 0.5;
+/* In a tight row the pill drops its number and Compact shrinks to its icon, before the row wraps:
+   from 420px always, and below 600px while Queue or the recorder needs the room. */
+@container (max-width: 420px) {
+  .ctx-ring.near-end .ctx-ring-compact {
+    width: 28px;
+    padding: 0;
+  }
+
+  .ctx-ring.near-end .ctx-ring-compact .cmd-i {
+    display: block;
+    margin: 0 auto;
+  }
+
+  .ctx-ring.near-end .ctx-ring-compact-word {
+    display: none;
+  }
+}
+
+@container (max-width: 600px) {
+  .composer .controls:has(> .queue-btn, > .recorder) .ctx-ring.near-end .ctx-pct,
+  .composer .controls:has(> .queue-btn, > .recorder) .ctx-ring.near-end .ctx-ring-compact-word {
+    display: none;
+  }
+
+  .composer .controls:has(> .queue-btn, > .recorder) .ctx-ring.near-end .ctx-ring-compact {
+    width: 28px;
+    padding: 0;
+  }
+
+  .composer .controls:has(> .queue-btn, > .recorder) .ctx-ring.near-end .ctx-ring-compact .cmd-i {
+    display: block;
+    margin: 0 auto;
+  }
+}
+
+.ctx-ring-compact:hover:not(:disabled) {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ctx-full) 55%, transparent);
+}
+
+.ctx-ring-compact:focus-visible {
+  outline: 2px solid var(--ctx-full);
+  outline-offset: 1px;
+}
+
+.ctx-ring-compact:disabled {
+  opacity: 0.6;
   cursor: default;
+}
+
+/* Its own button says what it does: the ring's tip stays away while pointing at it. */
+.ctx-ring:has(.ctx-ring-compact:hover) .ctx-tip,
+.ctx-ring:has(.ctx-ring-compact:focus-visible) .ctx-tip {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
 }
 
 /* The card, floating over the thread from the ring like the model's panel: placed against the box,

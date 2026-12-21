@@ -27,11 +27,12 @@
 //! a message Ruddy does not know is passed over. Checked against Codex 0.171.0.
 
 use crate::model::{
-    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState,
+    now_ms, new_id, ApprovalState, Ask, Attachment, AttachmentKind, Choice, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread,
+    Todo, TodoState, Tokens, ToolState,
 };
-use crate::runner::{first_line, is_model_name, relative, Answer, Message, StartArgs, WHOLE};
+use crate::runner::{first_line, is_model_name, relative, show_checklist, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{agents, apps, attach, browser, chrome, outputs, pane, phone, pictures, update_thread, AppState};
+use crate::{agents, apps, attach, browser, chrome, details, outputs, pane, phone, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -417,6 +418,8 @@ enum Wanted {
     Tool { ours: bool },
     /// A step in an app on the computer. Yes lets the thread use the app from then on.
     App { app: apps::App },
+    /// Questions for the user (`item/tool/requestUserInput`), by Codex's id for each, in order.
+    Ask(Vec<String>),
 }
 
 /// What "always" means for an approval.
@@ -476,6 +479,8 @@ enum Effect {
     Picture { step: String, shown: Shown },
     /// A command is over: keep what it printed, and say on its step how it ended.
     Output { step: String, printed: outputs::Printed },
+    /// What a step that is over did, kept for when it is opened, and the marks its line carries.
+    Detail { step: String, detail: details::Detail, marks: Option<Marks> },
     /// The turn is over.
     TurnEnded(Outcome),
     /// A turn of a goal is over and Codex starts the next by itself. If it has started none
@@ -590,6 +595,68 @@ pub struct Run {
     writing: HashMap<String, (String, String)>,
     /// When the thread was last told of new words.
     told: Option<Instant>,
+    /// What the agent is reasoning as Codex writes it, by Codex's id for the item.
+    reasoning: HashMap<String, Reasoning>,
+    /// The notice that says Codex is trying again, in the turn under way: later tries change it.
+    retrying: Option<String>,
+}
+
+/// A reasoning item Codex is writing: the item it is shown as, and its words so far.
+#[derive(Debug)]
+struct Reasoning {
+    item: String,
+    /// The summary Codex writes of the reasoning, a part at a time.
+    summary_parts: Vec<String>,
+    /// The reasoning itself, from a model that gives it out.
+    content_parts: Vec<String>,
+    began: Instant,
+    /// When the thread was last told of it.
+    told: Option<Instant>,
+}
+
+impl Reasoning {
+    fn new(item: String) -> Self {
+        Self { item, summary_parts: Vec::new(), content_parts: Vec::new(), began: Instant::now(), told: None }
+    }
+
+    /// Its words so far: the summary, or the reasoning itself when there is none.
+    fn readable(&self) -> String {
+        let summary = paragraphs(self.summary_parts.iter().map(String::as_str));
+        if summary.is_empty() { paragraphs(self.content_parts.iter().map(String::as_str)) } else { summary }
+    }
+
+    fn ms(&self) -> Option<u64> {
+        u64::try_from(self.began.elapsed().as_millis()).ok().filter(|ms| *ms > 0)
+    }
+}
+
+/// Parts of a reasoning item as paragraphs: blank ones left out.
+fn paragraphs<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+    parts.map(str::trim).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// The words of a finished reasoning item's `summary` or `content`: strings, or parts with a `text`.
+fn reasoning_words(parts: &Value) -> String {
+    paragraphs(parts.as_array().into_iter().flatten().filter_map(|part| part.as_str().or_else(|| part["text"].as_str())))
+}
+
+/// How long Codex says a reasoning item took, when it says so.
+fn reasoning_ms(item: &Value) -> Option<u64> {
+    let (began, ended) = (item["startedAtMs"].as_u64()?, item["completedAtMs"].as_u64()?);
+    ended.checked_sub(began).filter(|ms| *ms > 0)
+}
+
+/// What a finished reasoning item shows: its words, or, when Codex keeps them to itself, that
+/// the agent thought, if it thought for a second or more. Codex ends most turns with an empty
+/// stub that took no time, which shows nothing.
+fn reasoning_shown(text: String, ms: Option<u64>) -> Option<(String, bool)> {
+    if !text.is_empty() {
+        Some((text, false))
+    } else if ms >= Some(1000) {
+        Some((String::new(), true))
+    } else {
+        None
+    }
 }
 
 /// How often at most the thread is told of new words: the window paces them out itself.
@@ -658,6 +725,8 @@ impl Run {
             restate: false,
             writing: HashMap::new(),
             told: None,
+            reasoning: HashMap::new(),
+            retrying: None,
         }
     }
 
@@ -906,6 +975,8 @@ impl Run {
         if let Some(effort) = &self.settings.effort {
             params["effort"] = json!(effort);
         }
+        // What the agent reasons comes as a summary in words, shown as a thought.
+        params["summary"] = json!("detailed");
         // On Codex's server the thread may have been opened with other settings, or by the phone.
         if std::mem::take(&mut self.restate) {
             params["approvalPolicy"] = policy_value(self.settings.policy);
@@ -1246,6 +1317,7 @@ impl Run {
                 // Also a turn Ruddy did not ask for: Codex starts a goal's turns itself.
                 self.turns += 1;
                 self.settled = false;
+                self.retrying = None;
                 let turn = &params["turn"];
                 // A review works in a turn inside the one its request named, and ends under
                 // that one's id. The turn Ruddy follows stays the outer one.
@@ -1276,7 +1348,55 @@ impl Run {
                 vec![change(true, |thread| thread.goal = None)]
             }
             "item/started" => self.item_started(&params["item"]),
-            "item/agentMessage/delta" => self.writes(params, Instant::now()),
+            "item/agentMessage/delta" | "item/plan/delta" => self.writes(params, Instant::now()),
+            // The turn's plan as Codex keeps it, step by step: one checklist for the turn.
+            "turn/plan/updated" => {
+                let steps = plan_steps(&params["plan"]);
+                if steps.is_empty() {
+                    return Vec::new();
+                }
+                vec![change(false, move |thread| show_checklist(thread, steps))]
+            }
+            // Codex tells the user something about its settings or itself. Each is said once in a thread.
+            "warning" | "configWarning" | "deprecationNotice" => match warning(params) {
+                Some(said) => vec![change(true, move |thread| {
+                    if !thread.items.iter().any(|item| matches!(item, Item::Notice { text, .. } if *text == said)) {
+                        thread.notice(said);
+                    }
+                })],
+                None => Vec::new(),
+            },
+            // The model could not be reached, and Codex tries again: one notice says so, however many tries.
+            "error" if params["willRetry"] == true => {
+                let why = first_line(params["error"]["message"].as_str().map(str::trim).unwrap_or_default(), 240);
+                let said = if why.is_empty() { "Retrying…".to_string() } else { format!("Retrying… {why}") };
+                let known = self.retrying.clone();
+                let id = self.retrying.get_or_insert_with(new_id).clone();
+                vec![change(true, move |thread| {
+                    let kept = known.and_then(|known| {
+                        thread.items.iter_mut().find_map(|item| match item {
+                            Item::Notice { id, text, .. } if *id == known => Some(text),
+                            _ => None,
+                        })
+                    });
+                    match kept {
+                        Some(text) => *text = said,
+                        None => thread.items.push(Item::Notice { id, at: now_ms(), text: said }),
+                    }
+                    thread.last_active_at = now_ms();
+                })]
+            }
+            "item/reasoning/summaryPartAdded" => {
+                if let Some(reasoning) = self.reasoning_of(params) {
+                    let at = params["summaryIndex"].as_u64().and_then(|at| usize::try_from(at).ok()).unwrap_or(reasoning.summary_parts.len());
+                    if at >= reasoning.summary_parts.len() {
+                        reasoning.summary_parts.push(String::new());
+                    }
+                }
+                Vec::new()
+            }
+            "item/reasoning/summaryTextDelta" => self.reasons(params, true, Instant::now()),
+            "item/reasoning/textDelta" => self.reasons(params, false, Instant::now()),
             "item/completed" => self.item_completed(&params["item"]),
             "turn/completed" => {
                 let turn = &params["turn"];
@@ -1426,6 +1546,17 @@ impl Run {
                             steps.push(Item::Text { id: said.to_string(), at: started, text });
                         }
                     }
+                    "reasoning" => {
+                        let mut text = reasoning_words(&item["summary"]);
+                        if text.is_empty() {
+                            text = reasoning_words(&item["content"]);
+                        }
+                        let ms = reasoning_ms(item);
+                        let id = item["id"].as_str().filter(|id| !id.is_empty());
+                        if let (Some(id), Some((text, redacted))) = (id, reasoning_shown(text, ms)) {
+                            steps.push(Item::Thought { id: id.to_string(), at: started, text, ms, redacted });
+                        }
+                    }
                     _ => {
                         if let Some(mut step) = self.step(item) {
                             step.command = None;
@@ -1452,6 +1583,11 @@ impl Run {
     fn item_started(&mut self, item: &Value) -> Vec<Effect> {
         if item["type"] == "userMessage" {
             return self.user_message(item);
+        }
+        // Reasoning shows once it has words, or once it is over.
+        if item["type"] == "reasoning" {
+            self.reasoning_of(&json!({ "itemId": item["id"] }));
+            return Vec::new();
         }
         self.follow_browser(item, false);
         let Some(step) = self.step(item) else { return Vec::new() };
@@ -1503,9 +1639,62 @@ impl Run {
         })]
     }
 
+    /// The reasoning item a note is about, kept from its first note on.
+    fn reasoning_of(&mut self, params: &Value) -> Option<&mut Reasoning> {
+        let codex = params["itemId"].as_str().filter(|id| !id.is_empty())?;
+        let served = self.served.is_some();
+        Some(self.reasoning.entry(codex.to_string()).or_insert_with(|| Reasoning::new(if served { codex.to_string() } else { new_id() })))
+    }
+
+    /// Words of the agent's reasoning, shown as they come: of its summary, or of the reasoning itself.
+    fn reasons(&mut self, params: &Value, summary: bool, now: Instant) -> Vec<Effect> {
+        let Some(more) = params["delta"].as_str() else { return Vec::new() };
+        let at = params[if summary { "summaryIndex" } else { "contentIndex" }].as_u64().and_then(|at| usize::try_from(at).ok());
+        let Some(reasoning) = self.reasoning_of(params) else { return Vec::new() };
+        let parts = if summary { &mut reasoning.summary_parts } else { &mut reasoning.content_parts };
+        let at = at.unwrap_or(parts.len().saturating_sub(1)).min(parts.len());
+        if at == parts.len() {
+            parts.push(String::new());
+        }
+        parts[at].push_str(more);
+        let text = reasoning.readable();
+        if text.is_empty() || reasoning.told.is_some_and(|told| now.duration_since(told) < WRITING_EVERY) {
+            return Vec::new();
+        }
+        reasoning.told = Some(now);
+        let (id, ms) = (reasoning.item.clone(), reasoning.ms());
+        vec![change(false, move |thread| {
+            show_thought(thread, id, text, ms, false);
+            thread.last_active_at = now_ms();
+        })]
+    }
+
     fn item_completed(&mut self, item: &Value) -> Vec<Effect> {
         match item["type"].as_str().unwrap_or_default() {
             "userMessage" => self.user_message(item),
+            // What the agent reasoned: its summary, or the reasoning itself, or what streamed of them.
+            "reasoning" => {
+                let codex = item["id"].as_str().filter(|id| !id.is_empty());
+                let live = codex.and_then(|id| self.reasoning.remove(id));
+                let mut text = reasoning_words(&item["summary"]);
+                if text.is_empty() {
+                    text = reasoning_words(&item["content"]);
+                }
+                if text.is_empty() {
+                    text = live.as_ref().map(Reasoning::readable).unwrap_or_default();
+                }
+                let ms = reasoning_ms(item).or_else(|| live.as_ref().and_then(Reasoning::ms));
+                let Some((text, redacted)) = reasoning_shown(text, ms) else { return Vec::new() };
+                let served = self.served.is_some();
+                let id = match live {
+                    Some(live) => live.item,
+                    None => codex.filter(|_| served).map_or_else(new_id, str::to_string),
+                };
+                vec![change(false, move |thread| {
+                    show_thought(thread, id, text, ms, redacted);
+                    thread.last_active_at = now_ms();
+                })]
+            }
             // What the agent says: a note while it works, its reply, or a plan.
             kind @ ("agentMessage" | "plan") => {
                 // Shown as it was written, the message's whole words take the place of what was.
@@ -1515,6 +1704,10 @@ impl Run {
                     return Vec::new();
                 }
                 if let Some(id) = written {
+                    // A plan that streamed in is the turn's plan all the same.
+                    if kind == "plan" && self.settings.plans {
+                        self.plan = Some(id.clone());
+                    }
                     return vec![change(false, move |thread| {
                         show_words(thread, id, text);
                         thread.last_active_at = now_ms();
@@ -1543,6 +1736,13 @@ impl Run {
                 let state = if ended_well(item) { ToolState::Ok } else { ToolState::Error };
                 let id = step.id.clone();
                 let ran = step.command.is_some().then(|| Effect::Output { step: id.clone(), printed: printed(item) });
+                // What any other step did is kept, for when it is opened.
+                let detailed = step
+                    .command
+                    .is_none()
+                    .then(|| step_detail(item, &self.cwd))
+                    .flatten()
+                    .map(|(detail, marks)| Effect::Detail { step: id.clone(), detail, marks });
                 let chrome_timed_out = chrome::step(&step.name).is_some() && chrome::approval_timed_out(item);
                 let mut effects = vec![change(false, move |thread| {
                     // A step Codex reports only once it is over still gets its row.
@@ -1568,6 +1768,12 @@ impl Run {
                             effects.push(Effect::Picture { step: id, shown: Shown::File(PathBuf::from(file)) });
                         }
                     }
+                    // A picture Codex made, once it is saved to a file.
+                    Some("imageGeneration") => {
+                        if let Some(file) = item["savedPath"].as_str().map(str::trim).filter(|file| !file.is_empty()) {
+                            effects.push(Effect::Picture { step: id, shown: Shown::File(PathBuf::from(file)) });
+                        }
+                    }
                     // What another server's tool returned comes with the item, pictures included.
                     Some("mcpToolCall") => {
                         let (images, texts) = pictures::returned(&item["result"]["content"]);
@@ -1584,6 +1790,7 @@ impl Run {
                     }
                     _ => {}
                 }
+                effects.extend(detailed);
                 effects
             }
         }
@@ -1631,8 +1838,19 @@ impl Run {
                 }
             }
             "imageView" => ("Read".to_string(), read_step(text("path"), &self.cwd), None),
-            "collabAgentToolCall" if item["tool"] == "spawnAgent" => {
-                ("Agent".to_string(), format!("Started a helper: {}", first_line(text("prompt"), 60)), None)
+            "collabAgentToolCall" => {
+                let helpers = item["receiverThreadIds"].as_array().map_or(1, Vec::len).max(1);
+                let a_helper = if helpers > 1 { format!("{helpers} helpers") } else { "a helper".to_string() };
+                let summary = match text("tool") {
+                    "spawnAgent" => format!("Started a helper: {}", first_line(text("prompt"), 60)),
+                    "sendInput" if !text("prompt").trim().is_empty() => format!("Told {a_helper}: {}", first_line(text("prompt"), 60)),
+                    "sendInput" => format!("Wrote to {a_helper}"),
+                    "wait" => format!("Waited for {a_helper}"),
+                    "closeAgent" => format!("Closed {a_helper}"),
+                    "resumeAgent" => format!("Resumed {a_helper}"),
+                    _ => return None,
+                };
+                ("Agent".to_string(), summary, None)
             }
             "imageGeneration" => ("ImageGeneration".to_string(), "Made a picture".to_string(), None),
             _ => return None,
@@ -1775,11 +1993,34 @@ impl Run {
                 // "Always" covers the whole browser in this project, and only the browser Ruddy gave.
                 (title, detail, name, Wanted::Tool { ours }, if ours { Always::InProject } else { Always::No })
             }
-            // A question for the user, or a form from another server: Ruddy has no place
-            // to show either yet. Answering so leaves the agent free to carry on.
+            // Questions for the user: a card to answer. Ones that do not read as questions are
+            // answered with no answers, which leaves the agent free to carry on.
             "item/tool/requestUserInput" => {
-                let _ = self.send(&json!({ "id": request, "result": { "answers": {} } }));
-                return Vec::new();
+                let Some((ids, ask)) = questions_of(&params["questions"]) else {
+                    let _ = self.send(&json!({ "id": request, "result": { "answers": {} } }));
+                    return Vec::new();
+                };
+                let id = new_id();
+                self.pending.insert(id.clone(), Pending { request: request.clone(), wanted: Wanted::Ask(ids) });
+                let item = Item::Approval {
+                    id,
+                    at: now_ms(),
+                    title: "Codex asks".to_string(),
+                    detail: ask.questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n"),
+                    tool: "AskUserQuestion".to_string(),
+                    can_always: false,
+                    plan: false,
+                    always_label: None,
+                    always_note: None,
+                    note: None,
+                    app: None,
+                    ask: Some(ask),
+                    state: ApprovalState::Pending,
+                };
+                return vec![change(true, move |thread| {
+                    thread.status = Status::Waiting;
+                    thread.items.push(item);
+                })];
             }
             "mcpServer/elicitation/request" => {
                 let _ = self.send(&json!({ "id": request, "result": tool_answer(false) }));
@@ -1846,6 +2087,8 @@ impl Run {
             (Wanted::Tool { .. } | Wanted::App { .. }, Answer::Once | Answer::Always) => tool_answer(true),
             // Refused, the step fails, and the agent is told the user said no.
             (Wanted::Tool { .. } | Wanted::App { .. }, Answer::Deny) => tool_answer(false),
+            // Questions skipped, or allowed without answers: the agent gets none, and goes on.
+            (Wanted::Ask(_), _) => json!({ "answers": {} }),
         };
         self.send(&json!({ "id": pending.request, "result": result }))?;
         self.browser_allowed |= keeps;
@@ -1868,6 +2111,88 @@ impl Run {
         }
         Ok(keeps)
     }
+
+    /// Sends the user's answers to Codex's questions, one per question in order.
+    fn answer_questions(&mut self, approval: &str, answers: &[String]) -> Result<(), String> {
+        let Some(Pending { wanted: Wanted::Ask(ids), .. }) = self.pending.get(approval) else {
+            return Err("These questions were already answered.".into());
+        };
+        if ids.len() != answers.len() || answers.iter().any(|answer| answer.trim().is_empty()) {
+            return Err("Answer every question first.".into());
+        }
+        let said = questions_answer(ids, answers);
+        let pending = self.pending.remove(approval).ok_or("These questions were already answered.")?;
+        self.send(&json!({ "id": pending.request, "result": said }))
+    }
+}
+
+/// Codex's questions as a card asks them, with Codex's id for each. None when there are none, when
+/// one has no words, or when one is secret: what the user types on a card stays in the thread.
+fn questions_of(asked: &Value) -> Option<(Vec<String>, Ask)> {
+    let asked = asked.as_array().filter(|all| !all.is_empty())?;
+    let mut ids = Vec::new();
+    let mut questions = Vec::new();
+    for one in asked {
+        let id = one["id"].as_str().map(str::trim).filter(|id| !id.is_empty())?;
+        let question = one["question"].as_str().map(str::trim).filter(|said| !said.is_empty())?;
+        if one["isSecret"] == true {
+            return None;
+        }
+        let options = one["options"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .filter_map(|option| {
+                        let label = option["label"].as_str().map(str::trim).filter(|label| !label.is_empty())?;
+                        let description = option["description"].as_str().unwrap_or_default().trim().to_string();
+                        Some(Choice { label: label.to_string(), description, preview: None })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        ids.push(id.to_string());
+        questions.push(Question {
+            question: question.to_string(),
+            header: one["header"].as_str().unwrap_or_default().trim().to_string(),
+            multi_select: false,
+            options,
+        });
+    }
+    Some((ids, Ask { questions, answers: Vec::new() }))
+}
+
+/// The answers to Codex's questions, in the form Codex takes them (`ToolRequestUserInputResponse`).
+fn questions_answer(ids: &[String], answers: &[String]) -> Value {
+    let said: serde_json::Map<String, Value> = ids.iter().zip(answers).map(|(id, answer)| (id.clone(), json!({ "answers": [answer] }))).collect();
+    json!({ "answers": said })
+}
+
+/// The steps of a turn's plan as Codex keeps it.
+fn plan_steps(plan: &Value) -> Vec<Todo> {
+    plan.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|step| {
+            let title = step["step"].as_str().map(str::trim).filter(|title| !title.is_empty())?;
+            let status = match step["status"].as_str()? {
+                "completed" => TodoState::Done,
+                "inProgress" => TodoState::InProgress,
+                "pending" => TodoState::Pending,
+                _ => return None,
+            };
+            Some(Todo { title: title.to_string(), status })
+        })
+        .collect()
+}
+
+/// What a warning, a settings warning or a notice of something going away says, in a line or two.
+fn warning(params: &Value) -> Option<String> {
+    let said = |key: &str| params[key].as_str().map(str::trim).filter(|said| !said.is_empty());
+    let first = said("message").or_else(|| said("summary"))?;
+    Some(match said("details") {
+        Some(details) => format!("{} {}", first_line(first, 240), first_line(details, 240)),
+        None => first_line(first, 240),
+    })
 }
 
 /// A tool of another server, named as Claude Code names them, so both agents' steps read alike.
@@ -2022,7 +2347,7 @@ fn user_text(item: &Value) -> String {
 
 fn item_id(item: &Item) -> &str {
     match item {
-        Item::User { id, .. } | Item::Text { id, .. } | Item::Tool { id, .. } => id,
+        Item::User { id, .. } | Item::Text { id, .. } | Item::Tool { id, .. } | Item::Thought { id, .. } => id,
         _ => "",
     }
 }
@@ -2180,6 +2505,125 @@ fn ended_well(item: &Value) -> bool {
         Some("dynamicToolCall") => item["success"] != false,
         _ => true,
     }
+}
+
+/// What a step that is over did, to show when it is opened: what a file change changed, what
+/// a tool returned, what a search found, what a helper was told and how it is doing.
+fn step_detail(item: &Value, cwd: &str) -> Option<(details::Detail, Option<Marks>)> {
+    let text = |key: &str| item[key].as_str().map(str::trim).filter(|said| !said.is_empty());
+    let said = match item["type"].as_str()? {
+        "fileChange" => {
+            let files = item["changes"].as_array()?;
+            let mut paths = Vec::new();
+            let mut whole = String::new();
+            for file in files {
+                paths.push(relative(file["path"].as_str().unwrap_or_default(), cwd));
+                let diff = file["diff"].as_str().unwrap_or_default();
+                // A new or deleted file comes as its whole text; an edit as a diff.
+                let sign = match file["kind"]["type"].as_str() {
+                    Some("add") => Some('+'),
+                    Some("delete") => Some('-'),
+                    _ => None,
+                };
+                match sign.filter(|_| !diff.lines().any(|line| line.starts_with("@@ "))) {
+                    Some(sign) => {
+                        let count = diff.lines().count();
+                        whole.push_str(&if sign == '+' { format!("@@ -0,0 +1,{count} @@\n") } else { format!("@@ -1,{count} +0,0 @@\n") });
+                        for line in diff.lines() {
+                            whole.push(sign);
+                            whole.push_str(line);
+                            whole.push('\n');
+                        }
+                    }
+                    None => {
+                        whole.push_str(diff);
+                        if !diff.ends_with('\n') {
+                            whole.push('\n');
+                        }
+                    }
+                }
+            }
+            return details::unified_diff(&paths.join(", "), &whole, cwd);
+        }
+        "mcpToolCall" => match item["error"]["message"].as_str().or(item["error"].as_str()) {
+            Some(error) => error.to_string(),
+            None => {
+                let (_, texts) = pictures::returned(&item["result"]["content"]);
+                let texts = texts.join("\n\n");
+                let structured = &item["result"]["structuredContent"];
+                if texts.trim().is_empty() && !structured.is_null() {
+                    serde_json::to_string_pretty(structured).unwrap_or_default()
+                } else {
+                    texts
+                }
+            }
+        },
+        "dynamicToolCall" => item["contentItems"]
+            .as_array()?
+            .iter()
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        "webSearch" => {
+            let found: Vec<String> = item["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|result| {
+                    let field = |key: &str| result[key].as_str().map(str::trim).filter(|said| !said.is_empty());
+                    match (field("title"), field("url")) {
+                        (Some(title), Some(url)) => Some(format!("{title}\n{url}")),
+                        (title, url) => title.or(url).map(str::to_string),
+                    }
+                })
+                .collect();
+            if !found.is_empty() {
+                found.join("\n\n")
+            } else {
+                let action = &item["action"];
+                let asked = |key: &str| action[key].as_str().map(str::trim).filter(|said| !said.is_empty());
+                let queries: Vec<&str> = action["queries"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|query| !query.trim().is_empty()).collect();
+                match action["type"].as_str() {
+                    Some("openPage" | "findInPage") if asked("url").is_some() => [asked("url"), asked("pattern")].into_iter().flatten().collect::<Vec<_>>().join("\n"),
+                    _ if !queries.is_empty() => queries.join("\n"),
+                    _ => asked("query").or(text("query")).unwrap_or_default().to_string(),
+                }
+            }
+        }
+        "collabAgentToolCall" => {
+            let states = item["agentsStates"].as_object();
+            // The helpers it was for first, in their order, then any other the states name.
+            let mut helpers: Vec<&str> = item["receiverThreadIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            for helper in states.into_iter().flat_map(|states| states.keys()) {
+                if !helpers.contains(&helper.as_str()) {
+                    helpers.push(helper);
+                }
+            }
+            let mut parts: Vec<String> = text("prompt").map(str::to_string).into_iter().collect();
+            let many = helpers.len() > 1;
+            for (n, helper) in helpers.iter().enumerate() {
+                let Some(state) = states.and_then(|states| states.get(*helper)) else { continue };
+                let status = match state["status"].as_str().unwrap_or_default() {
+                    "pendingInit" => "Starting",
+                    "running" => "Working",
+                    "interrupted" => "Stopped",
+                    "completed" => "Done",
+                    "errored" => "Failed",
+                    "shutdown" => "Closed",
+                    "notFound" => "Not found",
+                    other => other,
+                };
+                let head = if many { format!("Helper {} · {status}", n + 1) } else { status.to_string() };
+                match state["message"].as_str().map(str::trim).filter(|said| !said.is_empty()) {
+                    Some(message) => parts.push(format!("{head}\n{message}")),
+                    None => parts.push(head),
+                }
+            }
+            parts.join("\n\n")
+        }
+        _ => return None,
+    };
+    details::text(&said).map(|detail| (detail, None))
 }
 
 /// A tool Ruddy has no words of its own for.
@@ -2876,6 +3320,33 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
     Ok(())
 }
 
+/// The user answered Codex's questions on a card: one answer per question, in order.
+pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answers: Vec<String>) -> Result<(), String> {
+    {
+        let mut runs = RUNS.lock().unwrap();
+        let run = runs.get_mut(thread_id).ok_or("This run has already ended.")?;
+        run.answer_questions(approval_id, &answers)?;
+    }
+    update_thread(app, thread_id, true, |thread| {
+        for item in &mut thread.items {
+            if let Item::Approval { id, ask: Some(ask), state, .. } = item {
+                if id == approval_id {
+                    ask.answers.clone_from(&answers);
+                    *state = ApprovalState::Allowed;
+                }
+            }
+        }
+        let waiting = thread.items.iter().any(|item| matches!(item, Item::Approval { state: ApprovalState::Pending, .. }));
+        let working = RUNS.lock().unwrap().get(thread_id).is_some_and(|run| run.turn.is_some());
+        if waiting {
+            thread.status = Status::Waiting;
+        } else if working {
+            thread.status = Status::Working;
+        }
+    });
+    Ok(())
+}
+
 /// The apps on the computer that threads may use changed: each running thread learns
 /// what it may use now. The threads are read before the runs are locked again, as
 /// changing a thread can lock the runs.
@@ -3109,6 +3580,20 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
         Effect::Output { step, printed } => {
             let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
             update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
+        }
+        Effect::Detail { step, detail, marks } => {
+            details::keep(&app.state::<AppState>().outputs, thread_id, &step, &detail);
+            if let Some(marks) = marks {
+                update_thread(app, thread_id, false, move |thread| {
+                    for item in &mut thread.items {
+                        if let Item::Tool { id, marks: shown, .. } = item {
+                            if *id == step {
+                                *shown = Some(marks.clone());
+                            }
+                        }
+                    }
+                });
+            }
         }
         Effect::TurnEnded(outcome) => turn_ended(app, thread_id, serial, outcome),
         Effect::GoalTurn(seen) => {
