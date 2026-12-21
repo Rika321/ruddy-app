@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruddy soft edges and Review tools mocks</title>
+<meta name="claude:search" content="Mock-ups for the Ruddy desktop app. The first part compares ways to soften the hard cut where a scrolling list meets a bar: a fade, a soft shadow and a frosted blur, shown on the sidebar, the chat and the Review pane. The second part compares new looks for Review's small toolbar of view buttons. Light and dark screenshots of each option.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff8e8,#1b1710);--card:light-dark(#fffdf7,#2d261b);--ink:light-dark(#33271b,#fbf3dd);--soft:light-dark(#7a6a52,#bfae8c);--line:light-dark(#ecdcb4,#3d3220);--pri:#e9b949}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1.5px solid var(--line)}
+.bar{max-width:1240px;margin:0 auto;padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
+h1{font:700 34px/1.05 "Baloo 2",system-ui;margin:0}
+h2{font:700 40px/1.05 "Baloo 2",system-ui;margin:0}
+h3{font:700 28px/1.05 "Baloo 2",system-ui;margin:0}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+nav a,.sw button{font:600 15px Inter,system-ui;color:var(--ink);text-decoration:none;background:var(--card);border:1.5px solid var(--line);border-radius:999px;padding:9px 16px;min-height:44px;display:inline-flex;align-items:center;cursor:pointer}
+.sw{display:flex;gap:6px}
+.sw button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#33271b}
+button:focus-visible,a:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.part{max-width:1240px;margin:0 auto;padding:36px 20px 4px}
+section{max-width:1240px;margin:0 auto;padding:22px 20px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:12px}
+.like{color:var(--soft);font-size:15px}
+.pick{background:var(--pri);color:#33271b;font:600 13px Inter;border-radius:999px;padding:3px 10px}
+.win{margin-bottom:12px}
+.ups{display:grid;grid-template-columns:minmax(0,.66fr) minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.tools{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;align-items:start}
+.tools figure:nth-child(n+3){grid-column:1}
+figure{margin:0}
+img{display:block;width:100%;height:auto;border-radius:14px;border:1.5px solid var(--line);background:var(--card)}
+figcaption{font-size:13px;color:var(--soft);margin-top:6px}
+@media(max-width:820px){.ups,.tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:480px){.tools{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Soft edges · Review tools</h1>
+    <nav><a href="#edges">Edges</a><a href="#tools">Tools</a></nav>
+    <div class="sw" role="group" aria-label="Theme of the mocks">
+      <button id="lt" aria-pressed="true">Light</button>
+      <button id="dk" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+</header>
+
+<div class="part" id="edges"><h2>Where a list meets a bar</h2></div>
+<main id="edgeList"></main>
+
+<div class="part" id="tools"><h2>Review tools</h2></div>
+<main id="toolList"></main>
+
+<script>
+{
+  const edges = [
+    { id: "today", name: "Today", like: "hard cut" },
+    { id: "a", name: "A · Fade", like: "as the sidebar's foot", pick: true },
+    { id: "b", name: "B · Lift", like: "soft shadow under the bar" },
+    { id: "c", name: "C · Frost", like: "blur and fade, macOS 26" },
+  ];
+  const ups = [["side", "Sidebar"], ["chat", "Chat"], ["rvtop", "Review top"], ["rvfoot", "Review foot"]];
+  const tools = [
+    { id: "today", name: "Today", like: "4 buttons" },
+    { id: "a", name: "A · Two groups", like: "4 buttons", pick: true, extra: [] },
+    { id: "b", name: "B · Sticker keys", like: "4 buttons", extra: [["hover", "Hover"]] },
+    { id: "c", name: "C · View menu", like: "2 buttons", extra: [["menu", "View open"]] },
+  ];
+  let theme = "light";
+  try { theme = localStorage.getItem("edges-theme") || "light"; } catch (e) {}
+  const top = (o) => `<div class="top"><h3>${o.name}</h3><span class="like">${o.like}</span>${o.pick ? '<span class="pick">My pick</span>' : ""}</div>`;
+  function draw() {
+    document.getElementById("edgeList").innerHTML = edges.map((o) => `
+      <section id="edge-${o.id}">
+        ${top(o)}
+        <figure class="win"><img src="img/${o.id}-${theme}-window.jpg" alt="${o.name}: whole window, ${theme}" loading="lazy"></figure>
+        <div class="ups">${ups.map(([k, label]) => `<figure><img src="img/${o.id}-${theme}-${k}.jpg" alt="${o.name}: ${label}" loading="lazy"><figcaption>${label}</figcaption></figure>`).join("")}</div>
+      </section>`).join("");
+    document.getElementById("toolList").innerHTML = tools.map((o) => `
+      <section id="tools-${o.id}">
+        ${top(o)}
+        <div class="tools">
+          <figure><img src="img/tools-${o.id}-${theme}.png" alt="${o.name}: files row" loading="lazy"><figcaption>Files row</figcaption></figure>
+          <figure><img src="img/tools-${o.id}-${theme}-pill.png" alt="${o.name}: close-up" loading="lazy"><figcaption>Close-up</figcaption></figure>
+          ${(o.extra || []).map(([k, label]) => `<figure><img src="img/tools-${o.id}-${theme}-${k}.png" alt="${o.name}: ${label}" loading="lazy"><figcaption>${label}</figcaption></figure>`).join("")}
+        </div>
+      </section>`).join("");
+    document.getElementById("lt").setAttribute("aria-pressed", theme === "light");
+    document.getElementById("dk").setAttribute("aria-pressed", theme === "dark");
+  }
+  function set(t) { theme = t; try { localStorage.setItem("edges-theme", t); } catch (e) {} draw(); }
+  document.getElementById("lt").addEventListener("click", () => set("light"));
+  document.getElementById("dk").addEventListener("click", () => set("dark"));
+  draw();
+}
+</script>
+</body>
+</html>
