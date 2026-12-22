@@ -282,6 +282,12 @@
   font-weight: 600;
 }
 
+/* Folded agents still at work: "2/10", always in sight. */
+.side-fork-count.good {
+  color: var(--good-text);
+  font-weight: 700;
+}
+
 /* Forks hang a step in, on a line down from their thread's dot. */
 .side-forks {
   position: relative;
@@ -333,6 +339,28 @@
   flex: none;
 }
 
+/* Every agent stays listed. Those at work stand out; the finished ones you have seen are a step
+   softer, and back in full ink when pointed at, focused or open. An unread row keeps its bold. */
+.side-thread.asked.at-work .title {
+  color: var(--text);
+}
+
+.side-thread.asked.at-work:not(.unread) .title {
+  font-weight: 600;
+}
+
+.side-thread.asked.failed:not(.unread, [aria-current="page"]) .title {
+  font-weight: 500;
+}
+
+.side-row:not(:hover, :focus-within, .menu-on, .picked) > .side-thread.asked.finished:not(.unread, [aria-current="page"]) .title {
+  color: var(--text-2);
+}
+
+.side-row:not(:hover, :focus-within, .menu-on, .picked) > .side-thread.asked.finished:not(.unread, [aria-current="page"]) .agent-logo {
+  opacity: 0.7;
+}
+
 .side-thread .side-badge {
   min-width: 18px;
   height: 18px;
@@ -353,12 +381,12 @@
 
 /* Quiet rows: a thread's time and small marks show under the pointer, with the focus in its row,
    on the open thread, or while its menu is open. Faded, not taken out, so the title keeps its width
-   and screen readers still hear them. Red counts and the working dots always show. */
+   and screen readers still hear them. Red and green counts and the working dots always show. */
 .side-thread .when,
 .side-thread .row-phone,
 .side-thread .row-bg,
 .side-thread .row-side,
-.side-thread .side-fork-count:not(.bad) {
+.side-thread .side-fork-count:not(.bad):not(.good) {
   opacity: 0;
   transition: opacity 0.12s;
 }

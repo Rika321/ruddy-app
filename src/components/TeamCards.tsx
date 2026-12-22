@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useId, useMemo, useState } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { useDismiss } from "../lib/dismiss";
 import { AGENT_NAMES } from "../lib/format";
 import { PictureAccessContext } from "../lib/pictures";
 import type { PictureAccess, Shot } from "../lib/pictures";
@@ -393,47 +394,263 @@ export function AskedCards({ items }: { items: AskedItem[] }) {
   );
 }
 
+const atWork = (thread: ThreadSummary) => askedState(thread) === "working" || thread.status === "waiting";
+
+/** How a finished agent stands in the strip's list, and the order its kinds come in: what went wrong first. */
+const OVER: { state: AskedState; label: string; icon: IconName }[] = [
+  { state: "failed", label: "Failed", icon: "alert" },
+  { state: "stopped", label: "Stopped", icon: "stop" },
+  { state: "closed", label: "Cut off", icon: "clock" },
+  { state: "done", label: "Done", icon: "check" },
+];
+
+const firstLineOf = (text: string) => text.split("\n").find((line) => line.trim()) ?? "";
+
+/** An agent at work or waiting, as a row of the strip's list: where it stands, Stop and Open. */
+function LiveRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) {
+  const team = useContext(TeamContext);
+  const name = thread.asked?.name ?? thread.title;
+  /** Only the thread that asked stops it and answers it. */
+  const mine = thread.asked?.by === team?.owner;
+  const asks = needsYou(thread);
+  const brief = thread.asked?.brief ?? "";
+  return (
+    <div className="team-row-box">
+      <div className="team-row">
+        <AgentLogo agent={thread.agent} size={16} />
+        <strong title={name}>{name}</strong>
+        {asks ? (
+          <span className="team-badge">Needs you</span>
+        ) : withRuddy(thread) ? (
+          <WithRuddy />
+        ) : thread.now ? (
+          <Now summary={thread.now} />
+        ) : (
+          <span className="txt" title={brief}>
+            {firstLineOf(brief)}
+          </span>
+        )}
+        <span className="grow" />
+        {!asks && (
+          <span className="team-state">
+            {thread.status === "idle" ? (
+              "Restarting"
+            ) : (
+              <>
+                <Dots />
+                {thread.since ? <Since at={thread.since} /> : "Working"}
+              </>
+            )}
+          </span>
+        )}
+        {mine && (
+          <button type="button" className="team-stop" aria-label={`Stop ${name}`} title="Stop" onClick={() => team?.stop(thread.id)}>
+            <Icon name="stop" small />
+          </button>
+        )}
+        <button type="button" className="team-open" aria-label={`Open ${name}`} onClick={onOpen}>
+          <span className="word">Open</span>
+          <Icon name="right" small />
+        </button>
+      </div>
+      {asks && mine && thread.wants && <Request thread={thread} wants={thread.wants} />}
+    </div>
+  );
+}
+
+/** An agent whose turn is over, as one quiet line that opens its thread. */
+function OverRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) {
+  const state = askedState(thread);
+  const over = OVER.find((one) => one.state === state);
+  const name = thread.asked?.name ?? thread.title;
+  const brief = thread.asked?.brief ?? "";
+  const shots = thread.shots?.length ?? 0;
+  return (
+    <button type="button" className="team-row over" title={brief || undefined} onClick={onOpen}>
+      <AgentLogo agent={thread.agent} size={16} />
+      <strong>{name}</strong>
+      <span className="txt">{firstLineOf(brief)}</span>
+      {shots > 0 && <span className="shots">{pictures(shots)}</span>}
+      {over && (
+        <span className={state === "failed" ? "team-state bad" : "team-state"} data-state={state} title={state === "closed" ? "Ruddy was closed while it worked" : undefined}>
+          <Icon name={over.icon} small />
+          {over.label}
+        </span>
+      )}
+      <Icon name="right" small />
+    </button>
+  );
+}
+
 /**
- * The tray over the box in a thread Ruddy leads, while agents it asked are at work or wait
- * on you: how many there are, how many need you, and the one button that stops them all.
- * One of the family of strips for loops and goals (RunStrip.tsx).
+ * The tray over the box in a thread Ruddy leads: how many of the agents it asked are at work,
+ * how many need you, and the one button that stops them all; once all are finished, how they
+ * ended, until it is dismissed. Its pill opens the list of them over the chat, which stays where
+ * it is (option C2 of mockups/team-strip). One of the family of strips for loops and goals (RunStrip.tsx).
  */
 export function TeamStrip({ threadId }: { threadId: string }) {
   const team = useContext(TeamContext);
-  if (!team) return null;
-  const asked = askedBy(team.threads, threadId);
-  const busy = asked.filter((thread) => askedState(thread) === "working" || thread.status === "waiting");
-  if (busy.length === 0) return null;
-  const waiting = busy.filter(needsYou).length;
+  const asked = team ? askedBy(team.threads, threadId) : [];
+  // Each thread has its own strip, so neither its open list nor its dismissal goes along to another.
+  return team && asked.length > 0 ? <Strip key={threadId} team={team} asked={asked} /> : null;
+}
+
+function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
+  const [open, setOpen] = useState(false);
+  /** The agents and their endings as they stood when the summary was dismissed: it is back once they differ. */
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const arrow = useRef<HTMLSpanElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+
+  const close = useCallback(() => {
+    // The focus goes back to the pill rather than out with the list.
+    if (list.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+    setOpen(false);
+  }, []);
+  useDismiss(wrap, open, close);
+
+  const busy = asked.filter(atWork);
+  const working = busy.length > 0;
+  const stands = asked.map((thread) => `${thread.id}:${askedState(thread)}`).join(" ");
+  // One sent back to work may end as it did before: the summary is news again all the same.
+  useEffect(() => {
+    if (working) setDismissed(null);
+  }, [working]);
+
+  // The tail stands under the pill's arrow, and the list keeps inside the thread, however either moves.
+  useLayoutEffect(() => {
+    const [box, pop] = [wrap.current, list.current];
+    if (!open || !box || !pop) return;
+    const main = box.closest(".conversation");
+    const place = () => {
+      const at = box.getBoundingClientRect();
+      const tip = arrow.current?.getBoundingClientRect();
+      if (tip && at.width > 0) {
+        const x = tip.left + tip.width / 2 - at.left - 2;
+        pop.style.setProperty("--tail", `${Math.round(Math.min(Math.max(x, 22), at.width - 26))}px`);
+      }
+      // What is left over the strip, less the list's head, its lines and the gaps round it.
+      if (main) pop.style.setProperty("--room", `${Math.max(96, Math.floor(at.top - main.getBoundingClientRect().top - 58))}px`);
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    for (const part of [box, trigger.current, box.closest(".foot"), main]) if (part) watch.observe(part);
+    return () => watch.disconnect();
+  }, [open]);
+
+  if (!working && dismissed === stands) return null;
+
+  const asking = busy.filter(needsYou);
   const held = busy.filter(withRuddy).length;
+  const stoppable = busy.filter((thread) => thread.asked?.by === team.owner);
+  const over = OVER.map((kind) => ({ ...kind, threads: asked.filter((thread) => askedState(thread) === kind.state) })).filter((kind) => kind.threads.length > 0);
+  const finished = asked.length - busy.length;
+  const openThread = (id: string) => {
+    setOpen(false);
+    team.open(id);
+  };
   return (
-    <div className="run-strips">
-      <div className="run-strip team-strip" role="status">
+    <div className={open ? "run-strips team-up open" : "run-strips team-up"} ref={wrap}>
+      <div className={working ? "run-strip team-strip" : "run-strip team-strip over"} role="status">
         <svg className="cmd-i" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="9" cy="8" r="3.2" />
           <path d="M3 19c.6-3.2 3-5 6-5s5.4 1.800 6 5" />
           <path d="M16 5.200a3.200 3.200 0 0 1 0 5.600M18 14.500c1.700.7 2.700 2.300 3 4.500" />
         </svg>
         <strong>Team</strong>
-        <span className="team-strip-count">
-          {asked.length} {asked.length === 1 ? "agent" : "agents"}
+        <span className="team-strip-sep" aria-hidden="true">
+          ·
         </span>
-        {waiting > 0 && (
+        <button
+          ref={trigger}
+          type="button"
+          className="team-pill"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          title={open ? "Close" : "Show the agents"}
+          onClick={() => (open ? close() : setOpen(true))}
+        >
+          {working ? (
+            <>
+              <span className="dot good live" aria-hidden="true" />
+              <span className="words">{busy.length === asked.length ? `${busy.length} working` : `${busy.length} of ${asked.length} working`}</span>
+            </>
+          ) : (
+            <span className="words">
+              {over
+                .filter((kind) => kind.state === "done")
+                .concat(over.filter((kind) => kind.state !== "done"))
+                .map((kind, index) => (
+                  <Fragment key={kind.state}>
+                    {index > 0 && " · "}
+                    <span className={kind.state === "failed" ? "bad" : undefined}>
+                      {kind.threads.length} {kind.label.toLowerCase()}
+                    </span>
+                  </Fragment>
+                ))}
+            </span>
+          )}
+          <span className="arrow" ref={arrow}>
+            <Icon name={open ? "down" : "up"} small />
+          </span>
+        </button>
+        {asking.length > 0 && (
           <span className="team-badge">
-            {waiting} {waiting === 1 ? "needs" : "need"} you
+            {asking.length} {asking.length === 1 ? "needs" : "need"} you
           </span>
         )}
         {held > 0 && <WithRuddy count={held} />}
         <span className="grow" />
-        <button
-          type="button"
-          className="run-act tap"
-          title={busy.length === 1 ? "Stops the agent that is at work or waiting" : `Stops the ${busy.length} agents that are at work or waiting`}
-          onClick={() => busy.forEach((thread) => team.stop(thread.id))}
-        >
-          Stop all
-        </button>
+        {stoppable.length > 0 && (
+          <button
+            type="button"
+            className="run-act tap"
+            title={stoppable.length === 1 ? "Stops the agent that is at work or waiting" : `Stops the ${stoppable.length} agents that are at work or waiting`}
+            onClick={() => stoppable.forEach((thread) => team.stop(thread.id))}
+          >
+            {stoppable.length === 1 ? "Stop" : `Stop ${stoppable.length}`}
+          </button>
+        )}
+        {!working && (
+          <button
+            type="button"
+            className="team-x"
+            aria-label="Dismiss"
+            title="Hide until an agent starts"
+            onClick={() => {
+              setOpen(false);
+              setDismissed(stands);
+            }}
+          >
+            <Icon name="close" small />
+          </button>
+        )}
       </div>
+      {open && (
+        // Beside the strip, not in it: the strip is read out as it changes, and the times here change each second.
+        <div className="team-pop" id={listId} ref={list} role="dialog" aria-label="Agents">
+          <div className="team-pop-head">
+            <span>{[working && `${busy.length} active`, finished > 0 && `${finished} finished`].filter(Boolean).join(" · ")}</span>
+            <span className="grow" />
+            <button type="button" className="team-x" aria-label="Close" title="Close (Esc)" onClick={close}>
+              <Icon name="close" small />
+            </button>
+          </div>
+          <div className="team-pop-list">
+            {[...asking, ...busy.filter((thread) => !needsYou(thread))].map((thread) => (
+              <LiveRow key={thread.id} thread={thread} onOpen={() => openThread(thread.id)} />
+            ))}
+            {working && finished > 0 && <div className="cut" />}
+            {over.flatMap((kind) => kind.threads).map((thread) => (
+              <OverRow key={thread.id} thread={thread} onOpen={() => openThread(thread.id)} />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

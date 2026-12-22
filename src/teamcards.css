@@ -436,11 +436,325 @@
   font-weight: 700;
 }
 
-/* The tray over the box: one of the strips for loops and goals (commands.css). */
-.team-strip-count {
+/* The tray over the box: one of the strips for loops and goals (commands.css). Its pill opens the
+   list of agents over the chat, so neither the chat nor the box moves (C2 of mockups/team-strip). */
+.team-up {
+  position: relative;
+  container: team-up / inline-size;
+}
+
+/* Over the thread's "Latest" button and the rest of the foot, only while the list is open: the
+   strip must not lie over the menus the box opens upward. */
+.team-up.open {
+  z-index: 20;
+}
+
+.team-strip .grow,
+.team-pop .grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* All finished: a summary, no longer work under way. */
+.team-strip.over {
+  background: var(--surface);
+}
+
+.team-strip.over > .cmd-i {
+  color: var(--good-text);
+}
+
+.team-strip-sep {
   flex: none;
-  color: var(--text-1);
+  margin: 0 -3px;
+  color: var(--text-2);
+}
+
+.team-pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.team-pill:hover {
+  border-color: var(--line);
+}
+
+.team-pill[aria-expanded="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.team-pill .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.team-pill .words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-pill .bad {
+  color: var(--bad-text);
+}
+
+.team-pill .arrow {
+  display: grid;
+  flex: none;
+}
+
+.team-pill .arrow .i {
+  width: 13px;
+  height: 13px;
+}
+
+/* The quiet × of the summary and of the list. */
+.team-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.team-x:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.team-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 20;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  animation: team-pop-in 0.16s ease-out;
+}
+
+/* The tail, under the pill's arrow (TeamStrip measures where that is). Only its lower half is
+   drawn, so it never covers a row. */
+.team-pop::after {
+  position: absolute;
+  bottom: -6px;
+  left: var(--tail, 180px);
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: var(--surface);
+  border: solid var(--line);
+  border-width: 0 2px 2px 0;
+  border-radius: 0 0 3px;
+  transform: rotate(45deg);
+  clip-path: polygon(92% 0, 100% 0, 100% 100%, 0 100%, 0 92%);
+  content: "";
+}
+
+@keyframes team-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-pop {
+    animation: none;
+  }
+}
+
+.team-pop-head {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 8px 0 16px;
+  border-bottom: 2px solid var(--line-soft);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-pop-list {
+  max-height: min(460px, 52vh, var(--room, 460px));
+  padding: 7px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.team-pop-list .cut {
+  height: 2px;
+  margin: 6px;
+  background: var(--line-soft);
+}
+
+.team-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 4px 0 8px;
+  border-radius: 9px;
+}
+
+.team-row .agent-logo {
+  flex: none;
+}
+
+.team-row > strong {
+  flex: 0 0 96px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-row > .txt,
+.team-row > .team-now {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.team-row > .txt {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The step or the words take the room; the space between is for the rows that have neither. */
+.team-row > :is(.txt, .team-now) + .grow {
+  display: none;
+}
+
+/* What it asks sits under its name. */
+.team-row-box > .team-request {
+  padding: 0 4px 6px 32px;
+}
+
+/* A finished agent: one quiet line, the whole of it a button. */
+.team-row.over {
+  min-height: 30px;
+  padding-right: 10px;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+}
+
+.team-row.over > strong {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.team-row.over .agent-logo {
+  opacity: 0.65;
+}
+
+.team-row.over .shots {
+  flex: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-row.over .team-state:not(.bad) {
+  color: var(--text-2);
+}
+
+.team-row.over .team-state:is([data-state="stopped"], [data-state="closed"]) .i {
+  color: var(--text-2);
+  stroke-width: 2.2;
+}
+
+.team-row.over > .i {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-left: 2px;
+  color: var(--text-1);
+}
+
+.team-row.over:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+.team-row.over:is(:hover, :focus-visible) .agent-logo {
+  opacity: 1;
+}
+
+/* In a narrow thread the marks and the counts stay, and the words beside them go. */
+@container team-up (width < 540px) {
+  .team-strip {
+    flex-wrap: wrap;
+  }
+
+  .team-strip > strong,
+  .team-strip-sep {
+    display: none;
+  }
+
+  /* On a second line, Stop still stands alone at the far end. */
+  .team-strip > :is(.run-act, .team-x) {
+    margin-left: auto;
+  }
+}
+
+@container team-up (width < 480px) {
+  .team-row .shots,
+  .team-row .team-open .word {
+    display: none;
+  }
+
+  .team-row .team-open {
+    padding: 0 6px;
+  }
+
+  .team-row > strong {
+    flex-basis: 84px;
+  }
+
+  .team-row-box > .team-request {
+    padding-left: 8px;
+  }
+}
+
+@container team-up (width < 380px) {
+  .team-pop .team-dots {
+    display: none;
+  }
 }
 
 /* Where a report came back to Ruddy: a quiet line, not a message of yours. */

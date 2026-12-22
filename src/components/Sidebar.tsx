@@ -215,6 +215,10 @@ function underWords(asked: number, forks: number): string {
   return forks === 1 ? "the fork" : `the ${forks} forks`;
 }
 
+/** Whether a thread's agent is at work, a request of its own or a restart on new options included. */
+const atWork = (thread: ThreadSummary) =>
+  thread.status === "working" || thread.status === "waiting" || (thread.status === "idle" && Boolean(thread.asked?.restarting));
+
 /** The time now, read again every so often while something counts from it. */
 function useNow(counting: boolean, every: number): number {
   const [now, setNow] = useState(Date.now);
@@ -283,8 +287,9 @@ function DraftMark({ title, said }: { title: string; said: string }) {
 }
 
 /**
- * One thread in the column: its state, its title, how long ago. A thread whose
- * agents or forks are folded away says how many there are, in red when one waits on you.
+ * One thread in the column: its state, its title, how long ago. A thread whose agents are
+ * folded away says how many there are, and in green how many of them are at work, with a red
+ * count of those that wait on you; folded forks are counted in red when one waits on you.
  * Under the pointer or the focus a ⋯ takes the place of how long ago; it, a right-click
  * and Shift+F10 open the thread's menu.
  * A thread Ruddy asked for shows its agent's mark and the name Ruddy gave it, then a count
@@ -296,8 +301,11 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
   // A fork waits on you when it does, or when one of its own workers does.
   const forkWaits = (hidden?.forks.some(needsYou) || [...(hidden?.owned.values() ?? [])].flat().some(needsYou)) ?? false;
   const agents = hidden?.asked.length ?? 0;
-  const agentWaits = hidden?.asked.some(needsYou) ?? false;
+  const activeAgents = hidden?.asked.filter(atWork).length ?? 0;
+  const waitingAgents = hidden?.asked.filter(needsYou).length ?? 0;
   const asked = thread.asked ?? null;
+  // Among a thread's many agents, the ones at work stand out and the finished ones step back.
+  const stands = !asked ? "" : atWork(thread) ? "at-work" : thread.status === "failed" ? "failed" : "finished";
   const name = nameOf(thread);
   const agentName = AGENT_NAMES[thread.agent] ?? thread.agent;
   const counting = Boolean(asked && thread.status === "working" && thread.since);
@@ -333,7 +341,7 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
     <div className={["side-row", picked ? "picked" : "", menuOn ? "menu-on" : ""].filter(Boolean).join(" ")}>
       <button
         type="button"
-        className={["side-thread", asked ? "asked" : "", fork && !asked ? "is-fork" : "", thread.unread ? "unread" : "", thread.archived ? "archived" : ""].filter(Boolean).join(" ")}
+        className={["side-thread", asked ? "asked" : "", stands, fork && !asked ? "is-fork" : "", thread.unread ? "unread" : "", thread.archived ? "archived" : ""].filter(Boolean).join(" ")}
         data-thread={thread.id}
         aria-current={current ? "page" : undefined}
         aria-keyshortcuts="Shift+F10"
@@ -353,13 +361,20 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
         {fork && !asked && <span className="sr-only">, fork</span>}
         {asked && <span className="sr-only">, {agentName}</span>}
         {agents > 0 && (
-          <span className={agentWaits ? "side-fork-count bad" : "side-fork-count"} title={agentWaits ? "An agent needs you" : undefined}>
+          <span className={activeAgents > 0 ? "side-fork-count good" : "side-fork-count"} title={activeAgents > 0 ? `${activeAgents} of ${agents} working` : undefined}>
             <TeamIcon />
-            {agents}
+            <span aria-hidden="true">{activeAgents > 0 ? `${activeAgents}/${agents}` : agents}</span>
             <span className="sr-only">
-              {agents === 1 ? " agent" : " agents"}
-              {agentWaits ? ", waiting on you" : ""}
+              , {activeAgents > 0 && `${activeAgents} of `}
+              {agents} {agents === 1 ? "agent" : "agents"}
+              {activeAgents > 0 && " working"}
             </span>
+          </span>
+        )}
+        {waitingAgents > 0 && (
+          <span className="side-badge" title={waitingAgents === 1 ? "An agent needs you" : `${waitingAgents} agents need you`}>
+            {waitingAgents}
+            <span className="sr-only"> waiting on you</span>
           </span>
         )}
         {forks > 0 && (
@@ -414,7 +429,8 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
           </>
         ) : drafted ? (
           <DraftMark title="Draft" said="draft" />
-        ) : (
+        ) : activeAgents > 0 ? null : (
+          // How many of its agents are at work says more than how long ago, and leaves the title its room.
           <span className="when">{time}</span>
         )}
       </button>
