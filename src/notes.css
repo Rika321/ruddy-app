@@ -7,30 +7,43 @@
   min-width: 0;
 }
 
+/* A note's text takes the lane's whole width, as the reply's does: its time is set apart from it. */
 .note-head {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
+  position: relative;
 }
 
 .note-text {
-  flex: 1;
   min-width: 0;
 }
 
+/* No room beside the lane: the time lies over the end of the first line while the note is pointed at. */
 .note-head > time {
-  flex: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding-left: 24px;
+  background: linear-gradient(to right, transparent, var(--surface) 22px);
   color: var(--text-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  line-height: calc(15.5px * 1.7);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.note-head:hover > time {
   opacity: 0.8;
 }
 
-/* Notes read quieter than the reply; the one the agent is working under reads in full. */
+/* Notes read as the reply does, in the same size, so the last one becomes the reply without
+   moving; a little quieter, and the one the agent is working under in full ink. */
 .note .md {
-  color: var(--text-2);
-  font-size: 14.5px;
-  line-height: 1.65;
+  color: var(--text-1);
+  font-size: 15.5px;
+  line-height: 1.7;
+  transition: color 0.4s ease;
 }
 
 .note.now .md {
@@ -146,6 +159,18 @@ button.step-count:hover {
     position: relative;
   }
 
+  /* The note's time sits beside the lane, level with its first line, always in sight. */
+  .note-head > time {
+    right: auto;
+    left: calc(100% + 12px);
+    max-width: calc(8rem - 16px);
+    overflow: hidden;
+    padding-left: 0;
+    background: none;
+    text-overflow: ellipsis;
+    opacity: 0.8;
+  }
+
   .note-steps > .note-count {
     position: absolute;
     top: 0;
@@ -164,7 +189,8 @@ button.step-count:hover {
 }
 
 @container conversation (width >= 68rem) {
-  .note-steps > .note-count {
+  .note-steps > .note-count,
+  .note-head > time {
     max-width: calc(11rem - 16px);
   }
 }
@@ -314,6 +340,10 @@ button.step-count:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .note .md {
+    transition: none;
+  }
+
   .load-icon {
     animation: none;
   }

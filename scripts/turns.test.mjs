@@ -96,3 +96,25 @@ test("what the agent thought sits among a note's lines, and is not one of its st
     [[null, ["first"], []], ["note", ["read", "again"], ["read"]]],
   );
 });
+
+test("a stopped turn keeps what it said before its last step among its work", () => {
+  const said = { kind: "text", id: "said", at: 2, text: "I need one answer before I go on." };
+  const ask = { kind: "tool", id: "ask", at: 3, name: "AskUserQuestion", summary: "Used ask_question", state: "error" };
+  const stopped = { kind: "notice", id: "stopped", at: 4, text: "Stopped." };
+  const [turn] = toTurns({ id: "chat", agent: "claude", createdAt: 1, lastActiveAt: 4, status: "idle", items: [prompt, said, ask, stopped] });
+  assert.equal(turn.live, false);
+  assert.deepEqual(turn.work, [said, ask]);
+  assert.deepEqual(turn.closing, []);
+  assert.deepEqual(turn.tail, [stopped]);
+  assert.deepEqual(
+    partsOf(turn.work).map((part) => [part.note?.id ?? null, part.tools.map((tool) => tool.id)]),
+    [["said", ["ask"]]],
+  );
+});
+
+test("a finished turn's last words leave its work for the reply", () => {
+  const said = { kind: "text", id: "said", at: 3, text: "Done." };
+  const [turn] = toTurns({ id: "chat", agent: "claude", createdAt: 1, lastActiveAt: 3, status: "idle", items: [prompt, step, said] });
+  assert.deepEqual(turn.work, [step]);
+  assert.deepEqual(turn.closing, [said]);
+});

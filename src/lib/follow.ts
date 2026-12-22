@@ -7,7 +7,7 @@ import type { RefObject } from "react";
 //
 // The thread is never made taller than what is in it. Nothing can be scrolled to under its
 // last line, so no blank is ever left there: not by a message sent, a thread opened, a turn
-// that folds, or a window that changes size.
+// that ends, or a window that changes size.
 //
 // Only the reader and this file move the view (the page's own anchoring is off, styles.css).
 // WebKit lays a thread out while it is half redrawn, a turn's steps taken out and its reply
@@ -30,7 +30,7 @@ const GLIDE_MS = 120;
 /** What is under the thread's last line: the list's padding. */
 const UNDER = 20;
 
-/** What paced words and folding turns tell the thread: it looks again for a while. */
+/** What paced words and growing turns tell the thread: it looks again for a while. */
 export interface Follow {
   kick(): void;
   /** Notes where the view is: called right before the thread is redrawn. */
@@ -146,7 +146,7 @@ export function useFollow(
     }
 
     // The newest words stay where they are on screen while what is above them changes: a
-    // finished turn's steps folding away, its last words moving under the fold.
+    // note's steps opened, a turn's last words becoming its reply.
     const newest = items.querySelectorAll<HTMLElement>("[data-said]");
     const words = newest[newest.length - 1];
     if (words?.dataset.said) {
@@ -156,7 +156,7 @@ export function useFollow(
       if (!hands && was && was.id === words.dataset.said && Math.abs(top - was.top) >= 0.5 && (st.follow || onScreen)) {
         const moved = top - was.top;
         // What the page has moved the view by already, the same way: a view at the thread's end
-        // goes up with what folds above it. Only the rest is this one's to do.
+        // goes up with what shrinks above it. Only the rest is this one's to do.
         const done = box.scrollTop - st.at;
         const rest = moved - (moved < 0 ? Math.max(moved, Math.min(0, done)) : Math.min(moved, Math.max(0, done)));
         if (Math.abs(rest) >= 0.5) box.scrollTop += rest;

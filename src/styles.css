@@ -1376,8 +1376,7 @@ button.title-btn[aria-expanded="true"] {
 
 .mine,
 .reply,
-.work > *,
-.fold.arrive {
+.work {
   animation: arrive 0.25s ease-out;
 }
 
@@ -1398,10 +1397,9 @@ button.title-btn[aria-expanded="true"] {
   animation: none;
 }
 
-/* A finished turn's steps ease shut (Turn.tsx). */
-.work.folding {
-  overflow: hidden;
-  pointer-events: none;
+/* The reply goes on at the steps' own spacing (.work's gap), so the last note becoming it does not move. */
+.work + .reply {
+  margin-top: -4px;
 }
 
 .sr-only {
@@ -1538,27 +1536,6 @@ button.title-btn[aria-expanded="true"] {
   font-weight: 700;
 }
 
-/* A finished turn's steps, folded under how long they took. */
-
-.fold {
-  display: flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  color: var(--text-2);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  text-align: left;
-}
-
-.fold:hover {
-  color: var(--text);
-}
-
 .work {
   display: flex;
   flex-direction: column;
@@ -1679,17 +1656,15 @@ button.title-btn[aria-expanded="true"] {
   min-width: 0;
 }
 
-/* A run of steps, and the line a finished turn folds under, open at a press anywhere on the row:
-   the button's reach is stretched over it. A step's pictures sit above that and open themselves.
-   The row is a layer of its own, so its pictures rise above its button only, not over the head's menus. */
-.step.group,
-.fold {
+/* A run of steps opens at a press anywhere on the row: the button's reach is stretched over it.
+   A step's pictures sit above that and open themselves. The row is a layer of its own, so its
+   pictures rise above its button only, not over the head's menus. */
+.step.group {
   position: relative;
   isolation: isolate;
 }
 
-.step.group > .toggle,
-.fold > .toggle {
+.step.group > .toggle {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
@@ -1701,24 +1676,13 @@ button.title-btn[aria-expanded="true"] {
   text-align: left;
 }
 
-.fold > .toggle {
-  flex: none;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px 0 12px;
-  background: var(--band3);
-  border-radius: 999px;
-}
-
-.step.group > .toggle::after,
-.fold > .toggle::after {
+.step.group > .toggle::after {
   content: "";
   position: absolute;
   inset: 0;
 }
 
-.step.group > .tiles,
-.fold > .tiles {
+.step.group > .tiles {
   position: relative;
   z-index: 1;
 }

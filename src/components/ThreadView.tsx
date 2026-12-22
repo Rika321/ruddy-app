@@ -254,8 +254,6 @@ export function ThreadView(props: Props) {
   }
   const agentWord = AGENT_NAMES[thread.agent] ?? thread.agent;
 
-  // Finished turns whose steps the user has opened, by turn.
-  const [opened, setOpened] = useState<Record<string, boolean>>({});
   // The pictures the steps returned, oldest first, and the one that is opened over the window.
   const shots = useMemo(() => threadShots(thread), [thread]);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -353,8 +351,6 @@ export function ThreadView(props: Props) {
                     compacting={draft ? null : thread.compacting}
                     musingKind={musingKind}
                     musingThread={thread.id}
-                    open={opened[turn.key] ?? false}
-                    onToggle={() => setOpened((was) => ({ ...was, [turn.key]: !was[turn.key] }))}
                     onAnswer={props.onAnswer}
                     onAnswerQuestions={draft ? undefined : (approvalId, answers) => api.answerQuestions(thread.id, approvalId, answers)}
                     answeredByRuddy={thread.asked?.ruddy}

@@ -2,8 +2,8 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../lib/pages";
 import { shotsOf } from "../lib/pictures";
-import { answerStep, browserStep, clock, elapsed, groupClosing, groupWork, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
-import type { ApprovalItem, AskedItem, BackgroundItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
+import { answerStep, browserStep, clock, elapsed, groupClosing, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
+import type { ApprovalItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
 import type { Answer, Item, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
@@ -27,7 +27,6 @@ import type { IconName } from "./Icon";
 import { Markdown } from "./Markdown";
 import { WithMedia } from "./Media";
 import { Said, shownBefore } from "./Said";
-import { FollowContext } from "../lib/follow";
 import { Tiles } from "./Pictures";
 import { AskedCard, AskedCards, ByRuddy, TeamChange, TeamReport, TurnNotes, WithRuddy } from "./TeamCards";
 import { BackgroundCard, BackgroundCards } from "./BackgroundCard";
@@ -45,9 +44,6 @@ interface Props {
   musingThread?: string;
   /** The thread stopped with an error on this turn. */
   failed: boolean;
-  /** Whether a finished turn's steps are shown. */
-  open: boolean;
-  onToggle(): void;
   onAnswer(approvalId: string, answer: Answer): void;
   /** Answers an agent's questions: one answer per question, in order. */
   onAnswerQuestions?(approvalId: string, answers: string[]): Promise<void>;
@@ -625,7 +621,7 @@ function OpenPage({ tool }: { tool: ToolItem }) {
   );
 }
 
-/** What the turn published, each artifact once, where it stays in sight after the steps fold away. */
+/** What the turn published, each artifact once, in sight under the reply. */
 function PageCards({ work }: { work: Turn["work"] }) {
   const showing = useShowing();
   const cards = publishedIn(work);
@@ -664,9 +660,6 @@ function PageCards({ work }: { work: Turn["work"] }) {
 
 /** A note shows the last few of its steps; the count opens the rest. */
 const NOTE_STEPS = 3;
-
-const still = typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)");
-const calm = () => Boolean(still?.matches);
 
 /**
  * Something the agent said along the way, with its time, and the steps it took after it, each one
@@ -964,71 +957,24 @@ function LoadingIcon({ name }: { name: string }) {
 
 /** One prompt and everything the agent did about it. */
 export function TurnView(props: Props) {
-  const { turn, project, working, open } = props;
-  const rows = groupWork(turn.work);
+  const { turn, project, working } = props;
   const parts = partsOf(turn.work);
   const lastNote = parts.map((part) => part.kind).lastIndexOf("note");
   const closing = groupClosing(turn.closing);
   const replyIndex = closing.findIndex((row) => row.kind === "text");
   const sentPaths = turn.work.flatMap((item) => item.kind === "tool" ? (item.sentFiles ?? []) : []);
-  // An agent Ruddy asked along the way is not a step: folded away, the steps leave its card in sight.
-  const asked = turn.work.filter((item): item is AskedItem => item.kind === "asked");
-  // Nor is what it left running in the background: its card stays in sight too.
-  const left = turn.work.filter((item): item is BackgroundItem => item.kind === "background");
-  const folds = rows.length > asked.length + left.length;
-  const shown = turn.live || open;
-  // A turn that ends in sight folds its steps away, easing shut, under the line that says how long it took.
-  const [folding, setFolding] = useState(false);
-  const wasLive = useRef(turn.live);
-  useLayoutEffect(() => {
-    if (wasLive.current && !turn.live && !open && !calm()) setFolding(true);
-    wasLive.current = turn.live;
-  }, [turn.live, open]);
-  const work = useRef<HTMLDivElement>(null);
-  const follow = useContext(FollowContext);
-  useLayoutEffect(() => {
-    const el = work.current;
-    if (!folding || shown || !el) {
-      if (folding && shown) setFolding(false);
-      return;
-    }
-    const shut = el.animate(
-      [
-        { height: `${el.offsetHeight}px`, opacity: 1 },
-        { height: "0px", opacity: 0, marginTop: "-8px" },
-      ],
-      { duration: 380, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" },
-    );
-    follow?.kick();
-    shut.finished.then(
-      () => setFolding(false),
-      () => {},
-    );
-    return () => shut.cancel();
-  }, [folding, shown, follow]);
   const chromeRunning = turn.live && turn.work.some((item) =>
     item.kind === "tool" && item.state === "running" && /^mcp__claude-in-chrome__(navigate|browser_batch)$/.test(item.name)
   );
-  const took = turn.endedAt - turn.startedAt;
 
   return (
     <section className={turn.live ? "turn live" : "turn"}>
       {turn.user && <UserMessage item={turn.user} forks={props.forks} onFork={props.onFork} onOpenFork={props.onOpenFork} />}
 
-      {!turn.live && folds && (
-        <div className="fold arrive">
-          <button type="button" className="toggle" aria-expanded={open} onClick={props.onToggle}>
-            <span>{took >= 1000 ? `Worked for ${elapsed(took)}` : "Worked"}</span>
-            <Icon name={open ? "down" : "right"} small />
-          </button>
-          {/* Folded away, the turn's pictures stay in sight here. Opened, each row shows its own. */}
-          {!open && <Tiles shots={shotsOf(turn.work.filter((item): item is ToolItem => item.kind === "tool"))} />}
-        </div>
-      )}
-
-      {(shown || folding) && parts.length > 0 && (
-        // Opening a finished turn's steps should not read all of them aloud.
-        <div className={shown ? "work" : "work folding"} ref={work} aria-live={turn.live ? undefined : "off"} aria-hidden={shown ? undefined : true}>
+      {/* The turn's work stays where it was when the turn ends, stops or fails: its notes whole, its steps compact. */}
+      {parts.length > 0 && (
+        // A finished turn's work is not read aloud again: only what a live turn adds.
+        <div className="work" aria-live={turn.live ? undefined : "off"}>
           {parts.map((part, index) => {
             if (part.kind === "note") return <Note key={part.key} part={part} now={working && index === lastNote} />;
             const item = part.item;
@@ -1062,9 +1008,6 @@ export function TurnView(props: Props) {
       {chromeRunning && (
         <div className="notice" role="status">If Claude asks for site access, choose Allow in Chrome to continue.</div>
       )}
-
-      {!shown && asked.length > 0 && <AskedCards items={asked} />}
-      {!shown && left.length > 0 && <BackgroundCards items={left} onStop={props.onStopBackground} />}
 
       {turn.plan && <Approval item={turn.plan} project={project} onAnswer={props.onAnswer} quiet={props.planOverBox} />}
 

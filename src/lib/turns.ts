@@ -23,16 +23,16 @@ export interface Turn {
   key: string;
   /** Null only for items that came before any prompt. */
   user: UserItem | null;
-  /** Steps and interim notes. Folded away once the turn is over. */
+  /** Steps and interim notes. They stay where they are, in order, once the turn is over. */
   work: Item[];
-  /** A plan the finished turn ended on. It is the answer then, and stays in sight when the steps fold away. */
+  /** A plan the finished turn ended on. It is the answer then. */
   plan: ApprovalItem | null;
   /**
    * What a finished turn closes on, in order: the answer's text, the agents Ruddy asked as it said
-   * so, and what it left running in the background. Never folded.
+   * so, and what it left running in the background.
    */
   closing: ClosingItem[];
-  /** Closing notices, such as an error or "Stopped.". Never folded. */
+  /** Closing notices, such as an error or "Stopped.". */
   tail: NoticeItem[];
   /** The agent is still on this turn, or waiting on the user. */
   live: boolean;
@@ -135,7 +135,7 @@ export function toTurns(thread: Thread): Turn[] {
   }
 
   // The turn the agent is on starts at its first message, not at one it read along the way:
-  // every part of it stays open while it works, and is folded only when the turn is over.
+  // every part of it is live while it works.
   let first = chunks.length - 1;
   while (first > 0 && chunks[first].joins) first--;
   const busy = isBusy(thread);
@@ -173,10 +173,6 @@ export function toTurns(thread: Thread): Turn[] {
     };
   });
 }
-
-export type WorkRow =
-  | { kind: "tools"; key: string; tools: ToolItem[] }
-  | { kind: "item"; key: string; item: Exclude<Item, ToolItem> };
 
 function isClosing(item: Item): item is ClosingItem {
   return item.kind === "text" || item.kind === "asked" || item.kind === "background";
@@ -230,18 +226,6 @@ export function brief(ms: number): string {
  */
 export function answerStep(tool: ToolItem): RegExpExecArray | null {
   return tool.name === "Bash" ? /^(Allowed|Denied) (\S+): (.+)$/.exec(tool.summary) : null;
-}
-
-/** Steps taken one after another become a single row. An answer of Ruddy's keeps a row to itself. */
-export function groupWork(items: Item[]): WorkRow[] {
-  const rows: WorkRow[] = [];
-  for (const item of items) {
-    const previous = rows[rows.length - 1];
-    if (item.kind !== "tool") rows.push({ kind: "item", key: item.id, item });
-    else if (previous?.kind === "tools" && !answerStep(item) && !answerStep(previous.tools[previous.tools.length - 1])) previous.tools.push(item);
-    else rows.push({ kind: "tools", key: item.id, tools: [item] });
-  }
-  return rows;
 }
 
 /**

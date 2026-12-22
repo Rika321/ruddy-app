@@ -1,0 +1,7367 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Model picker · Now vs Soft A1</title>
+<!--
+  The M2 model picker as it ships, beside the Soft A1 restyle. Self-contained.
+  CSS, in the app's order: the real files from src/, pasted verbatim (marked below); then
+  ".soft …", the proposed change to m2picker.css; then this page's own chrome.
+  Markup follows ModelPicker.tsx and TeamPanel.tsx class for class; one state drives both sides.
+-->
+<style>
+/* ── src/styles.css 1–146: tokens (verbatim) ── */
+/* Soft A1: warm paper, 2px ink lines, no shadows. Tokens come straight from the mock. */
+
+:root {
+  color-scheme: light;
+  --page: #fff8e8;
+  --surface: #fffdf7;
+  --inset: #fff8e8;
+  --band1: #e9b949;
+  --band1-text: #33271b;
+  --band2: #f8e9bf;
+  --band3: #faf1dc;
+  --active: #f8e9bf;
+  --line: #9a825f;
+  --line-soft: #decfaf;
+  --text: #33271b;
+  --text-1: #4c3d2c;
+  --text-2: #725f48;
+  --primary: #e9b949;
+  --on-primary: #33271b;
+  --good: #48905d;
+  --good-text: #2f6b42;
+  --bad: #d8523e;
+  --bad-text: #b43c2a;
+  --warn-bg: #f3dcab;
+  --add-bg: #dde9dd;
+  --del-bg: #f8ddd5;
+  --tile-a: #fffdf7;
+  --tile-b: #c5dce4;
+  --tile-c: #d6cdde;
+  --tile-d: #ccdecc;
+  --ink: #33271b;
+  --eye: #fffdf7;
+  --mark: #fffdf7;
+  --mark-line: #33271b;
+  --bubble: #f8e9bf;
+  /* The colour an agent's new words settle from (Said.tsx). */
+  --settle: #b07d0e;
+  --bub: #f6e4b8;
+  --duck-edge: transparent;
+  --code-bg: #fff8e8;
+  --link: #1f5f86;
+  --syn-keyword: #b43c2a;
+  --syn-string: #2f6b42;
+  --syn-number: #8a5a00;
+  --syn-fn: #1f5f86;
+  --syn-type: #7a4a8c;
+  --icon-fill: #f8e9bf;
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Baloo 2", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #211c14;
+    --surface: #2d261b;
+    --inset: #211c14;
+    --band1: #4b3c20;
+    --band1-text: #fbf3dd;
+    --band2: #332b1e;
+    --band3: #332b1e;
+    --active: #4b3c20;
+    --line: #8b7b59;
+    --line-soft: #4b3c20;
+    --text: #fbf3dd;
+    --text-1: #e3d6b9;
+    --text-2: #c8b998;
+    --good: #7ed49a;
+    --good-text: #7ed49a;
+    --bad: #f4917f;
+    --bad-text: #f4917f;
+    --warn-bg: #6c5834;
+    --add-bg: #3c4532;
+    --del-bg: #51392d;
+    --tile-a: #6c5834;
+    --tile-b: #485557;
+    --tile-c: #594e57;
+    --tile-d: #44573f;
+    --ink: #fbf3dd;
+    --eye: #33271b;
+    --mark: #e9b949;
+    --mark-line: #e9b949;
+    --bubble: #4b3c20;
+    --settle: #f2c75c;
+    --bub: #3b3223;
+    --duck-edge: #e3d6b9;
+    --code-bg: #211c14;
+    --link: #8cc4e0;
+    --syn-keyword: #f4917f;
+    --syn-string: #7ed49a;
+    --syn-number: #e9b949;
+    --syn-fn: #8cc4e0;
+    --syn-type: #c9a8dc;
+    --icon-fill: #5a4826;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #211c14;
+  --surface: #2d261b;
+  --inset: #211c14;
+  --band1: #4b3c20;
+  --band1-text: #fbf3dd;
+  --band2: #332b1e;
+  --band3: #332b1e;
+  --active: #4b3c20;
+  --line: #8b7b59;
+  --line-soft: #4b3c20;
+  --text: #fbf3dd;
+  --text-1: #e3d6b9;
+  --text-2: #c8b998;
+  --good: #7ed49a;
+  --good-text: #7ed49a;
+  --bad: #f4917f;
+  --bad-text: #f4917f;
+  --warn-bg: #6c5834;
+  --add-bg: #3c4532;
+  --del-bg: #51392d;
+  --tile-a: #6c5834;
+  --tile-b: #485557;
+  --tile-c: #594e57;
+  --tile-d: #44573f;
+  --ink: #fbf3dd;
+  --eye: #33271b;
+  --mark: #e9b949;
+  --mark-line: #e9b949;
+  --bubble: #4b3c20;
+  --settle: #f2c75c;
+  --bub: #3b3223;
+  --duck-edge: #e3d6b9;
+  --code-bg: #211c14;
+  --link: #8cc4e0;
+  --syn-keyword: #f4917f;
+  --syn-string: #7ed49a;
+  --syn-number: #e9b949;
+  --syn-fn: #8cc4e0;
+  --syn-type: #c9a8dc;
+  --icon-fill: #5a4826;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* ── src/styles.css 200–299: page, buttons, icons (verbatim) ── */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+::placeholder {
+  color: var(--text-2);
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.i.small {
+  width: 14px;
+  height: 14px;
+}
+
+/* Sticker icons (mockups/icons/c-sticker): the parts marked .f take a soft paper fill.
+   A yellow control keeps the light paper in the dark theme too; a solid icon (the stop
+   and play buttons) sets --icon-fill to currentColor. */
+.i .f {
+  fill: var(--icon-fill);
+}
+
+:where(
+    .primary,
+    .composer .send,
+    .composer .save-btn,
+    .sp-send,
+    .gl-add,
+    .rv-add,
+    .gl-fl,
+    .gl-knob,
+    .gl-zcustom button,
+    .gl-zb.held,
+    .gl-seg button[aria-pressed="true"],
+    .gl-tools button[aria-pressed="true"],
+    .reply-answer[aria-pressed="true"],
+    .open-page[aria-pressed="true"],
+    .tp-assemble[data-wants="true"],
+    .up-pill.ready,
+    .ctx-compact
+  )
+  .i {
+  --icon-fill: #f8e9bf;
+}
+
+.tap {
+  transition:
+    transform 0.08s ease-out,
+    filter 0.12s ease-out;
+}
+
+.tap:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+/* ── src/styles.css 358–369: .card (verbatim) ── */
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 22px;
+}
+
+/* ── src/styles.css 753–770: .round (verbatim) ── */
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+}
+
+.round.plain {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+}
+
+/* ── src/styles.css 798–804: .dot (verbatim) ── */
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  background: var(--text);
+  border-radius: 50%;
+}
+
+/* ── src/styles.css 1114–1161: .side-thread (verbatim) ── */
+.side-thread {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 31px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.side-thread:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.side-thread[aria-current="page"] {
+  background: var(--active);
+}
+
+.side-thread .dot {
+  width: 7px;
+  height: 7px;
+}
+
+.side-thread .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-thread[aria-current="page"] .title,
+.side-thread:has(.dot.bad) .title {
+  font-weight: 600;
+}
+
+.side-thread .when {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── src/styles.css 1475–1487: .bubble (verbatim) ── */
+.bubble {
+  min-width: 0;
+  max-width: 80%;
+  padding: 9px 14px;
+  background: var(--bubble);
+  border: 2px solid transparent;
+  border-radius: 20px 20px 6px 20px;
+}
+
+.bubble p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ── src/styles.css 2376–2430: .composer (verbatim) ── */
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--inset);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.composer .entry {
+  display: flex;
+  gap: 10px;
+  padding: 0 8px;
+}
+
+.composer .caret {
+  padding-top: 11px;
+  line-height: 22px;
+}
+
+/* The model picker on the left, send on the right; they wrap when the window is narrow. */
+.composer .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 220px;
+  padding: 11px 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  line-height: 22px;
+  resize: none;
+}
+
+.composer:focus-within {
+  border-color: var(--text);
+}
+
+.composer .send {
+  margin-left: auto;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* ── src/composer.css (verbatim) ── */
+/* Composer A from the mocks: a plus menu, attachment cards, and words that appear as you speak. */
+
+/* Mic and send sit together on the right; the plus and the model picker on the left. */
+.composer .mic,
+.composer .recorder {
+  margin-left: auto;
+}
+
+.composer .send {
+  margin-left: 0;
+}
+
+/* While the agent works, Stop sits beside send: a filled square on the plain surface. */
+.composer .send.halt {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.composer .send.halt .i {
+  fill: currentColor;
+  --icon-fill: currentColor;
+}
+
+.composer .add[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.composer .round.plain:disabled {
+  opacity: 0.45;
+}
+
+/* The plus menu */
+
+.add-menu {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(248px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.add-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+
+.add-items [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.add-items [role="menuitem"]:hover,
+.add-items [role="menuitem"]:focus-visible {
+  background: var(--active);
+  border-color: var(--line-soft);
+  outline: none;
+}
+
+.add-label {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.add-items kbd {
+  padding: 1px 6px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 7px;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+/* Attachment cards, above the text */
+
+.atts {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 2px 6px;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.att {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 96px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.att.image {
+  width: 96px;
+  overflow: hidden;
+  background: var(--inset);
+}
+
+.att.image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.att.file {
+  width: 212px;
+  padding: 10px 30px 10px 10px;
+}
+
+/* A little page with the file's type on it. */
+.att-sheet {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 52px;
+  padding-bottom: 6px;
+  background: var(--tile-c);
+  border: 2px solid var(--line-soft);
+  border-radius: 6px 12px 6px 6px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.att-sheet[data-kind="text"] {
+  background: var(--tile-d);
+}
+
+.att-sheet[data-kind="image"] {
+  background: var(--tile-b);
+}
+
+.att-sheet:has(.spinner) {
+  align-items: center;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+.att-words {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.att-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.att-detail {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.unattach {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+}
+
+.unattach .i {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+.spinner {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2.5px solid var(--line-soft);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
+}
+
+.spinner.small {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Dictation: the mic grows into a recorder, and the words appear in the box as they are heard. */
+
+.recorder {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 3px 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+}
+
+.rec-dot {
+  display: block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  background: var(--bad);
+  border-radius: 50%;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.rec-dot.in-entry {
+  margin-top: 18px;
+}
+
+.rec-clock {
+  flex: none;
+  width: 4ch;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Match the dot, clock and meter so the controls stay on the same line when listening starts. */
+.recorder .spinner.small {
+  margin-inline: -2.5px; /* 14px spinner in the 9px dot's space */
+}
+
+.rec-setup {
+  display: flex;
+  width: calc(4ch + 69px); /* clock plus the 61px meter and its gap */
+}
+
+.rec-percent {
+  width: 4ch;
+  margin-left: auto;
+  text-align: right;
+}
+
+/* The meter disappears at this width in boxrow.css. */
+@container box (max-width: 623px) {
+  .rec-setup {
+    width: 4ch;
+    justify-content: center;
+  }
+
+  .rec-label {
+    display: none;
+  }
+}
+
+.rec-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+}
+
+.rec-bars span {
+  display: block;
+  width: 2.5px;
+  background: var(--text-1);
+  border-radius: 2px;
+  transition: height 0.08s linear;
+}
+
+.rec-cancel,
+.rec-stop {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+}
+
+.rec-cancel {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.rec-cancel:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.rec-stop {
+  background: var(--text);
+  color: var(--surface);
+}
+
+.rec-stop span {
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  border-radius: 2.5px;
+}
+
+.rec-stop:disabled {
+  opacity: 0.5;
+}
+
+.composer .live {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 11px 0;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.composer .live .volatile {
+  color: var(--text-2);
+}
+
+.composer .live .cursor {
+  display: inline-block;
+  width: 8px;
+  height: 17px;
+  margin-left: 2px;
+  vertical-align: -3px;
+  background: var(--text);
+  animation: blink 1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* A note inside the box: a file that could not be added, or the microphone being off. */
+
+.composer-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 2px 6px;
+  padding: 4px 4px 4px 12px;
+  background: var(--warn-bg);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.composer-notice > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.notice-act {
+  flex: none;
+  min-height: 30px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Files dragged over the window */
+
+.composer.dropping {
+  border-style: dashed;
+  border-color: var(--text);
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: var(--active);
+  border-radius: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.drop-hint strong {
+  font-family: var(--display);
+  font-size: 19px;
+  line-height: 1.2;
+}
+
+.drop-hint span {
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+/* What was attached to a sent message, above its bubble */
+
+.sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 80%;
+}
+
+.sent-image {
+  display: block;
+  max-width: 180px;
+  max-height: 120px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.sent-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 10px 2px 8px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sent-file .i {
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .rec-dot,
+  .composer .live .cursor {
+    animation: none;
+  }
+}
+
+/* ── src/boxrow.css (verbatim) ── */
+/* The box's controls, candidate A of the box mocks: plain words in one row that gives way instead of
+   breaking. +, / and the mode on the left; the model (with the workers' marks while Ruddy leads), the
+   ring, the mic and send on the right. The box's own width decides what gives way: the level first,
+   then "/", the mode's name and all but one of the workers' marks. The widths below are inside the box's padding and border (16 px less). */
+
+.composer {
+  container: box / inline-size;
+}
+
+div.composer .controls {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+/* Between the left group and the right one. */
+.composer .controls > .ctl-gap {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+/* The gap above parts the two groups, so the mic no longer pushes itself right (in a wrapped row that
+   left a hole between the team and the mic). */
+.composer .controls:has(> .ctl-gap) > .mic {
+  margin-left: 0;
+}
+
+/* The model: words, not a chip. */
+.composer .controls .mp-wrap {
+  flex: 0 1 auto;
+}
+
+.composer .controls .mp-chip {
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 8px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+}
+
+.composer .controls .mp-chip:hover,
+.composer .controls .mp-chip[aria-expanded="true"],
+.mode-btn:hover,
+.mode-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: transparent;
+}
+
+.mp-chip .level {
+  margin-left: 5px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* The mode: what the agent may do without asking. */
+.mode-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mode-btn.risky {
+  color: var(--bad-text);
+}
+
+.mode-btn:disabled {
+  opacity: 0.45;
+}
+
+.mode-menu {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+/* What gives way, measured (useGiveWay in giveWay.ts): a step at a time until the model's chip holds
+   what it shows. The level, then all but one of the workers' marks, then the mode's name, then "/". */
+.composer .controls.give-1 .mp-chip .level {
+  display: none;
+}
+
+.composer .controls.give-2 .mp-marks > .agent-logo:not(:first-child) {
+  display: none;
+}
+
+.composer .controls.give-2 .mp-count {
+  display: inline;
+}
+
+.composer .controls.give-3 .mode-name {
+  display: none;
+}
+
+.composer .controls.give-4 .slash {
+  display: none;
+}
+
+/* And should a box be narrower still, the chip cuts its own words short rather than draw over the
+   mic: the marks keep their size and the name gives way. */
+.composer .controls .mp-chip {
+  overflow: hidden;
+}
+
+.composer .controls .mp-marks {
+  flex: none;
+}
+
+/* What gives way at fixed widths. */
+@container box (max-width: 523px) {
+  .composer .mp-chip .level {
+    display: none;
+  }
+}
+
+@container box (max-width: 403px) {
+  .composer .controls .slash,
+  .composer .mode-name {
+    display: none;
+  }
+
+  .composer .mp-marks > .agent-logo:not(:first-child) {
+    display: none;
+  }
+
+  .composer .mp-count {
+    display: inline;
+  }
+}
+
+/* While dictation, Queue or Save takes room in the row, the same words give way in a box of the usual
+   width or less. */
+@container box (max-width: 703px) {
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-chip .level,
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mode-name,
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-marks > .agent-logo:not(:first-child),
+  .composer .controls:has(> .queue-btn) .queue-btn kbd {
+    display: none;
+  }
+
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-count {
+    display: inline;
+  }
+}
+
+@container box (max-width: 623px) {
+  .composer .controls:has(> .recorder) .rec-bars {
+    display: none;
+  }
+}
+
+/* Only in a box too narrow for them all does the row wrap, and only while one of those is there: "/"
+   goes first (typing it does the same), and what wraps keeps to the right, so Send stays at the end. */
+@container box (max-width: 543px) {
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .slash {
+    display: none;
+  }
+
+  div.composer .controls:has(> .recorder, > .queue-btn, > .save-btn) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+}
+
+/* ── src/boxlook.css (verbatim) ── */
+/* The box's look, A4 of the reply-box mocks (mockups/composer) on today's cream: a soft card with a
+   faint gold rim and no shadow, words in the plain face with no ">" before them, the app's sticker
+   icons, the mode as its icon alone, the workers as small stacked faces, and today's yellow Send.
+   Loaded from Composer.tsx; "div.composer" outranks the older rules in styles.css and boxrow.css. */
+
+:root {
+  --box-rim: #ecdcb4;
+  --box-rim-focus: #d9c391;
+  --box-pill: color-mix(in srgb, var(--text) 4%, var(--inset));
+  --box-pill-hover: color-mix(in srgb, var(--text) 8%, var(--inset));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --box-rim: #3d3220;
+    --box-rim-focus: #5a4826;
+  }
+}
+
+:root[data-theme="dark"] {
+  --box-rim: #3d3220;
+  --box-rim-focus: #5a4826;
+}
+
+div.composer {
+  gap: 4px;
+  padding: 8px 8px 8px 10px;
+  background: var(--inset);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 22px;
+}
+
+div.composer:focus-within {
+  border-color: var(--box-rim-focus);
+}
+
+div.composer .entry {
+  padding: 0 8px;
+}
+
+/* The words: the plain face, a little larger than the code face was. The command tint over them and
+   the words heard while dictating keep the same face and lines, so they sit exactly on the box's. */
+div.composer textarea,
+div.composer .cmd-mirror,
+div.composer .live {
+  font-family: var(--sans);
+  font-size: 14.5px;
+  line-height: 22px;
+}
+
+div.composer textarea::placeholder {
+  color: color-mix(in srgb, var(--text-2) 80%, transparent);
+}
+
+div.composer .cmd-note {
+  padding-left: 8px;
+}
+
+/* + and the mic: quiet icons. */
+div.composer .round.plain {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: var(--text-1);
+}
+
+div.composer .round.plain:hover:not(:disabled),
+div.composer .add[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* The mic: Send's round partner at the right, a soft disc of the same size. */
+div.composer .round.plain.mic {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--box-pill);
+  color: var(--text);
+}
+
+div.composer .round.plain.mic:hover:not(:disabled) {
+  background: var(--box-pill-hover);
+}
+
+/* The mode: its icon alone, its name in the tooltip (red while it may do anything). */
+div.composer .mode-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 11px;
+}
+
+div.composer .mode-btn .mode-name,
+div.composer .mode-btn > .i:last-child {
+  display: none;
+}
+
+div.composer .mode-btn > .i:first-child {
+  width: 18px;
+  height: 18px;
+}
+
+/* The model and its team as one pill with an edge (C of the mic-and-agents mocks), so its faces read
+   as part of one button and not as round buttons of their own. */
+div.composer .controls .mp-chip {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 8px 0 6px;
+  background: var(--box-pill);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 999px;
+}
+
+div.composer .controls .mp-chip:hover,
+div.composer .controls .mp-chip[aria-expanded="true"] {
+  background: var(--box-pill-hover);
+  border-color: var(--box-rim-focus);
+}
+
+div.composer .controls .mp-chip > .i {
+  color: var(--text-2);
+}
+
+div.composer .mp-marks {
+  gap: 0;
+  padding-left: 4px;
+  border-left: 0;
+}
+
+div.composer .mp-marks > .agent-logo {
+  box-sizing: content-box;
+  padding: 3px;
+  background: var(--surface);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--box-pill),
+    0 0 0 2.5px var(--line-soft);
+}
+
+div.composer .mp-marks > .agent-logo + .agent-logo {
+  margin-left: -5px;
+}
+
+div.composer .mp-count {
+  margin-left: 5px;
+}
+
+/* Send keeps today's yellow with the ink rim; with nothing to send it rests in a pale yellow. */
+div.composer .round.send {
+  width: 36px;
+  height: 36px;
+}
+
+div.composer .round.send:disabled {
+  opacity: 1;
+  background: var(--band2);
+  border-color: var(--line-soft);
+  color: var(--text-2);
+}
+
+div.composer .round.send:disabled .i {
+  --icon-fill: var(--band2);
+}
+
+div.composer .round.send.halt {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+div.composer .queue-btn,
+div.composer .save-btn {
+  border-radius: 11px;
+}
+
+/* While dictating, the recorder has the row to itself, with Send at the end (1 of the dictation
+   mocks): the left group, the ring, Queue and the agent's Stop step aside until listening ends, so
+   nothing is cut short and only one stop square shows. ⌘. still stops the agent. A Queue that is
+   the only way to send (.save-btn) stays. */
+div.composer .controls.controls:has(> .recorder) {
+  flex-wrap: nowrap;
+}
+
+div.composer .controls:has(> .recorder) > :is(.add, .slash, .mode-wrap, .mp-wrap, .ctl-gap, .ctx-ring, .queue-btn, .send-more, .send.halt) {
+  display: none;
+}
+
+div.composer .controls > .recorder {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0;
+}
+
+div.composer .controls > .recorder .rec-bars {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* While a turn runs, Queue is no button of its own but a ⌄ joined to Send (2 of the Queue mocks):
+   it opens Send now ↩ and Queue ⌘↩. */
+div.composer .round.send:has(+ .send-more) {
+  border-radius: 18px 5px 5px 18px;
+}
+
+div.composer .send-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 36px;
+  margin-left: -1px;
+  padding: 0;
+  background: var(--primary);
+  border: 2px solid var(--line);
+  border-left-width: 1px;
+  border-radius: 5px 18px 18px 5px;
+  color: var(--on-primary);
+}
+
+div.composer .send-more .i {
+  width: 13px;
+  height: 13px;
+}
+
+div.composer .send-more:disabled {
+  background: var(--band2);
+  border-color: var(--line-soft);
+  color: var(--text-2);
+}
+
+div.composer .round.send:disabled:has(+ .send-more) {
+  border-right-color: var(--line-soft);
+}
+
+div.composer .send-more[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--primary) 82%, var(--text));
+}
+
+.composer .add-menu.send-menu {
+  left: auto;
+  right: 0;
+  width: min(220px, 100%);
+}
+
+/* ── src/caps.css (verbatim) ── */
+/* A capability's look: a tint and a text colour for each group of the Team panel's list (Code blue,
+   Make pink, Look up green, Computer purple, Words orange, Manner yellow, your own words plain), and
+   its 8 by 8 pixel icon (CapIcon). Used by the Team panel, Settings' Who does what and a message's
+   team note. An element with `data-look` gets `--look-bg` and `--look-fg`. */
+:root {
+  --cap-code: #dbe8fb;
+  --cap-code-text: #2f5d9e;
+  --cap-make: #fbdde6;
+  --cap-make-text: #a8395e;
+  --cap-lookup: #d9f0de;
+  --cap-lookup-text: #2a6b3d;
+  --cap-computer: #e7defa;
+  --cap-computer-text: #6542a8;
+  --cap-words: #fde3cc;
+  --cap-words-text: #8f4815;
+  --cap-manner: #fbefc4;
+  --cap-manner-text: #765510;
+  --cap-yours: rgba(51, 39, 27, 0.07);
+  --cap-yours-text: #4c3d2c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cap-code: rgba(120, 160, 230, 0.2);
+    --cap-code-text: #b3cff7;
+    --cap-make: rgba(230, 120, 160, 0.2);
+    --cap-make-text: #f4b3c8;
+    --cap-lookup: rgba(110, 190, 130, 0.2);
+    --cap-lookup-text: #a8dcb5;
+    --cap-computer: rgba(170, 140, 240, 0.22);
+    --cap-computer-text: #cdbdf5;
+    --cap-words: rgba(240, 150, 90, 0.2);
+    --cap-words-text: #f5c19b;
+    --cap-manner: rgba(230, 195, 90, 0.2);
+    --cap-manner-text: #eed78e;
+    --cap-yours: rgba(251, 243, 221, 0.1);
+    --cap-yours-text: #e3d6b9;
+  }
+}
+
+:root[data-theme="dark"] {
+  --cap-code: rgba(120, 160, 230, 0.2);
+  --cap-code-text: #b3cff7;
+  --cap-make: rgba(230, 120, 160, 0.2);
+  --cap-make-text: #f4b3c8;
+  --cap-lookup: rgba(110, 190, 130, 0.2);
+  --cap-lookup-text: #a8dcb5;
+  --cap-computer: rgba(170, 140, 240, 0.22);
+  --cap-computer-text: #cdbdf5;
+  --cap-words: rgba(240, 150, 90, 0.2);
+  --cap-words-text: #f5c19b;
+  --cap-manner: rgba(230, 195, 90, 0.2);
+  --cap-manner-text: #eed78e;
+  --cap-yours: rgba(251, 243, 221, 0.1);
+  --cap-yours-text: #e3d6b9;
+}
+
+[data-look="code"] { --look-bg: var(--cap-code); --look-fg: var(--cap-code-text); }
+[data-look="make"] { --look-bg: var(--cap-make); --look-fg: var(--cap-make-text); }
+[data-look="lookup"] { --look-bg: var(--cap-lookup); --look-fg: var(--cap-lookup-text); }
+[data-look="computer"] { --look-bg: var(--cap-computer); --look-fg: var(--cap-computer-text); }
+[data-look="words"] { --look-bg: var(--cap-words); --look-fg: var(--cap-words-text); }
+[data-look="manner"] { --look-bg: var(--cap-manner); --look-fg: var(--cap-manner-text); }
+[data-look="yours"] { --look-bg: var(--cap-yours); --look-fg: var(--cap-yours-text); }
+
+.cap-icon {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.cap-icon .f {
+  fill: var(--icon-fill);
+}
+
+/* ── src/picker.css (verbatim) ── */
+/* Model picker, candidate A of the smaller mocks: one chip opens a panel about T3 Code's size, with a
+   rail of agents, one-line model rows, a reasoning column, and speed and access in its foot. In a
+   composer too narrow for that, the panel is one column and the reasoning levels are a menu in the foot. */
+
+/* The panel is placed against the composer box, so it sits just above it whatever the text height. */
+.composer {
+  position: relative;
+}
+
+.mp-wrap {
+  display: flex;
+  min-width: 0;
+}
+
+.agent-logo {
+  flex: none;
+  color: var(--text);
+}
+
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-chip:hover,
+.mp-chip[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.mp-chip.risky {
+  border-color: var(--bad);
+  color: var(--bad-text);
+}
+
+.mp-chip .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Ruddy leads: its name first, then the model it leads with. */
+.mp-chip .lead {
+  color: var(--text);
+}
+
+.mp-chip .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mp-chip .sep {
+  color: var(--text-2);
+}
+
+.glyph {
+  flex: none;
+}
+
+.glyph.solid {
+  --icon-fill: currentColor;
+}
+
+.mp {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 556px;
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* No room for the reasoning column: one column, as wide as candidate B's. */
+.mp.narrow {
+  width: 364px;
+}
+
+/* Under the composer, where one sits too high on the page to have room above it. */
+.mp.below {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.mp > * {
+  flex: none;
+}
+
+.mp button {
+  color: inherit;
+}
+
+/* The thread runs on another agent than the one picked. */
+
+.mp-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 3px 6px 3px 12px;
+  background: var(--warn-bg);
+  border-bottom: 2px solid var(--line-soft);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.mp-notice span {
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-notice button {
+  flex: none;
+  min-height: 28px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* Rail, models and reasoning keep their height, as T3 Code's do; only a short window squeezes them. */
+.mp > .mp-body {
+  flex: 0 1 328px;
+  min-height: 120px;
+  display: flex;
+}
+
+/* Agents: their logos in a rail, starred models first. */
+
+.mp-rail {
+  flex: none;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  overflow-y: auto;
+  background: var(--band3);
+  border-right: 2px solid var(--line-soft);
+}
+
+.mp-agent {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+}
+
+.mp-agent:hover {
+  background: var(--inset);
+}
+
+.mp-agent[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.mp-agent.off > .agent-logo {
+  opacity: 0.55;
+}
+
+/* Not installed, not signed in, or not listing models: a hollow dot on the logo's corner. */
+.mp-unavailable {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 10px;
+  height: 10px;
+  background: var(--band3);
+  border: 2px solid var(--text-2);
+  border-radius: 50%;
+}
+
+/* Models */
+
+.mp-models {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin: 8px 8px 4px;
+  padding: 0 4px 0 10px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+  color: var(--text-2);
+}
+
+.mp-search.on,
+.mp-search:focus-within {
+  border-color: var(--line);
+}
+
+.mp-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.mp-search input::placeholder {
+  color: var(--text-2);
+}
+
+.mp-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.mp-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 6px 8px;
+  overflow-y: auto;
+}
+
+.mp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Only search results have heads: one per agent. */
+.mp-sec-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 2px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mp-sec-head .n {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.mp-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding-right: 4px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+}
+
+.mp-row:hover {
+  background: var(--inset);
+}
+
+.mp-row[data-cursor="true"] {
+  background: var(--inset);
+  border-color: var(--text-2);
+}
+
+.mp-row[data-on="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.mp-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+
+.mp-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The agent's name gives way first. */
+.mp-sub {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-older {
+  flex: none;
+  padding: 0 5px;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mp-fill {
+  flex: 1;
+}
+
+/* A star shows when it is on, and on the row being pointed at, moved to, or in use. */
+.mp-starbtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--line) !important;
+  opacity: 0;
+}
+
+.mp-row:hover .mp-starbtn,
+.mp-row:focus-within .mp-starbtn,
+.mp-row[data-cursor="true"] .mp-starbtn,
+.mp-row[data-on="true"] .mp-starbtn,
+.mp-starbtn[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.mp-starbtn[aria-pressed="true"] {
+  color: var(--text) !important;
+}
+
+.mp-kbd {
+  flex: none;
+  min-width: 22px;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: right;
+}
+
+.mp-fold {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text-2) !important;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.mp-fold:hover {
+  background: var(--inset);
+  color: var(--text-1) !important;
+}
+
+.mp-empty {
+  margin: 8px 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.mp-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 2px;
+  padding: 12px;
+  background: var(--inset);
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+}
+
+.mp-blocked h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.mp-blocked p {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+/* Sign in, or Open Settings: the button's own look is Settings' (settings.css). */
+.mp-blocked .set-btn {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+/* Reasoning: Default and the model's levels, beside the list. */
+
+.mp-levels {
+  flex: none;
+  width: 192px;
+  display: flex;
+  flex-direction: column;
+  background: var(--band3);
+  border-left: 2px solid var(--line-soft);
+}
+
+.mp-levels-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 6px 12px 0;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.mp-levels-head h3 {
+  flex: none;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-levels-head .of,
+.mp-menu-head .of {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-level-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  overflow-y: auto;
+}
+
+.mp-level {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.mp-level:hover {
+  background: var(--inset);
+}
+
+.mp-level[aria-checked="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  font-weight: 700;
+}
+
+.mp-level .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-none {
+  margin: 10px 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Speed and access, and reasoning in a narrow panel */
+
+.mp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 8px;
+  background: var(--band3);
+  border-top: 2px solid var(--line-soft);
+}
+
+.mp-speed {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+
+.mp-speed button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mp-speed button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.mp-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-foot-btn:hover,
+.mp-foot-btn[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.mp-fast[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.mp-access {
+  margin-left: auto;
+}
+
+.mp-access.risky {
+  border-color: var(--bad);
+  color: var(--bad-text) !important;
+}
+
+/* Menus open upwards from the foot, over the list. They are placed against the panel, not the foot,
+   so they can be kept inside it in a short window: 44 px of foot below, a gap above. */
+.mp-menu {
+  position: absolute;
+  z-index: 5;
+  right: 8px;
+  bottom: 50px;
+  width: min(320px, calc(100% - 16px));
+  max-height: calc(100% - 58px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.mp.narrow .mp-menu {
+  width: min(300px, calc(100% - 16px));
+}
+
+.mp.narrow .mp-menu.reasoning {
+  right: auto;
+  left: 8px;
+  width: 210px;
+}
+
+.mp-menu > * {
+  flex: none;
+}
+
+.mp-menu-head {
+  display: flex;
+  gap: 6px;
+  padding: 2px 8px 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A mode is its icon and name: what each one does is in its name. */
+.mp-mode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  color: var(--text-1);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.mp-mode[aria-checked="true"],
+.mp-mode:hover {
+  color: var(--text);
+}
+
+.mp-mode > .i:last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+.mp-mode:hover {
+  background: var(--inset);
+}
+
+.mp-mode[aria-checked="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.mp-mode .name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mp-mode.risky {
+  color: var(--bad-text);
+}
+
+.mp-menu.access,
+.mp.narrow .mp-menu.access {
+  width: 220px;
+}
+
+/* ── src/team.css (verbatim) ── */
+/* Ruddy's team. In the model picker's Ruddy tab (candidate A of the manager mocks, manager.css): the
+   manager over the workers, with a switch, a model and the tags of each agent that can be asked. In
+   Settings (candidate A of the roles mocks): "Who does what", a row of tags for each agent. */
+
+/* This message's team is not the usual one; in the texts, one that was changed. */
+.team-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--text-1);
+  border-radius: 50%;
+}
+
+/* The manager and workers, drawn in the model picker's Ruddy tab: the picker is its frame. Only a
+   short window makes the rows scroll. */
+.tp {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tp > * {
+  flex: none;
+}
+
+.tp h2,
+.tp h3 {
+  margin: 0;
+  font-family: var(--sans);
+}
+
+.tp-mark {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 48px;
+  padding: 7px 10px 7px 16px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.tp-head h2 {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tp-reset {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tp-reset.small {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.tp-reset:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+/* One of two or three to pick: in Settings, every project's usual team or this project's. */
+.tp-scope {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+
+.tp-scope button {
+  height: 24px;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tp-scope button[aria-checked="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* The agents. Only a short window makes them scroll. */
+.tp > .tp-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.tp-row {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px 10px 14px;
+}
+
+.tp-row + .tp-row {
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.tp-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  background: var(--line);
+  border: 0;
+  border-radius: 999px;
+  transition: background 0.15s;
+}
+
+.tp-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  background: var(--surface);
+  border-radius: 50%;
+  content: "";
+  transition: transform 0.15s;
+}
+
+.tp-switch[aria-checked="true"] {
+  background: var(--good);
+}
+
+.tp-switch[aria-checked="true"]::after {
+  transform: translateX(12px);
+}
+
+.tp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-row[data-on="false"] .tp-name {
+  color: var(--text-2);
+}
+
+/* The model and reasoning an agent is given: "Default" until one is picked. */
+.tp-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px 0 10px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-model > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-model:hover,
+.tp-model[data-picked="true"] {
+  border-color: var(--line);
+}
+
+.tp-model[data-picked="true"] {
+  color: var(--text);
+}
+
+.tp-model[aria-expanded="true"] {
+  background: var(--active);
+}
+
+/* What an agent is asked for, each tag in its capability group's tint with its pixel icon (caps.css).
+   A tag that is not one of its usual ones has a line round it, in its own colour. */
+.tp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-left: 40px;
+}
+
+.tp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 26px;
+  padding: 0 3px 0 8px;
+  background: var(--look-bg, var(--active));
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--look-fg, inherit);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tp-tag .cap-icon,
+.who-tag .cap-icon {
+  margin-right: 5px;
+}
+
+.tp-tag[data-new="true"] {
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
+}
+
+.tp-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-1);
+}
+
+.tp-x .tp-mark {
+  stroke-width: 3;
+}
+
+.tp-x:hover {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text);
+}
+
+/* On a tinted tag the cross is drawn in the tag's colour. */
+:is(.tp-tag, .who-tag) .tp-x {
+  color: inherit;
+  opacity: 0.7;
+}
+
+:is(.tp-tag, .who-tag) .tp-x:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  color: inherit;
+  opacity: 1;
+}
+
+/* A usual tag that was taken off, to put back: dashed and faded, in its own colour. */
+.tp-sugg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px 0 6px;
+  background: transparent;
+  border: 2px dashed color-mix(in srgb, var(--look-fg, var(--text)) 32%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--look-fg, var(--text)) 72%, transparent);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tp-sugg:hover {
+  background: var(--look-bg, transparent);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 55%, transparent);
+  color: var(--look-fg, var(--text-1));
+}
+
+.tp-more,
+.tp-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.tp-more .tp-mark {
+  stroke-width: 2.2;
+}
+
+.tp-more:hover,
+.tp-back:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.tp-empty {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* An agent's models beside the reasoning levels, over its chip or under it. */
+.tp-menu {
+  position: absolute;
+  z-index: 6;
+  right: 10px;
+  width: min(330px, calc(100% - 20px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+/* The models beside the levels, over the switch for full control. */
+.tp-cols {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tp-access {
+  flex: none;
+  padding: 5px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-full {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text-1);
+  font-size: 13px;
+  text-align: left;
+}
+
+.tp-full:hover {
+  background: var(--inset);
+}
+
+.tp-full .tp-switch {
+  display: block;
+}
+
+.tp-full[aria-checked="true"] {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+.tp-full[aria-checked="true"] .tp-switch {
+  background: var(--bad);
+}
+
+.tp-full[aria-checked="true"] .tp-switch::after {
+  transform: translateX(12px);
+}
+
+.tp-full-mark {
+  flex: none;
+  fill: none;
+  stroke: var(--bad-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tp-models,
+.tp-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px;
+  overflow-y: auto;
+}
+
+.tp-models {
+  flex: 1;
+  min-width: 0;
+}
+
+.tp-levels {
+  flex: none;
+  width: 124px;
+  border-left: 2px solid var(--line-soft);
+}
+
+.tp-levels h3 {
+  flex: none;
+  padding: 3px 8px 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-levels p {
+  margin: 0;
+  padding: 2px 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.tp-menu [role="radio"] {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.tp-levels [role="radio"] {
+  height: 28px;
+}
+
+.tp-menu [role="radio"] > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-menu [role="radio"]:hover {
+  background: var(--inset);
+}
+
+.tp-menu [role="radio"][aria-checked="true"] {
+  background: var(--active);
+  font-weight: 600;
+}
+
+/* Every capability for one agent, in groups. */
+.tp-head.add {
+  flex-wrap: nowrap;
+  padding-left: 8px;
+}
+
+.tp-head.add .agent-logo {
+  margin-left: 2px;
+}
+
+.tp-head.add strong {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-back {
+  width: 30px;
+  height: 30px;
+}
+
+.tp-back .tp-mark {
+  stroke-width: 2.4;
+}
+
+.tp-count {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin-left: 6px;
+  padding: 0 5px 0 10px;
+  background: var(--band3);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+.tp-search:focus-within {
+  border-color: var(--line);
+}
+
+.tp-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* A key cap: ↩ adds the words. */
+.tp-key {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tp > .tp-groups {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+}
+
+.tp-group {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tp-group h3 {
+  flex: none;
+  width: 60px;
+  padding-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-caps {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* Each capability with its icon in its group's colour; a pressed one is tinted, with a tick. */
+.tp-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tp-cap .cap-icon {
+  color: var(--look-fg, var(--text-1));
+}
+
+.tp-cap .tp-mark {
+  margin-right: -2px;
+  stroke-width: 3;
+}
+
+.tp-cap:hover {
+  border-color: var(--line);
+}
+
+.tp-cap[aria-pressed="true"] {
+  background: var(--look-bg, var(--active));
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
+  color: var(--look-fg, inherit);
+  font-weight: 600;
+}
+
+/* The texts (Advanced): whose on the left, the fields on the right. */
+.tp > .tp-words {
+  flex: 0 1 336px;
+  min-height: 190px;
+  display: flex;
+}
+
+.tp-parts {
+  flex: none;
+  width: 178px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow-y: auto;
+  border-right: 2px solid var(--line-soft);
+}
+
+.tp-parts [role="tab"] {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.tp-parts [role="tab"]:hover {
+  background: var(--inset);
+}
+
+.tp-parts [role="tab"][aria-selected="true"] {
+  background: var(--active);
+  font-weight: 600;
+}
+
+.tp-parts [role="tab"] > span:not(.team-dot) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An agent's mark stands in the middle of the room the duck takes. */
+.tp-parts .agent-logo {
+  margin: 0 3px 0 4px;
+}
+
+.tp-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  overflow-y: auto;
+}
+
+.tp-field {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tp-field.grow {
+  flex: 1 0 auto;
+}
+
+.tp-field-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.tp-field-head label,
+.tp-field-head h3 {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-field textarea {
+  flex: 1;
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 11px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 12px;
+  outline: none;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: none;
+}
+
+.tp-field.grow textarea {
+  min-height: 96px;
+}
+
+.tp-field textarea:focus-visible {
+  border-color: var(--line);
+}
+
+/* What Ruddy is told of the team: read only, it follows the rows. */
+.tp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  background: var(--band3);
+  border-radius: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.tp-list > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tp-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-list span + span {
+  color: var(--text-1);
+}
+
+.tp-adv {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Whether Ruddy answers its workers' requests: beside the manager's model. */
+.tp-answers {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* The same in Settings, under the rows. */
+.who-answers {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  padding-left: 2px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* In a composer too narrow for two columns, the texts are listed over their fields. */
+.tp.narrow > .tp-words {
+  flex-direction: column;
+}
+
+.tp.narrow .tp-parts {
+  flex-direction: row;
+  width: auto;
+  padding: 6px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-right: 0;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.tp.narrow .tp-parts [role="tab"] > span:not(.team-dot) {
+  flex: none;
+}
+
+.tp.narrow .tp-tags {
+  padding-left: 0;
+}
+
+.tp.narrow .tp-head.add strong,
+.tp.narrow .tp-head.add .tp-count {
+  display: none;
+}
+
+/* Save as usual in a narrow list's head: "Save", and "Saved" once it is, so the search keeps its room. */
+.tp-saved-short,
+.tp.narrow .tp-head.add .tp-saved-long {
+  display: none;
+}
+
+.tp.narrow .tp-head.add .tp-saved-short {
+  display: inline;
+}
+
+/* Settings: who does what. One row for each agent: its tags, common ones to add, and a "+" that opens every capability under it. */
+
+.who-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 64px;
+  padding: 12px 12px 12px 16px;
+}
+
+.who-row .set-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+
+.who-row h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 16.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who-row[data-on="false"] h3 {
+  color: var(--text-2);
+}
+
+.who-off {
+  display: inline-flex;
+  justify-self: end;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.who-tags {
+  grid-column: 2 / -1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.who-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  background: var(--look-bg, var(--active));
+  border-radius: 999px;
+  color: var(--look-fg, inherit);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.who-tag .tp-x {
+  width: 20px;
+  height: 20px;
+}
+
+/* A common tag to add: dashed and faded, in its group's colour. */
+.who-sugg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px 0 7px;
+  background: transparent;
+  border: 2px dashed color-mix(in srgb, var(--look-fg, var(--text)) 32%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--look-fg, var(--text)) 72%, transparent);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.who-sugg:hover {
+  background: var(--look-bg, transparent);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 55%, transparent);
+  color: var(--look-fg, var(--text-1));
+}
+
+.who-more {
+  width: 28px;
+  height: 28px;
+}
+
+.who-more .tp-mark {
+  transition: transform 0.15s;
+}
+
+/* Open, the "+" turns to a cross that closes the list. */
+.who-more[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.who-more[aria-expanded="true"] .tp-mark {
+  transform: rotate(45deg);
+}
+
+/* Every capability, under the row's tags and as wide as them: the search, then the groups. */
+.who-list-open {
+  grid-column: 2 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 12px 14px;
+  background: var(--band3);
+  border-radius: 16px;
+}
+
+.who-list-open .tp-search {
+  flex: none;
+  margin-left: 0;
+  background: var(--surface);
+}
+
+.who-list-open .tp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* Not the row's name: the group's, as in the Team panel. */
+.who-list-open .tp-group h3 {
+  flex: none;
+  width: 64px;
+  margin: 0;
+  padding-top: 4px;
+  overflow: visible;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* In a narrow card a row's tags take the whole width under it. */
+@container (max-width: 560px) {
+  .who-tags,
+  .who-list-open {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-switch,
+  .tp-switch::after,
+  .who-more .tp-mark {
+    transition: none;
+  }
+}
+
+/* "Set once" A with ready-made teams: Save as usual and what it says once saved, the teams to
+   start from, and in Settings a model on each agent and a usual team for this project. */
+
+:root {
+  --preset-code: #3f6fc4;
+  --preset-game: #b8620f;
+  --preset-movie: #a24684;
+  --preset-research: #2b8273;
+  --preset-review: #5f7322;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --preset-code: #8fb0f0;
+    --preset-game: #f0a860;
+    --preset-movie: #e79acb;
+    --preset-research: #7fd0c0;
+    --preset-review: #bcd47a;
+  }
+}
+
+:root[data-theme="dark"] {
+  --preset-code: #8fb0f0;
+  --preset-game: #f0a860;
+  --preset-movie: #e79acb;
+  --preset-research: #7fd0c0;
+  --preset-review: #bcd47a;
+}
+
+.tp-save-wrap {
+  position: relative;
+  flex: none;
+}
+
+.tp-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 7px 0 11px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-save:hover,
+.tp-save[aria-expanded="true"] {
+  background: var(--active);
+}
+
+.tp-save-menu {
+  position: absolute;
+  z-index: 7;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+
+.tp-save-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tp-save-menu [role="menuitem"]:hover,
+.tp-save-menu [role="menuitem"]:focus-visible {
+  background: var(--inset);
+}
+
+.tp-save-sub {
+  min-width: 0;
+  max-width: 150px;
+  margin-left: auto;
+  padding-left: 14px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+
+.tp-saved {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 4px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Ready-made teams: one button in the Workers head, named after the team the workers match, and a
+   menu of them under it (over it where the view has no room below). */
+.tp-start-wrap {
+  position: relative;
+  flex: none;
+}
+
+.tp-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-start[data-preset] {
+  padding-left: 7px;
+}
+
+.tp-start:hover,
+.tp-start[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.tp-start[aria-expanded="true"] {
+  background: var(--active);
+}
+
+.tp-start-menu {
+  position: absolute;
+  z-index: 7;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+}
+
+.tp-start-menu.up {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+
+.tp-start-menu [role="menuitemradio"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.tp-start-menu [role="menuitemradio"] > span {
+  flex: 1;
+}
+
+.tp-start-menu [role="menuitemradio"]:hover,
+.tp-start-menu [role="menuitemradio"]:focus-visible {
+  background: var(--inset);
+}
+
+.tp-start-menu [role="menuitemradio"][aria-checked="true"] {
+  background: var(--active);
+}
+
+.tp-preset-icon {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: var(--preset, currentColor);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-preset="code"] {
+  --preset: var(--preset-code);
+}
+
+[data-preset="game"] {
+  --preset: var(--preset-game);
+}
+
+[data-preset="movie"] {
+  --preset: var(--preset-movie);
+}
+
+[data-preset="research"] {
+  --preset: var(--preset-research);
+}
+
+[data-preset="review"] {
+  --preset: var(--preset-review);
+}
+
+/* Settings: one picker for what the rows change: a usual team, or a kind of work, tinted as its kind.
+   A kind has a ⋯ beside it; a deleted one leaves a line with Undo. */
+.who-pick-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.who-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  background: var(--band3);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.who-pick:hover,
+.who-pick[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+.who-pick[aria-expanded="true"] {
+  background: var(--active);
+}
+
+.who-pick:is([data-preset], [data-kind]) {
+  background: color-mix(in srgb, var(--preset) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--preset) 35%, var(--line-soft));
+}
+
+.who-pick:is([data-preset], [data-kind]):hover,
+.who-pick:is([data-preset], [data-kind])[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--preset) 60%, var(--line));
+}
+
+.who-pick-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who-kind-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-1);
+}
+
+.who-kind-more .tp-mark {
+  stroke-width: 3.4;
+}
+
+.who-kind-more:hover,
+.who-kind-more[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.who-rename {
+  width: 220px;
+  height: 32px;
+  margin: 0;
+  border-radius: 999px;
+}
+
+.who-menu {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px -14px rgb(60 40 10 / 0.35);
+}
+
+.who-pick-menu {
+  width: 240px;
+  max-height: min(560px, 70vh);
+  overflow-y: auto;
+}
+
+/* The ⋯'s actions sit under the ⋯, which is left of the picker. */
+.who-acts {
+  right: auto;
+  left: 0;
+  width: 180px;
+}
+
+.who-menu-row {
+  display: flex;
+  flex-direction: column;
+}
+
+.who-menu :is([role="menuitemradio"], [role="menuitem"]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.who-menu :is([role="menuitemradio"], [role="menuitem"]) > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who-menu :is([role="menuitemradio"], [role="menuitem"]):is(:hover, :focus-visible) {
+  background: var(--inset);
+}
+
+.who-menu [role="menuitemradio"][aria-checked="true"] {
+  background: var(--active);
+}
+
+.who-menu [role="menuitemradio"][aria-checked="true"] .tp-mine {
+  background: var(--surface);
+}
+
+.who-menu [data-bad] {
+  color: var(--bad-text);
+}
+
+.who-menu .tp-kind-field {
+  margin: 2px 0 0;
+}
+
+.who-gone {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--text-1);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.who-gone + .who-pick-wrap {
+  margin-left: 4px;
+}
+
+.who-gone button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.who-gone button:hover {
+  border-color: var(--line);
+}
+
+/* A tag the project has and every project's team does not. */
+.who-tag[data-new="true"] {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
+}
+
+/* The model an agent is given, at the end of its name's line. */
+.who-row .who-model {
+  justify-self: end;
+  max-width: 220px;
+  height: 28px;
+}
+
+/* Drawn over the page, not inside what holds the chip (the picker, a card in Settings): over the
+   chip or under it, as tall as its lists. */
+.tp-menu.tp-float {
+  position: fixed;
+  z-index: 60;
+  right: auto;
+  width: min(330px, calc(100vw - 16px));
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tp-float h3 {
+  margin: 0;
+  font-family: var(--sans);
+}
+
+/* Under the newer models of a long list: the older ones, folded. */
+.tp-older {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.tp-older:hover {
+  background: var(--inset);
+  color: var(--text);
+}
+
+/* Speed and full control, on one line under the lists. */
+.tp-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 7px 5px 7px 9px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-foot .tp-speed {
+  padding: 0;
+  border-top: 0;
+}
+
+.tp-foot .tp-access {
+  margin-left: auto;
+  padding: 0;
+  border-top: 0;
+}
+
+.tp-foot .tp-full {
+  width: auto;
+  padding: 0 6px;
+  font-size: 12.5px;
+}
+
+/* A worker's speed, over full control in its model menu: where its model has a fast output. */
+.tp-speed {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 7px 9px;
+  border-top: 2px solid var(--line-soft);
+}
+
+.tp-speed button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 11px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tp-speed button:hover {
+  border-color: var(--line);
+}
+
+.tp-speed button[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* Kinds of work in Start from: a field for your own over the ready-made ones and yours. The kind's
+   name on the button is cut short where it is long. */
+.tp-start-name {
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-start-menu {
+  overflow-y: auto;
+}
+
+.tp-kind-field {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-bottom: 2px;
+  padding: 0 6px 0 9px;
+  background: var(--page);
+  border: 2px solid var(--line-soft);
+  border-radius: 8px;
+  color: var(--text-1);
+}
+
+.tp-kind-field:focus-within {
+  border-color: var(--line);
+}
+
+.tp-kind-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.tp-start-sep {
+  flex: none;
+  height: 2px;
+  margin: 3px 4px;
+  background: var(--line-soft);
+}
+
+[data-kind="yours"] {
+  --preset: var(--primary);
+}
+
+/* A kind you wrote that has no team yet. */
+.tp-start-menu [data-empty="true"] > span {
+  color: var(--text-1);
+}
+
+/* The workers are no longer their kind's own: a dot on Start from, until Save keeps them or they are put back. */
+.tp-start-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--line);
+}
+
+/* Room for a kind's name beside its "yours" and its ⋯. */
+.tp-start-menu {
+  width: 236px;
+}
+
+/* One kind in Start from, with its ⋯ over the right end: shown on hover, on focus and while open. */
+.tp-kind-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.tp-kind-row > [role="menuitemradio"] {
+  padding-right: 34px;
+}
+
+.tp-kind-row > [role="menuitemradio"] > .tp-mark {
+  position: absolute;
+  right: 11px;
+}
+
+.tp-mine {
+  flex: none;
+  padding: 0 6px;
+  background: var(--active);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.tp-start-menu [role="menuitemradio"][aria-checked="true"] .tp-mine {
+  background: var(--surface);
+}
+
+.tp-kind-more {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: var(--surface);
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-1);
+}
+
+.tp-kind-more .tp-mark {
+  stroke-width: 3.4;
+}
+
+.tp-kind-row:hover .tp-kind-more,
+.tp-kind-row:focus-within .tp-kind-more,
+.tp-kind-row[data-open] .tp-kind-more {
+  display: inline-flex;
+}
+
+.tp-kind-more:hover,
+.tp-kind-more[aria-expanded="true"] {
+  box-shadow: 0 0 0 1.5px var(--line-soft);
+}
+
+.tp-kind-row:is(:hover, :focus-within, [data-open]) > [role="menuitemradio"] > .tp-mark {
+  visibility: hidden;
+}
+
+.tp-kind-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 4px 6px 30px;
+}
+
+.tp-kind-acts button,
+.tp-kind-gone button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-kind-acts button:hover,
+.tp-kind-acts button:focus-visible,
+.tp-kind-gone button:hover {
+  border-color: var(--line);
+}
+
+.tp-kind-acts [data-bad] {
+  color: var(--bad-text);
+}
+
+.tp-kind-gone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 2px 0 10px;
+  border-top: 2px solid var(--line-soft);
+  color: var(--text-1);
+  font-size: 12.5px;
+}
+
+.tp-kind-gone button {
+  margin-left: auto;
+}
+
+/* A name being written: a new kind's in Save, or a kind's new one in Start from. Taken, it says so. */
+.tp-rename {
+  margin: 0;
+}
+
+.tp-kind-field[data-taken] {
+  border-color: var(--bad-text);
+}
+
+/* Save: the kind of work first, then the usual team. */
+.tp-save-menu {
+  min-width: 248px;
+}
+
+.tp-save-label {
+  padding: 5px 10px 2px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tp-save-menu .tp-start-sep {
+  margin: 4px 6px;
+}
+
+.tp-save-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-new-kind {
+  margin: 1px 0;
+}
+
+/* Assemble: the manager picks the workers again. Pressed while its pick is in; filled where a kind
+   you wrote waits for its first team. */
+.tp-assemble {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tp-assemble:hover {
+  border-color: var(--line);
+}
+
+.tp-assemble[aria-pressed="true"],
+.tp-assemble[aria-busy="true"] {
+  background: var(--active);
+  border-color: var(--line);
+}
+
+.tp-assemble[data-wants="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+/* Beside Reset and Save as usual the head has no room for the word: the wand alone, named in its
+   tooltip. */
+.tp-workers:has(.tp-reset, .tp-saved) .tp-assemble-label {
+  display: none;
+}
+
+.tp-workers:has(.tp-reset, .tp-saved) .tp-assemble {
+  padding: 0 7px;
+}
+
+.tp-assemble[data-failed="true"] {
+  border-color: var(--bad);
+}
+
+.tp-wand {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tp-assemble[data-wants="true"] .tp-wand {
+  stroke: currentColor;
+}
+
+.tp-spin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--line-soft);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: tp-spin 0.9s linear infinite;
+}
+
+@keyframes tp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-spin {
+    animation-duration: 2.4s;
+  }
+}
+
+/* While the manager picks, the rows wait; once it has, the ones it changed are tinted, and its
+   reason is on each name. */
+.tp-rows[data-asking="true"] > .tp-row {
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+
+.tp-row[data-picked="true"] {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.tp-ask-error {
+  margin: 0 10px 6px 16px;
+  color: var(--bad-text);
+  font-size: 12.5px;
+}
+
+/* While Ruddy works: under an agent that was changed, each of its workers at work and what becomes of it. */
+.tp-at-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 0 40px;
+  padding: 5px 5px 5px 12px;
+  background: var(--band3);
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+/* Short of room, the choice goes under the words. */
+.tp-at-work-words {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--text-1);
+}
+
+.tp-at-work-words b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tp-at-work .tp-scope {
+  background: var(--active);
+}
+
+.tp.narrow .tp-at-work {
+  margin-left: 0;
+}
+
+/* The changes made while Ruddy works, to put in force now or let go. Over the picker's foot. */
+.tp-apply {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 6px 10px 6px 16px;
+  background: var(--active);
+  border-top: 2px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.tp-apply-words {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+}
+
+.tp-apply-words b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tp-apply .pill.tp-apply-go {
+  min-height: 30px;
+  padding: 0 13px;
+  border-color: var(--primary);
+  font-size: 12.5px;
+}
+
+.tp-apply .pill.tp-apply-go:hover {
+  border-color: var(--line);
+}
+
+/* ── src/manager.css (verbatim) ── */
+/* The model picker's Ruddy tab, candidate A of the manager mocks: the manager, with its model, over
+   the workers it may ask (team.css draws the workers). */
+
+.mp.setup {
+  width: 620px;
+}
+
+/* A composer too narrow for that: the panel takes its whole width, and the setup is one column. */
+.mp.setup.narrow {
+  width: 100%;
+}
+
+.mp.setup > .mp-body {
+  flex-basis: 492px;
+}
+
+.tp > .tp-rows,
+.tp > .tp-groups,
+.tp > .tp-words {
+  flex-grow: 1;
+}
+
+/* The manager on one line, its label first, so a short window keeps room for the workers. */
+.tp-manager {
+  padding: 6px 10px 6px 16px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.tp-manager h3,
+.tp .tp-workers h2 {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-manager h3 {
+  width: 58px;
+}
+
+.tp-manager .tp-line {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.tp-manager-name {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tp-fill {
+  flex: 1;
+}
+
+.tp .tp-workers {
+  min-height: 36px;
+  padding: 4px 10px 0 16px;
+  border-bottom: 0;
+}
+
+.tp .tp-rows > .tp-row:first-child {
+  padding-top: 6px;
+}
+
+/* The manager's model: a chip that opens its list. Until Ruddy leads, none is picked. */
+.mp-mgr {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-mgr:hover {
+  background: var(--active);
+}
+
+.mp-mgr[data-picked="false"] {
+  border-style: dashed;
+  color: var(--text-1);
+}
+
+.mp-mgr-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-mgr .level {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* The manager's list: Back to the setup over it. */
+.mp-lead-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 10px 4px 6px;
+  border-bottom: 2px solid var(--line-soft);
+}
+
+.mp-lead-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mp-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+}
+
+.mp-back:hover {
+  background: var(--inset);
+}
+
+.mp-answers {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Only this message and Advanced, in the foot between the manager's speed and its access. */
+.mp-slot {
+  display: contents;
+}
+
+.mp-slot > .tp-adv {
+  margin: 0 6px;
+}
+
+/* On the box's chip while Ruddy leads: the workers' marks after the manager's model. */
+.mp-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 7px;
+  border-left: 2px solid var(--line-soft);
+}
+
+.mp-count {
+  display: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* ── src/pickerlook.css (verbatim) ── */
+/* The model picker's Starred list: the Manager setups' rows (name, manager, workers' marks), the
+   rename field and the small icon buttons on hover. The frame, the Team side and the pull-downs are
+   M2's, in m2picker.css; the rules for the old Ruddy tab (".mp section.tp") are gone with it. */
+
+.mp-rename {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font: 600 13.5px var(--sans);
+  outline: none;
+}
+
+/* A setup's row: duck, name over its Manager, the Workers' marks, Answers requests, then its buttons. */
+.mp-row.mp-setup-row {
+  height: 46px;
+  gap: 1px;
+}
+
+.mp-pick.mp-setup {
+  height: 42px;
+  gap: 8px;
+  padding-left: 6px;
+}
+
+.mp-row.mp-setup-row[data-off] .mp-pick {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mp-setup-face {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.mp-two {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.mp-two .mp-name {
+  font-size: 13.5px;
+}
+
+.mp-two-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mp-two-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-two-sub .level {
+  flex: none;
+  opacity: 0.8;
+}
+
+.mp-two-sub .glyph {
+  flex: none;
+}
+
+/* The Workers' marks, overlapping a little, each on a small tile. */
+.mp-setup-marks {
+  display: flex;
+  flex: none;
+  padding-left: 5px;
+}
+
+.mp-setup-marks .m {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -5px;
+  background: var(--band3);
+  border: 1.5px solid var(--surface);
+  border-radius: 7px;
+}
+
+.mp-row[data-on="true"] .mp-setup-marks .m {
+  border-color: var(--active);
+}
+
+.mp-ans-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--good);
+}
+
+.mp-ans-badge.off {
+  color: var(--text-2);
+  opacity: 0.35;
+}
+
+.mp-iconbtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-2) !important;
+}
+
+.mp-iconbtn:hover:not(:disabled) {
+  background: var(--active);
+  color: var(--text) !important;
+}
+
+.mp-iconbtn:disabled {
+  opacity: 0.35;
+}
+
+/* Open and Rename show on the row pointed at or moved to; until then they take no room from the name. */
+.mp-row .mp-hov {
+  display: none;
+}
+
+.mp-row:hover .mp-hov,
+.mp-row:focus-within .mp-hov,
+.mp-row[data-cursor="true"] .mp-hov {
+  display: grid;
+}
+
+/* A narrow composer: the setup row keeps its name, its Workers' marks go first. */
+.mp.narrow .mp-setup-marks {
+  display: none;
+}
+
+/* A pin's level, after its model's name. */
+.mp-lv-badge {
+  flex: none;
+  padding: 1px 7px;
+  background: var(--band3);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mp-row[data-on="true"] .mp-lv-badge {
+  background: var(--surface);
+  color: var(--text-1);
+}
+
+/* ── src/m2picker.css (verbatim) ── */
+/* The model picker, M2 · Aligned Pull-Down of the agent-config mocks (mockups/agent-config/menus.html):
+   one fixed frame, 572 × 384, the same size on Solo and Team. A head of 46, a body of 296, a foot of 42.
+   Every chip opens a pull-down drawn over the page beside it (.m2-float), never in place of the rows.
+   Floating surfaces: 1px hairlines and soft shadows in Ruddy's warm colours. Loaded after picker.css,
+   manager.css and pickerlook.css; every rule here is ".mp.m2", ".m2-…" or ".m2-float", so the older
+   files (and Settings, which uses team.css) are left as they were. */
+
+:root {
+  --m2-hair: rgba(154, 130, 95, 0.22);
+  --m2-hair-strong: rgba(154, 130, 95, 0.36);
+  --m2-hover: rgba(154, 130, 95, 0.11);
+  --m2-text-3: #a28f76;
+  --m2-bad-bg: rgba(201, 70, 50, 0.1);
+  --m2-shadow-panel: 0 1px 2px rgba(51, 39, 27, 0.06), 0 12px 30px -6px rgba(68, 46, 16, 0.14), 0 24px 54px -16px rgba(68, 46, 16, 0.14);
+  --m2-shadow-menu: 0 1px 2px rgba(51, 39, 27, 0.08), 0 10px 28px -4px rgba(68, 46, 16, 0.18), 0 22px 48px -12px rgba(68, 46, 16, 0.16);
+  --m2-shadow-seg: 0 1px 2px rgba(51, 39, 27, 0.1), 0 0 0 0.5px rgba(51, 39, 27, 0.07);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --m2-hair: rgba(235, 218, 184, 0.13);
+    --m2-hair-strong: rgba(235, 218, 184, 0.25);
+    --m2-hover: rgba(251, 243, 221, 0.07);
+    --m2-text-3: #84755d;
+    --m2-bad-bg: rgba(244, 145, 127, 0.14);
+    --m2-shadow-panel: 0 2px 4px rgba(0, 0, 0, 0.36), 0 16px 42px -6px rgba(0, 0, 0, 0.56);
+    --m2-shadow-menu: 0 2px 6px rgba(0, 0, 0, 0.44), 0 18px 46px -6px rgba(0, 0, 0, 0.68);
+    --m2-shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  }
+}
+
+:root[data-theme="dark"] {
+  --m2-hair: rgba(235, 218, 184, 0.13);
+  --m2-hair-strong: rgba(235, 218, 184, 0.25);
+  --m2-hover: rgba(251, 243, 221, 0.07);
+  --m2-text-3: #84755d;
+  --m2-bad-bg: rgba(244, 145, 127, 0.14);
+  --m2-shadow-panel: 0 2px 4px rgba(0, 0, 0, 0.36), 0 16px 42px -6px rgba(0, 0, 0, 0.56);
+  --m2-shadow-menu: 0 2px 6px rgba(0, 0, 0, 0.44), 0 18px 46px -6px rgba(0, 0, 0, 0.68);
+  --m2-shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+}
+
+/* ── The frame ─────────────────────────────────────────────── */
+
+.mp.m2 {
+  bottom: calc(100% + 10px);
+  width: 572px;
+  height: 384px;
+  max-width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--m2-hair-strong);
+  border-radius: 16px;
+  box-shadow: var(--m2-shadow-panel);
+  font-size: 13px;
+  animation: m2-fade 0.1s ease-out;
+}
+
+.mp.m2.below {
+  top: calc(100% + 10px);
+  bottom: auto;
+}
+
+/* "Sending starts a new thread" sits over the head; the body keeps its 296. */
+.mp.m2.noticed {
+  height: 418px;
+}
+
+.mp.m2.narrow {
+  width: 100%;
+}
+
+@keyframes m2-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mp.m2 button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.mp.m2 button:focus-visible,
+.m2-float button:focus-visible {
+  outline: 2px solid var(--line);
+  outline-offset: -1px;
+}
+
+.m2-fill {
+  flex: 1;
+  min-width: 0;
+}
+
+.m2-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--m2-hair);
+  font-size: 12px;
+}
+
+.m2-notice span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m2-notice button {
+  flex: none;
+  height: 26px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  font-size: 12px !important;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* ── Head: Solo | Team, then the team's tools ──────────────── */
+
+.m2-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 46px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--m2-hair);
+}
+
+.m2-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.m2-head-tools:empty {
+  display: none;
+}
+
+.m2-seg {
+  flex: none;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  background: var(--band3);
+  border: 1px solid var(--m2-hair);
+  border-radius: 10px;
+}
+
+.m2-seg [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-2) !important;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+
+.m2-seg [role="tab"]:hover {
+  color: var(--text) !important;
+}
+
+.m2-seg [role="tab"][aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text) !important;
+  box-shadow: var(--m2-shadow-seg);
+}
+
+.m2-seg [role="tab"][aria-selected="false"] .agent-logo,
+.m2-seg [role="tab"][aria-selected="false"] .logo {
+  opacity: 0.7;
+}
+
+/* Small buttons of the frame and its pull-downs. */
+.m2-ibtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-2) !important;
+  font-size: 12px !important;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.m2-ibtn.sq {
+  width: 28px;
+  padding: 0;
+}
+
+.m2-ibtn:hover,
+.m2-ibtn[aria-expanded="true"] {
+  background: var(--m2-hover);
+  color: var(--text) !important;
+}
+
+.m2-ibtn.outlined {
+  background: var(--surface);
+  border-color: var(--m2-hair);
+  color: var(--text-1) !important;
+}
+
+.m2-ibtn.outlined:hover,
+.m2-ibtn.outlined[aria-expanded="true"] {
+  background: var(--band3);
+  border-color: var(--m2-hair-strong);
+  color: var(--text) !important;
+}
+
+.m2-ibtn[aria-pressed="true"],
+.m2-ibtn.outlined[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--m2-hair-strong);
+  color: var(--text) !important;
+}
+
+.m2-ibtn.primary {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--on-primary) !important;
+  font-weight: 650;
+}
+
+.m2-ibtn.primary:hover,
+.m2-ibtn.primary[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--primary) 86%, var(--text));
+  color: var(--on-primary) !important;
+}
+
+.m2-ibtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.m2-ibtn .i.small {
+  width: 14px;
+  height: 14px;
+}
+
+.m2-start {
+  max-width: 150px;
+}
+
+.m2-start .tp-preset-icon {
+  flex: none;
+}
+
+.m2-start-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m2-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* Assemble waits on a kind with no team yet, or failed last time. */
+.m2-assemble[data-wants="true"] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.m2-assemble[data-failed="true"] {
+  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
+  color: var(--bad-text) !important;
+}
+
+.m2-saved {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px;
+  color: var(--good-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.m2-saved .tp-mark {
+  stroke-width: 3;
+}
+
+/* ── Body ───────────────────────────────────────────────────── */
+
+.mp.m2 > .m2-body {
+  flex: 1 1 296px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Team: the manager's row over five rows that never move ── */
+
+.m2-team {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.m2-mgr {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  margin: 7px 8px 4px;
+  padding: 0 10px 0 9px;
+  background: var(--band3);
+  border: 1px solid var(--m2-hair);
+  border-radius: 11px;
+}
+
+.m2-duck {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+}
+
+.m2-mgr-name {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.m2-count {
+  flex: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A model chip: the manager's and each worker's; it opens a pull-down under it. */
+.m2-chip {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 220px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  background: var(--band3);
+  border: 1px solid var(--m2-hair);
+  border-radius: 8px;
+  color: var(--text-1) !important;
+  font-size: 12.5px !important;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.m2-mgr .m2-chip {
+  background: var(--surface);
+}
+
+.m2-chip:hover {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.m2-chip[aria-expanded="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.m2-chip[data-picked="false"] {
+  color: var(--text-2) !important;
+}
+
+.m2-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m2-eff {
+  color: var(--text-2);
+  font-weight: 450;
+}
+
+.m2-chip > .i.small {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--m2-text-3);
+}
+
+.m2-chip .tp-full-mark {
+  flex: none;
+  color: var(--bad);
+}
+
+/* The pinned managers on the Manager row: one row of pills that never wraps, fading at its edges. */
+.m2-pills {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl, 0px), #000 calc(100% - var(--fr, 0px)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fl, 0px), #000 calc(100% - var(--fr, 0px)), transparent 100%);
+}
+
+.m2-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.m2-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  background: transparent;
+  border: 1px dashed var(--m2-hair-strong);
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 11.5px !important;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.m2-pill:hover {
+  background: var(--surface);
+  border-style: solid;
+}
+
+.m2-pill[aria-pressed="true"] {
+  background: var(--active);
+  border: 1px solid var(--m2-hair-strong);
+  color: var(--text) !important;
+}
+
+.m2-pill-name {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m2-error {
+  flex: none;
+  margin: 0 12px 4px;
+  color: var(--bad-text);
+  font-size: 12px;
+}
+
+.m2-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 8px 6px;
+  overflow-y: auto;
+}
+
+.m2-list[data-asking="true"] .m2-row {
+  opacity: 0.55;
+}
+
+.m2-worker {
+  flex: none;
+}
+
+.m2-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: 10px;
+}
+
+.m2-row:hover,
+.m2-row[data-open] {
+  background: var(--m2-hover);
+}
+
+.m2-row[data-picked="true"] .m2-name::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 0 2px 5px;
+  background: var(--primary);
+  border-radius: 50%;
+}
+
+.m2-row[data-on="false"] .m2-tile,
+.m2-row[data-on="false"] .m2-name {
+  opacity: 0.45;
+}
+
+/* A switch in ink, as in the mocks: grey while off, the text's colour while on; red where it is risky. */
+.m2-sw {
+  position: relative;
+  flex: none;
+  display: inline-block;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  background: var(--m2-hair-strong);
+  border: 0;
+  border-radius: 999px;
+  transition: background 0.14s;
+}
+
+.m2-sw::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.14s;
+}
+
+.m2-sw[aria-checked="true"],
+[aria-checked="true"] > .m2-sw {
+  background: var(--text);
+}
+
+.m2-sw[aria-checked="true"]::after,
+[aria-checked="true"] > .m2-sw::after {
+  transform: translateX(12px);
+}
+
+.danger[aria-checked="true"] > .m2-sw {
+  background: var(--bad);
+}
+
+.m2-who {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 142px;
+  min-width: 0;
+}
+
+.m2-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: var(--band3);
+  border: 1px solid var(--m2-hair);
+  border-radius: 7px;
+}
+
+.m2-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m2-off {
+  padding-left: 2px;
+  color: var(--m2-text-3);
+  font-size: 12px;
+}
+
+/* The capabilities, right-aligned: pastel tiles, then the dashed +. */
+.m2-caps {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.m2-cap {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: var(--look-bg, var(--band3));
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--look-fg, var(--text-1)) !important;
+}
+
+.m2-cap:hover,
+.m2-cap[data-tipped] {
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 45%, transparent);
+}
+
+.m2-cap .cap-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.m2-cap .cap-icon .f {
+  fill: color-mix(in srgb, var(--look-fg, var(--text)) 18%, transparent);
+}
+
+/* Not on the usual team: a dot says so. */
+.m2-cap[data-new="true"]::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  background: var(--primary);
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+}
+
+.m2-cap-more {
+  width: auto;
+  min-width: 26px;
+  padding: 0 5px;
+  background: var(--band3);
+  border-color: var(--m2-hair);
+  color: var(--text-2) !important;
+  font-size: 11px !important;
+  font-weight: 650;
+}
+
+.m2-cap-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 1px dashed var(--m2-hair-strong);
+  border-radius: 8px;
+  color: var(--m2-text-3) !important;
+}
+
+.m2-cap-add:hover,
+.m2-cap-add[aria-expanded="true"] {
+  background: var(--active);
+  border-style: solid;
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+
+.m2-cap-add .tp-mark {
+  stroke-width: 2.6;
+}
+
+/* While Ruddy works: a worker at work, and what becomes of it. */
+.m2-at-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 8px 6px 45px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.m2-at-work b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.m2-scope {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--band3);
+  border: 1px solid var(--m2-hair);
+  border-radius: 8px;
+}
+
+.m2-scope [role="radio"] {
+  height: 22px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2) !important;
+  font-size: 11.5px !important;
+  font-weight: 550;
+}
+
+.m2-scope [role="radio"][aria-checked="true"] {
+  background: var(--surface);
+  color: var(--text) !important;
+  box-shadow: var(--m2-shadow-seg);
+}
+
+.m2-apply {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 10px 0 14px;
+  background: var(--active);
+  border-top: 1px solid var(--m2-hair);
+}
+
+.m2-apply-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m2-apply-words b {
+  font-weight: 650;
+}
+
+.m2-empty {
+  margin: 0;
+  padding: 18px;
+  color: var(--m2-text-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* ── Solo: the rail, the models, the reasoning ─────────────── */
+
+.m2-solo {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 148px;
+}
+
+.mp.m2.narrow .m2-solo {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+.m2-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 0;
+  padding: 6px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  background: var(--band3);
+  border-right: 1px solid var(--m2-hair);
+}
+
+.m2-rail-btn {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text-2) !important;
+}
+
+.m2-rail-btn:hover {
+  background: var(--m2-hover);
+  color: var(--text) !important;
+}
+
+.m2-rail-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text) !important;
+  box-shadow: var(--m2-shadow-seg);
+}
+
+.m2-rail-btn.off .agent-logo {
+  opacity: 0.45;
+}
+
+.m2-unavailable {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  background: var(--m2-text-3);
+  border: 1.5px solid var(--band3);
+  border-radius: 50%;
+}
+
+.m2-mid {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.m2-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--m2-hair);
+  color: var(--text-2);
+}
+
+.m2-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.m2-search input::placeholder {
+  color: var(--m2-text-3);
+}
+
+.m2-clear {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2) !important;
+}
+
+.m2-clear:hover {
+  background: var(--m2-hover);
+}
+
+.mp.m2 .m2-models {
+  padding: 5px 6px 8px;
+  gap: 1px;
+}
+
+/* Model rows, in Solo's list and in the manager's pull-down: borderless, one line each. */
+.mp.m2 .mp-row,
+.m2-float .mp-row {
+  height: 32px;
+  padding-right: 4px;
+  border: 0;
+  border-radius: 8px;
+}
+
+.m2-float .mp-row {
+  height: 30px;
+}
+
+.mp.m2 .mp-row:hover,
+.m2-float .mp-row:hover {
+  background: var(--m2-hover);
+}
+
+.mp.m2 .mp-row[data-cursor="true"] {
+  background: var(--m2-hover);
+  box-shadow: inset 0 0 0 1px var(--m2-hair-strong);
+}
+
+.mp.m2 .mp-row[data-on="true"],
+.m2-float .mp-row[data-on="true"] {
+  background: var(--active);
+  box-shadow: none;
+}
+
+.mp.m2 .mp-row.mp-setup-row {
+  height: 42px;
+}
+
+.mp.m2 .mp-pick,
+.m2-float .mp-pick {
+  height: 100%;
+  padding: 0 4px 0 8px;
+  color: var(--text-1) !important;
+}
+
+.mp.m2 .mp-row[data-on="true"] .mp-pick,
+.m2-float .mp-row[data-on="true"] .mp-pick {
+  color: var(--text) !important;
+}
+
+.mp.m2 .mp-name,
+.m2-float .mp-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mp.m2 .mp-row[data-on="true"] .mp-name,
+.m2-float .mp-row[data-on="true"] .mp-name {
+  font-weight: 650;
+}
+
+.m2-float .mp-name {
+  font-size: 12.5px;
+}
+
+.mp.m2 .mp-older,
+.m2-float .mp-older {
+  border-width: 1px;
+}
+
+.mp.m2 .mp-sec-head {
+  padding: 6px 8px 3px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.mp.m2 .mp-fold,
+.m2-float .mp-fold {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 12px !important;
+  font-weight: 550;
+}
+
+.mp.m2 .mp-fold:hover,
+.m2-float .mp-fold:hover {
+  background: var(--m2-hover);
+}
+
+.mp.m2 .mp-kbd {
+  color: var(--m2-text-3);
+  font-size: 10.5px;
+}
+
+.mp.m2 .mp-empty {
+  margin: 0;
+  padding: 22px 16px;
+  color: var(--m2-text-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.m2-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 8px 6px;
+  overflow-y: auto;
+  background: var(--band3);
+  border-left: 1px solid var(--m2-hair);
+}
+
+.m2-levels-head,
+.m2-mm-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 6px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.m2-levels-head .i.small,
+.m2-mm-head .i.small {
+  width: 12px;
+  height: 12px;
+}
+
+.m2-lvl {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-1) !important;
+  font-size: 12.5px !important;
+  font-weight: 500;
+  text-align: left;
+}
+
+.m2-lvl:hover {
+  background: var(--m2-hover);
+  color: var(--text) !important;
+}
+
+.m2-lvl[aria-checked="true"] {
+  background: var(--surface);
+  color: var(--text) !important;
+  font-weight: 650;
+  box-shadow: var(--m2-shadow-seg);
+}
+
+.m2-lvl .i.small {
+  width: 13px;
+  height: 13px;
+}
+
+/* ── Foot: Fast and Only this message; Access at the right ──── */
+
+.m2-foot {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 10px;
+  background: var(--band3);
+  border-top: 1px solid var(--m2-hair);
+}
+
+.m2-fast[aria-pressed="true"] .glyph {
+  color: var(--text);
+}
+
+.m2-once {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.m2-once .i.small:last-child {
+  width: 11px;
+  height: 11px;
+  opacity: 0.6;
+}
+
+.m2-access.risky {
+  background: var(--m2-bad-bg) !important;
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent) !important;
+  color: var(--bad-text) !important;
+}
+
+/* Said for a moment over the foot once a setup is starred. */
+.m2-toast {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 50px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 40px);
+  height: 32px;
+  padding: 0 6px 0 12px;
+  background: var(--text);
+  border-radius: 999px;
+  box-shadow: var(--m2-shadow-menu);
+  color: var(--page);
+  font-size: 12px;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+.m2-toast-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m2-toast button {
+  height: 24px;
+  padding: 0 9px;
+  background: color-mix(in srgb, var(--page) 18%, transparent);
+  border: 0;
+  border-radius: 999px;
+  color: var(--page) !important;
+  font-size: 11.5px !important;
+  font-weight: 650;
+}
+
+.m2-toast .mp-rename {
+  height: 24px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 0;
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+}
+
+/* ── Narrow: a composer under 572 fills it; names give way only where it is really short ── */
+
+.mp.m2 {
+  container-type: inline-size;
+  container-name: m2;
+}
+
+.mp.m2.narrow .m2-chip {
+  max-width: 168px;
+}
+
+.mp.m2.narrow .m2-start {
+  max-width: 120px;
+}
+
+@container m2 (max-width: 470px) {
+  .m2-seg [role="tab"] {
+    padding: 0 9px;
+  }
+
+  .m2-seg [role="tab"] span {
+    display: none;
+  }
+
+  .m2-who {
+    width: 24px !important;
+  }
+
+  .m2-name,
+  .m2-mgr-name {
+    display: none;
+  }
+
+  .m2-chip:not(.m2-mgr-chip) {
+    max-width: 132px !important;
+  }
+}
+
+/* ── Pull-downs drawn over the page ─────────────────────────── */
+
+.m2-float {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--m2-hair-strong);
+  border-radius: 13px;
+  box-shadow: var(--m2-shadow-menu);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  animation: m2-fade 0.09s ease-out;
+}
+
+/* Opened by the pointer, the pull-down itself holds the keys: no ring on it. */
+.m2-float:focus {
+  outline: none;
+}
+
+.m2-float button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Two columns: models beside the reasoning levels, in full words; switches under them. */
+.m2-mm-cols {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 196px 140px;
+}
+
+.m2-mm-cols.wide {
+  grid-template-columns: 236px 140px;
+}
+
+.m2-mm-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  max-height: 264px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.m2-mm-col.side {
+  background: var(--band3);
+  border-left: 1px solid var(--m2-hair);
+}
+
+.m2-mm-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-1) !important;
+  font-size: 12.5px !important;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.m2-mm-item:hover {
+  background: var(--m2-hover);
+  color: var(--text) !important;
+}
+
+.m2-mm-item[aria-checked="true"] {
+  background: var(--active);
+  color: var(--text) !important;
+  font-weight: 650;
+}
+
+.m2-mm-col.side .m2-mm-item[aria-checked="true"] {
+  background: var(--surface);
+  box-shadow: var(--m2-shadow-seg);
+}
+
+.m2-mm-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m2-mm-item > .i.small {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+}
+
+.m2-mm-none {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--m2-text-3);
+  font-size: 12px;
+}
+
+.m2-mm-fold {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-2) !important;
+  font-size: 12px !important;
+  font-weight: 550;
+  text-align: left;
+}
+
+.m2-mm-fold:hover {
+  background: var(--m2-hover);
+}
+
+.m2-mm-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 6px 0 10px;
+  background: var(--band3);
+  border-top: 1px solid var(--m2-hair);
+}
+
+.m2-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-1) !important;
+  font-size: 12px !important;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.m2-toggle:hover {
+  color: var(--text) !important;
+}
+
+.m2-toggle.danger[aria-checked="true"] {
+  color: var(--bad-text) !important;
+}
+
+/* The manager's pull-down: its pins, the agents' marks, then the models. */
+.m2-filter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 2px 6px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--m2-hair);
+}
+
+.m2-ftab {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-2) !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+}
+
+.m2-ftab:hover {
+  background: var(--m2-hover);
+  color: var(--text) !important;
+}
+
+.m2-ftab[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--m2-hair-strong);
+  color: var(--text) !important;
+}
+
+.m2-lead .mp-sec + .m2-filter {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--m2-hair);
+}
+
+.m2-lead .m2-eff {
+  flex: none;
+  font-size: 11.5px;
+}
+
+/* Lists: Start from, Save, More, Access, a narrow Solo side's reasoning. */
+.m2-float.m2-list {
+  min-width: 196px;
+  gap: 1px;
+  padding: 5px;
+  overflow-y: auto;
+}
+
+.m2-float.tp-start-menu,
+.m2-float.tp-save-menu {
+  top: auto;
+  right: auto;
+  border: 1px solid var(--m2-hair-strong);
+  border-radius: 13px;
+}
+
+.m2-float.tp-start-menu {
+  width: 248px;
+  gap: 1px;
+  padding: 5px;
+}
+
+.m2-float.tp-save-menu {
+  min-width: 256px;
+}
+
+.m2-float.tp-start-menu [role="menuitemradio"],
+.m2-float.tp-save-menu [role="menuitem"] {
+  height: 32px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.m2-float.tp-start-menu [role="menuitemradio"]:hover,
+.m2-float.tp-start-menu [role="menuitemradio"]:focus-visible,
+.m2-float.tp-save-menu [role="menuitem"]:hover,
+.m2-float.tp-save-menu [role="menuitem"]:focus-visible {
+  background: var(--m2-hover);
+}
+
+.m2-float.tp-start-menu [role="menuitemradio"][aria-checked="true"] {
+  background: var(--active);
+  font-weight: 600;
+}
+
+.m2-float .tp-kind-field {
+  height: 32px;
+  margin-bottom: 3px;
+  border-width: 1px;
+  border-color: var(--m2-hair-strong);
+  border-radius: 8px;
+}
+
+.m2-li {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-1) !important;
+  font-size: 12.5px !important;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.m2-li:hover:not(:disabled) {
+  background: var(--m2-hover);
+  color: var(--text) !important;
+}
+
+.m2-li[role="menuitemradio"][aria-checked="true"] {
+  background: var(--active);
+  color: var(--text) !important;
+  font-weight: 600;
+}
+
+.m2-li:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.m2-li.bad {
+  color: var(--bad-text) !important;
+}
+
+.m2-li-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m2-li > .i.small,
+.m2-li > .glyph,
+.m2-li > .mode-icon {
+  flex: none;
+}
+
+.m2-li > .i.small:last-child {
+  width: 13px;
+  height: 13px;
+}
+
+.m2-list-label {
+  flex: none;
+  padding: 5px 9px 3px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.m2-sep {
+  flex: none;
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--m2-hair);
+}
+
+.m2-key {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--m2-hair-strong);
+  border-radius: 4px;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+/* A worker's capabilities: the search, then every capability in its groups. */
+.m2-float.m2-capmenu {
+  width: min(372px, calc(100vw - 16px));
+}
+
+.m2-cap-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--m2-hair);
+}
+
+.m2-cap-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--band3);
+  border: 1px solid var(--m2-hair);
+  border-radius: 8px;
+  color: var(--text-2);
+}
+
+.m2-cap-search:focus-within {
+  border-color: var(--line);
+}
+
+.m2-cap-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.m2-cap-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.m2-cap-body .tp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+}
+
+.m2-cap-body .tp-group {
+  flex-direction: column;
+  gap: 5px;
+}
+
+.m2-cap-body .tp-group h3 {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.m2-cap-body .tp-cap,
+.m2-cap-body .tp-sugg {
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--m2-hair-strong);
+  font-size: 12px;
+}
+
+.m2-cap-body .tp-cap:hover {
+  border-color: var(--line);
+}
+
+.m2-cap-body .tp-cap[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 40%, transparent);
+}
+
+/* A capability's name under it, with × to take it off. */
+.m2-tip {
+  position: fixed;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  background: var(--text);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+  color: var(--page);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: m2-fade 0.08s ease-out;
+}
+
+.m2-tip .cap-icon {
+  color: var(--page);
+}
+
+.m2-tip .cap-icon .f {
+  fill: transparent;
+}
+
+.m2-tip-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: color-mix(in srgb, var(--page) 16%, transparent);
+  border: 0;
+  border-radius: 5px;
+  color: var(--page);
+  cursor: pointer;
+}
+
+.m2-tip-x:hover {
+  background: var(--bad);
+}
+
+.m2-tip-x .tp-mark {
+  stroke-width: 3;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Soft A1: the proposed m2picker.css, written as overrides on today's.
+   2px --line frame and pull-downs, no shadows, 2px --line-soft dividers, pills,
+   --active + 2px --line for what is picked, green switches, --text-2 for the quiet words.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* The M2 tokens go: anything still reading them gets Ruddy's own. */
+.soft {
+  --m2-hair: var(--line-soft);
+  --m2-hair-strong: var(--line-soft);
+  --m2-hover: color-mix(in srgb, var(--text) 7%, transparent);
+  --m2-text-3: var(--text-2);
+  --m2-bad-bg: var(--del-bg);
+  --m2-shadow-panel: none;
+  --m2-shadow-menu: none;
+  --m2-shadow-seg: none;
+}
+
+.soft .mp.m2 {
+  border: 2px solid var(--line);
+  box-shadow: none;
+}
+
+/* Said over the foot once a setup is starred: drawn as the app's Undo toast. */
+.soft .m2-toast {
+  height: 34px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  color: var(--text);
+  font-size: 13px;
+}
+.soft .m2-toast button {
+  height: 26px;
+  padding: 0 11px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
+  color: var(--text) !important;
+  font-size: 12.5px !important;
+}
+.soft .m2-toast button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.soft .m2-empty { color: var(--text-2); }
+
+.soft .mp.m2 button:focus-visible,
+.soft .m2-float button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* Dividers */
+.soft .m2-notice { border-bottom: 2px solid var(--line-soft); font-size: 12.5px; }
+.soft .m2-notice button { font-size: 12.5px !important; }
+.soft .m2-head { gap: 6px; border-bottom: 2px solid var(--line-soft); }
+.soft .m2-head-tools { gap: 6px; }
+.soft .m2-rail { gap: 4px; border-right: 2px solid var(--line-soft); }
+.soft .m2-levels { gap: 2px; border-left: 2px solid var(--line-soft); }
+.soft .m2-foot { gap: 6px; border-top: 2px solid var(--line-soft); }
+.soft .m2-apply { border-top: 2px solid var(--line-soft); }
+.soft .m2-apply-words { font-size: 12.5px; }
+
+/* Solo | Team, and a worker's scope: a pill track, the picked one on paper with an ink rim */
+.soft .m2-seg,
+.soft .m2-scope {
+  gap: 2px;
+  padding: 2px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+.soft .m2-seg [role="tab"] {
+  height: 26px;
+  padding: 0 12px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+}
+.soft .m2-scope [role="radio"] {
+  height: 22px;
+  padding: 0 9px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+.soft .m2-seg [role="tab"][aria-selected="true"],
+.soft .m2-scope [role="radio"][aria-checked="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: none;
+  color: var(--text) !important;
+}
+
+/* Buttons: pills with a soft rim; quiet ones have no rim */
+.soft .m2-ibtn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 10px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+}
+.soft .m2-ibtn.sq { width: 30px; padding: 0; }
+.soft .m2-ibtn:hover,
+.soft .m2-ibtn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text) !important;
+}
+.soft .m2-ibtn.outlined { background: var(--surface); border-color: var(--line-soft); }
+.soft .m2-ibtn.outlined:hover,
+.soft .m2-ibtn.outlined[aria-expanded="true"] { background: var(--surface); border-color: var(--line); }
+.soft .m2-ibtn[aria-pressed="true"],
+.soft .m2-ibtn.outlined[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
+}
+.soft .m2-ibtn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary) !important;
+  font-weight: 700;
+}
+.soft .m2-ibtn.primary:hover,
+.soft .m2-ibtn.primary[aria-expanded="true"] {
+  background: var(--primary);
+  border-color: var(--line);
+  color: var(--on-primary) !important;
+}
+.soft .m2-access.risky {
+  background: var(--surface) !important;
+  border-color: var(--bad) !important;
+  color: var(--bad-text) !important;
+}
+.soft .m2-access.risky:hover,
+.soft .m2-access.risky[aria-expanded="true"] { background: var(--del-bg) !important; }
+
+/* Team: the manager's row, the chips, the pins */
+.soft .m2-mgr { background: var(--band3); border: 2px solid var(--line-soft); border-radius: 14px; }
+.soft .m2-mgr-name { font-size: 14px; font-weight: 600; }
+.soft .m2-count { color: var(--text-2); font-size: 12px; font-weight: 600; }
+.soft .m2-chip {
+  height: 28px;
+  padding: 0 8px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+}
+.soft .m2-chip:hover { background: var(--surface); border-color: var(--line); color: var(--text) !important; }
+.soft .m2-chip[aria-expanded="true"] { background: var(--active); border-color: var(--line); color: var(--text) !important; }
+.soft .m2-chip[data-picked="false"] { color: var(--text-2) !important; }
+.soft .m2-eff { color: var(--text-2); font-weight: 500; }
+.soft .m2-chip > .i.small { color: var(--text-2); }
+.soft .m2-pill {
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+.soft .m2-pill:hover { background: var(--surface); border-color: var(--line); }
+.soft .m2-pill[aria-pressed="true"] { background: var(--active); border: 2px solid var(--line); color: var(--text) !important; }
+
+/* Team: the workers' rows */
+.soft .m2-row:hover,
+.soft .m2-row[data-open] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.soft .m2-name { font-size: 13.5px; font-weight: 600; }
+.soft .m2-off { color: var(--text-2); font-size: 12.5px; }
+.soft .m2-tile { border: 0; border-radius: 8px; }
+.soft .m2-sw { width: 30px; height: 18px; background: var(--line); }
+.soft .m2-sw::after { top: 2px; left: 2px; width: 14px; height: 14px; box-shadow: none; }
+.soft .m2-sw[aria-checked="true"],
+.soft [aria-checked="true"] > .m2-sw { background: var(--good); }
+.soft .m2-sw[aria-checked="true"]::after,
+.soft [aria-checked="true"] > .m2-sw::after { transform: translateX(12px); }
+.soft .danger[aria-checked="true"] > .m2-sw { background: var(--bad); }
+.soft .m2-cap { border: 0; }
+.soft .m2-cap:hover,
+.soft .m2-cap[data-tipped] { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent); }
+.soft .m2-cap-more {
+  background: var(--band3);
+  box-shadow: inset 0 0 0 2px var(--line-soft);
+  color: var(--text-1) !important;
+  font-size: 11.5px !important;
+  font-weight: 700;
+}
+.soft .m2-cap-add { border: 2px dashed var(--line-soft); color: var(--text-2) !important; }
+.soft .m2-cap-add:hover,
+.soft .m2-cap-add[aria-expanded="true"] { background: var(--active); border: 2px solid var(--line); color: var(--text) !important; }
+
+/* Solo: the rail, the search, the models, the reasoning */
+.soft .m2-rail-btn { width: 34px; height: 34px; border: 2px solid transparent; border-radius: 10px; }
+.soft .m2-rail-btn:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.soft .m2-rail-btn[aria-pressed="true"] { background: var(--active); border-color: var(--line); box-shadow: none; color: var(--text) !important; }
+.soft .m2-unavailable { right: 1px; bottom: 1px; width: 10px; height: 10px; background: var(--band3); border: 2px solid var(--text-2); }
+.soft .m2-search {
+  height: 30px;
+  margin: 6px 6px 2px;
+  padding: 0 4px 0 9px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+  color: var(--text-2);
+}
+.soft .m2-search:focus-within { border-color: var(--line); }
+.soft .m2-search input { font-size: 13.5px; }
+.soft .m2-search input::placeholder { color: var(--text-2); }
+.soft .m2-clear:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.soft .mp.m2 .m2-models { padding: 4px 6px 8px; gap: 2px; }
+.soft .mp.m2 .mp-row,
+.soft .m2-float .mp-row { border: 2px solid transparent; border-radius: 10px; }
+.soft .mp.m2 .mp-row:hover,
+.soft .m2-float .mp-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.soft .mp.m2 .mp-row[data-cursor="true"] { background: var(--inset); border-color: var(--text-2); box-shadow: none; }
+.soft .mp.m2 .mp-row[data-on="true"],
+.soft .m2-float .mp-row[data-on="true"] { background: var(--active); border-color: var(--line); }
+.soft .mp.m2 .mp-name { font-size: 13.5px; font-weight: 600; }
+.soft .m2-float .mp-name { font-size: 13px; font-weight: 600; }
+.soft .mp.m2 .mp-row[data-on="true"] .mp-name,
+.soft .m2-float .mp-row[data-on="true"] .mp-name { font-weight: 700; }
+.soft .mp.m2 .mp-older,
+.soft .m2-float .mp-older { border-width: 2px; }
+.soft .mp.m2 .mp-sec-head { padding: 6px 8px 2px; font-size: 12px; font-weight: 600; }
+.soft .mp.m2 .mp-fold,
+.soft .m2-float .mp-fold { height: 30px; padding: 0 10px; border-radius: 10px; font-size: 12.5px !important; font-weight: 600; }
+.soft .mp.m2 .mp-fold:hover,
+.soft .m2-float .mp-fold:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.soft .mp.m2 .mp-kbd { color: var(--text-2); font-size: 11px; }
+.soft .mp.m2 .mp-empty { color: var(--text-2); font-size: 13px; }
+.soft .m2-levels-head,
+.soft .m2-mm-head { color: var(--text-2); font-size: 12px; font-weight: 600; }
+.soft .m2-lvl {
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  color: var(--text-1) !important;
+  font-size: 13.5px !important;
+  font-weight: 500;
+}
+.soft .m2-lvl:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text) !important; }
+.soft .m2-lvl[aria-checked="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  box-shadow: none;
+  color: var(--text) !important;
+  font-weight: 700;
+}
+
+/* Pull-downs: drawn like Ruddy's other menus */
+.soft .m2-float { border: 2px solid var(--line); border-radius: 14px; box-shadow: none; }
+.soft .m2-mm-col.side { border-left: 2px solid var(--line-soft); }
+.soft .m2-mm-item {
+  min-height: 30px;
+  padding: 0 9px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  color: var(--text-1) !important;
+  font-size: 13px !important;
+  font-weight: 500;
+}
+.soft .m2-mm-item:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text) !important; }
+.soft .m2-mm-item[aria-checked="true"],
+.soft .m2-mm-col.side .m2-mm-item[aria-checked="true"] {
+  background: var(--active);
+  border-color: var(--line);
+  box-shadow: none;
+  color: var(--text) !important;
+  font-weight: 600;
+}
+.soft .m2-mm-none { color: var(--text-2); font-size: 12.5px; }
+.soft .m2-mm-fold { height: 30px; border-radius: 9px; color: var(--text-2) !important; font-size: 12.5px !important; font-weight: 600; }
+.soft .m2-mm-fold:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.soft .m2-mm-foot { border-top: 2px solid var(--line-soft); }
+.soft .m2-toggle { gap: 7px; color: var(--text-1) !important; font-size: 12.5px !important; font-weight: 600; }
+.soft .m2-filter { gap: 4px; border-bottom: 2px solid var(--line-soft); }
+.soft .m2-ftab {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2) !important;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+.soft .m2-ftab:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text) !important; }
+.soft .m2-ftab[aria-pressed="true"] { background: var(--active); border-color: var(--line); color: var(--text) !important; }
+.soft .m2-lead .mp-sec + .m2-filter { border-top: 2px solid var(--line-soft); }
+.soft .m2-float.m2-list { min-width: 200px; gap: 2px; padding: 6px; }
+.soft .m2-float.tp-start-menu,
+.soft .m2-float.tp-save-menu { border: 2px solid var(--line); border-radius: 14px; }
+.soft .m2-float.tp-start-menu { gap: 2px; padding: 6px; }
+.soft .m2-float.tp-start-menu [role="menuitemradio"],
+.soft .m2-float.tp-save-menu [role="menuitem"] {
+  height: 32px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.soft .m2-float.tp-start-menu [role="menuitemradio"]:hover,
+.soft .m2-float.tp-save-menu [role="menuitem"]:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.soft .m2-float.tp-start-menu [role="menuitemradio"][aria-checked="true"] { background: var(--active); border-color: var(--line); }
+.soft .m2-float .tp-kind-field {
+  height: 32px;
+  margin-bottom: 4px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+}
+.soft .m2-float .tp-kind-field:focus-within { border-color: var(--line); }
+.soft .m2-li {
+  height: 32px;
+  padding: 0 10px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  color: var(--text) !important;
+  font-size: 13.5px !important;
+  font-weight: 600;
+}
+.soft .m2-li:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.soft .m2-li[role="menuitemradio"][aria-checked="true"] { background: var(--active); border-color: var(--line); font-weight: 600; }
+.soft .m2-li.bad { color: var(--bad-text) !important; }
+.soft .m2-li.bad:hover:not(:disabled) { background: var(--del-bg); }
+.soft .m2-li.bad[role="menuitemradio"][aria-checked="true"] { background: var(--del-bg); border-color: var(--bad); }
+.soft .m2-list-label { padding: 5px 10px 3px; color: var(--text-2); font-size: 12px; font-weight: 600; }
+.soft .m2-sep { height: 2px; margin: 3px 6px; background: var(--line-soft); border-radius: 1px; }
+.soft .m2-key {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.soft .m2-cap-head { border-bottom: 2px solid var(--line-soft); }
+.soft .m2-cap-search { height: 30px; background: var(--inset); border: 2px solid var(--line-soft); border-radius: 10px; }
+.soft .m2-cap-search:focus-within { border-color: var(--line); }
+.soft .m2-cap-search input { font-size: 13px; }
+.soft .m2-cap-body .tp-group h3 { color: var(--text-2); font-size: 12px; font-weight: 600; }
+.soft .m2-cap-body .tp-cap,
+.soft .m2-cap-body .tp-sugg { height: 26px; padding: 0 10px 0 8px; border: 2px solid var(--line-soft); font-size: 12.5px; }
+.soft .m2-cap-body .tp-cap:hover { border-color: var(--line); }
+.soft .m2-cap-body .tp-cap[aria-pressed="true"] { border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent); }
+
+/* A capability's name under it: paper with an ink rim, as the app's other tips */
+.soft .m2-tip {
+  height: 30px;
+  padding: 0 4px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.soft .m2-tip .cap-icon { color: var(--look-fg, var(--text-1)); }
+.soft .m2-tip .cap-icon .f { fill: color-mix(in srgb, var(--look-fg, var(--text)) 18%, transparent); }
+.soft .m2-tip-x { width: 20px; height: 20px; background: transparent; border-radius: 6px; color: var(--text-2); }
+.soft .m2-tip-x:hover { background: var(--del-bg); color: var(--bad-text); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   This page: the bar, the two sides, and the app around the box
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+html, body { height: 100%; }
+body { overflow: auto; font-size: 14px; }
+
+/* Re-rendered on each click here, so the open animation would replay. */
+.mp.m2, .m2-float, .m2-tip { animation: none !important; }
+
+.bar {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 16px;
+  background: var(--surface);
+  border-bottom: 2px solid var(--line-soft);
+}
+.bar h1 { margin: 0 8px 0 0; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.bar .gap { flex: 1; }
+.tseg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
+}
+.tseg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tseg button:hover { color: var(--text); }
+.tseg button[aria-pressed="true"] { background: var(--surface); border-color: var(--line); color: var(--text); }
+.tseg button .i { width: 14px; height: 14px; }
+.tseg[hidden] { display: none; }
+
+/* Side by side */
+.compare {
+  display: flex;
+  justify-content: center;
+  gap: 48px;
+  width: max-content;
+  min-width: 100%;
+  padding: 24px 28px 380px;
+}
+.compare .cmp-side { display: flex; flex-direction: column; gap: 10px; }
+.side-label { padding-left: 4px; color: var(--text-2); font-size: 13px; font-weight: 700; }
+.compare .soft .side-label { color: var(--text); }
+.host { position: relative; width: 572px; height: 384px; }
+.host > .mp.m2 { top: 0; bottom: auto; }
+
+/* In the app: the projects, the card, the conversation and the box */
+.appwin {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  height: calc(100vh - 52px);
+  min-height: 640px;
+  padding: 8px 8px 8px 0;
+  background: var(--page);
+}
+.f-side { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; }
+.f-proj {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.f-side .side-thread .dot { flex: none; border-radius: 50%; background: var(--line-soft); }
+.f-side .side-thread .dot.on { background: var(--good); }
+.f-side .side-thread .when { flex: none; color: var(--text-2); font-size: 12px; }
+.f-card { display: flex; flex-direction: column; }
+.f-head {
+  display: flex;
+  align-items: center;
+  min-height: 54px;
+  padding: 1px 12px 7px 22px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.f-thread { flex: 1; min-height: 0; overflow: hidden; padding: 8px 24px; }
+.f-col { width: 100%; max-width: 760px; margin: 0 auto; }
+.f-me { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+.f-me .bubble p, .f-said p { margin: 0; }
+.f-said { color: var(--text); font-size: 15px; line-height: 1.55; }
+.f-zone { padding: 0 24px 18px; }
+.f-zone div.composer { position: relative; }
+.f-zone .controls .ctl-gap { flex: 1; }
+.f-zone .mode-btn .i { width: 18px; height: 18px; }
+.f-zone .mp-chip .agent-logo { width: 18px; height: 18px; }
+.f-zone .mp-marks .agent-logo { width: 13px; height: 13px; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Model picker</h1>
+  <div class="tseg" role="group" aria-label="Theme">
+    <button type="button" data-act="set" data-k="theme" data-v="light">Light</button>
+    <button type="button" data-act="set" data-k="theme" data-v="dark">Dark</button>
+  </div>
+  <div class="tseg" role="group" aria-label="Mode">
+    <button type="button" data-act="set" data-k="mode" data-v="solo">Solo</button>
+    <button type="button" data-act="set" data-k="mode" data-v="team">Team</button>
+  </div>
+  <span class="gap"></span>
+  <div class="tseg" role="group" aria-label="Look" id="look-seg">
+    <button type="button" data-act="set" data-k="look" data-v="cur">Now</button>
+    <button type="button" data-act="set" data-k="look" data-v="soft">Soft A1</button>
+  </div>
+  <div class="tseg" role="group" aria-label="View">
+    <button type="button" data-act="set" data-k="view" data-v="compare">Side by side</button>
+    <button type="button" data-act="set" data-k="view" data-v="focus">In the app</button>
+  </div>
+</header>
+<div id="stage"></div>
+
+<script>
+/* ── Marks: the duck, the agents' logos, the sticker icons (from mockups/agent-config/menus.html) ── */
+const DUCK = (w, h) => `<svg viewBox="0 0 20 16" width="${w}" height="${h}" shape-rendering="crispEdges" style="flex:none;display:block" aria-hidden="true"><path fill="#4d3a2e" d="M5 0h2v1h-2zM4 1h2v1h-2zM3 2h1v1h-1z"/><path fill="#2e211a" d="M7 0h3v1h-3zM6 1h6v1h-6zM4 2h8v1h-8zM3 3h9v1h-9zM9 4h3v1h-3zM10 5h2v1h-2zM11 6h1v1h-1zM11 7h1v1h-1z"/><path fill="#3a261d" d="M18 1h2v1h-2zM17 2h2v1h-2zM17 3h1v1h-1zM19 3h1v1h-1zM16 4h2v1h-2zM16 5h1v1h-1zM18 5h1v1h-1zM15 6h2v1h-2zM15 7h1v1h-1zM17 7h1v1h-1z"/><path fill="#4c2d21" d="M19 2h1v1h-1zM18 3h1v1h-1zM18 4h1v1h-1zM17 5h1v1h-1zM17 6h1v1h-1zM16 7h1v1h-1zM16 8h2v1h-2zM11 9h9v1h-9zM11 10h1v1h-1zM15 10h4v1h-4z"/><path fill="#b9d7f0" d="M1 4h3v1h-3z"/><path fill="#fdf5e8" d="M4 4h1v1h-1zM6 4h3v1h-3zM4 5h6v1h-6zM4 6h6v1h-6zM5 7h5v1h-5z"/><path fill="#120c09" d="M5 4h1v1h-1z"/><path fill="#8db9df" d="M0 5h4v1h-4z"/><path fill="#3d3d42" d="M0 6h1v1h-1z"/><path fill="#6b98c4" d="M1 6h3v1h-3z"/><path fill="#e6d7c1" d="M10 6h1v1h-1zM4 7h1v1h-1zM10 7h1v1h-1z"/><path fill="#c9542f" d="M3 8h2v1h-2zM2 9h2v1h-2zM1 10h2v1h-2zM1 11h1v1h-1z"/><path fill="#ad3b1f" d="M5 8h6v1h-6zM4 9h7v1h-7zM3 10h8v1h-8zM2 11h17v1h-17zM1 12h17v1h-17zM2 13h14v1h-14zM5 14h9v1h-9z"/><path fill="#6a4433" d="M11 8h5v1h-5z"/><path fill="#a57a57" d="M12 10h3v1h-3z"/><path fill="#86301a" d="M18 12h1v1h-1zM16 13h2v1h-2zM3 14h2v1h-2zM14 14h3v1h-3zM5 15h10v1h-10z"/></svg>`;
+
+const LOGOS = {
+  claude: { vb: "0 0 256 257", fill: "#d97757", d: "m50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.360v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z" },
+  codex: { vb: "100 100 411 411", fill: "currentColor", d: "M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z" },
+  agy: { vb: "0 0 9 7", fill: "#4285f4", d: "M2 0h5v1h-5z M1 1h7v1h-7z M0 2h3v1h-3z M6 2h3v1h-3z M0 3h2v4h-2z M7 3h2v4h-2z" },
+  dsh: { vb: "0 0 12 7", fill: "#5b78ff", d: "M9 0h1v1h-1z M11 0h1v1h-1z M9 1h3v1h-3z M10 2h1v1h-1z M2 1h5v1h-5z M1 2h7v1h-7z M0 3h11v1h-11z M0 4h2v1h-2z M3 4h7v1h-7z M1 5h8v1h-8z M2 6h5v1h-5z" },
+  pi: { vb: "0 0 7 7", fill: "currentColor", d: "M0 1h7v1h-7z M1 2h1v4h-1z M4 2h1v3h-1z M4 5h2v1h-2z" },
+};
+const logo = (id, sz = 15) =>
+  `<svg class="agent-logo" viewBox="${LOGOS[id].vb}" width="${sz}" height="${sz}" style="display:block" aria-hidden="true"><path d="${LOGOS[id].d}" fill="${LOGOS[id].fill}"/></svg>`;
+
+const ICONS = {
+  star: `<path d="M10.5 3.9q1.5-3.1 3 0l2.1 4.3 4.6.6c1.8.2 2.3 1.6 1 2.9l-3.4 3.2.9 4.6q.5 3.1-2.4 1.6L12 18.8l-4.3 2.3q-2.9 1.5-2.4-1.6l.9-4.6-3.4-3.2c-1.3-1.3-.8-2.7 1-2.9l4.6-.6Z" stroke-width="2.45" class="f"/>`,
+  search: `<path d="M15.6 15.6 20.8 20.8" stroke-width="3.4"/><path d="M2.95 10.2a7.25 7.25 0 1 0 14.5 0a7.25 7.25 0 1 0 -14.5 0Z" stroke-width="2.6" class="f"/>`,
+  thought: `<path class="f" d="M8.2 15.6c-2.9 0-4.9-1.8-4.9-4.3 0-2 1.3-3.5 3.2-4 .7-2.3 2.8-3.8 5.4-3.8 2.2 0 4.1 1.1 5 2.8 2.5.2 4.3 2 4.3 4.4 0 2.6-2.1 4.6-4.9 4.6-.9 1.1-2.4 1.8-4 1.8-1.7 0-3.2-.6-4.1-1.5Z"/><circle cx="6.3" cy="19.2" r="1.5"/><circle cx="3.6" cy="21.6" r=".9"/>`,
+  bolt: `<path d="M14 2.8C14.8 2 16 2.4 15.7 4l-1.4 6h4.5q2 0 .7 1.7L10 21.2c-.9.9-2 .4-1.7-1l1.4-6.3H5.1q-2 0-.6-1.7Z" stroke-width="2.4" class="f"/>`,
+  wand: `<path d="M3.3 16.8 11 9.1a2.75 2.75 0 0 1 3.9 3.9l-7.7 7.7a2.75 2.75 0 0 1-3.9-3.9Z" stroke-width="2.4" class="f"/><path d="m8.9 11.4 3.7 3.7" stroke-width="2"/><path d="M17.5 1.9q.5-1.7 1 0c.6 2.3 1.1 2.8 3.5 3.5q1.8.5 0 1c-2.4.7-2.9 1.2-3.5 3.5q-.5 1.8-1 0c-.6-2.3-1.1-2.8-3.5-3.5q-1.8-.5 0-1c2.4-.7 2.9-1.2 3.5-3.5Z" fill="currentColor" stroke="none"/>`,
+  ask: `<path d="M12 2.4c6 0 9.8 3.2 9.8 8.4s-3.8 8.6-9.8 8.6l-1.9-.1L5.5 21.6q-1.4.7-1.1-1l.7-3.9a7.8 7.8 0 0 1-2.9-5.9C2.2 5.6 6 2.4 12 2.4Z" stroke-width="2.35" class="f"/><path d="M9.1 8.3c.4-1.2 1.5-1.9 3-1.9 1.8 0 3 .9 3 2.3 0 1.9-3.1 1.9-3.1 3.1" stroke-width="2.1"/><circle cx="12" cy="15.5" r="1.35" fill="currentColor" stroke="none"/>`,
+  comment: `<path d="M12 2.4c6 0 9.8 3.2 9.8 8.4s-3.8 8.6-9.8 8.6l-1.9-.1L5.5 21.6q-1.4.7-1.1-1l.7-3.9a7.8 7.8 0 0 1-2.9-5.9C2.2 5.6 6 2.4 12 2.4Z" stroke-width="2.35" class="f"/>`,
+  shieldCheck: `<path class="f" d="M12 2.5c1.6 0 3.8 1.9 7 2.7 1 .2 1.5.9 1.5 1.9v3.5c0 5.3-3.4 8.9-7.4 10.7a2.7 2.7 0 0 1-2.2 0c-4-1.8-7.4-5.4-7.4-10.7V7.1c0-1 .5-1.7 1.5-1.9 3.2-.8 5.4-2.7 7-2.7Z"/><path d="m8.2 11.8 2.6 2.7 5.2-5.4" stroke-width="2.3"/>`,
+  unlock: `<path d="M7.4 10V7.5c0-5.6 7-6.6 8.9-2.2"/><rect class="f" x="4.2" y="10" width="15.6" height="11.4" rx="3.8"/><path d="M12 14.5v2.4" stroke-width="2.6"/>`,
+  pencil: `<path class="f" d="m14.9 3.7-10.3 10a4 4 0 0 0-1.1 2l-.8 4a.7.7 0 0 0 .9.9l4-.9a4 4 0 0 0 2-1.1L19.7 8.3a3.33 3.33 0 0 0-4.8-4.6Z"/><path d="m13.1 5.6 4.7 4.7" stroke-width="2"/><path d="M14 20.4h7"/>`,
+  clock: `<circle class="f" cx="12" cy="12" r="8.7" stroke-width="2.4"/><path d="M12 7.6v4.2q0 .6.5 1l2.8 2" stroke-width="2.4"/>`,
+  reset: `<path d="M3.5 4.1v4.7Q3.5 10 4.7 10h4.7M3.9 9.8a8.6 8.6 0 1 1 1.3 7.4" stroke-width="2.6"/>`,
+  more: `<circle cx="4.4" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="19.6" cy="12" r="2.2" fill="currentColor" stroke="none"/>`,
+  folder: `<path class="f" d="M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z"/>`,
+  plus: `<path d="M4 12h16M12 4v16" stroke-width="2.8"/>`,
+  send: `<path class="f" d="M9 18.6v-6.1H5.6c-1.7 0-2.5-1.7-1.3-3l5.8-6a2.6 2.6 0 0 1 3.8 0l5.8 6c1.2 1.3.4 3-1.3 3H15v6.1c0 1.7-1.2 2.6-3 2.6s-3-.9-3-2.6Z"/>`,
+  mic: `<rect class="f" x="8" y="2.6" width="8" height="12.4" rx="4" stroke-width="2.4"/><path d="M4.6 11.2q0 7.2 7.4 7.2t7.4-7.2M12 18.4v3" stroke-width="2.4"/>`,
+  check: `<path d="M3.5 12.1 8 17q1 1.1 2 0L20.5 6.4" stroke-width="3"/>`,
+  close: `<path d="M6 6l12 12M18 6 6 18" stroke-width="2.8"/>`,
+  down: `<path d="m5.1 8.8 5.5 5.4q1.4 1.4 2.8 0l5.5-5.4" stroke-width="2.7"/>`,
+  up: `<path d="m5.1 15.2 5.5-5.4q1.4-1.4 2.8 0l5.5 5.4" stroke-width="2.7"/>`,
+  every: `<circle cx="12" cy="12" r="9.4" stroke-width="2.4" class="f"/><path d="M2.6 12h18.8M12 2.5c-5.3 4-5.3 15 0 19 5.3-4 5.3-15 0-19Z" stroke-width="2"/>`,
+  "writes code": `<path d="M8.4 5.7 3.2 10.6q-1.5 1.4 0 2.8l5.2 4.9m7.2-12.6 5.2 4.9q1.5 1.4 0 2.8l-5.2 4.9" stroke-width="2.9"/>`,
+  "fixes bugs": `<path d="M8.6 5.6 6.5 2.9m8.9 2.7 2.1-2.7M2.8 8.2l2.8 2M2 14h3.2m-2.4 5.8 3.3-2.2M21.2 8.2l-2.8 2M22 14h-3.2m2.4 5.8-3.3-2.2" stroke-width="2.2"/><path d="M5.8 12q0-7.4 6.2-7.4t6.2 7.4v1.8q0 7.4-6.2 7.4t-6.2-7.4Z" stroke-width="2.3" class="f"/><path d="M6 10.2h12M12 10.2v5.6" stroke-width="2"/>`,
+  "writes tests": `<path d="M3.5 12.1 8 17q1 1.1 2 0L20.5 6.4" stroke-width="3"/>`,
+  "reviews code": `<path d="M2.1 12C2.1 10.4 6 5.2 12 5.2s9.9 5.2 9.9 6.8-3.9 6.8-9.9 6.8S2.1 13.6 2.1 12Z" stroke-width="2.4" class="f"/><circle cx="12" cy="12" r="3.3" fill="currentColor" stroke="none"/>`,
+  "makes pictures": `<path d="M2.4 9q0-5.6 5.6-5.6h8q5.6 0 5.6 5.6v6q0 5.6-5.6 5.6H8q-5.6 0-5.6-5.6Z" stroke-width="2.4" class="f"/><circle cx="8" cy="9.1" r="1.9" fill="currentColor" stroke="none"/><path d="m4.4 18.7 3.1-3.2q1.6-1.7 3.2 0l1 1 4.1-4.7q1.5-1.7 3-.1l2.6 2.9" stroke-width="2.1"/>`,
+  "makes video": `<path d="M15 9.6 20 6.8q1.7-.9 1.7 1.1v8.2q0 2-1.7 1.1L15 14.4Z" stroke-width="2.4" class="f"/><path d="M2.2 10q0-5 5-5h3q5 0 5 5v4q0 5-5 5h-3q-5 0-5-5Z" stroke-width="2.4" class="f"/>`,
+  "makes sound": `<path d="M8.6 17.8V7.7q0-2.4 2.2-2.9l7.4-1.7q2-.5 2 1.7v10.5" stroke-width="2.6"/><circle cx="5.9" cy="17.9" r="3.8" fill="currentColor" stroke="none"/><circle cx="17.6" cy="15.5" r="3.8" fill="currentColor" stroke="none"/>`,
+  "searches the web": `<circle cx="12" cy="12" r="9.4" stroke-width="2.4" class="f"/><path d="M2.6 12h18.8M12 2.5c-5.3 4-5.3 15 0 19 5.3-4 5.3-15 0-19Z" stroke-width="2"/>`,
+  "reads long files": `<path d="M12 6.1q-3.5-2.2-8-1.9-1.8.2-1.8 2v10.6q0 2 2 2 4.4-.2 7.8 2 3.4-2.2 7.8-2 2 0 2-2V6.2q0-1.8-1.8-2-4.5-.3-8 1.9Z" stroke-width="2.4" class="f"/><path d="M12 6.1v14.2" stroke-width="2.3"/>`,
+  "uses a browser": `<path d="M2.4 10.6V9q0-5.6 5.5-5.6h8.2q5.5 0 5.5 5.6v1.6Z" stroke-width="2.4" class="f"/><path d="M2.4 10.6v4.6q0 5.4 5.5 5.4h8.2q5.5 0 5.5-5.4v-4.6" stroke-width="2.4"/><circle cx="7.3" cy="7.1" r="1.3" fill="currentColor" stroke="none"/>`,
+  "writes docs": `<path d="M4 7.4q0-5 5-5h3.2q1.8 0 3.2 1.4L18.6 7Q20 8.4 20 10.2v6.4q0 5-5 5H9q-5 0-5-5Z" stroke-width="2.4" class="f"/><path d="M12.8 2.7v3.6q0 3.2 3.2 3.2h3.6M8.9 15h5.8" stroke-width="2.1"/>`,
+  "plans the work": `<path d="M8 4.9q-4.4 0-4.4 4.6v7.2q0 4.9 4.8 4.9h7.2q4.8 0 4.8-4.9V9.5q0-4.6-4.4-4.6Z" stroke-width="2.4" class="f"/><path d="M7.9 4.9q0-2.6 2.6-2.6h3q2.6 0 2.6 2.6t-2.6 2.6h-3q-2.6 0-2.6-2.6Z" stroke-width="2.1" class="f"/><path d="m8.4 14.3 2.4 2.2 4.9-4.7" stroke-width="2.3"/>`,
+};
+const ic = (n, cls = "small") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
+const glyph = (n, size, filled) =>
+  `<svg class="i glyph${filled ? " solid" : ""}" viewBox="0 0 24 24" style="width:${size}px;height:${size}px" aria-hidden="true">${ICONS[n]}</svg>`;
+const capIcon = (tag, size = 14) =>
+  `<svg class="i cap-icon" viewBox="0 0 24 24" style="width:${size}px;height:${size}px" aria-hidden="true">${ICONS[tag] || ""}</svg>`;
+const fullMark = `<svg class="tp-full-mark" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6zM3 3l18 18"/></svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+/* ── Data ── */
+const AGENTS = [
+  { id: "claude", name: "Claude Code", usable: true, models: [
+    { id: "opus-5.5", name: "Opus 5.5", levels: ["Low", "Medium", "High", "Extra high", "Max"], fast: true },
+    { id: "sonnet-5.5", name: "Sonnet 5.5", levels: ["Low", "Medium", "High"], fast: true },
+    { id: "haiku-5.5", name: "Haiku 5.5", levels: [], fast: false },
+  ] },
+  { id: "codex", name: "Codex", usable: true, models: [
+    { id: "gpt-6.3-astra", name: "GPT-6.3-Astra", levels: ["Low", "Medium", "High", "Extra high"], fast: true },
+    { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", levels: ["Low", "Medium", "High"], fast: true },
+  ] },
+  { id: "agy", name: "Antigravity", usable: true, models: [
+    { id: "gemini-4-neon", name: "Gemini 4 Neon", levels: ["Low", "Medium", "High"], fast: false },
+    { id: "gemini-4-carbon", name: "Gemini 4 Carbon", levels: ["Low", "Medium", "High"], fast: false },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", levels: ["Low", "Medium"], fast: false },
+  ] },
+  { id: "dsh", name: "DeepSeek Harness", usable: true, models: [
+    { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", levels: ["Low", "Medium", "High"], fast: false },
+  ] },
+  { id: "pi", name: "Pi", usable: false, models: [
+    { id: "or-sonnet-5.5", name: "Sonnet 5.5", levels: ["Low", "Medium", "High"], fast: false },
+  ] },
+];
+const agentOf = (id) => AGENTS.find((a) => a.id === id);
+const modelOf = (aid, mid) => agentOf(aid).models.find((m) => m.id === mid) || null;
+
+const MODES = [
+  { v: "default", name: "Ask first", icon: "ask" },
+  { v: "acceptEdits", name: "Accept edits", icon: "pencil" },
+  { v: "plan", name: "Plan", icon: "plans the work" },
+  { v: "auto", name: "Auto", icon: "shieldCheck" },
+  { v: "bypassPermissions", name: "Full access", icon: "unlock", risky: true },
+];
+
+const GROUPS = [
+  { name: "Code", look: "code", caps: ["writes code", "reviews code", "writes tests", "fixes bugs"] },
+  { name: "Make", look: "make", caps: ["makes pictures", "makes video", "makes sound"] },
+  { name: "Look up", look: "lookup", caps: ["searches the web", "reads long files"] },
+  { name: "Computer", look: "computer", caps: ["uses a browser"] },
+  { name: "Words", look: "words", caps: ["writes docs"] },
+  { name: "Manner", look: "manner", caps: ["plans the work"] },
+];
+const lookOf = (tag) => (GROUPS.find((g) => g.caps.includes(tag)) || { look: "yours" }).look;
+
+const KINDS = [
+  { id: "code", name: "Coding", icon: "writes code" },
+  { id: "game", name: "Game maker", icon: "makes pictures" },
+  { id: "film", name: "Movie maker", icon: "makes video" },
+];
+
+const USUAL = {
+  claude: { on: true, model: "sonnet-5.5", effort: "Medium", fast: false, full: false, caps: ["writes code", "reviews code"] },
+  codex: { on: true, model: "gpt-6.3-astra", effort: "High", fast: false, full: false, caps: ["writes code", "fixes bugs"] },
+  agy: { on: true, model: "gemini-4-neon", effort: "Medium", fast: false, full: false, caps: ["searches the web", "reads long files"] },
+  dsh: { on: true, model: null, effort: null, fast: false, full: false, caps: ["writes tests"] },
+  pi: { on: false, model: null, effort: null, fast: false, full: false, caps: [] },
+};
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const SHELF = 4;
+
+/* ── State: one, drawn on both sides ── */
+const S = {
+  theme: "light",
+  mode: "solo",
+  view: "compare",
+  look: "soft",
+  open: true,
+  tab: "claude",
+  query: "",
+  starred: ["claude:opus-5.5", "codex:gpt-6.3-astra", "agy:gemini-4-neon"],
+  solo: { agent: "claude", model: "opus-5.5", effort: "Extra high", fast: false },
+  lead: { agent: "claude", model: "opus-5.5", effort: "Extra high", fast: false },
+  filter: "all",
+  pins: [
+    { agent: "claude", model: "sonnet-5.5", effort: "High" },
+    { agent: "codex", model: "gpt-6.3-astra", effort: "Medium" },
+  ],
+  access: "bypassPermissions",
+  kind: "code",
+  answers: true,
+  once: false,
+  capQuery: "",
+  workers: {
+    claude: { on: true, model: "sonnet-5.5", effort: "High", fast: true, full: false, caps: ["writes code", "reviews code"] },
+    codex: { on: true, model: "gpt-6.3-astra", effort: "Extra high", fast: false, full: true, caps: ["writes code", "fixes bugs"] },
+    agy: { on: true, model: "gemini-4-neon", effort: "Medium", fast: false, full: false,
+      caps: ["searches the web", "reads long files", "uses a browser", "makes pictures", "writes docs", "plans the work"] },
+    dsh: { on: true, model: null, effort: null, fast: false, full: false, caps: ["writes tests"] },
+    pi: { on: false, model: null, effort: null, fast: false, full: false, caps: [] },
+  },
+  float: null, // { kind, id }
+};
+
+const team = () => S.mode === "team";
+const cur = () => (team() ? S.lead : S.solo);
+const curModel = () => modelOf(cur().agent, cur().model);
+const changed = () => JSON.stringify(S.workers) !== JSON.stringify(USUAL);
+const asked = () => AGENTS.filter((a) => S.workers[a.id].on);
+const modeNow = () => MODES.find((m) => m.v === S.access);
+const isOpen = (kind, id = null) => S.float && S.float.kind === kind && (S.float.id || null) === id;
+const anchorAttrs = (kind, id = null) =>
+  `data-float="${kind}"${id ? ` data-id="${id}"` : ""} data-anchor="${kind}:${id || ""}" aria-expanded="${isOpen(kind, id)}"`;
+
+/* ── The picker: ModelPicker.tsx's frame ── */
+function pickerHTML() {
+  const t = team();
+  const soloAgent = S.solo.agent;
+  const m = curModel();
+  const mode = modeNow();
+  return `
+  <section class="mp m2 ${t ? "team" : "solo"}" role="dialog" aria-label="${t ? "Manager and workers" : "Model and reasoning"}">
+    <header class="m2-head">
+      <div class="m2-seg" role="tablist" aria-label="Solo or team">
+        <button type="button" role="tab" aria-selected="${!t}" data-act="mode" data-v="solo" title="One agent">${logo(soloAgent, 14)}<span>Solo</span></button>
+        <button type="button" role="tab" aria-selected="${t}" data-act="mode" data-v="team" title="Ruddy leads a team">${DUCK(16, 13)}<span>Team</span></button>
+      </div>
+      <span class="m2-fill"></span>
+      ${t ? `<span class="m2-head-tools">${headTools()}</span>
+      <button type="button" class="m2-ibtn sq outlined" aria-haspopup="menu" ${anchorAttrs("more")} aria-label="More" title="More">${ic("more")}</button>` : ""}
+    </header>
+    <div class="m2-body">${t ? teamBody() : soloBody()}</div>
+    <footer class="m2-foot">
+      ${m && m.fast ? `<button type="button" class="m2-ibtn outlined m2-fast" aria-pressed="${cur().fast}" data-act="fast" title="Fast output">${glyph("bolt", 13, cur().fast)}Fast</button>` : ""}
+      ${t && S.once ? `<button type="button" class="m2-ibtn m2-once" aria-pressed="true" data-act="once">${ic("clock")}Only this message${ic("close")}</button>` : ""}
+      <span class="m2-fill"></span>
+      <button type="button" class="m2-ibtn outlined m2-access${mode.risky ? " risky" : ""}" aria-haspopup="menu" ${anchorAttrs("access")} title="What it may do without asking">${ic(mode.icon)}${mode.name}${ic(isOpen("access") ? "down" : "up")}</button>
+    </footer>
+  </section>`;
+}
+
+function headTools() {
+  const kind = KINDS.find((k) => k.id === S.kind);
+  return `
+    <button type="button" class="m2-ibtn outlined m2-start" aria-haspopup="menu" ${anchorAttrs("start")} title="Kind of work">
+      ${capIcon(kind.icon, 14).replace('class="i cap-icon"', 'class="i tp-preset-icon"')}<span class="m2-start-name">${kind.name}</span>${changed() ? `<span class="m2-dot" aria-hidden="true"></span>` : ""}${ic("down")}
+    </button>
+    <button type="button" class="m2-ibtn sq outlined m2-assemble" aria-pressed="false" aria-label="Assemble" title="Assemble">${ic("wand")}</button>
+    ${changed() ? `<button type="button" class="m2-ibtn sq m2-reset" data-act="reset" aria-label="Reset" title="Back to your usual team">${ic("reset")}</button>
+    <button type="button" class="m2-ibtn primary m2-save" aria-haspopup="menu" ${anchorAttrs("save")} title="Keep this team">Save${ic("down")}</button>` : ""}`;
+}
+
+function soloBody() {
+  const q = S.query.trim().toLowerCase();
+  const rows = [];
+  for (const a of AGENTS) {
+    for (const m of a.models) {
+      const k = `${a.id}:${m.id}`;
+      if (q) {
+        if (!`${m.name} ${a.name}`.toLowerCase().includes(q)) continue;
+      } else if (S.tab === "starred" ? !S.starred.includes(k) : S.tab !== a.id) continue;
+      rows.push({ a, m, k, logo: Boolean(q) || S.tab === "starred" });
+    }
+  }
+  const list = rows
+    .map((r, i) => {
+      const on = S.solo.agent === r.a.id && S.solo.model === r.m.id;
+      const starred = S.starred.includes(r.k);
+      return `<div class="mp-row" data-on="${on}">
+        <button type="button" class="mp-pick" aria-pressed="${on}" data-act="pick" data-a="${r.a.id}" data-m="${r.m.id}">
+          ${r.logo ? logo(r.a.id, 14) : ""}<span class="mp-name">${r.m.name}</span><span class="mp-fill"></span>${on ? ic("check") : ""}
+        </button>
+        <button type="button" class="mp-starbtn" aria-pressed="${starred}" data-act="star" data-k="${r.k}" title="${starred ? "Unstar" : "Star"}">${glyph("star", 14, starred)}</button>
+        <kbd class="mp-kbd" aria-hidden="true">${i < 9 ? `⌘${i + 1}` : ""}</kbd>
+      </div>`;
+    })
+    .join("");
+  const tabAgent = agentOf(S.tab);
+  const placeholder = !q && tabAgent ? `Search ${tabAgent.models.length} ${tabAgent.name} models` : "Search all models";
+  const m = curModel();
+  const levels = m ? m.levels : [];
+  return `
+  <div class="m2-solo">
+    <nav class="m2-rail" aria-label="Agents">
+      <button type="button" class="m2-rail-btn" aria-pressed="${!q && S.tab === "starred"}" data-act="tab" data-v="starred" title="Starred models">${glyph("star", 15, true)}</button>
+      ${AGENTS.map((a) => `<button type="button" class="m2-rail-btn${a.usable ? "" : " off"}" aria-pressed="${!q && S.tab === a.id}" data-act="tab" data-v="${a.id}" title="${a.name}">${logo(a.id, 17)}${a.usable ? "" : `<span class="m2-unavailable" aria-hidden="true"></span>`}</button>`).join("")}
+    </nav>
+    <div class="m2-mid">
+      <label class="m2-search">
+        ${ic("search")}
+        <input type="text" value="${esc(S.query)}" placeholder="${placeholder}" aria-label="Search models" data-input="q" autocomplete="off" spellcheck="false" />
+        ${q ? `<button type="button" class="m2-clear" aria-label="Clear search" data-act="clear">${ic("close")}</button>` : ""}
+      </label>
+      <div class="mp-list m2-models">${list || `<p class="mp-empty">${q ? `No models match “${esc(S.query.trim())}”.` : "Star a model to keep it here."}</p>`}</div>
+    </div>
+    <div class="m2-levels" role="radiogroup" aria-label="Reasoning">
+      <div class="m2-levels-head">${ic("thought")}<span>Reasoning</span></div>
+      ${levels.length ? levelButtons("solo", S.solo.effort, levels, "m2-lvl") : `<p class="m2-mm-none">None</p>`}
+    </div>
+  </div>`;
+}
+
+function levelButtons(who, effort, levels, cls, gate = true) {
+  return [null, ...levels]
+    .map((l) => {
+      const on = gate && (effort || null) === l;
+      return `<button type="button" role="radio" class="${cls}" aria-checked="${on}" data-act="lvl" data-who="${who}" data-v="${l || ""}"><span class="m2-mm-name">${l || "Default"}</span>${on ? ic("check") : ""}</button>`;
+    })
+    .join("");
+}
+
+function chipText(model, effort) {
+  return `<span class="m2-chip-text">${model}${effort ? `<span class="m2-eff"> · ${effort}</span>` : ""}</span>`;
+}
+
+function teamBody() {
+  const lm = modelOf(S.lead.agent, S.lead.model);
+  const pills = S.pins
+    .map((p, i) => {
+      const on = p.agent === S.lead.agent && p.model === S.lead.model && (p.effort || null) === (S.lead.effort || null);
+      return `<button type="button" class="m2-pill" aria-pressed="${on}" data-act="pin" data-i="${i}">${logo(p.agent, 12)}<span class="m2-pill-name">${modelOf(p.agent, p.model).name}</span>${p.effort ? `<span class="m2-eff">${p.effort}</span>` : ""}</button>`;
+    })
+    .join("");
+  const rows = AGENTS.map((a) => {
+    const w = S.workers[a.id];
+    const wm = w.model ? modelOf(a.id, w.model) : null;
+    const shelf = w.caps.length > SHELF + 1 ? w.caps.slice(0, SHELF) : w.caps;
+    const hidden = w.caps.length - shelf.length;
+    const open = isOpen("worker", a.id) || isOpen("caps", a.id);
+    return `<div class="m2-worker"><div class="m2-row" data-on="${w.on}"${open ? " data-open" : ""}>
+      <button type="button" role="switch" class="m2-sw" aria-checked="${w.on}" data-act="on" data-id="${a.id}" aria-label="Ask ${a.name}"></button>
+      <span class="m2-who"><span class="m2-tile">${logo(a.id, 15)}</span><span class="m2-name">${a.name}</span></span>
+      ${w.on ? `
+      <button type="button" class="m2-chip" data-picked="${Boolean(w.model || w.effort)}" aria-haspopup="dialog" ${anchorAttrs("worker", a.id)} title="Model and reasoning">
+        ${w.full ? fullMark : ""}${chipText(wm ? wm.name : "Default", wm ? w.effort : null)}${w.fast && wm && wm.fast ? glyph("bolt", 12, true) : ""}${ic("down")}
+      </button>
+      <div class="m2-caps">
+        ${shelf.map((tag) => `<button type="button" class="m2-cap" data-look="${lookOf(tag)}" data-cap="${tag}" data-agent="${a.id}" aria-label="${tag}">${capIcon(tag)}</button>`).join("")}
+        ${hidden > 0 ? `<button type="button" class="m2-cap m2-cap-more" data-act="capsmore" data-id="${a.id}" title="${w.caps.slice(SHELF).join("\n")}">+${hidden}</button>` : ""}
+        <button type="button" class="m2-cap-add" aria-haspopup="dialog" ${anchorAttrs("caps", a.id)} title="Capabilities"><svg class="tp-mark" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+      </div>` : `<span class="m2-off">Off</span>`}
+    </div></div>`;
+  }).join("");
+  return `
+  <section class="m2-team" aria-label="Manager and workers">
+    <div class="m2-mgr">
+      <span class="m2-duck" title="Ruddy">${DUCK(20, 16)}</span>
+      <span class="m2-mgr-name">Ruddy</span>
+      <button type="button" class="m2-chip m2-mgr-chip" aria-haspopup="dialog" ${anchorAttrs("lead")}>
+        ${logo(S.lead.agent, 13)}${chipText(lm.name, S.lead.effort)}${S.lead.fast && lm.fast ? glyph("bolt", 12, true) : ""}${ic("down")}
+      </button>
+      <div class="m2-pills" role="group" aria-label="Pinned managers">${pills}</div>
+      <span class="m2-count">${asked().length}/${AGENTS.length}</span>
+    </div>
+    <div class="m2-list">${rows}</div>
+  </section>`;
+}
+
+/* ── The pull-downs: PickerFloat's .m2-float ── */
+const FLOATS = {
+  access: { cls: "m2-list", prefer: "up", align: "right", role: "menu" },
+  more: { cls: "m2-list", align: "right", role: "menu" },
+  start: { cls: "m2-list tp-start-menu", align: "right", role: "menu" },
+  save: { cls: "m2-list tp-save-menu", align: "right", role: "menu" },
+  lead: { cls: "m2-mm m2-lead", role: "dialog" },
+  worker: { cls: "m2-mm", role: "dialog" },
+  caps: { cls: "m2-capmenu", align: "right", role: "dialog" },
+};
+
+function floatHTML() {
+  if (!S.float) return "";
+  const f = FLOATS[S.float.kind];
+  if (!f) return "";
+  return `<div class="m2-float ${f.cls}" role="${f.role}" tabindex="-1" data-for="${S.float.kind}:${S.float.id || ""}" data-prefer="${f.prefer || "down"}" data-align="${f.align || "left"}">${floatBody(S.float.kind, S.float.id)}</div>`;
+}
+
+const sw = `<span class="m2-sw" aria-hidden="true"></span>`;
+
+function floatBody(kind, id) {
+  if (kind === "access") {
+    return MODES.map((m) => {
+      const on = m.v === S.access;
+      return `<button type="button" role="menuitemradio" class="m2-li${m.risky ? " bad" : ""}" aria-checked="${on}" data-act="access" data-v="${m.v}">${ic(m.icon)}<span class="m2-li-name">${m.name}</span>${on ? ic("check") : ""}</button>`;
+    }).join("");
+  }
+  if (kind === "more") {
+    return `
+      <button type="button" role="menuitemcheckbox" class="m2-li" aria-checked="${S.answers}" data-act="answers">${ic("comment")}<span class="m2-li-name">Answers requests</span>${sw}</button>
+      <button type="button" role="menuitemcheckbox" class="m2-li" aria-checked="${S.once}" data-act="once">${ic("clock")}<span class="m2-li-name">Only this message</span>${sw}</button>
+      <div class="m2-sep" role="separator"></div>
+      <button type="button" role="menuitem" class="m2-li">${glyph("star", 14, false)}<span class="m2-li-name">Star this setup</span></button>
+      <button type="button" role="menuitem" class="m2-li">${ic("pencil")}<span class="m2-li-name">Instructions…</span></button>`;
+  }
+  if (kind === "start") {
+    return `
+      <label class="tp-kind-field"><svg class="tp-mark" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><input type="text" placeholder="Your own kind of work" aria-label="Your own kind of work" autocomplete="off" /></label>
+      ${KINDS.map((k) => `<button type="button" role="menuitemradio" aria-checked="${S.kind === k.id}" data-act="kind" data-v="${k.id}">${capIcon(k.icon, 15).replace('class="i cap-icon"', 'class="i tp-preset-icon"')}<span>${k.name}</span>${S.kind === k.id ? ic("check") : ""}</button>`).join("")}`;
+  }
+  if (kind === "save") {
+    const k = KINDS.find((x) => x.id === S.kind);
+    return `
+      <div class="m2-list-label">Kind of work</div>
+      <button type="button" role="menuitem">${capIcon(k.icon, 15).replace('class="i cap-icon"', 'class="i tp-preset-icon"')}<span class="tp-save-what">Keep in ${k.name}</span><span class="tp-save-sub">update it</span></button>
+      <button type="button" role="menuitem">${ic("plus")}<span>New kind…</span></button>
+      <div class="m2-sep" role="separator"></div>
+      <div class="m2-list-label">Usual team</div>
+      <button type="button" role="menuitem">${ic("folder")}<span>This project</span><span class="tp-save-sub">ruddy-app</span></button>
+      <button type="button" role="menuitem">${ic("every")}<span>Every project</span></button>`;
+  }
+  if (kind === "lead") {
+    const lm = modelOf(S.lead.agent, S.lead.model);
+    const pinRows = S.pins.map((p, i) => {
+      const on = p.agent === S.lead.agent && p.model === S.lead.model && (p.effort || null) === (S.lead.effort || null);
+      return `<div class="mp-row" data-on="${on}"><button type="button" class="mp-pick" data-act="pin" data-i="${i}">${logo(p.agent, 13)}<span class="mp-name">${modelOf(p.agent, p.model).name}</span>${p.effort ? `<span class="m2-eff">${p.effort}</span>` : ""}<span class="mp-fill"></span>${on ? ic("check") : ""}</button></div>`;
+    }).join("");
+    const leaders = AGENTS.filter((a) => a.usable);
+    const shown = leaders.filter((a) => S.filter === "all" || S.filter === a.id);
+    const rows = shown.flatMap((a) => a.models.map((m) => {
+      const on = S.lead.agent === a.id && S.lead.model === m.id;
+      const pinned = S.pins.some((p) => p.agent === a.id && p.model === m.id);
+      return `<div class="mp-row" data-on="${on}"><button type="button" class="mp-pick" data-act="leadpick" data-a="${a.id}" data-m="${m.id}">${logo(a.id, 13)}<span class="mp-name">${m.name}</span><span class="mp-fill"></span>${on ? ic("check") : ""}</button><button type="button" class="mp-starbtn" aria-pressed="${pinned}" title="Pin">${glyph("star", 13, pinned)}</button></div>`;
+    })).join("");
+    return `
+      <div class="m2-mm-cols wide">
+        <div class="m2-mm-col" role="group" aria-label="The manager’s model">
+          <div class="mp-sec"><div class="m2-mm-head">${glyph("star", 12, true)}<span>Pinned</span></div>${pinRows}</div>
+          <div class="m2-filter" role="group" aria-label="Show models of">
+            <button type="button" class="m2-ftab" aria-pressed="${S.filter === "all"}" data-act="filter" data-v="all">All</button>
+            ${leaders.map((a) => `<button type="button" class="m2-ftab" aria-pressed="${S.filter === a.id}" data-act="filter" data-v="${a.id}" title="${a.name}">${logo(a.id, 13)}</button>`).join("")}
+          </div>
+          ${rows}
+        </div>
+        <div class="m2-mm-col side" role="radiogroup" aria-label="Reasoning">
+          <div class="m2-mm-head">${ic("thought")}<span>Reasoning</span></div>
+          ${lm.levels.length ? levelButtons("lead", S.lead.effort, lm.levels, "m2-mm-item") : `<p class="m2-mm-none">None</p>`}
+        </div>
+      </div>
+      <div class="m2-mm-foot">
+        ${lm.fast ? `<button type="button" role="switch" class="m2-toggle" aria-checked="${S.lead.fast}" data-act="fast">${sw}${glyph("bolt", 12, true)}Fast</button>` : ""}
+        <span class="m2-fill"></span>
+        <button type="button" class="m2-ibtn">${ic("pencil")}Instructions</button>
+      </div>`;
+  }
+  if (kind === "worker") {
+    const a = agentOf(id);
+    const w = S.workers[id];
+    const wm = w.model ? modelOf(id, w.model) : null;
+    const levels = (wm || a.models[0]).levels;
+    return `
+      <div class="m2-mm-cols">
+        <div class="m2-mm-col" role="radiogroup" aria-label="Model">
+          <div class="m2-mm-head">${logo(id, 13)}<span>${a.name}</span></div>
+          <button type="button" role="radio" class="m2-mm-item" aria-checked="${!w.model}" data-act="wmodel" data-id="${id}" data-v=""><span class="m2-mm-name">Default</span>${!w.model ? ic("check") : ""}</button>
+          ${a.models.map((m) => `<button type="button" role="radio" class="m2-mm-item" aria-checked="${w.model === m.id}" data-act="wmodel" data-id="${id}" data-v="${m.id}"><span class="m2-mm-name">${m.name}</span>${w.model === m.id ? ic("check") : ""}</button>`).join("")}
+        </div>
+        <div class="m2-mm-col side" role="radiogroup" aria-label="Reasoning">
+          <div class="m2-mm-head">${ic("thought")}<span>Reasoning</span></div>
+          ${levels.length ? levelButtons(`w:${id}`, w.effort, levels, "m2-mm-item", Boolean(w.model)) : `<p class="m2-mm-none">None</p>`}
+        </div>
+      </div>
+      <div class="m2-mm-foot">
+        ${wm && wm.fast ? `<button type="button" role="switch" class="m2-toggle" aria-checked="${w.fast}" data-act="wfast" data-id="${id}">${sw}${glyph("bolt", 12, true)}Fast</button>` : ""}
+        <button type="button" role="switch" class="m2-toggle danger" aria-checked="${w.full}" data-act="wfull" data-id="${id}">${sw}Full control</button>
+        <span class="m2-fill"></span>
+        <button type="button" class="m2-ibtn sq" aria-label="Brief for ${a.name}" title="Brief">${ic("pencil")}</button>
+      </div>`;
+  }
+  if (kind === "caps") {
+    const w = S.workers[id];
+    const q = S.capQuery.trim().toLowerCase();
+    const groups = GROUPS.map((g) => {
+      const caps = g.caps.filter((c) => !q || c.includes(q));
+      if (!caps.length) return "";
+      return `<div class="tp-group" data-look="${g.look}"><h3>${g.name}</h3><div class="tp-caps">${caps.map((c) => {
+        const on = w.caps.includes(c);
+        return `<button type="button" class="tp-cap" data-look="${g.look}" aria-pressed="${on}" data-act="capflip" data-id="${id}" data-v="${c}">${capIcon(c, 14)}${c}${on ? `<svg class="tp-mark" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9 17 20 6.5"/></svg>` : ""}</button>`;
+      }).join("")}</div></div>`;
+    }).join("");
+    return `
+      <div class="m2-cap-head">${logo(id, 14)}
+        <label class="m2-cap-search">${ic("search")}<input type="text" value="${esc(S.capQuery)}" placeholder="Search, or write your own" aria-label="Search, or write your own" data-input="cq" autocomplete="off" spellcheck="false" /></label>
+        <span class="m2-count">${w.caps.length}</span>
+      </div>
+      <div class="m2-cap-body"><div class="tp-groups">${groups}</div></div>`;
+  }
+  return "";
+}
+
+/* ── The app around the box (In the app) ── */
+function composerChip() {
+  const t = team();
+  const c = cur();
+  const m = curModel();
+  const workers = asked();
+  return `<button type="button" class="mp-chip" aria-haspopup="dialog" aria-expanded="${S.open}" data-act="open">
+    ${t ? DUCK(20, 16) : logo(c.agent, 18)}
+    <span class="label">${m.name}${c.effort ? `<span class="level">${c.effort}</span>` : ""}</span>
+    ${c.fast && m.fast ? glyph("bolt", 14, true) : ""}
+    ${t && workers.length ? `<span class="mp-marks" aria-hidden="true">${workers.map((a) => logo(a.id, 13)).join("")}${workers.length > 1 ? `<span class="mp-count">+${workers.length - 1}</span>` : ""}</span>` : ""}
+    ${t && changed() ? `<span class="team-dot"></span>` : ""}
+    ${ic(S.open ? "down" : "up")}
+  </button>`;
+}
+
+function focusHTML() {
+  const mode = modeNow();
+  return `
+  <div class="appwin ${S.look}" data-root="focus">
+    <aside class="f-side">
+      <div class="f-proj">${ic("folder")}ruddy-app</div>
+      <button type="button" class="side-thread" aria-current="page"><span class="dot on"></span><span class="title">Release notes</span></button>
+      <button type="button" class="side-thread"><span class="dot"></span><span class="title">Dictation test hangs</span><span class="when">2h</span></button>
+      <button type="button" class="side-thread"><span class="dot"></span><span class="title">Coyote icon</span><span class="when">1d</span></button>
+      <button type="button" class="side-thread"><span class="dot"></span><span class="title">Storage cleanup</span><span class="when">3d</span></button>
+    </aside>
+    <section class="card f-card">
+      <header class="f-head">Release notes</header>
+      <div class="f-thread"><div class="f-col">
+        <div class="f-me"><div class="bubble"><p>Write the notes for 0.1.19.</p></div></div>
+        <div class="f-said"><p>Done. CHANGELOG.md has a 0.1.19 section with four entries.</p></div>
+      </div></div>
+      <div class="f-zone"><div class="f-col">
+        <div class="composer">
+          <div class="entry"><textarea rows="1" placeholder="Ask Ruddy" aria-label="Ask Ruddy"></textarea></div>
+          <div class="controls">
+            <button type="button" class="round plain add" aria-label="Add">${ic("plus", "")}</button>
+            <div class="mode-wrap"><button type="button" class="mode-btn${mode.risky ? " risky" : ""}" title="${mode.name}">${ic(mode.icon, "")}<span class="mode-name">${mode.name}</span>${ic("down")}</button></div>
+            <div class="mp-wrap">${composerChip()}${S.open ? pickerHTML() : ""}</div>
+            <span class="ctl-gap"></span>
+            <button type="button" class="round plain mic" aria-label="Dictate">${ic("mic", "")}</button>
+            <button type="button" class="round send" aria-label="Send">${ic("send", "")}</button>
+          </div>
+        </div>
+      </div></div>
+    </section>
+    ${S.open ? floatHTML() : ""}
+  </div>`;
+}
+
+function compareHTML() {
+  return `<div class="compare">${[
+    ["cur", "Now · M2"],
+    ["soft", "Soft A1"],
+  ].map(([sc, label]) => `
+    <section class="cmp-side ${sc}" data-root="${sc}">
+      <div class="side-label">${label}</div>
+      <div class="host">${pickerHTML()}</div>
+      ${floatHTML()}
+    </section>`).join("")}</div>`;
+}
+
+/* ── Placing a pull-down: lib/floatMenu's rules ── */
+function placeFloats() {
+  document.querySelectorAll(".m2-float[data-for]").forEach((el) => {
+    const root = el.closest("[data-root]");
+    const chip = root && root.querySelector(`[data-anchor="${el.dataset.for}"]`);
+    if (!chip) return;
+    const r = chip.getBoundingClientRect();
+    el.style.maxHeight = "";
+    el.style.top = "0px";
+    el.style.bottom = "auto";
+    const w = el.offsetWidth;
+    const need = el.offsetHeight;
+    const align = el.dataset.align;
+    const left = Math.round(Math.max(8, Math.min(align === "left" ? r.left : r.right - w, window.innerWidth - w - 8)));
+    const above = r.top - 13;
+    const below = window.innerHeight - r.bottom - 13;
+    const preferUp = el.dataset.prefer === "up";
+    const [first, second] = preferUp ? [above, below] : [below, above];
+    const up = need <= first ? preferUp : need <= second ? !preferUp : (first >= second) === preferUp;
+    const room = up ? above : below;
+    if (need > room) el.style.maxHeight = `${Math.round(Math.max(120, room))}px`;
+    el.style.left = `${left}px`;
+    if (up) {
+      el.style.top = "auto";
+      el.style.bottom = `${Math.round(window.innerHeight - r.top + 5)}px`;
+    } else {
+      el.style.top = `${Math.round(r.bottom + 5)}px`;
+    }
+  });
+}
+
+/* ── A capability's name under it, on both sides ── */
+let tipTimer = null;
+function showTips(agent, tag) {
+  clearTimeout(tipTimer);
+  hideTips(true);
+  document.querySelectorAll("[data-root]").forEach((root) => {
+    const cap = root.querySelector(`.m2-cap[data-agent="${agent}"][data-cap="${tag}"]`);
+    if (!cap) return;
+    cap.setAttribute("data-tipped", "");
+    const tip = document.createElement("div");
+    tip.className = "m2-tip";
+    tip.setAttribute("role", "tooltip");
+    tip.dataset.look = lookOf(tag);
+    tip.innerHTML = `${capIcon(tag, 13)}<span>${tag}</span><button type="button" class="m2-tip-x" aria-label="Take off ${tag}" data-act="capoff" data-id="${agent}" data-v="${tag}"><svg class="tp-mark" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    root.appendChild(tip);
+    const r = cap.getBoundingClientRect();
+    tip.style.top = `${Math.round(r.bottom + 6)}px`;
+    tip.style.left = `${Math.round(r.left + r.width / 2 - tip.offsetWidth / 2)}px`;
+    tip.addEventListener("mouseenter", () => clearTimeout(tipTimer));
+    tip.addEventListener("mouseleave", () => (tipTimer = setTimeout(() => hideTips(), 160)));
+  });
+}
+function hideTips() {
+  document.querySelectorAll(".m2-tip").forEach((t) => t.remove());
+  document.querySelectorAll(".m2-cap[data-tipped]").forEach((c) => c.removeAttribute("data-tipped"));
+}
+
+/* ── Drawing ── */
+function render() {
+  const active = document.activeElement;
+  const keep = active && active.dataset && active.dataset.input
+    ? { input: active.dataset.input, root: active.closest("[data-root]")?.dataset.root, at: active.selectionStart }
+    : null;
+  hideTips();
+  document.documentElement.dataset.theme = S.theme;
+  document.querySelectorAll('.bar [data-act="set"]').forEach((b) => b.setAttribute("aria-pressed", String(S[b.dataset.k] === b.dataset.v)));
+  document.getElementById("look-seg").hidden = S.view !== "focus";
+  document.getElementById("stage").innerHTML = S.view === "compare" ? compareHTML() : focusHTML();
+  placeFloats();
+  if (keep) {
+    const el = document.querySelector(`[data-root="${keep.root}"] [data-input="${keep.input}"]`);
+    if (el) {
+      el.focus();
+      el.setSelectionRange(keep.at, keep.at);
+    }
+  }
+}
+
+function setLevel(who, v) {
+  const level = v || null;
+  if (who === "solo") S.solo.effort = level;
+  else if (who === "lead") S.lead.effort = level;
+  else {
+    const w = S.workers[who.slice(2)];
+    if (!w.model) w.model = agentOf(who.slice(2)).models[0].id;
+    w.effort = level;
+  }
+}
+
+function act(name, d) {
+  switch (name) {
+    case "set":
+      S[d.k] = d.v;
+      if (d.k === "mode" || d.k === "view") S.float = null;
+      if (d.k === "view" && d.v === "focus") S.open = true;
+      break;
+    case "mode":
+      S.mode = d.v;
+      S.float = null;
+      break;
+    case "open":
+      S.open = !S.open;
+      S.float = null;
+      break;
+    case "tab":
+      S.tab = d.v;
+      S.query = "";
+      break;
+    case "clear":
+      S.query = "";
+      break;
+    case "pick": {
+      S.solo.agent = d.a;
+      S.solo.model = d.m;
+      const m = modelOf(d.a, d.m);
+      if (!m.levels.includes(S.solo.effort)) S.solo.effort = null;
+      if (!m.fast) S.solo.fast = false;
+      break;
+    }
+    case "star":
+      S.starred = S.starred.includes(d.k) ? S.starred.filter((k) => k !== d.k) : [...S.starred, d.k];
+      break;
+    case "lvl":
+      setLevel(d.who, d.v);
+      break;
+    case "fast":
+      cur().fast = !cur().fast;
+      break;
+    case "access":
+      S.access = d.v;
+      S.float = null;
+      break;
+    case "leadpick": {
+      S.lead.agent = d.a;
+      S.lead.model = d.m;
+      const m = modelOf(d.a, d.m);
+      if (!m.levels.includes(S.lead.effort)) S.lead.effort = null;
+      if (!m.fast) S.lead.fast = false;
+      break;
+    }
+    case "pin": {
+      const p = S.pins[Number(d.i)];
+      Object.assign(S.lead, { agent: p.agent, model: p.model, effort: p.effort || null });
+      break;
+    }
+    case "filter":
+      S.filter = d.v;
+      break;
+    case "on":
+      S.workers[d.id].on = !S.workers[d.id].on;
+      S.float = null;
+      break;
+    case "wmodel": {
+      const w = S.workers[d.id];
+      w.model = d.v || null;
+      const m = w.model ? modelOf(d.id, w.model) : null;
+      if (!m || !m.levels.includes(w.effort)) w.effort = null;
+      if (!m || !m.fast) w.fast = false;
+      break;
+    }
+    case "wfast":
+      S.workers[d.id].fast = !S.workers[d.id].fast;
+      break;
+    case "wfull":
+      S.workers[d.id].full = !S.workers[d.id].full;
+      break;
+    case "capflip": {
+      const w = S.workers[d.id];
+      w.caps = w.caps.includes(d.v) ? w.caps.filter((c) => c !== d.v) : [...w.caps, d.v];
+      break;
+    }
+    case "capoff":
+      S.workers[d.id].caps = S.workers[d.id].caps.filter((c) => c !== d.v);
+      break;
+    case "capsmore":
+      S.capQuery = "";
+      S.float = isOpen("caps", d.id) ? null : { kind: "caps", id: d.id };
+      break;
+    case "answers":
+      S.answers = !S.answers;
+      break;
+    case "once":
+      S.once = !S.once;
+      break;
+    case "kind":
+      S.kind = d.v;
+      S.float = null;
+      break;
+    case "reset":
+      S.workers = clone(USUAL);
+      S.float = null;
+      break;
+    default:
+      return;
+  }
+  render();
+}
+
+document.addEventListener("click", (event) => {
+  const t = event.target.closest("[data-act], [data-float]");
+  if (!t) {
+    if (S.float && !event.target.closest(".m2-float, .m2-tip, .bar")) {
+      S.float = null;
+      render();
+    }
+    return;
+  }
+  if (t.dataset.float && !t.dataset.act) {
+    const kind = t.dataset.float;
+    const id = t.dataset.id || null;
+    if (kind === "caps") S.capQuery = "";
+    S.float = isOpen(kind, id) ? null : { kind, id };
+    render();
+    return;
+  }
+  act(t.dataset.act, t.dataset);
+});
+
+document.addEventListener("input", (event) => {
+  const k = event.target.dataset && event.target.dataset.input;
+  if (k === "q") S.query = event.target.value;
+  else if (k === "cq") S.capQuery = event.target.value;
+  else return;
+  render();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && S.float) {
+    S.float = null;
+    render();
+  }
+});
+
+document.addEventListener("mouseover", (event) => {
+  const cap = event.target.closest(".m2-cap[data-cap]");
+  if (cap) showTips(cap.dataset.agent, cap.dataset.cap);
+});
+document.addEventListener("mouseout", (event) => {
+  const cap = event.target.closest(".m2-cap[data-cap]");
+  if (cap && !cap.contains(event.relatedTarget)) {
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => hideTips(), 160);
+  }
+});
+
+window.addEventListener("resize", placeFloats);
+window.addEventListener("scroll", () => {
+  placeFloats();
+  hideTips();
+}, true);
+
+/* ?dark, ?team, ?focus, ?now, ?open=access|lead|more|start|save|worker:codex|caps:agy */
+const params = new URLSearchParams(location.search);
+if (params.has("dark")) S.theme = "dark";
+if (params.has("team")) S.mode = "team";
+if (params.has("focus")) S.view = "focus";
+if (params.has("now")) S.look = "cur";
+if (params.get("open")) {
+  const [kind, id] = params.get("open").split(":");
+  S.float = { kind, id: id || null };
+}
+render();
+</script>
+</body>
+</html>

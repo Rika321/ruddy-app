@@ -29,7 +29,22 @@ interface Progress {
  * (a turn's last words become its reply once the turn is over) goes on where it was.
  */
 const progress = new Map<string, Progress>();
-const KEPT = 400;
+/** Every note of a thread stays in sight, so a long thread mounts many at once: room for them all. */
+const KEPT = 2000;
+
+/**
+ * Makes room for one more. What was shown whole when its thread was opened is let go first: it
+ * comes back whole. What was said while the thread was open is kept, so it never starts again.
+ */
+function forget(added: string) {
+  for (const [id, known] of progress) {
+    if (id !== added && known.opened?.ids.has(id)) {
+      progress.delete(id);
+      return;
+    }
+  }
+  progress.delete(progress.keys().next().value!);
+}
 
 const NOTHING: readonly Fresh[] = [];
 
@@ -43,7 +58,7 @@ function progressOf(id: string, text: string, opened: Opened | null): Progress {
   if (!known || (whole && known.opened !== opened)) {
     known = { shown: whole ? text.length : 0, fresh: NOTHING, opened };
     progress.set(id, known);
-    if (progress.size > KEPT) progress.delete(progress.keys().next().value!);
+    if (progress.size > KEPT) forget(id);
   }
   return known;
 }

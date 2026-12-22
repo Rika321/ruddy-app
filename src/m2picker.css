@@ -1,44 +1,10 @@
-/* The model picker, M2 · Aligned Pull-Down of the agent-config mocks (mockups/agent-config/menus.html):
+/* The model picker, M2 · Aligned Pull-Down of the agent-config mocks (mockups/agent-config/soft-a1.html):
    one fixed frame, 572 × 384, the same size on Solo and Team. A head of 46, a body of 296, a foot of 42.
    Every chip opens a pull-down drawn over the page beside it (.m2-float), never in place of the rows.
-   Floating surfaces: 1px hairlines and soft shadows in Ruddy's warm colours. Loaded after picker.css,
-   manager.css and pickerlook.css; every rule here is ".mp.m2", ".m2-…" or ".m2-float", so the older
-   files (and Settings, which uses team.css) are left as they were. */
-
-:root {
-  --m2-hair: rgba(154, 130, 95, 0.22);
-  --m2-hair-strong: rgba(154, 130, 95, 0.36);
-  --m2-hover: rgba(154, 130, 95, 0.11);
-  --m2-text-3: #a28f76;
-  --m2-bad-bg: rgba(201, 70, 50, 0.1);
-  --m2-shadow-panel: 0 1px 2px rgba(51, 39, 27, 0.06), 0 12px 30px -6px rgba(68, 46, 16, 0.14), 0 24px 54px -16px rgba(68, 46, 16, 0.14);
-  --m2-shadow-menu: 0 1px 2px rgba(51, 39, 27, 0.08), 0 10px 28px -4px rgba(68, 46, 16, 0.18), 0 22px 48px -12px rgba(68, 46, 16, 0.16);
-  --m2-shadow-seg: 0 1px 2px rgba(51, 39, 27, 0.1), 0 0 0 0.5px rgba(51, 39, 27, 0.07);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --m2-hair: rgba(235, 218, 184, 0.13);
-    --m2-hair-strong: rgba(235, 218, 184, 0.25);
-    --m2-hover: rgba(251, 243, 221, 0.07);
-    --m2-text-3: #84755d;
-    --m2-bad-bg: rgba(244, 145, 127, 0.14);
-    --m2-shadow-panel: 0 2px 4px rgba(0, 0, 0, 0.36), 0 16px 42px -6px rgba(0, 0, 0, 0.56);
-    --m2-shadow-menu: 0 2px 6px rgba(0, 0, 0, 0.44), 0 18px 46px -6px rgba(0, 0, 0, 0.68);
-    --m2-shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
-  }
-}
-
-:root[data-theme="dark"] {
-  --m2-hair: rgba(235, 218, 184, 0.13);
-  --m2-hair-strong: rgba(235, 218, 184, 0.25);
-  --m2-hover: rgba(251, 243, 221, 0.07);
-  --m2-text-3: #84755d;
-  --m2-bad-bg: rgba(244, 145, 127, 0.14);
-  --m2-shadow-panel: 0 2px 4px rgba(0, 0, 0, 0.36), 0 16px 42px -6px rgba(0, 0, 0, 0.56);
-  --m2-shadow-menu: 0 2px 6px rgba(0, 0, 0, 0.44), 0 18px 46px -6px rgba(0, 0, 0, 0.68);
-  --m2-shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
-}
+   Drawn in Ruddy's Soft A1 look: 2px --line frame and pull-downs, no shadows, 2px --line-soft dividers,
+   pill controls, --active with 2px --line for what is picked, green switches, and --text-2 for quiet
+   words. Loaded after picker.css, manager.css and pickerlook.css; every rule here is ".mp.m2", ".m2-…"
+   or ".m2-float", so the older files (and Settings, which uses team.css) are left as they were. */
 
 /* ── The frame ─────────────────────────────────────────────── */
 
@@ -48,9 +14,9 @@
   height: 384px;
   max-width: 100%;
   background: var(--surface);
-  border: 1px solid var(--m2-hair-strong);
+  border: 2px solid var(--line);
   border-radius: 16px;
-  box-shadow: var(--m2-shadow-panel);
+  box-shadow: none;
   font-size: 13px;
   animation: m2-fade 0.1s ease-out;
 }
@@ -85,8 +51,8 @@
 
 .mp.m2 button:focus-visible,
 .m2-float button:focus-visible {
-  outline: 2px solid var(--line);
-  outline-offset: -1px;
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
 }
 
 .m2-fill {
@@ -102,8 +68,8 @@
   height: 34px;
   padding: 0 6px 0 12px;
   background: var(--warn-bg);
-  border-bottom: 1px solid var(--m2-hair);
-  font-size: 12px;
+  border-bottom: 2px solid var(--line-soft);
+  font-size: 12.5px;
 }
 
 .m2-notice span {
@@ -120,7 +86,7 @@
   padding: 0 6px;
   background: transparent;
   border: 0;
-  font-size: 12px !important;
+  font-size: 12.5px !important;
   font-weight: 600;
   text-decoration: underline;
 }
@@ -131,16 +97,16 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: 46px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 2px solid var(--line-soft);
 }
 
 .m2-head-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -152,10 +118,11 @@
   flex: none;
   display: inline-grid;
   grid-template-columns: 1fr 1fr;
+  gap: 2px;
   padding: 2px;
-  background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 10px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
 }
 
 .m2-seg [role="tab"] {
@@ -164,12 +131,12 @@
   justify-content: center;
   gap: 6px;
   height: 26px;
-  padding: 0 11px;
+  padding: 0 12px;
   background: transparent;
-  border: 0;
-  border-radius: 7px;
+  border: 2px solid transparent;
+  border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 12px !important;
+  font-size: 12.5px !important;
   font-weight: 600;
 }
 
@@ -179,8 +146,8 @@
 
 .m2-seg [role="tab"][aria-selected="true"] {
   background: var(--surface);
+  border-color: var(--line);
   color: var(--text) !important;
-  box-shadow: var(--m2-shadow-seg);
 }
 
 .m2-seg [role="tab"][aria-selected="false"] .agent-logo,
@@ -188,66 +155,67 @@
   opacity: 0.7;
 }
 
-/* Small buttons of the frame and its pull-downs. */
+/* Small buttons of the frame and its pull-downs: pills with a soft rim; quiet ones have no rim. */
 .m2-ibtn {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 8px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 10px;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: var(--text-2) !important;
-  font-size: 12px !important;
-  font-weight: 550;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--text-1) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .m2-ibtn.sq {
-  width: 28px;
+  width: 30px;
   padding: 0;
 }
 
 .m2-ibtn:hover,
 .m2-ibtn[aria-expanded="true"] {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text) !important;
 }
 
 .m2-ibtn.outlined {
   background: var(--surface);
-  border-color: var(--m2-hair);
+  border-color: var(--line-soft);
   color: var(--text-1) !important;
 }
 
 .m2-ibtn.outlined:hover,
 .m2-ibtn.outlined[aria-expanded="true"] {
-  background: var(--band3);
-  border-color: var(--m2-hair-strong);
+  background: var(--surface);
+  border-color: var(--line);
   color: var(--text) !important;
 }
 
 .m2-ibtn[aria-pressed="true"],
 .m2-ibtn.outlined[aria-pressed="true"] {
   background: var(--active);
-  border-color: var(--m2-hair-strong);
+  border-color: var(--line);
   color: var(--text) !important;
 }
 
 .m2-ibtn.primary {
   background: var(--primary);
-  border-color: transparent;
+  border-color: var(--primary);
   color: var(--on-primary) !important;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .m2-ibtn.primary:hover,
 .m2-ibtn.primary[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--primary) 86%, var(--text));
+  background: var(--primary);
+  border-color: var(--line);
   color: var(--on-primary) !important;
 }
 
@@ -291,7 +259,7 @@
 }
 
 .m2-assemble[data-failed="true"] {
-  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
+  border-color: var(--bad);
   color: var(--bad-text) !important;
 }
 
@@ -300,7 +268,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 30px;
   padding: 0 6px;
   color: var(--good-text);
   font-size: 12px;
@@ -340,8 +308,8 @@
   margin: 7px 8px 4px;
   padding: 0 10px 0 9px;
   background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 11px;
+  border: 2px solid var(--line-soft);
+  border-radius: 14px;
 }
 
 .m2-duck {
@@ -353,14 +321,14 @@
 
 .m2-mgr-name {
   flex: none;
-  font-size: 13.5px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .m2-count {
   flex: none;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -373,19 +341,15 @@
   gap: 5px;
   min-width: 0;
   max-width: 220px;
-  height: 26px;
-  padding: 0 6px 0 8px;
-  background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 8px;
+  height: 28px;
+  padding: 0 8px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
   color: var(--text-1) !important;
   font-size: 12.5px !important;
-  font-weight: 550;
+  font-weight: 600;
   white-space: nowrap;
-}
-
-.m2-mgr .m2-chip {
-  background: var(--surface);
 }
 
 .m2-chip:hover {
@@ -412,14 +376,14 @@
 
 .m2-eff {
   color: var(--text-2);
-  font-weight: 450;
+  font-weight: 500;
 }
 
 .m2-chip > .i.small {
   flex: none;
   width: 12px;
   height: 12px;
-  color: var(--m2-text-3);
+  color: var(--text-2);
 }
 
 .m2-chip .tp-full-mark {
@@ -449,25 +413,25 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 8px 0 6px;
+  height: 26px;
+  padding: 0 9px 0 7px;
   background: transparent;
-  border: 1px dashed var(--m2-hair-strong);
+  border: 2px solid var(--line-soft);
   border-radius: 999px;
   color: var(--text-1) !important;
-  font-size: 11.5px !important;
-  font-weight: 550;
+  font-size: 12px !important;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .m2-pill:hover {
   background: var(--surface);
-  border-style: solid;
+  border-color: var(--line);
 }
 
 .m2-pill[aria-pressed="true"] {
   background: var(--active);
-  border: 1px solid var(--m2-hair-strong);
+  border: 2px solid var(--line);
   color: var(--text) !important;
 }
 
@@ -513,7 +477,7 @@
 
 .m2-row:hover,
 .m2-row[data-open] {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .m2-row[data-picked="true"] .m2-name::after {
@@ -531,15 +495,15 @@
   opacity: 0.45;
 }
 
-/* A switch in ink, as in the mocks: grey while off, the text's colour while on; red where it is risky. */
+/* A switch in Ruddy's own colours: line while off, green while on; red where it is risky. */
 .m2-sw {
   position: relative;
   flex: none;
   display: inline-block;
-  width: 28px;
-  height: 16px;
+  width: 30px;
+  height: 18px;
   padding: 0;
-  background: var(--m2-hair-strong);
+  background: var(--line);
   border: 0;
   border-radius: 999px;
   transition: background 0.14s;
@@ -550,17 +514,16 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   background: var(--surface);
   border-radius: 50%;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
   transition: transform 0.14s;
 }
 
 .m2-sw[aria-checked="true"],
 [aria-checked="true"] > .m2-sw {
-  background: var(--text);
+  background: var(--good);
 }
 
 .m2-sw[aria-checked="true"]::after,
@@ -588,14 +551,14 @@
   width: 24px;
   height: 24px;
   background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 7px;
+  border: 0;
+  border-radius: 8px;
 }
 
 .m2-name {
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -603,8 +566,8 @@
 
 .m2-off {
   padding-left: 2px;
-  color: var(--m2-text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 12.5px;
 }
 
 /* The capabilities, right-aligned: pastel tiles, then the dashed +. */
@@ -625,14 +588,14 @@
   height: 26px;
   padding: 0;
   background: var(--look-bg, var(--band3));
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 8px;
   color: var(--look-fg, var(--text-1)) !important;
 }
 
 .m2-cap:hover,
 .m2-cap[data-tipped] {
-  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 45%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
 .m2-cap .cap-icon {
@@ -662,10 +625,10 @@
   min-width: 26px;
   padding: 0 5px;
   background: var(--band3);
-  border-color: var(--m2-hair);
-  color: var(--text-2) !important;
-  font-size: 11px !important;
-  font-weight: 650;
+  box-shadow: inset 0 0 0 2px var(--line-soft);
+  color: var(--text-1) !important;
+  font-size: 11.5px !important;
+  font-weight: 700;
 }
 
 .m2-cap-add {
@@ -676,16 +639,15 @@
   height: 26px;
   padding: 0;
   background: transparent;
-  border: 1px dashed var(--m2-hair-strong);
+  border: 2px dashed var(--line-soft);
   border-radius: 8px;
-  color: var(--m2-text-3) !important;
+  color: var(--text-2) !important;
 }
 
 .m2-cap-add:hover,
 .m2-cap-add[aria-expanded="true"] {
   background: var(--active);
-  border-style: solid;
-  border-color: var(--line);
+  border: 2px solid var(--line);
   color: var(--text) !important;
 }
 
@@ -701,7 +663,7 @@
   gap: 4px 8px;
   margin: 0 8px 6px 45px;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .m2-at-work b {
@@ -711,27 +673,28 @@
 
 .m2-scope {
   display: inline-flex;
+  gap: 2px;
   padding: 2px;
-  background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 8px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 999px;
 }
 
 .m2-scope [role="radio"] {
   height: 22px;
-  padding: 0 8px;
+  padding: 0 9px;
   background: transparent;
-  border: 0;
-  border-radius: 6px;
+  border: 2px solid transparent;
+  border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 11.5px !important;
-  font-weight: 550;
+  font-size: 12px !important;
+  font-weight: 600;
 }
 
 .m2-scope [role="radio"][aria-checked="true"] {
   background: var(--surface);
+  border-color: var(--line);
   color: var(--text) !important;
-  box-shadow: var(--m2-shadow-seg);
 }
 
 .m2-apply {
@@ -742,27 +705,27 @@
   height: 40px;
   padding: 0 10px 0 14px;
   background: var(--active);
-  border-top: 1px solid var(--m2-hair);
+  border-top: 2px solid var(--line-soft);
 }
 
 .m2-apply-words {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .m2-apply-words b {
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .m2-empty {
   margin: 0;
   padding: 18px;
-  color: var(--m2-text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: 13px;
   text-align: center;
 }
 
@@ -783,13 +746,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-height: 0;
   padding: 6px 0;
   overflow-y: auto;
   scrollbar-width: none;
   background: var(--band3);
-  border-right: 1px solid var(--m2-hair);
+  border-right: 2px solid var(--line-soft);
 }
 
 .m2-rail-btn {
@@ -797,24 +760,24 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   background: transparent;
-  border: 0;
-  border-radius: 9px;
+  border: 2px solid transparent;
+  border-radius: 10px;
   color: var(--text-2) !important;
 }
 
 .m2-rail-btn:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text) !important;
 }
 
 .m2-rail-btn[aria-pressed="true"] {
-  background: var(--surface);
+  background: var(--active);
+  border-color: var(--line);
   color: var(--text) !important;
-  box-shadow: var(--m2-shadow-seg);
 }
 
 .m2-rail-btn.off .agent-logo {
@@ -823,12 +786,12 @@
 
 .m2-unavailable {
   position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 7px;
-  height: 7px;
-  background: var(--m2-text-3);
-  border: 1.5px solid var(--band3);
+  right: 1px;
+  bottom: 1px;
+  width: 10px;
+  height: 10px;
+  background: var(--band3);
+  border: 2px solid var(--text-2);
   border-radius: 50%;
 }
 
@@ -844,10 +807,17 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 36px;
-  padding: 0 8px 0 12px;
-  border-bottom: 1px solid var(--m2-hair);
+  height: 30px;
+  margin: 6px 6px 2px;
+  padding: 0 4px 0 9px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
   color: var(--text-2);
+}
+
+.m2-search:focus-within {
+  border-color: var(--line);
 }
 
 .m2-search input {
@@ -859,11 +829,11 @@
   outline: none;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .m2-search input::placeholder {
-  color: var(--m2-text-3);
+  color: var(--text-2);
 }
 
 .m2-clear {
@@ -879,21 +849,21 @@
 }
 
 .m2-clear:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .mp.m2 .m2-models {
-  padding: 5px 6px 8px;
-  gap: 1px;
+  padding: 4px 6px 8px;
+  gap: 2px;
 }
 
-/* Model rows, in Solo's list and in the manager's pull-down: borderless, one line each. */
+/* Model rows, in Solo's list and in the manager's pull-down: one line each, 2px ink rim when picked. */
 .mp.m2 .mp-row,
 .m2-float .mp-row {
   height: 32px;
   padding-right: 4px;
-  border: 0;
-  border-radius: 8px;
+  border: 2px solid transparent;
+  border-radius: 10px;
 }
 
 .m2-float .mp-row {
@@ -902,18 +872,18 @@
 
 .mp.m2 .mp-row:hover,
 .m2-float .mp-row:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .mp.m2 .mp-row[data-cursor="true"] {
-  background: var(--m2-hover);
-  box-shadow: inset 0 0 0 1px var(--m2-hair-strong);
+  background: var(--inset);
+  border-color: var(--text-2);
 }
 
 .mp.m2 .mp-row[data-on="true"],
 .m2-float .mp-row[data-on="true"] {
   background: var(--active);
-  box-shadow: none;
+  border-color: var(--line);
 }
 
 .mp.m2 .mp-row.mp-setup-row {
@@ -932,56 +902,56 @@
   color: var(--text) !important;
 }
 
-.mp.m2 .mp-name,
+.mp.m2 .mp-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
 .m2-float .mp-name {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .mp.m2 .mp-row[data-on="true"] .mp-name,
 .m2-float .mp-row[data-on="true"] .mp-name {
-  font-weight: 650;
-}
-
-.m2-float .mp-name {
-  font-size: 12.5px;
+  font-weight: 700;
 }
 
 .mp.m2 .mp-older,
 .m2-float .mp-older {
-  border-width: 1px;
+  border-width: 2px;
 }
 
 .mp.m2 .mp-sec-head {
-  padding: 6px 8px 3px;
-  font-size: 11px;
-  font-weight: 650;
+  padding: 6px 8px 2px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .mp.m2 .mp-fold,
 .m2-float .mp-fold {
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
-  font-size: 12px !important;
-  font-weight: 550;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 12.5px !important;
+  font-weight: 600;
 }
 
 .mp.m2 .mp-fold:hover,
 .m2-float .mp-fold:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .mp.m2 .mp-kbd {
-  color: var(--m2-text-3);
-  font-size: 10.5px;
+  color: var(--text-2);
+  font-size: 11px;
 }
 
 .mp.m2 .mp-empty {
   margin: 0;
   padding: 22px 16px;
-  color: var(--m2-text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: 13px;
   text-align: center;
 }
 
@@ -993,7 +963,7 @@
   padding: 8px 6px;
   overflow-y: auto;
   background: var(--band3);
-  border-left: 1px solid var(--m2-hair);
+  border-left: 2px solid var(--line-soft);
 }
 
 .m2-levels-head,
@@ -1004,8 +974,8 @@
   gap: 5px;
   padding: 3px 8px 6px;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .m2-levels-head .i.small,
@@ -1020,27 +990,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  height: 30px;
-  padding: 0 9px;
+  height: 32px;
+  padding: 0 8px 0 10px;
   background: transparent;
-  border: 0;
-  border-radius: 8px;
+  border: 2px solid transparent;
+  border-radius: 10px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 13.5px !important;
   font-weight: 500;
   text-align: left;
 }
 
 .m2-lvl:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text) !important;
 }
 
 .m2-lvl[aria-checked="true"] {
-  background: var(--surface);
+  background: var(--active);
+  border-color: var(--line);
   color: var(--text) !important;
-  font-weight: 650;
-  box-shadow: var(--m2-shadow-seg);
+  font-weight: 700;
 }
 
 .m2-lvl .i.small {
@@ -1059,7 +1029,7 @@
   height: 42px;
   padding: 0 10px;
   background: var(--band3);
-  border-top: 1px solid var(--m2-hair);
+  border-top: 2px solid var(--line-soft);
 }
 
 .m2-fast[aria-pressed="true"] .glyph {
@@ -1078,12 +1048,17 @@
 }
 
 .m2-access.risky {
-  background: var(--m2-bad-bg) !important;
-  border-color: color-mix(in srgb, var(--bad) 40%, transparent) !important;
+  background: var(--surface) !important;
+  border-color: var(--bad) !important;
   color: var(--bad-text) !important;
 }
 
-/* Said for a moment over the foot once a setup is starred. */
+.m2-access.risky:hover,
+.m2-access.risky[aria-expanded="true"] {
+  background: var(--del-bg) !important;
+}
+
+/* Said for a moment over the foot once a setup is starred: drawn as the app's Undo toast. */
 .m2-toast {
   position: absolute;
   z-index: 3;
@@ -1093,13 +1068,13 @@
   align-items: center;
   gap: 7px;
   max-width: calc(100% - 40px);
-  height: 32px;
+  height: 34px;
   padding: 0 6px 0 12px;
-  background: var(--text);
+  background: var(--surface);
+  border: 2px solid var(--line);
   border-radius: 999px;
-  box-shadow: var(--m2-shadow-menu);
-  color: var(--page);
-  font-size: 12px;
+  color: var(--text);
+  font-size: 13px;
   font-weight: 600;
   transform: translateX(-50%);
 }
@@ -1112,24 +1087,32 @@
 }
 
 .m2-toast button {
-  height: 24px;
-  padding: 0 9px;
-  background: color-mix(in srgb, var(--page) 18%, transparent);
-  border: 0;
+  height: 26px;
+  padding: 0 11px;
+  background: transparent;
+  border: 2px solid var(--line-soft);
   border-radius: 999px;
-  color: var(--page) !important;
-  font-size: 11.5px !important;
-  font-weight: 650;
+  color: var(--text) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+}
+
+.m2-toast button:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .m2-toast .mp-rename {
-  height: 24px;
-  padding: 0 8px;
-  background: var(--surface);
-  border: 0;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
   border-radius: 999px;
   color: var(--text);
   font: inherit;
+}
+
+.m2-toast .mp-rename:focus {
+  border-color: var(--line);
 }
 
 /* ── Narrow: a composer under 572 fills it; names give way only where it is really short ── */
@@ -1170,7 +1153,7 @@
   }
 }
 
-/* ── Pull-downs drawn over the page ─────────────────────────── */
+/* ── Pull-downs drawn over the page, like Ruddy's other menus ── */
 
 .m2-float {
   position: fixed;
@@ -1179,9 +1162,8 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--surface);
-  border: 1px solid var(--m2-hair-strong);
-  border-radius: 13px;
-  box-shadow: var(--m2-shadow-menu);
+  border: 2px solid var(--line);
+  border-radius: 14px;
   color: var(--text);
   font-size: 13px;
   line-height: 1.4;
@@ -1223,7 +1205,7 @@
 
 .m2-mm-col.side {
   background: var(--band3);
-  border-left: 1px solid var(--m2-hair);
+  border-left: 2px solid var(--line-soft);
 }
 
 .m2-mm-item {
@@ -1232,31 +1214,28 @@
   align-items: center;
   gap: 7px;
   min-height: 30px;
-  padding: 0 8px;
+  padding: 0 9px;
   background: transparent;
-  border: 0;
-  border-radius: 8px;
+  border: 2px solid transparent;
+  border-radius: 9px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 13px !important;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
 }
 
 .m2-mm-item:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text) !important;
 }
 
-.m2-mm-item[aria-checked="true"] {
-  background: var(--active);
-  color: var(--text) !important;
-  font-weight: 650;
-}
-
+.m2-mm-item[aria-checked="true"],
 .m2-mm-col.side .m2-mm-item[aria-checked="true"] {
-  background: var(--surface);
-  box-shadow: var(--m2-shadow-seg);
+  background: var(--active);
+  border-color: var(--line);
+  color: var(--text) !important;
+  font-weight: 600;
 }
 
 .m2-mm-name {
@@ -1275,8 +1254,8 @@
 .m2-mm-none {
   margin: 0;
   padding: 4px 8px;
-  color: var(--m2-text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 12.5px;
 }
 
 .m2-mm-fold {
@@ -1284,19 +1263,19 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--text-2) !important;
-  font-size: 12px !important;
-  font-weight: 550;
+  font-size: 12.5px !important;
+  font-weight: 600;
   text-align: left;
 }
 
 .m2-mm-fold:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .m2-mm-foot {
@@ -1307,22 +1286,22 @@
   min-height: 40px;
   padding: 0 6px 0 10px;
   background: var(--band3);
-  border-top: 1px solid var(--m2-hair);
+  border-top: 2px solid var(--line-soft);
 }
 
 .m2-toggle {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   height: 28px;
   padding: 0 4px;
   background: transparent;
   border: 0;
   border-radius: 7px;
   color: var(--text-1) !important;
-  font-size: 12px !important;
-  font-weight: 550;
+  font-size: 12.5px !important;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -1339,42 +1318,42 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   padding: 2px 2px 6px;
   margin-bottom: 3px;
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 2px solid var(--line-soft);
 }
 
 .m2-ftab {
   flex: none;
   display: grid;
   place-items: center;
-  min-width: 26px;
-  height: 24px;
-  padding: 0 6px;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 2px solid transparent;
+  border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 11.5px !important;
+  font-size: 12px !important;
   font-weight: 600;
 }
 
 .m2-ftab:hover {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text) !important;
 }
 
 .m2-ftab[aria-pressed="true"] {
   background: var(--active);
-  border-color: var(--m2-hair-strong);
+  border-color: var(--line);
   color: var(--text) !important;
 }
 
 .m2-lead .mp-sec + .m2-filter {
   margin-top: 4px;
   padding-top: 6px;
-  border-top: 1px solid var(--m2-hair);
+  border-top: 2px solid var(--line-soft);
 }
 
 .m2-lead .m2-eff {
@@ -1384,9 +1363,9 @@
 
 /* Lists: Start from, Save, More, Access, a narrow Solo side's reasoning. */
 .m2-float.m2-list {
-  min-width: 196px;
-  gap: 1px;
-  padding: 5px;
+  min-width: 200px;
+  gap: 2px;
+  padding: 6px;
   overflow-y: auto;
 }
 
@@ -1394,14 +1373,14 @@
 .m2-float.tp-save-menu {
   top: auto;
   right: auto;
-  border: 1px solid var(--m2-hair-strong);
-  border-radius: 13px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
 }
 
 .m2-float.tp-start-menu {
   width: 248px;
-  gap: 1px;
-  padding: 5px;
+  gap: 2px;
+  padding: 6px;
 }
 
 .m2-float.tp-save-menu {
@@ -1411,28 +1390,35 @@
 .m2-float.tp-start-menu [role="menuitemradio"],
 .m2-float.tp-save-menu [role="menuitem"] {
   height: 32px;
-  border-radius: 8px;
-  font-size: 12.5px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
 }
 
 .m2-float.tp-start-menu [role="menuitemradio"]:hover,
 .m2-float.tp-start-menu [role="menuitemradio"]:focus-visible,
 .m2-float.tp-save-menu [role="menuitem"]:hover,
 .m2-float.tp-save-menu [role="menuitem"]:focus-visible {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .m2-float.tp-start-menu [role="menuitemradio"][aria-checked="true"] {
   background: var(--active);
+  border-color: var(--line);
   font-weight: 600;
 }
 
 .m2-float .tp-kind-field {
   height: 32px;
-  margin-bottom: 3px;
-  border-width: 1px;
-  border-color: var(--m2-hair-strong);
-  border-radius: 8px;
+  margin-bottom: 4px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.m2-float .tp-kind-field:focus-within {
+  border-color: var(--line);
 }
 
 .m2-li {
@@ -1441,24 +1427,25 @@
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 9px;
+  padding: 0 10px;
   background: transparent;
-  border: 0;
-  border-radius: 8px;
-  color: var(--text-1) !important;
-  font-size: 12.5px !important;
-  font-weight: 500;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  color: var(--text) !important;
+  font-size: 13.5px !important;
+  font-weight: 600;
   text-align: left;
   white-space: nowrap;
 }
 
 .m2-li:hover:not(:disabled) {
-  background: var(--m2-hover);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text) !important;
 }
 
 .m2-li[role="menuitemradio"][aria-checked="true"] {
   background: var(--active);
+  border-color: var(--line);
   color: var(--text) !important;
   font-weight: 600;
 }
@@ -1470,6 +1457,15 @@
 
 .m2-li.bad {
   color: var(--bad-text) !important;
+}
+
+.m2-li.bad:hover:not(:disabled) {
+  background: var(--del-bg);
+}
+
+.m2-li.bad[role="menuitemradio"][aria-checked="true"] {
+  background: var(--del-bg);
+  border-color: var(--bad);
 }
 
 .m2-li-name {
@@ -1492,27 +1488,32 @@
 
 .m2-list-label {
   flex: none;
-  padding: 5px 9px 3px;
+  padding: 5px 10px 3px;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .m2-sep {
   flex: none;
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--m2-hair);
+  height: 2px;
+  margin: 3px 6px;
+  background: var(--line-soft);
+  border-radius: 1px;
 }
 
 .m2-key {
   flex: none;
-  padding: 0 4px;
-  border: 1px solid var(--m2-hair-strong);
-  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
   color: var(--text-2);
-  font-family: var(--mono);
-  font-size: 10.5px;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 /* A worker's capabilities: the search, then every capability in its groups. */
@@ -1526,7 +1527,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px 8px 12px;
-  border-bottom: 1px solid var(--m2-hair);
+  border-bottom: 2px solid var(--line-soft);
 }
 
 .m2-cap-search {
@@ -1537,9 +1538,9 @@
   gap: 6px;
   height: 30px;
   padding: 0 8px;
-  background: var(--band3);
-  border: 1px solid var(--m2-hair);
-  border-radius: 8px;
+  background: var(--inset);
+  border: 2px solid var(--line-soft);
+  border-radius: 10px;
   color: var(--text-2);
 }
 
@@ -1556,7 +1557,7 @@
   outline: none;
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .m2-cap-body {
@@ -1582,16 +1583,17 @@
   width: auto;
   margin: 0;
   padding: 0;
-  font-size: 11px;
-  font-weight: 650;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .m2-cap-body .tp-cap,
 .m2-cap-body .tp-sugg {
   height: 26px;
-  padding: 0 9px 0 7px;
-  border: 1px solid var(--m2-hair-strong);
-  font-size: 12px;
+  padding: 0 10px 0 8px;
+  border: 2px solid var(--line-soft);
+  font-size: 12.5px;
 }
 
 .m2-cap-body .tp-cap:hover {
@@ -1599,51 +1601,52 @@
 }
 
 .m2-cap-body .tp-cap[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 40%, transparent);
+  border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
-/* A capability's name under it, with × to take it off. */
+/* A capability's name under it, with × to take it off: paper with an ink rim, as the app's other tips. */
 .m2-tip {
   position: fixed;
   z-index: 90;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 4px 0 8px;
-  background: var(--text);
-  border-radius: 8px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
-  color: var(--page);
-  font-size: 11.5px;
+  height: 30px;
+  padding: 0 4px 0 9px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   animation: m2-fade 0.08s ease-out;
 }
 
 .m2-tip .cap-icon {
-  color: var(--page);
+  color: var(--look-fg, var(--text-1));
 }
 
 .m2-tip .cap-icon .f {
-  fill: transparent;
+  fill: color-mix(in srgb, var(--look-fg, var(--text)) 18%, transparent);
 }
 
 .m2-tip-x {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  background: color-mix(in srgb, var(--page) 16%, transparent);
+  background: transparent;
   border: 0;
-  border-radius: 5px;
-  color: var(--page);
+  border-radius: 6px;
+  color: var(--text-2);
   cursor: pointer;
 }
 
 .m2-tip-x:hover {
-  background: var(--bad);
+  background: var(--del-bg);
+  color: var(--bad-text);
 }
 
 .m2-tip-x .tp-mark {
