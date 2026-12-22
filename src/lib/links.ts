@@ -1,9 +1,11 @@
 // Links in a reply that point at files on this computer (src-tauri/src/links.rs). A click
-// opens the file in the app macOS opens it with, a folder in Finder; a right-click gives
-// Ruddy's own menu in place of WebKit's, whose items do not work on a path.
+// shows the file in the Page tab where Ruddy can draw it, else opens it in the app macOS opens
+// it with, a folder in Finder; a right-click gives Ruddy's own menu in place of WebKit's, whose
+// items do not work on a path.
 
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { api } from "./api";
+import type { PageTarget, PreviewSource } from "./pages";
 import { FILES } from "./platform";
 
 export type LinkKind = "file" | "folder" | "gone";
@@ -44,9 +46,26 @@ export function isFileLink(href: string): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(target);
 }
 
-/** A page the Page tab shows: an HTML file. */
-export function isPagePath(path: string): boolean {
-  return /\.html?$/i.test(path);
+/**
+ * The folder of the document whose links these are, when a file is being read: its links start
+ * there, and lead only to files of the project. Empty for one with no folder of its own (what a
+ * message carried); null for a reply.
+ */
+export const LinkFolderContext = createContext<string | null>(null);
+
+/** A link in a document, as a whole path, if it was written from the document's folder. */
+export function fromFolder(href: string, folder: string | null): string {
+  const whole = /^(?:[\\/~]|file:|[a-z]:[\\/])/i.test(href.trim());
+  return folder && !whole ? `${folder}/${href.trim()}` : href;
+}
+
+/** Opens a previewed file, or what a message carried, in the app macOS opens it with; one that would run is shown in Finder. */
+export async function openOutside(source: PreviewSource): Promise<Opened> {
+  return api.linkOpen(await api.previewPath(source));
+}
+
+export async function revealOutside(source: PreviewSource): Promise<void> {
+  return api.linkReveal(await api.previewPath(source));
 }
 
 /** The backend reads at most this many links at once. */
@@ -57,26 +76,37 @@ interface Ask {
   done(file: LinkFile | null): void;
 }
 
-/** Links waiting to be read, by project: every link drawn in one moment is read in one call. */
-const waiting = new Map<string, Ask[]>();
+interface Batch {
+  projectId: string | null;
+  inProjectOnly: boolean;
+  asks: Ask[];
+}
+
+/** Links waiting to be read, by project and reach: every link drawn in one moment is read in one call. */
+const waiting = new Map<string, Batch>();
 let soon = false;
-/** What each link was found to name, by project, moment and link. */
+/** What each link was found to name, by project, reach, moment and link. */
 const found = new Map<string, Promise<LinkFile | null>>();
 
-function keyOf(projectId: string | null, stamp: string, href: string): string {
-  return `${projectId ?? ""}\n${stamp}\n${href}`;
+/** Who asks: a reply's links and a document's are never answered for each other. */
+function askerOf(projectId: string | null, inProjectOnly: boolean): string {
+  return `${projectId ?? ""}\n${inProjectOnly ? "project" : "any"}`;
+}
+
+function keyOf(projectId: string | null, stamp: string, href: string, inProjectOnly: boolean): string {
+  return `${askerOf(projectId, inProjectOnly)}\n${stamp}\n${href}`;
 }
 
 function readWaiting() {
   soon = false;
-  const all = [...waiting];
+  const all = [...waiting.values()];
   waiting.clear();
-  for (const [project, asks] of all) {
+  for (const { projectId, inProjectOnly, asks } of all) {
     const hrefs = [...new Set(asks.map((ask) => ask.href))];
     for (let at = 0; at < hrefs.length; at += AT_ONCE) {
       const part = new Set(hrefs.slice(at, at + AT_ONCE));
       const mine = asks.filter((ask) => part.has(ask.href));
-      api.linksAbout(project || null, [...part]).then(
+      api.linksAbout(projectId, [...part], inProjectOnly).then(
         (files) => {
           const byHref = new Map(files.map((file) => [file.href, file]));
           for (const ask of mine) ask.done(byHref.get(ask.href) ?? null);
@@ -90,16 +120,19 @@ function readWaiting() {
 
 /**
  * What a link names, read again when `stamp` changes (with each turn, and when one ends),
- * since the agent may make or remove the file. Null when the backend cannot say.
+ * since the agent may make or remove the file. Null when the backend cannot say, and, with
+ * `inProjectOnly`, for all that is outside the project.
  */
-export function linkFile(projectId: string | null, stamp: string, href: string): Promise<LinkFile | null> {
-  const key = keyOf(projectId, stamp, href);
+export function linkFile(projectId: string | null, stamp: string, href: string, inProjectOnly = false): Promise<LinkFile | null> {
+  const key = keyOf(projectId, stamp, href, inProjectOnly);
   let file = found.get(key);
   if (!file) {
     if (found.size > 4000) found.clear();
     file = new Promise<LinkFile | null>((done) => {
-      const project = projectId ?? "";
-      waiting.set(project, [...(waiting.get(project) ?? []), { href, done }]);
+      const asker = askerOf(projectId, inProjectOnly);
+      const batch = waiting.get(asker) ?? { projectId, inProjectOnly, asks: [] };
+      batch.asks.push({ href, done });
+      waiting.set(asker, batch);
       if (!soon) {
         soon = true;
         window.setTimeout(readWaiting, 0);
@@ -111,25 +144,25 @@ export function linkFile(projectId: string | null, stamp: string, href: string):
 }
 
 /** Reads the link again next time: after an open failed, the file may have gone. */
-export function forgetLink(projectId: string | null, stamp: string, href: string): void {
-  found.delete(keyOf(projectId, stamp, href));
+export function forgetLink(projectId: string | null, stamp: string, href: string, inProjectOnly = false): void {
+  found.delete(keyOf(projectId, stamp, href, inProjectOnly));
 }
 
 /**
  * What a link names, for drawing it. `undefined` until it is known; the last answer stays
  * while it is read again, so the link does not flicker at each turn.
  */
-export function useLinkFile(projectId: string | null, stamp: string, href: string, again = 0): LinkFile | null | undefined {
+export function useLinkFile(projectId: string | null, stamp: string, href: string, inProjectOnly: boolean, again = 0): LinkFile | null | undefined {
   const [file, setFile] = useState<{ href: string; file: LinkFile | null } | undefined>(undefined);
   useEffect(() => {
     let wanted = true;
-    void linkFile(projectId, stamp, href).then((next) => {
+    void linkFile(projectId, stamp, href, inProjectOnly).then((next) => {
       if (wanted) setFile({ href, file: next });
     });
     return () => {
       wanted = false;
     };
-  }, [projectId, stamp, href, again]);
+  }, [projectId, stamp, href, inProjectOnly, again]);
   return file?.href === href ? file.file : undefined;
 }
 
@@ -147,10 +180,10 @@ export function linkAppOf(path: string): Promise<LinkApp | null> {
 }
 
 /** The link's tooltip: what a click does, then where the file is. */
-export function linkTitle(file: LinkFile, app: LinkApp | null, page: boolean): string {
+export function linkTitle(file: LinkFile, app: LinkApp | null, target: PageTarget | null): string {
   if (file.kind === "gone") return `Not found\n${file.shown}`;
   if (file.kind === "folder") return `Open in ${FILES}\n${file.shown}`;
-  if (page) return `Show in Page tab\n${file.shown}`;
+  if (target) return `${target.kind === "file" ? "Show in Page tab" : "Preview"}\n${file.shown}`;
   if (!app) return file.shown;
   return `${app.opens && app.app ? `Open in ${app.app}` : `Show in ${FILES}`}\n${file.shown}`;
 }

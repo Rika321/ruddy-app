@@ -47,6 +47,28 @@ fn one_whose_turn_is_over_is_closed_at_once() {
 }
 
 #[test]
+fn with_never_none_is_closed() {
+    let year = 31_536_000;
+    let one = used(0);
+    for ago in [0, 10, 3600, 43_200, year] {
+        let now = NOW + ago * 1000;
+        // In a turn, after it, and with the thread deleted.
+        assert_eq!(due(&one, Some(&owner(true)), NEVER, now), None, "live, {ago} s");
+        assert_eq!(due(&one, Some(&owner(false)), NEVER, now), None, "idle, {ago} s");
+        assert_eq!(due(&one, None, NEVER, now), None, "deleted, {ago} s");
+    }
+}
+
+#[test]
+fn each_time_offered_is_waited_out() {
+    let live = owner(true);
+    for after in TIMES.into_iter().filter(|after| *after != NEVER) {
+        assert_eq!(due(&used(after - 1), Some(&live), after, NOW), None, "{after}");
+        assert_eq!(due(&used(after), Some(&live), after, NOW), Some(Why::Hour), "{after}");
+    }
+}
+
+#[test]
 fn what_one_is_doing() {
     let live = owner(true);
     let asks = Owner { waits: true, ..owner(true) };
@@ -93,18 +115,33 @@ fn a_thread_says_whether_its_browser_is_wanted() {
 fn the_time_is_kept_and_only_one_that_is_offered() {
     let dir = std::env::temp_dir().join(format!("ruddy-browsers-{}", crate::model::new_id()));
     let browser = Browser::default();
-    assert!(browser.close_after(60).is_err());
+    // Before the folder is known: nothing can be kept, and it does not say Never.
+    assert!(browser.close_after(3600).is_err());
+    assert_eq!(browser.list().close_after, 14_400);
+    assert_eq!(browser.look(|_| HashMap::new(), NOW).close_after, 14_400);
     fs::create_dir_all(&dir).unwrap();
     browser.settle(&dir, Ok(stand_in()));
-    assert_eq!(browser.list().close_after, 3600);
-    browser.close_after(900).unwrap();
-    assert!(browser.close_after(7).is_err());
-    assert_eq!(kept(&dir), 900);
-    let again = Browser::default();
-    again.settle(&dir, Ok(stand_in()));
-    assert_eq!(again.list().close_after, 900);
-    fs::write(dir.join(SETTINGS), "{\"closeAfter\":1}").unwrap();
-    assert_eq!(kept(&dir), USUAL);
+    assert_eq!(browser.list().close_after, 14_400);
+    for seconds in [3600, 7200, 14_400, 43_200, 0] {
+        browser.close_after(seconds).unwrap();
+        // At once, after a look, and once Ruddy has started again: before its first look and after.
+        assert_eq!(browser.list().close_after, seconds);
+        assert_eq!(browser.look(|_| HashMap::new(), NOW).close_after, seconds);
+        assert_eq!(browser.list().close_after, seconds);
+        let again = Browser::default();
+        again.settle(&dir, Ok(stand_in()));
+        assert_eq!(again.list().close_after, seconds);
+        assert_eq!(again.look(|_| HashMap::new(), NOW).close_after, seconds);
+    }
+    // One that is not offered, or no longer, is refused and changes nothing.
+    for seconds in [1, 7, 60, 300, 900, 3601, u64::MAX] {
+        assert!(browser.close_after(seconds).is_err(), "{seconds}");
+    }
+    assert_eq!(browser.list().close_after, 0);
+    for text in ["{\"closeAfter\":1}", "{\"closeAfter\":900}", "{\"closeAfter\":null}", "{}", "not json"] {
+        fs::write(dir.join(SETTINGS), text).unwrap();
+        assert_eq!(kept(&dir), USUAL, "{text}");
+    }
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -131,6 +168,7 @@ fn open_browsers_are_listed_and_asked_to_close() {
     let browser = Browser::default();
     fs::create_dir_all(&dir).unwrap();
     browser.settle(&dir, Ok(stand_in()));
+    browser.close_after(0).unwrap();
     let ctl = dir.join(CTL);
     let write = |thread: &str, pid: u32, said: serde_json::Value| {
         fs::create_dir_all(ctl.join(thread)).unwrap();
@@ -148,6 +186,14 @@ fn open_browsers_are_listed_and_asked_to_close() {
     // Half a file is none.
     fs::write(ctl.join("new").join("7.json"), "{\"pid\":").unwrap();
 
+    // With Never nobody is asked to close, whether the thread is live, idle or deleted.
+    let idle = |ids: &[String]| ids.iter().map(|id| (id.clone(), owner(false))).collect::<HashMap<_, _>>();
+    for list in [browser.look(live, NOW), browser.look(idle, NOW), browser.look(|_| HashMap::new(), NOW)] {
+        assert_eq!((list.browsers.len(), list.close_after), (2, 0));
+        assert_eq!((asked("idle", two.id()), asked("used", one.id())), (None, None));
+    }
+    // A time set again counts from the next look.
+    browser.close_after(3600).unwrap();
     let list = browser.look(live, NOW);
     let ids: Vec<&str> = list.browsers.iter().map(|row| row.thread_id.as_str()).collect();
     assert_eq!(ids, ["idle", "used"]);
@@ -226,7 +272,7 @@ fn the_window_is_told_when_something_changed_and_only_then() {
         assert_eq!(heard.len(), 1, "{heard:#?}");
         let row = &heard[0]["browsers"][0];
         assert_eq!((&row["name"], &row["agent"], &row["doing"], &row["threadId"]), (&json!("Check the header"), &json!("codex"), &json!("used"), &json!("t")));
-        assert_eq!((&row["address"], &row["closing"], &heard[0]["closeAfter"]), (&json!("localhost:1420"), &json!(false), &json!(3600)));
+        assert_eq!((&row["address"], &row["closing"], &heard[0]["closeAfter"]), (&json!("localhost:1420"), &json!(false), &json!(14_400)));
     }
     // Closed by the user: the next look says so, and looks come quickly until it is gone.
     app.state::<AppState>().browser.close(&format!("t/{}", server.id())).unwrap();
@@ -252,6 +298,9 @@ fn a_real_browser_is_listed_closed_and_opened_again() {
     fs::create_dir_all(&dir).unwrap();
     let browser = Browser::default();
     browser.settle(&dir, Ok(prepare(&dir).expect("the browser is ready")));
+    // `dir` may be one the caller keeps: its time is put back at the end.
+    let before = kept(&dir);
+    browser.close_after(3600).unwrap();
     let given = browser.for_acp("real-thread").unwrap().server;
     let args: Vec<String> = serde_json::from_value(given["args"].clone()).unwrap();
     let mut server = Command::new(given["command"].as_str().unwrap()).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
@@ -292,6 +341,7 @@ fn a_real_browser_is_listed_closed_and_opened_again() {
     until_none(&|| now_ms() + 3_660_000, "unused");
     drop(asks);
     assert!(server.wait().unwrap().success());
+    browser.close_after(before).unwrap();
     let _ = fs::remove_dir_all(own);
 }
 

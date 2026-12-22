@@ -9,7 +9,7 @@ import type { MediaFile } from "./media";
 import type { Detail } from "./details";
 import type { LinkApp, LinkFile, Opened } from "./links";
 import { nativePages, showPage, targetOfLink } from "./pages";
-import type { PageEvent, PageShown, PageTarget, Rect } from "./pages";
+import type { NativeTarget, PageEvent, PageShown, PreviewSource, Rect } from "./pages";
 import type { PiHow, PiListed, PiSignInEvent } from "./piTypes";
 import type { AssembleAsk, Assembled } from "./assemble";
 import type { SideChat } from "./side";
@@ -56,6 +56,22 @@ export interface KeptDraft {
   text: string;
   attachments: Attachment[];
   at: number;
+}
+
+/** A file as the Page tab draws it (src-tauri/src/preview.rs). */
+export interface PreviewFile {
+  /** The whole path, links followed. */
+  path: string;
+  name: string;
+  /** `none`: nothing the window can draw, and `refused` says why. */
+  kind: "image" | "video" | "audio" | "pdf" | "text" | "none";
+  mediaType: string | null;
+  bytes: number;
+  /** When it was last written, in milliseconds. */
+  modified: number;
+  /** A text's words. */
+  text: string | null;
+  refused: "tooBig" | "binary" | null;
 }
 
 export interface Api {
@@ -291,19 +307,28 @@ export interface Api {
   mediaUrl(projectId: string, file: MediaFile): string;
   /** The answers to offer as buttons under a reply that ends on a question (answers.rs). None when it asks nothing. */
   replyAnswers(threadId: string, itemId: string): Promise<string[]>;
-  /** What each link to a file names: the file or folder, or that nothing is there. Addresses are left out. */
-  linksAbout(projectId: string | null, hrefs: string[]): Promise<LinkFile[]>;
+  /**
+   * What each link to a file names: the file or folder, or that nothing is there. Addresses are left
+   * out, and with `inProjectOnly` so is all that is outside the project.
+   */
+  linksAbout(projectId: string | null, hrefs: string[], inProjectOnly: boolean): Promise<LinkFile[]>;
   /** Which app a click on a linked file opens it with, if Ruddy opens it at all. */
   linkApp(path: string): Promise<LinkApp>;
   /** Opens a linked file in its app, a folder in Finder; one that would run is shown in Finder instead. */
   linkOpen(path: string): Promise<Opened>;
   /** Shows a linked file or folder in Finder. */
   linkReveal(path: string): Promise<void>;
+  /** What a file is, and a text's words. Only a file of a project, one a thread points at, or one a message carried by its path. */
+  previewFile(source: PreviewSource): Promise<PreviewFile>;
+  /** The path to open or show in Finder. What a message carried inline is put in a file first. */
+  previewPath(source: PreviewSource): Promise<string>;
+  /** Where the window loads a previewed picture, video, sound or PDF from. */
+  previewUrl(file: PreviewFile): string;
   onThread(handler: (event: ThreadEvent) => void): () => void;
   /** Threads Ruddy deleted by itself: the Auto-delete rule of Storage, at a tidy (retention.rs). */
   onThreadsDeleted(handler: (ids: string[]) => void): () => void;
   /** Shows a page in the Page tab, over the given rectangle. `reload` reads it again if it is already there. */
-  pageOpen(target: PageTarget, rect: Rect, reload: boolean): Promise<PageShown>;
+  pageOpen(target: NativeTarget, rect: Rect, reload: boolean): Promise<PageShown>;
   /** Moves the page as the tab's rectangle changes. */
   pageBounds(rect: Rect): Promise<void>;
   /** Takes the page off the screen while something of Ruddy's draws over it, and puts it back. */
@@ -531,10 +556,14 @@ const tauriApi: Api = {
   mediaUrl: (projectId, file) => `${convertFileSrc(`${projectId}/${file.path}`, "ruddymedia")}?v=${file.modified}`,
   replyAnswers: (threadId, itemId) => invoke("reply_answers", { threadId, itemId }),
   // links.rs. Only paths that `links_about` found are opened or shown.
-  linksAbout: (projectId, hrefs) => invoke("links_about", { projectId, hrefs }),
+  linksAbout: (projectId, hrefs, inProjectOnly) => invoke("links_about", { projectId, hrefs, inProjectOnly }),
   linkApp: (path) => invoke("link_app", { path }),
   linkOpen: (path) => invoke("link_open", { path }),
   linkReveal: (path) => invoke("link_reveal", { path }),
+  previewFile: (source) => invoke("preview_file", { source }),
+  previewPath: (source) => invoke("preview_path", { source }),
+  // preview.rs serves them under a scheme of its own. A file made again has a new address.
+  previewUrl: (file) => `${convertFileSrc(file.path, "ruddyfile")}?v=${file.modified}`,
   onThread: (handler) => subscribe("ruddy:thread", handler),
   onThreadsDeleted: (handler) => subscribe("ruddy:threads-deleted", handler),
   ...nativePages,

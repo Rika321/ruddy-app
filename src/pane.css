@@ -191,7 +191,9 @@
   white-space: nowrap;
 }
 
+/* Has only the room the name beside it leaves. */
 .pg-note {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--text-2);
@@ -214,8 +216,9 @@
   color: var(--text-2);
 }
 
-/* The address field takes the bar's free room itself. */
-.pg-address ~ .rv-gap-fill {
+/* The address field takes the bar's free room itself, and so does a note. */
+.pg-address ~ .rv-gap-fill,
+.pg-note ~ .rv-gap-fill {
   display: none;
 }
 
@@ -352,6 +355,126 @@
   gap: 8px;
 }
 
+/* A file the tab draws itself (components/FilePreview.tsx). */
+
+/* A document as it reads, or as it is written. */
+.pg-switch {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--active);
+  border-radius: 999px;
+}
+
+.pg-switch button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+.pg-switch button:hover {
+  color: var(--text);
+}
+
+.pg-switch button[aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--line-soft);
+  color: var(--text);
+}
+
+.pg-code {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 10px 0;
+  outline: none;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  tab-size: 4;
+}
+
+/* A picture, fitted, with its zoom floating under it. */
+.pg-picture {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-width: 0;
+  container-type: size;
+  overflow: hidden;
+}
+
+.pg-picture .zoom-well > img {
+  display: block;
+  width: auto;
+  max-width: calc(100cqw - 24px);
+  height: auto;
+  max-height: calc(100cqh - 88px);
+  border-radius: 8px;
+}
+
+.pg-picture .zoom-port {
+  max-width: 100cqw;
+  max-height: 100cqh;
+}
+
+/* The little map keeps clear of the pill. */
+.pg-picture .zoom-map {
+  top: 10px;
+  bottom: auto;
+}
+
+.pg-picture > .zoom-pill {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--line-soft);
+  transform: translateX(-50%);
+}
+
+.pg-player {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 0;
+  padding: 14px;
+}
+
+.pg-player video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  background: #000;
+  border-radius: 10px;
+}
+
+.pg-player audio {
+  width: min(100%, 30rem);
+}
+
+.pg-pdf {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+}
+
+/* While an edge is dragged the pointer would otherwise be lost to the document. */
+:root.resizing .pg-pdf {
+  pointer-events: none;
+}
+
 /* In the conversation */
 
 .open-page {
@@ -430,4 +553,31 @@
 .page-meta {
   color: var(--text-2);
   font-size: 12.5px;
+}
+
+/* What was sent with a message, to open. */
+
+.sent-open {
+  display: block;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+}
+
+.sent-open:hover .sent-image,
+button.sent-file:hover {
+  border-color: var(--line);
+}
+
+button.sent-file {
+  align-self: flex-end;
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+}
+
+button.sent-file.gone {
+  border-style: dashed;
+  color: var(--text-2);
 }

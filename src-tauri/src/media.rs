@@ -64,7 +64,7 @@ pub struct Found {
 }
 
 /// What kind of media a file is, by its ending. Only kinds the window can show or play.
-fn kind_of(file: &Path) -> Option<(Kind, &'static str)> {
+pub(crate) fn kind_of(file: &Path) -> Option<(Kind, &'static str)> {
     let ending = file.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     Some(match ending.as_str() {
         "png" | "apng" => (Kind::Image, "image/png"),
@@ -122,7 +122,7 @@ fn plain(status: StatusCode) -> Response<Vec<u8>> {
 }
 
 /// Answers a request for a file: all of it, or the part a `Range` header asks for.
-fn answer(file: &Path, media_type: &str, range: Option<&str>) -> Response<Vec<u8>> {
+pub(crate) fn answer(file: &Path, media_type: &str, range: Option<&str>) -> Response<Vec<u8>> {
     let Ok(mut handle) = File::open(file) else {
         return plain(StatusCode::NOT_FOUND);
     };
@@ -244,7 +244,7 @@ fn describe(root: &Path, name: &str, file: &Path, kind: Kind, media_type: &'stat
     })
 }
 
-fn modified(about: &fs::Metadata) -> u64 {
+pub(crate) fn modified(about: &fs::Metadata) -> u64 {
     about
         .modified()
         .ok()

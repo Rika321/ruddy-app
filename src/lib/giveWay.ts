@@ -2,7 +2,7 @@ import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
 
 /** How many steps the box's row can give way by: see boxrow.css for what each hides. */
-export const GIVE_STEPS = 4;
+export const GIVE_STEPS = 7;
 
 /** The model's name keeps at least this much before the next step is taken. */
 const NAME_ROOM = 52;

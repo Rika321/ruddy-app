@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { isPaste, previewOf } from "../lib/attachments";
 import { keptOf } from "../lib/kept";
-import { clock } from "../lib/turns";
+import { openOutside } from "../lib/links";
+import { showPage, sourceOf } from "../lib/pages";
+import type { PreviewTarget } from "../lib/pages";
+import { addsToPick } from "../lib/platform";
 import type { AttachmentRef } from "../lib/types";
 import { Icon } from "./Icon";
-import { TextSheet } from "./TextSheet";
 import "../paste.css";
 
 interface CardProps {
@@ -19,7 +21,7 @@ interface CardProps {
   paste: boolean;
   /** Its kept copy is gone. */
   gone?: boolean;
-  onOpen(): void;
+  onOpen(event: MouseEvent): void;
   /** In the box only: takes it off the message. Delete and Backspace do the same. */
   onRemove?(): void;
 }
@@ -71,13 +73,10 @@ interface SentProps {
   /** Where it is among what the message carried. */
   index: number;
   file: AttachmentRef;
-  /** When the message was sent. */
-  at: number;
 }
 
-/** A paste or text file on a sent message. Its whole text is read back when it is opened. */
-export function SentText({ messageId, index, file, at }: SentProps) {
-  const [open, setOpen] = useState(false);
+/** A paste or text file on a sent message. The whole of it opens in the Page tab. */
+export function SentText({ messageId, index, file }: SentProps) {
   const [whole, setWhole] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const paste = isPaste(file);
@@ -99,24 +98,16 @@ export function SentText({ messageId, index, file, at }: SentProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messageId, index, file.preview]);
 
-  function openIt() {
-    setOpen(true);
-    if (whole === null && !gone) void read();
+  function openIt(event: MouseEvent) {
+    const target: PreviewTarget = { kind: "attachment", messageId, index, name: file.name, type: file.kind };
+    if (!addsToPick(event)) return showPage(target);
+    openOutside(sourceOf(target)).catch(() => setGone(true));
   }
 
   const preview = file.preview ?? (whole === null ? null : previewOf(whole));
   return (
     <span className={gone ? "sent-paste gone" : "sent-paste"}>
       <PasteCard name={file.name} detail={file.detail} preview={preview} paste={paste} gone={gone} onOpen={openIt} />
-      {open && (
-        <TextSheet
-          title={paste ? "Pasted text" : file.name}
-          text={whole}
-          error={gone ? `This ${paste ? "paste" : "file"} is no longer kept.` : null}
-          note={`sent with your message at ${clock(at)}`}
-          onClose={() => setOpen(false)}
-        />
-      )}
     </span>
   );
 }

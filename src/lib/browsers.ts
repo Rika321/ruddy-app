@@ -10,12 +10,16 @@ const FAREWELL = 1800;
 
 const MIN = 60_000;
 
+/** Set as the time, it has no browser closed by itself. */
+const NEVER = 0;
+
 /** After how long one that is not used is closed, as Settings offers it. */
 export const CLOSE_AFTER: { seconds: number; words: string }[] = [
-  { seconds: 60, words: "1 min" },
-  { seconds: 300, words: "5 min" },
-  { seconds: 900, words: "15 min" },
   { seconds: 3600, words: "1 hour" },
+  { seconds: 7200, words: "2 hours" },
+  { seconds: 14_400, words: "4 hours" },
+  { seconds: 43_200, words: "12 hours" },
+  { seconds: NEVER, words: "Never" },
 ];
 
 /** A browser in the list: open, or closed a moment ago. */
@@ -138,8 +142,11 @@ export function heldTogether(open: OpenBrowser[]): string | null {
   return sum > 0 ? memory(sum) : null;
 }
 
-/** "5 min", as the time in Settings is called. */
+/** "4 hours", as the time in Settings is called. */
 export const closeAfterWords = (seconds: number) => CLOSE_AFTER.find((one) => one.seconds === seconds)?.words ?? `${Math.round(seconds / 60)} min`;
+
+/** What the time means for the browsers nobody uses, for the tooltip. */
+export const closeAfterTip = (seconds: number) => (seconds === NEVER ? "Unused ones stay open" : `Unused ones close after ${closeAfterWords(seconds)}`);
 
 /**
  * How a browser stands: the dot on its face, the few words beside its page (none when the dot

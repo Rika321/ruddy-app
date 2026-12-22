@@ -1,7 +1,7 @@
 // Sample data for the browser preview (`npm run dev` without the desktop shell).
 // Nothing here runs an agent; the desktop app uses the Rust backend instead.
 
-import type { Api, KeptDraft, Loaded } from "./api";
+import type { Api, KeptDraft, Loaded, PreviewFile } from "./api";
 import { fromFile, isPaste, lines, previewOf } from "./attachments";
 import { asksUser } from "./answers";
 import { demoPiAgent, demoPiApi, piOffered } from "./demoPi";
@@ -113,6 +113,79 @@ Nothing leaves the Mac unless the user saves the file.
 - Unknown keys are listed, the rest applied`;
 kept.set("m-paste", [
   { kind: "text", name: "Pasted text", mediaType: "text/plain", data: SPEC_PASTE, detail: lines(SPEC_PASTE), thumb: null },
+]);
+
+// Files the Page tab opens, by the end of their path, and what a message carried.
+const DEMO_DOC = `---
+name: preview
+status: draft
+---
+
+# Opening files in Ruddy
+
+A click on a file shows it in the **Page** tab, beside the thread. Hold ⌘ to open it in its app.
+
+| File | Shown as |
+| --- | --- |
+| \`.md\` | A document, or its source |
+| \`.ts\`, \`.json\`, \`.log\` | Code, with line numbers |
+| \`.png\`, \`.svg\` | A picture that zooms |
+
+- [The code that does it](../src/preview.ts)
+- [A picture](../shots/composer-running.png)
+- [A file outside the project](~/notes/private.md)
+
+\`\`\`ts
+showPage({ kind: "preview", path });
+\`\`\`
+`;
+const DEMO_CODE = `/* A file drawn in the Page tab,
+   by Ruddy itself. */
+import { showPage } from "./pages";
+
+export type Kind = "markdown" | "text" | "image";
+
+/** How the tab draws a file of this name. */
+export function kindOf(path: string): Kind | null {
+  const ending = path.split(".").pop()?.toLowerCase();
+  if (ending === "md") return "markdown";
+  return ending === "png" ? "image" : ending ? "text" : null;
+}
+
+export const open = (path: string) => showPage({ kind: "preview", path });
+`;
+const DEMO_FILES: Record<string, string> = {
+  "docs/preview.md": DEMO_DOC,
+  "src/preview.ts": DEMO_CODE,
+  "logs/build.log": Array.from({ length: 12_000 }, (_, n) => `[${String(n).padStart(5, "0")}] compiled module ${n % 211} in ${(n * 37) % 90} ms`).join("\n"),
+};
+
+/** A PDF of one page, written by hand. */
+function demoPdf(words: string): string {
+  const draw = `BT /F1 28 Tf 60 700 Td (${words}) Tj ET`;
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+    `<</Length ${draw.length}>>stream\n${draw}\nendstream`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const at = objects.map((object, n) => {
+    const from = pdf.length;
+    pdf += `${n + 1} 0 obj${object}endobj\n`;
+    return from;
+  });
+  const table = at.map((from) => `${String(from).padStart(10, "0")} 00000 n \n`).join("");
+  return `${pdf}xref\n0 6\n0000000000 65535 f \n${table}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${pdf.length}\n%%EOF`;
+}
+const DEMO_SHOT = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#fff8e8"/><circle cx="600" cy="400" r="220" fill="#e9b949"/></svg>';
+kept.set("m-files", [
+  { kind: "image", name: "sun.svg", mediaType: "image/svg+xml", data: btoa(DEMO_SHOT), detail: "", thumb: null },
+  { kind: "pdf", name: "brief.pdf", mediaType: "application/pdf", data: btoa(demoPdf("What to build")), detail: "1 page", thumb: null },
+  { kind: "text", name: "notes.md", mediaType: "text/markdown", data: DEMO_DOC, detail: lines(DEMO_DOC), thumb: null },
+  { kind: "file", name: "hello.mp3", mediaType: "audio/mpeg", data: "/Users/you/Music/hello.mp3", detail: "Sound · 41 KB", thumb: null },
+  { kind: "file", name: "budget.xlsx", mediaType: "", data: "/Users/you/Documents/budget.xlsx", detail: "File · 18 KB", thumb: null },
 ]);
 
 // What the tour's commands printed, by step: the preview keeps no files.
@@ -1111,6 +1184,37 @@ const threads: Thread[] = [
         id: id(),
         at: now - 40 * MIN,
         text: "Export and import are in. **Settings › General** now has **Export settings…**, which writes the agents’ switches, default models, reasoning, access mode, theme and pane widths to one JSON file. Sign-ins and keys stay out of it.",
+      },
+    ],
+  }),
+  // Files to open in the Page tab: what a message carried, and what a reply links to.
+  thread({
+    id: "t-files",
+    projectId: "p-ruddy",
+    title: "Open files beside the thread",
+    lastActiveAt: now - 50 * MIN,
+    items: [
+      {
+        kind: "user",
+        id: "m-files",
+        at: now - 52 * MIN,
+        text: "Build this. The brief and a sketch are attached.",
+        attachments: [
+          { kind: "image", name: "sun.svg", detail: "", thumb: `data:image/svg+xml,${encodeURIComponent(DEMO_SHOT)}` },
+          { kind: "pdf", name: "brief.pdf", detail: "1 page", thumb: null },
+          { kind: "text", name: "notes.md", detail: lines(DEMO_DOC), thumb: null, preview: previewOf(DEMO_DOC) },
+          { kind: "file", name: "hello.mp3", detail: "Sound · 41 KB", thumb: null },
+          { kind: "file", name: "budget.xlsx", detail: "File · 18 KB", thumb: null },
+        ],
+      },
+      {
+        kind: "text",
+        id: id(),
+        at: now - 50 * MIN,
+        text:
+          "Done. The design is in [docs/preview.md](docs/preview.md) and the code in `src/preview.ts`.\n\n" +
+          "- What it printed: [build.log](logs/build.log)\n- As a PDF: [report.pdf](docs/report.pdf)\n- A page: [index.html](site/index.html)\n" +
+          "- The sheet: [budget.xlsx](docs/budget.xlsx)\n- Too long to show: [huge.log](logs/huge.log)\n- Here is how it looks: ![after](shots/composer-running.png)",
       },
     ],
   }),
@@ -3342,18 +3446,20 @@ export const demoApi: Api = {
     return /\bmock\b/i.test(item.text) ? ["Mock A", "Mock B", "Mock both"] : ["Yes", "Not now"];
   },
   // The preview has no files: a link to one is there unless its name says gone, a folder if it has no ending.
-  async linksAbout(_projectId, hrefs) {
-    return hrefs.map((href) => {
+  async linksAbout(projectId, hrefs, inProjectOnly) {
+    const root = projectId === "p-ruddy" ? "/Users/you/code/ruddy-app/" : "/Users/you/Desktop/project/rapamycin/";
+    const files = hrefs.map((href) => {
       const path = decodeURIComponent(href.replace(/^file:\/\//i, "")).replace(/(:\d+){1,2}$|#L\d+.*$/, "");
-      const whole = path.startsWith("/") ? path : `/Users/you/Desktop/project/rapamycin/${path.replace(/^\.\//, "")}`;
-      const inProject = whole.startsWith("/Users/you/Desktop/project/rapamycin/");
+      const whole = new URL(path.startsWith("/") ? path : path.startsWith("~/") ? `/Users/you/${path.slice(2)}` : `${root}${path.replace(/^\.\//, "")}`, "file:///").pathname;
+      const inProject = whole.startsWith(root);
       const kind = /gone|missing/.test(whole) ? ("gone" as const) : /\.[a-z0-9]+$/i.test(whole) ? ("file" as const) : ("folder" as const);
-      return { href, path: whole, shown: inProject ? whole.slice("/Users/you/Desktop/project/rapamycin/".length) : whole.replace(/^\/Users\/you/, "~"), kind, inProject };
+      return { href, path: whole, shown: inProject ? whole.slice(root.length) : whole.replace(/^\/Users\/you/, "~"), kind, inProject };
     });
+    return inProjectOnly ? files.filter((file) => file.inProject) : files;
   },
   async linkApp(path) {
     const ending = path.split(".").pop()?.toLowerCase() ?? "";
-    const app = ({ mp4: "QuickTime Player", mov: "QuickTime Player", png: "Preview", jpg: "Preview", gif: "Preview", md: "WeRead", py: "Visual Studio Code", json: "Firefox", html: "Firefox" } as Record<string, string>)[ending];
+    const app = ({ mp4: "QuickTime Player", mov: "QuickTime Player", png: "Preview", jpg: "Preview", gif: "Preview", pdf: "Preview", md: "WeRead", py: "Visual Studio Code", json: "Firefox", html: "Firefox" } as Record<string, string>)[ending];
     return ending === "command" || !app ? { app: null, opens: false } : { app, opens: true };
   },
   async linkOpen(path) {
@@ -3361,6 +3467,23 @@ export const demoApi: Api = {
     return app.opens ? { how: "app" as const, app: app.app } : { how: "finder" as const, app: null };
   },
   linkReveal: async () => {},
+  async previewFile(source) {
+    const path = source.kind === "path" ? source.path : (kept.get(source.messageId)?.[source.index].data ?? "");
+    const name = path.split("/").pop() ?? path;
+    const file: PreviewFile = { path, name, kind: "none", mediaType: null, bytes: 0, modified: 1, text: null, refused: null };
+    if (/gone|missing/.test(name)) throw `${name} is no longer there.`;
+    if (/huge/.test(name)) return { ...file, bytes: 5.2 * 1024 * 1024, refused: "tooBig" };
+    if (hasSample(name)) return { ...file, kind: "image", mediaType: name.endsWith(".png") ? "image/png" : "image/jpeg", bytes: 249 * 1024 };
+    if (/\.(mp3|wav)$/.test(name)) return { ...file, kind: "audio", mediaType: "audio/mpeg", bytes: 41 * 1024 };
+    if (name.endsWith(".pdf")) return { ...file, kind: "pdf", mediaType: "application/pdf", bytes: demoPdf(name).length };
+    const text = Object.entries(DEMO_FILES).find(([end]) => path.endsWith(end))?.[1] ?? `The preview has no files.\n${path}\n`;
+    return { ...file, kind: "text", bytes: text.length, text };
+  },
+  previewPath: async (source) => (source.kind === "path" ? source.path : (kept.get(source.messageId)?.[source.index].name ?? "")),
+  previewUrl(file) {
+    if (file.kind === "audio") return tune([523.25, 659.25, 783.99, 1046.5]);
+    return file.kind === "pdf" ? `data:application/pdf;base64,${btoa(demoPdf(file.name))}` : sampleUrl(sample(file.name, 0));
+  },
   watchProject: async () => {},
   onFiles: () => () => {},
   onThread(handler) {

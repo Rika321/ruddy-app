@@ -14,6 +14,11 @@ export const NARROW = "(max-width: 1099px)";
 export interface Limits {
   min: number;
   max: number;
+  /**
+   * The widest a panel may be short of `max`, for one that would leave too little beside it
+   * past there: it goes straight on to `max`.
+   */
+  short?: number;
 }
 
 export interface Panel {
@@ -42,6 +47,11 @@ const CARD_MIN = 480;
 const REVIEW_MIN = 320;
 /** The conversation beside the review keeps at least this much. */
 const CONVERSATION_MIN = 400;
+/**
+ * The least of the conversation the review lying over it leaves in sight: half its narrowest
+ * width, as the panels go when dragged under half of theirs. With less, the review covers it.
+ */
+const CONVERSATION_STRIP = CONVERSATION_MIN / 2;
 /** The gap between the conversation's card and the pane's beside it (seam.css). */
 const SEAM_GAP = 10;
 
@@ -65,15 +75,24 @@ export const REVIEW: Panel = {
   dragProperty: "--review-drag",
   selector: ".review",
   // On a narrow window the review lies over the conversation, so it may cover all of it.
-  limits: (card) => ({
-    min: REVIEW_MIN,
-    max: inner(card) - (window.matchMedia(NARROW).matches ? 0 : CONVERSATION_MIN + SEAM_GAP),
-  }),
+  limits: (card) => {
+    const room = inner(card);
+    return window.matchMedia(NARROW).matches
+      ? { min: REVIEW_MIN, max: room, short: room - CONVERSATION_STRIP }
+      : { min: REVIEW_MIN, max: room - CONVERSATION_MIN - SEAM_GAP };
+  },
 };
 
-/** Like CSS clamp(): when the limits cross, the minimum wins. */
-export function clamp(value: number, { min, max }: Limits): number {
-  return Math.max(min, Math.min(value, max));
+/** Like CSS clamp(): when the limits cross, the minimum wins. Past `short` there is only `max`. */
+export function clamp(value: number, { min, max, short }: Limits): number {
+  const width = Math.max(min, Math.min(value, max));
+  return short !== undefined && width > short ? max : width;
+}
+
+/** The width a press of an arrow key goes to. Narrower than `max`, the next one down is `short`. */
+export function nudged(width: number, by: number, limits: Limits): number {
+  const { short } = limits;
+  return clamp(short !== undefined && by < 0 && width > short ? short : width + by, limits);
 }
 
 /** Shows a width at once, without keeping it. */
@@ -83,11 +102,11 @@ export function showWidth(panel: Panel, width: number) {
 
 /**
  * Shows a width while a drag is under way, on the box the panel sits in and on the
- * panel, over what the root says; null takes it off again.
+ * panel, over what the root says; null takes it off again. The right pane may be two
+ * in the page: the review waits, hidden, behind a page or the side chat.
  */
 export function followWidth(panel: Panel, container: HTMLElement, width: number | null) {
-  for (const box of [container, container.querySelector<HTMLElement>(`:scope > ${panel.selector}`)]) {
-    if (!box) continue;
+  for (const box of [container, ...container.querySelectorAll<HTMLElement>(`:scope > ${panel.selector}`)]) {
     if (width === null) box.style.removeProperty(panel.dragProperty);
     else box.style.setProperty(panel.dragProperty, `${width}px`);
   }

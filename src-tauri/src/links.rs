@@ -82,12 +82,13 @@ pub struct Opened {
     pub app: Option<String>,
 }
 
-/// Every path a link was found to stand for since Ruddy started: the only ones it opens or shows.
+/// Every path a link was found to stand for since Ruddy started, and every file the Page tab was
+/// let show (`preview.rs`): the only ones it opens or shows.
 static KNOWN: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 /// Who opens each file, when it was last asked.
 static APPS: Mutex<Option<HashMap<PathBuf, (Instant, LinkApp)>>> = Mutex::new(None);
 
-fn remember(path: &Path) {
+pub(crate) fn remember(path: &Path) {
     let mut known = KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let known = known.get_or_insert_with(HashSet::new);
     if known.len() > 50_000 {
@@ -96,7 +97,7 @@ fn remember(path: &Path) {
     known.insert(path.to_path_buf());
 }
 
-fn is_known(path: &Path) -> bool {
+pub(crate) fn is_known(path: &Path) -> bool {
     KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().is_some_and(|known| known.contains(path))
 }
 
@@ -414,23 +415,34 @@ fn root_of(state: &AppState, project_id: Option<&str>) -> Option<PathBuf> {
     store.data.projects.iter().find(|project| project.id == project_id).map(|project| PathBuf::from(&project.path))
 }
 
-/// What each link names: the file or folder it stands for, or that nothing is there.
-/// Paths in the project are taken from the project's folder. Links that are addresses are left out.
-#[tauri::command(async)]
-pub fn links_about(state: tauri::State<AppState>, project_id: Option<String>, hrefs: Vec<String>) -> Vec<LinkFile> {
-    let root = root_of(&state, project_id.as_deref());
-    let home = crate::sys::home_text().unwrap_or_default();
+/// Reads the links and remembers what they name, so a click may open it. With `in_project_only`, one
+/// that leads out of the project, once every link and `..` is followed, is left out and not remembered.
+fn about(hrefs: &[String], root: Option<&Path>, home: &str, in_project_only: bool) -> Vec<LinkFile> {
     hrefs
         .iter()
         .take(MAX_LINKS)
         .filter_map(|href| {
-            let file = resolve(href, root.as_deref(), &home)?;
+            let file = resolve(href, root, home)?;
+            if in_project_only && !file.in_project {
+                return None;
+            }
             if file.kind != "gone" {
                 remember(Path::new(&file.path));
             }
             Some(file)
         })
         .collect()
+}
+
+/// What each link names: the file or folder it stands for, or that nothing is there.
+/// Paths in the project are taken from the project's folder. Links that are addresses are left out.
+/// `in_project_only` is for the links of a file being read, which anyone may have written: they
+/// must not make a file outside the project one that Ruddy opens.
+#[tauri::command(async)]
+pub fn links_about(state: tauri::State<AppState>, project_id: Option<String>, hrefs: Vec<String>, in_project_only: Option<bool>) -> Vec<LinkFile> {
+    let root = root_of(&state, project_id.as_deref());
+    let home = crate::sys::home_text().unwrap_or_default();
+    about(&hrefs, root.as_deref(), &home, in_project_only.unwrap_or(false))
 }
 
 /// Which app a click on the link would open the file with, if Ruddy would open it at all.
@@ -635,6 +647,50 @@ mod tests {
         assert!(is_known(&file));
         fs::remove_dir_all(root).unwrap();
         assert!(app_for(&file).unwrap_err().contains("no longer there"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_document_s_links_out_of_the_project_are_neither_told_of_nor_remembered() {
+        let dir = scratch("document");
+        let (root, home) = (dir.join("project"), dir.join("home"));
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::write(root.join("docs/guide.md"), b"x").unwrap();
+        let key = home.join(".ssh/id_rsa");
+        fs::write(&key, b"x").unwrap();
+        std::os::unix::fs::symlink(&key, root.join("docs/license")).unwrap();
+        std::os::unix::fs::symlink(&home, root.join("docs/home")).unwrap();
+        let docs = root.join("docs").to_string_lossy().into_owned();
+        let out: Vec<String> = [
+            "~/.ssh/id_rsa".into(),
+            key.to_string_lossy().into_owned(),
+            format!("file://{}", key.to_string_lossy()),
+            format!("{docs}/../../home/.ssh/id_rsa"),
+            format!("{docs}/%2e%2e/%2e%2e/home/.ssh/id_rsa"),
+            "../home/.ssh/id_rsa".into(),
+            "docs/license".into(),
+            "docs/home/.ssh/id_rsa".into(),
+            "docs/home".into(),
+            format!("{docs}/../../../../../../../../../../../../etc/passwd"),
+        ]
+        .into();
+        let home_text = home.to_string_lossy().into_owned();
+        assert_eq!(about(&out, Some(&root), &home_text, true), vec![]);
+        // With no project, nothing is in it.
+        assert_eq!(about(&out, None, &home_text, true), vec![]);
+        for path in [key.as_path(), home.as_path(), Path::new("/etc/passwd"), Path::new("/private/etc/passwd")] {
+            assert!(!is_known(path), "{path:?}");
+        }
+        // Its links to the project's own files work, by any way there.
+        let guide = root.join("docs/guide.md");
+        let found = about(&[format!("{docs}/../docs/guide.md")], Some(&root), &home_text, true);
+        assert_eq!((found.len(), found[0].path.as_str(), found[0].in_project), (1, guide.to_str().unwrap(), true));
+        assert!(is_known(&guide));
+        // A reply's link to the same file outside is still found, and may be opened.
+        assert_eq!(about(&out[..1], Some(&root), &home_text, false)[0].path, key.to_string_lossy());
+        assert!(is_known(&key));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// Asks this Mac which app opens a video, a folder and a script. Run by hand: the answers are this Mac's.

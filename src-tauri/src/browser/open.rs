@@ -11,9 +11,10 @@
 //! - One that takes a step, or that waits for the user's yes to one, is left alone.
 //! - One whose thread has finished its turn is closed at once: the agent's process can stay long
 //!   after that, for work in the background or for the phone.
-//! - Any other is closed once it has not been used for the time set in Settings, an hour unless
-//!   set. With a shorter time, a download is waited for, and so is a form the agent typed into,
-//!   for an hour.
+//! - Any other is closed once it has not been used for the time set in Settings, four hours
+//!   unless set. A download is waited for.
+//! - With the time set to Never, Ruddy closes none by itself: not after a turn, and not one whose
+//!   thread was deleted. It stays until the user closes it, or the agent's process ends.
 
 use super::{address, cut, is_ours, Browser};
 use crate::model::{now_ms, ApprovalState, BackgroundState, Item, Status, Thread};
@@ -32,9 +33,11 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 pub(super) const CTL: &str = "ctl";
 /// The file, in the browser's folder, that keeps the time set in Settings.
 const SETTINGS: &str = "settings.json";
+/// Set as the time, it has no browser closed by itself.
+const NEVER: u64 = 0;
 /// The times Settings offers, in seconds.
-const TIMES: [u64; 4] = [60, 300, 900, 3600];
-const USUAL: u64 = 3600;
+const TIMES: [u64; 5] = [3600, 7200, 14_400, 43_200, NEVER];
+const USUAL: u64 = 14_400;
 
 /// How often the browsers are looked at, and how often while one is closing.
 const LOOK: Duration = Duration::from_secs(2);
@@ -101,13 +104,20 @@ pub struct Row {
     pub held: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct List {
     /// Those not used for longest first, those in use last.
     pub browsers: Vec<Row>,
-    /// After how many seconds one that is not used is closed.
+    /// After how many seconds one that is not used is closed. 0 is never.
     pub close_after: u64,
+}
+
+impl Default for List {
+    /// Before the browser's folder is known. Not 0, which would say Never.
+    fn default() -> Self {
+        List { browsers: Vec::new(), close_after: USUAL }
+    }
 }
 
 /// What is known of the open browsers between two looks.
@@ -173,9 +183,10 @@ impl Why {
     }
 }
 
-/// Whether a browser closes now, and why. `after` is the time set in Settings, in seconds.
+/// Whether a browser closes now, and why. `after` is the time set in Settings, in seconds. With
+/// Never none does, whatever became of its thread.
 fn due(told: &Told, owner: Option<&Owner>, after: u64, now: u64) -> Option<Why> {
-    if told.busy || told.closing || owner.is_some_and(|owner| owner.waits) {
+    if after == NEVER || told.busy || told.closing || owner.is_some_and(|owner| owner.waits) {
         return None;
     }
     let unused = now.saturating_sub(told.used);
@@ -243,11 +254,12 @@ impl Browser {
         Some(self.inner.lock().unwrap().dir.clone()).filter(|dir| !dir.as_os_str().is_empty())
     }
 
-    /// The browsers that were open at the last look.
+    /// The browsers that were open at the last look, with the time as it is kept now: it may have
+    /// been set since.
     pub fn list(&self) -> List {
         let mut list = self.open.book.lock().unwrap().list.clone();
-        if list.close_after == 0 {
-            list.close_after = self.dir().map_or(USUAL, |dir| kept(&dir));
+        if let Some(dir) = self.dir() {
+            list.close_after = kept(&dir);
         }
         list
     }
@@ -266,7 +278,7 @@ impl Browser {
         Ok(())
     }
 
-    /// Keeps after how long a browser that is not used is closed.
+    /// Keeps after how long a browser that is not used is closed. 0 is never.
     pub fn close_after(&self, seconds: u64) -> Result<(), String> {
         if !TIMES.contains(&seconds) {
             return Err("Ruddy does not know that time.".into());
@@ -383,7 +395,7 @@ pub fn close_browser(state: tauri::State<AppState>, id: String) -> Result<(), St
     state.browser.close(&id)
 }
 
-/// Sets after how many seconds one that is not used is closed.
+/// Sets after how many seconds one that is not used is closed. 0 is never.
 #[tauri::command]
 pub fn close_browsers_after(state: tauri::State<AppState>, seconds: u64) -> Result<(), String> {
     state.browser.close_after(seconds)

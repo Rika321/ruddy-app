@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { browsersWords, CLOSE_AFTER, closeAfterWords, heldTogether, memory, standing, useBrowsers } from "../lib/browsers";
+import { browsersWords, CLOSE_AFTER, closeAfterTip, closeAfterWords, heldTogether, memory, standing, useBrowsers } from "../lib/browsers";
 import type { Browsers, ListedBrowser } from "../lib/browsers";
 import { AgentLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
@@ -206,7 +206,7 @@ function BrowsersList({ browsers, line, onClose }: { browsers: Browsers; line: H
           <button
             type="button"
             className="hb-chip"
-            title={`Unused ones close after ${closeAfterWords(browsers.closeAfter)}`}
+            title={closeAfterTip(browsers.closeAfter)}
             onClick={() => setPicking(true)}
           >
             <Icon name="clock" small />
@@ -242,7 +242,7 @@ export function BrowsersSettings({ browsers }: { browsers: Browsers }) {
     <>
       <div className="set-row slim" data-find="browser-after">
         <span className="set-label" id="set-browsers-after">
-          Close when not used for
+          Close unused after
         </span>
         <div className="set-seg" role="radiogroup" aria-labelledby="set-browsers-after">
           {CLOSE_AFTER.map(({ seconds, words }) => (

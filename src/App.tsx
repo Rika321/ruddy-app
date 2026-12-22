@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UIEvent } from "react";
 import { CardHead } from "./components/CardHead";
 import { PaneButton } from "./components/PaneButton";
@@ -40,7 +40,7 @@ import { AGENT_NAMES, isBusy } from "./lib/format";
 import { askedPicksMended, keepLevel, levelFor, markAskedPicksMended, storeHomePicks, storeThreadPicks, storedHomePicks, storedThreadPicks, threadOptions } from "./lib/keep";
 import type { Kept } from "./lib/keep";
 import { NOTHING_PICKED, fit, modelName, storeAgent, storeOptions, storeRuddy, storedAgent, storedOptions, storedRuddy } from "./lib/options";
-import { newestPublished, onShowPage, pagesOf, setShowing, showPage } from "./lib/pages";
+import { isNative, isPreview, newestPublished, onShowPage, pagesOf, setShowing, showPage, withPreview } from "./lib/pages";
 import type { PageTarget } from "./lib/pages";
 import { NARROW, REVIEW as REVIEW_PANEL, SIDEBAR as SIDEBAR_PANEL } from "./lib/panels";
 import { usePhone } from "./lib/phone";
@@ -209,6 +209,10 @@ export default function App() {
   /** Bumped when the side chat is opened on purpose, so its box takes the keys. */
   const [sideFocus, setSideFocus] = useState(0);
   const [page, setPage] = useState<PageTarget | null>(null);
+  /** The files opened in the Page tab, by thread, newest first. They stay in its picker while Ruddy runs. */
+  const [opened, setOpened] = useState<Record<string, PageTarget[]>>({});
+  /** The project whose review waits, as it was left, behind Page or the side chat. */
+  const [reviewKept, setReviewKept] = useState<string | null>(null);
   /** Bumped to read the page again, when the agent publishes it once more. */
   const [pageReload, setPageReload] = useState(0);
   const [pageWide, setPageWide] = useState(false);
@@ -420,6 +424,10 @@ export default function App() {
       onShowPage((target, reload) => {
         if (!projectIdRef.current) return;
         setPage(target);
+        if (isPreview(target)) {
+          const at = threadIdRef.current ?? projectIdRef.current;
+          setOpened((was) => ({ ...was, [at]: withPreview(was[at] ?? [], target) }));
+        }
         if (reload) setPageReload((count) => count + 1);
         setPageAt({ projectId: projectIdRef.current, threadId: threadIdRef.current });
         showSideIn(threadIdRef.current, false);
@@ -742,6 +750,8 @@ export default function App() {
   /** Review or Page in the right pane, in place of the side chat if it was showing. */
   function paneTo(tab: "review" | "page") {
     setPageAt(tab === "page" && projectId ? { projectId, threadId } : null);
+    // Back in a thread, its page is closed: the last one comes back rather than an empty tab.
+    if (tab === "page" && !page && threadPages[0]) setPage(threadPages[0]);
     showSideIn(threadIdRef.current, false);
     if (!reviewOpen && !window.matchMedia(NARROW).matches) rememberSwitch(REVIEW, true);
     setReviewOpen(true);
@@ -1864,13 +1874,24 @@ export default function App() {
   // Check before mounting: changing projects used to open the previous thread's
   // native page again in the new project before the thread effect cleared it.
   // The Page tab shows only once there is a page: one open, or one the thread made or linked.
-  const threadPages = useMemo(() => pagesOf(openLoaded), [openLoaded]);
+  const openedHere = opened[threadId ?? projectId ?? ""];
+  const threadPages = useMemo(() => [...(openedHere ?? []), ...pagesOf(openLoaded)], [openedHere, openLoaded]);
   const pageHere = Boolean(page) || threadPages.length > 0;
   const showPageTab =
     showReview && !showSideTab && pageHere && pageAt?.projectId === projectId && pageAt.threadId === threadId;
   const hereSide = threadId ? sideChats[threadId] : undefined;
   const hereFresh = threadId ? unseen(hereSide, sideSeen[threadId]) : false;
   const rightWide = showPageTab ? pageWide : showSideTab ? false : reviewWide;
+  // Review keeps its place, its open files and its comments while a page or the side chat is in front of it.
+  const reviewFront = showReview && !showPageTab && !showSideTab;
+  useEffect(() => {
+    if (!showReview) setReviewKept(null);
+    else if (reviewFront) setReviewKept(projectId);
+  }, [showReview, reviewFront, projectId]);
+  useLayoutEffect(() => {
+    if (reviewFront) return;
+    for (const media of document.querySelectorAll<HTMLMediaElement>('[aria-label="Review changes"] :is(audio, video)')) media.pause();
+  }, [reviewFront]);
 
   // A side chat on screen is seen, answers and all.
   useEffect(() => {
@@ -1893,9 +1914,9 @@ export default function App() {
   }, [showPageTab, page]);
 
   // A native page can outlive the interface, e.g. if WebKit reloads it. Also
-  // put both views away on startup and when closing a different tab.
+  // put both views away on startup, when closing a different tab, and for a file the tab draws itself.
   useLayoutEffect(() => {
-    if (!showPageTab || !page) void api.pageClose().catch(fail);
+    if (!showPageTab || !isNative(page)) void api.pageClose().catch(fail);
   }, [showPageTab, page, paneOpen, fail]);
 
   // Every changed file of the project's own, the new ones Review has not listed yet too (it lists
@@ -2076,6 +2097,7 @@ export default function App() {
               key={project.id}
               project={project}
               thread={openLoaded}
+              pages={threadPages}
               target={page}
               reloadKey={pageReload}
               lead={tabs}
@@ -2107,26 +2129,28 @@ export default function App() {
               onClose={closeSide}
             />
           )}
-          {project && showReview && !showPageTab && !showSideTab && (
-            <ReviewPanel
-              key={project.id}
-              lead={tabs}
-              tail={paneButton}
-              review={review}
-              projectId={project.id}
-              projectPath={project.path}
-              target={openThread?.title || null}
-              wide={reviewWide}
-              onWide={setReviewWide}
-              showing={reviewShowing}
-              onClose={() => settleReview(false)}
-              onMore={showMoreFiles}
-              onSendComments={sendComments}
-              commit={commitTo}
-              onRefresh={refreshReview}
-              turnAt={turnAt}
-              onSpan={() => setSpanAgain((n) => n + 1)}
-            />
+          {project && showReview && (reviewFront || reviewKept === project.id) && (
+            <Activity mode={reviewFront ? "visible" : "hidden"}>
+              <ReviewPanel
+                key={project.id}
+                lead={reviewFront ? tabs : null}
+                tail={reviewFront ? paneButton : null}
+                review={review}
+                projectId={project.id}
+                projectPath={project.path}
+                target={openThread?.title || null}
+                wide={reviewWide}
+                onWide={setReviewWide}
+                showing={reviewShowing}
+                onClose={() => settleReview(false)}
+                onMore={showMoreFiles}
+                onSendComments={sendComments}
+                commit={commitTo}
+                onRefresh={refreshReview}
+                turnAt={turnAt}
+                onSpan={() => setSpanAgain((n) => n + 1)}
+              />
+            </Activity>
           )}
         </div>
       </div>

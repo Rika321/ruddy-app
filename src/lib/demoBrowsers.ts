@@ -18,7 +18,7 @@ const one = (id: string, name: string, agent: string, address: string, mb: numbe
   held: null,
 });
 
-let closeAfter = 3600;
+let closeAfter = 14_400;
 let browsers = [
   one("t-away-frame/1", "frame", "codex", "localhost:5173", 351, 228, "unused"),
   one("t-notes/2", "Tidy the changelog", "codex", "localhost:4321/changelog", 178, 74, "unused"),
@@ -41,6 +41,8 @@ function close(browser: OpenBrowser) {
 }
 
 function closeUnused() {
+  // Never: they stay until the user closes them.
+  if (closeAfter === 0) return;
   for (const browser of browsers)
     if (browser.doing === "unused" && !browser.closing && Date.now() - browser.used >= closeAfter * 1000) close(browser);
 }

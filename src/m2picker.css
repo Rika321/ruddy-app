@@ -735,7 +735,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 148px;
+  grid-template-columns: 44px minmax(0, 1fr) 192px;
 }
 
 .mp.m2.narrow .m2-solo {
@@ -958,12 +958,24 @@
 .m2-levels {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-height: 0;
-  padding: 8px 6px;
-  overflow-y: auto;
   background: var(--band3);
   border-left: 2px solid var(--line-soft);
+}
+
+.m2-levels-head {
+  margin: 4px 6px 0;
+}
+
+/* Default and seven levels fit Solo's body whole; past that they scroll and fade (below, .m2-mm-col). */
+.m2-levels-list {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
 }
 
 .m2-levels-head,
@@ -972,7 +984,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px 6px;
+  height: 28px;
+  padding: 0 8px 0 9px;
   color: var(--text-2);
   font-size: 12px;
   font-weight: 600;
@@ -988,10 +1001,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  height: 32px;
-  padding: 0 8px 0 10px;
+  height: 29px;
+  padding: 0 8px 0 7px;
   background: transparent;
   border: 2px solid transparent;
   border-radius: 10px;
@@ -1010,6 +1022,14 @@
   background: var(--active);
   border-color: var(--line);
   color: var(--text) !important;
+}
+
+/* Said over ".mp.m2 button", which sets every button's font back to the panel's. */
+.mp.m2 .m2-lvl {
+  font-weight: 500;
+}
+
+.mp.m2 .m2-lvl[aria-checked="true"] {
   font-weight: 700;
 }
 
@@ -1175,7 +1195,8 @@
   outline: none;
 }
 
-.m2-float button {
+/* No heavier than one element, so a row's own size and weight hold. */
+:where(.m2-float) button {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -1185,27 +1206,72 @@
 .m2-mm-cols {
   flex: 1 1 auto;
   min-height: 0;
+  max-height: 480px;
   display: grid;
-  grid-template-columns: 196px 140px;
+  grid-template-columns: minmax(0, 200px) 192px;
+  grid-template-rows: minmax(0, 1fr);
 }
 
+/* The manager's list is every agent's models, so it keeps one height whichever are shown. */
 .m2-mm-cols.wide {
-  grid-template-columns: 236px 140px;
+  flex: 0 1 352px;
+  max-height: 352px;
+  grid-template-columns: minmax(0, 248px) 192px;
+}
+
+/* A column: its head stays put and its band whole while the rows under it scroll. */
+.m2-mm-box {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.m2-mm-box.side {
+  background: var(--band3);
+  border-left: 2px solid var(--line-soft);
+}
+
+.m2-mm-box > .m2-mm-head {
+  margin: 6px 6px 0;
+}
+
+/* Reasoning starts level with the models under the agents' marks. */
+.m2-mm-cols:has(.m2-filter) .m2-mm-box.side > .m2-mm-head {
+  margin-bottom: 11px;
 }
 
 .m2-mm-col {
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-height: 0;
-  max-height: 264px;
   padding: 6px;
   overflow-y: auto;
 }
 
-.m2-mm-col.side {
-  background: var(--band3);
-  border-left: 2px solid var(--line-soft);
+.m2-mm-head + .m2-mm-col {
+  padding-top: 1px;
+}
+
+/* Rows past an edge fade there. A scrollbar would take 10px of the rows, and WebKit then cuts the picked one's rim. */
+.m2-mm-col::-webkit-scrollbar,
+.m2-levels-list::-webkit-scrollbar {
+  display: none;
+}
+
+:is(.m2-mm-col, .m2-levels-list):is([data-above], [data-more]) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-foot, 0px)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-foot, 0px)), transparent);
+}
+
+:is(.m2-mm-col, .m2-levels-list)[data-above] {
+  --fade-top: 16px;
+}
+
+:is(.m2-mm-col, .m2-levels-list)[data-more] {
+  --fade-foot: 20px;
 }
 
 .m2-mm-item {
@@ -1214,7 +1280,7 @@
   align-items: center;
   gap: 7px;
   min-height: 30px;
-  padding: 0 9px;
+  padding: 0 8px 0 7px;
   background: transparent;
   border: 2px solid transparent;
   border-radius: 9px;
@@ -1230,8 +1296,7 @@
   color: var(--text) !important;
 }
 
-.m2-mm-item[aria-checked="true"],
-.m2-mm-col.side .m2-mm-item[aria-checked="true"] {
+.m2-mm-item[aria-checked="true"] {
   background: var(--active);
   border-color: var(--line);
   color: var(--text) !important;
@@ -1264,13 +1329,13 @@
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 9px;
   background: transparent;
   border: 0;
   border-radius: 9px;
   color: var(--text-2) !important;
   font-size: 12.5px !important;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
 }
 
@@ -1278,15 +1343,28 @@
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
-.m2-mm-foot {
+/* One foot under both columns: back to the default, then the switches. */
+.m2-mm-end {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 0 6px 0 10px;
   background: var(--band3);
   border-top: 2px solid var(--line-soft);
+}
+
+.m2-mm-end:empty {
+  display: none;
+}
+
+.m2-mm-foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 0 6px 0 15px;
+}
+
+.m2-reset + .m2-mm-foot {
+  min-height: 38px;
+  padding-bottom: 4px;
 }
 
 .m2-toggle {
@@ -1295,13 +1373,13 @@
   align-items: center;
   gap: 7px;
   height: 28px;
-  padding: 0 4px;
+  padding: 0;
   background: transparent;
   border: 0;
   border-radius: 7px;
   color: var(--text-1) !important;
   font-size: 12.5px !important;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -1359,6 +1437,36 @@
 .m2-lead .m2-eff {
   flex: none;
   font-size: 11.5px;
+}
+
+/* Its rows as the worker's: one weight for models and levels, a pixel apart. */
+.m2-lead .mp-sec {
+  gap: 1px;
+}
+
+.m2-lead .mp-row {
+  border-radius: 9px;
+}
+
+.m2-lead .mp-row.two {
+  height: 44px;
+}
+
+.m2-lead .mp-pick {
+  padding-left: 7px;
+}
+
+.m2-lead .mp-row .mp-name {
+  font-weight: 500;
+}
+
+.m2-lead .mp-row[data-on="true"] .mp-name {
+  font-weight: 600;
+}
+
+.m2-lead .mp-fold {
+  padding: 0 9px;
+  font-weight: 500;
 }
 
 /* Lists: Start from, Save, More, Access, a narrow Solo side's reasoning. */
@@ -1722,58 +1830,50 @@
   color: var(--text-1);
 }
 
-/* Back to the agent's own model and level. */
+/* Back to the agent's own model and level: a row of the pull-downs' foot, a mark in Solo's head of Reasoning. */
 .m2-reset {
-  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
   width: 100%;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 4px 14px 0 15px;
   background: transparent;
   border: 0;
-  border-top: 2px solid var(--line-soft);
   color: var(--text-1) !important;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
 }
 
 .m2-reset:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text) !important;
 }
 
-.m2-reset > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.m2-reset .m2-mm-res {
-  display: inline;
-}
-
-.m2-reset.in-column {
-  align-items: flex-start;
-  margin-top: auto;
-  padding: 6px 8px;
-  border-top: 0;
-  border-radius: 10px;
-  line-height: 1.3;
-}
-
-.m2-reset.in-column > span,
-.m2-reset.in-column .m2-mm-res {
-  white-space: normal;
+.m2-reset[aria-disabled="true"] {
+  color: var(--text-1) !important;
+  opacity: 0.5;
+  cursor: default !important;
 }
 
 .m2-reset .i.small {
   flex: none;
   width: 13px;
   height: 13px;
+}
+
+.m2-reset.mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-height: 24px;
+  margin: 0 -4px 0 auto;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.m2-reset.mark:not([aria-disabled="true"]):hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 /* The Team side is as tall as its rows, never taller than Solo's body, past which the rows scroll. */
@@ -1791,10 +1891,27 @@
   flex: 0 1 auto;
 }
 
+/* Default in two lines, the same height in both columns, so the rows after it stay level. */
 .m2-mm-stack {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 4px 0;
   line-height: 1.3;
+}
+
+.m2-mm-item:has(.m2-mm-stack),
+.m2-lvl:has(.m2-mm-stack) {
+  position: relative;
+  height: 44px;
+}
+
+.m2-lvl:has(.m2-mm-stack) {
+  height: 42px;
+}
+
+/* Its check sits by the name, so the line under it has the row's whole width. */
+.m2-mm-stack + .i.small {
+  position: absolute;
+  top: 6px;
+  right: 8px;
 }

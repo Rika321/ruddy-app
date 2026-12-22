@@ -103,6 +103,8 @@ fn main() {
             "link_app",
             "link_open",
             "link_reveal",
+            "preview_file",
+            "preview_path",
             "text_editor",
             "text_open",
             "text_read",

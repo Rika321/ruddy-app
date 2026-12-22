@@ -28,6 +28,7 @@ mod outputs;
 mod pane;
 mod phone;
 mod pictures;
+mod preview;
 mod recent;
 mod report;
 mod retention;
@@ -1008,6 +1009,10 @@ fn unpercent(text: &str) -> String {
 /// window to show a paste, copy it, or put it back in the box.
 #[tauri::command(async)]
 fn message_attachments(state: tauri::State<AppState>, message_id: String) -> Result<Vec<Attachment>, String> {
+    attachments_of(&state, &message_id)
+}
+
+fn attachments_of(state: &AppState, message_id: &str) -> Result<Vec<Attachment>, String> {
     // Only a message Ruddy has, so the id can name no other file.
     let known = {
         let store = state.store.lock().unwrap();
@@ -1020,7 +1025,7 @@ fn message_attachments(state: tauri::State<AppState>, message_id: String) -> Res
     if !known {
         return Err("That message is no longer in Ruddy.".into());
     }
-    attach::load(&state.attachments, &message_id).ok_or_else(|| "What this message carried is no longer kept.".into())
+    attach::load(&state.attachments, message_id).ok_or_else(|| "What this message carried is no longer kept.".into())
 }
 
 /// Lets the user take a screenshot to attach. `None` if they pressed Escape.
@@ -1599,6 +1604,16 @@ pub fn run() {
                 let _ = app.run_on_main_thread(move || responder.respond(response));
             });
         })
+        // The files the Page tab draws itself: pictures, players and PDFs.
+        .register_asynchronous_uri_scheme_protocol(preview::SCHEME, |context, request, responder| {
+            let app = context.app_handle().clone();
+            let webview = context.webview_label().to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let response = preview::respond(&app, &webview, &request);
+                // On the same thread as cancellation, as for media above.
+                let _ = app.run_on_main_thread(move || responder.respond(response));
+            });
+        })
         .invoke_handler(tauri::generate_handler![
             load,
             kept::kept_load,
@@ -1694,6 +1709,8 @@ pub fn run() {
             links::link_app,
             links::link_open,
             links::link_reveal,
+            preview::preview_file,
+            preview::preview_path,
             texts::text_editor,
             texts::text_open,
             texts::text_read,

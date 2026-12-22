@@ -13,13 +13,31 @@ export interface FloatPlace {
   height?: number;
 }
 
-/** How tall the menu is with nothing cut: its longer list, and what is under the lists; a menu of one list, all of it. */
+/** How much of a list inside a menu is cut now, up to the height it stops growing at by itself. */
+function cutOff(list: HTMLElement): number {
+  const most = parseFloat(getComputedStyle(list).maxHeight) || Infinity;
+  return Math.max(0, Math.min(most, list.scrollHeight) - list.clientHeight);
+}
+
+/**
+ * How tall the menu is with nothing cut: its longer list, and what is under the lists; a menu of one list,
+ * all of it. It must come out the same while the menu is cut to fit as while it is not: a menu that seemed
+ * to fit once cut would grow, be cut and grow again without end, which takes the whole window down.
+ */
 function wholeHeight(box: HTMLElement): number {
-  const cols = box.querySelector<HTMLElement>(".tp-cols");
-  if (!cols) return box.scrollHeight + (box.offsetHeight - box.clientHeight);
-  const lists = [...cols.children].map((list) => (list as HTMLElement).scrollHeight);
+  const edge = box.offsetHeight - box.clientHeight;
+  const cols = box.querySelector<HTMLElement>(".tp-cols, .m2-mm-cols");
+  if (!cols) return box.scrollHeight + edge + [...box.querySelectorAll<HTMLElement>(":scope > .m2-cap-body")].reduce((sum, list) => sum + cutOff(list), 0);
+  const style = getComputedStyle(cols);
+  // A column of the picker's (.m2-mm-box) keeps a head over a list that scrolls on its own.
+  const lists = [...cols.children].map((column) => {
+    const list = column.querySelector<HTMLElement>(":scope > .m2-mm-col");
+    return column.scrollHeight + (list ? cutOff(list) : 0);
+  });
+  // The manager's columns are one height whatever they list; the workers' stop growing at theirs.
+  const tall = parseFloat(style.flexBasis) || Math.min(parseFloat(style.maxHeight) || Infinity, Math.max(0, ...lists));
   const rest = [...box.children].filter((child) => child !== cols).reduce((sum, child) => sum + (child as HTMLElement).offsetHeight, 0);
-  return Math.max(0, ...lists) + rest + (box.offsetHeight - box.clientHeight);
+  return tall + rest + edge;
 }
 
 /**
@@ -86,6 +104,16 @@ export function useFloatPlace(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  // Opened where its lists are cut to fit, each starts with what is picked in sight.
+  const placed = place !== null;
+  useLayoutEffect(() => {
+    if (!placed) return;
+    for (const list of box.current?.querySelectorAll<HTMLElement>(".m2-mm-col") ?? []) {
+      const picked = list.querySelector<HTMLElement>('[aria-checked="true"], [data-on="true"]')?.getBoundingClientRect();
+      const seen = list.getBoundingClientRect();
+      if (picked && picked.bottom > seen.bottom - 8) list.scrollTop += (picked.top + picked.bottom - seen.top - seen.bottom) / 2;
+    }
+  }, [placed, open, box]);
   // A pick can move the chip (the panel's head grows a line): the menu follows it.
   useLayoutEffect(() => measure.current?.());
   return place;

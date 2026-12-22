@@ -1262,6 +1262,11 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   font-size: 13.5px;
 }
 
+/* At the foot of a pane with a rim of its own, its corners follow the rim's. */
+.review:not(.wide) > .rv-tray {
+  border-radius: 0 0 20px 20px;
+}
+
 .rv-tray span {
   flex: 1;
   min-width: 0;

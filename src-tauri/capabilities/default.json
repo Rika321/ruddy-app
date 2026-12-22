@@ -108,6 +108,8 @@
     "allow-link-app",
     "allow-link-open",
     "allow-link-reveal",
+    "allow-preview-file",
+    "allow-preview-path",
     "allow-text-editor",
     "allow-text-open",
     "allow-text-read",

@@ -33,8 +33,9 @@
 }
 
 /* In a narrow box the model's name gives way, before the mic and send wrap onto a line of their
-   own. Not while the recorder or Queue is there: those need the room, and wrap as before. */
-.composer .controls:has(> .ctx-ring):not(:has(> .recorder, > .queue-btn)) {
+   own. Not while the recorder or Queue is there: those need the room, and wrap as before;
+   nor at the last step of useGiveWay (give-7 in boxrow.css), which wraps the row. */
+.composer .controls:has(> .ctx-ring):not(.give-7):not(:has(> .recorder, > .queue-btn)) {
   flex-wrap: nowrap;
 }
 

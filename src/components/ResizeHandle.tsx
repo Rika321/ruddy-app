@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
-import { clamp, followWidth, keepWidth, resetWidth } from "../lib/panels";
+import { clamp, followWidth, keepWidth, nudged, resetWidth } from "../lib/panels";
 import type { Limits, Panel } from "../lib/panels";
 
 /**
@@ -209,7 +209,7 @@ export function ResizeHandle({ panel, edge, label, showing }: Props) {
     const now = measure(panel, event.currentTarget);
     if (!now) return;
     const toward = event.key === "ArrowRight" ? 1 : -1;
-    const width = clamp(now.now + toward * outward * STEP, now);
+    const width = nudged(now.now, toward * outward * STEP, now);
     keepWidth(panel, width);
     setValue({ ...now, now: width });
   }

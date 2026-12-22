@@ -17,10 +17,6 @@
   border-radius: 50%;
 }
 
-.side-pane {
-  overflow: hidden;
-}
-
 /* The side chat's own buttons, in the pane's head between its tabs and the pane's button. */
 .sp-tools {
   display: inline-flex;

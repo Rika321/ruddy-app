@@ -1,10 +1,14 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
-import { publishedIn, sameTarget, showPage, targetOfPage, useShowing } from "../lib/pages";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
+import { openOutside } from "../lib/links";
+import { publishedIn, sameTarget, showPage, sourceOf, targetOfPage, useShowing } from "../lib/pages";
+import type { PreviewTarget } from "../lib/pages";
+import { addsToPick } from "../lib/platform";
+import { previewKind } from "../lib/preview";
 import { shotsOf } from "../lib/pictures";
 import { answerStep, browserStep, clock, elapsed, groupClosing, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
 import type { ApprovalItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
-import type { Answer, Item, Project, ThreadSummary } from "../lib/types";
+import type { Answer, AttachmentRef, Item, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
 import "../notes.css";
@@ -158,6 +162,31 @@ function Stamp({ at }: { at: number }) {
   );
 }
 
+/** A picture, a PDF or a file sent with a message. It opens in the Page tab; one Ruddy cannot draw, in its app. */
+function SentFile({ messageId, index, file }: { messageId: string; index: number; file: AttachmentRef }) {
+  const [gone, setGone] = useState(false);
+  const target: PreviewTarget = { kind: "attachment", messageId, index, name: file.name, type: file.kind };
+  const shows = file.kind !== "file" || previewKind(file.name) !== null;
+  function onOpen(event: ReactMouseEvent) {
+    if (shows && !addsToPick(event)) return showPage(target);
+    openOutside(sourceOf(target)).then(
+      () => setGone(false),
+      () => setGone(true),
+    );
+  }
+  const title = gone ? "No longer there" : file.kind === "image" ? file.name : file.detail || file.name;
+  return file.kind === "image" && file.thumb ? (
+    <button type="button" className="sent-open" aria-label={`Open ${file.name}`} title={title} onClick={onOpen}>
+      <img className="sent-image" src={file.thumb} alt="" />
+    </button>
+  ) : (
+    <button type="button" className={gone ? "sent-file gone" : "sent-file"} title={title} onClick={onOpen}>
+      <Icon name="paperclip" small />
+      {file.name}
+    </button>
+  );
+}
+
 interface MessageProps {
   item: UserItem;
   forks?: ThreadSummary[];
@@ -209,15 +238,10 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
       {attached.length > 0 && (
         <div className="sent-files" aria-label="Attached">
           {attached.map((file, index) =>
-            file.kind === "image" && file.thumb ? (
-              <img key={index} className="sent-image" src={file.thumb} alt={file.name} title={file.name} />
-            ) : file.kind === "text" ? (
-              <SentText key={index} messageId={item.id} index={index} file={file} at={item.at} />
+            file.kind === "text" ? (
+              <SentText key={index} messageId={item.id} index={index} file={file} />
             ) : (
-              <span key={index} className="sent-file" title={file.detail || file.name}>
-                <Icon name="paperclip" small />
-                {file.name}
-              </span>
+              <SentFile key={index} messageId={item.id} index={index} file={file} />
             ),
           )}
         </div>

@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api, inApp, openExternal } from "../lib/api";
-import { editStamp, nameOf, pagesOf, sameTarget } from "../lib/pages";
+import { editStamp, isNative, isPreview, keyOf, nameOf, sameTarget } from "../lib/pages";
 import type { PageTarget, Rect } from "../lib/pages";
 import { REVIEW } from "../lib/panels";
+import { previewKind } from "../lib/preview";
 import type { Project, Thread } from "../lib/types";
 import { CopyButton } from "./CopyButton";
+import { PreviewBody, PreviewNote, PreviewTools, usePreview } from "./FilePreview";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
 import type { IconName } from "./Icon";
@@ -17,6 +19,8 @@ import { FILES } from "../lib/platform";
 interface Props {
   project: Project;
   thread: Thread | null;
+  /** What the picker lists: the files opened in the thread, then the pages it made or links to. */
+  pages: PageTarget[];
   /** The page to show, or null when none is open. */
   target: PageTarget | null;
   /** Bumped to read the page again, when the agent has published it once more. */
@@ -35,7 +39,19 @@ interface Props {
   onError(message: string): void;
 }
 
-const ICONS: Record<PageTarget["kind"], IconName> = { artifact: "window", file: "file", address: "globe", doc: "file" };
+const ICONS: Record<PageTarget["kind"], IconName> = {
+  artifact: "window",
+  file: "file",
+  address: "globe",
+  doc: "file",
+  preview: "file",
+  attachment: "paperclip",
+};
+const KIND_ICONS: Partial<Record<string, IconName>> = { image: "image", video: "play", audio: "sound", text: "code" };
+
+function iconOf(target: PageTarget): IconName {
+  return (target.kind === "preview" && KIND_ICONS[previewKind(target.path) ?? ""]) || ICONS[target.kind];
+}
 /** Tauri does not report a page that failed to load, so a page still loading after this long is called failed. */
 const GIVE_UP_MS = 25_000;
 /** Things of Ruddy's that may open over the page. The page is a separate view on top of the window, so it steps aside for them. */
@@ -58,18 +74,15 @@ function folderOf(path: string): string {
   return path.slice(0, path.lastIndexOf("/") + 1);
 }
 
-/** The page's own key: one page is the same page however it is told of. */
-function keyOf(target: PageTarget): string {
-  return `${target.kind}:${target.kind === "file" || target.kind === "doc" ? target.path : target.url}`;
-}
-
 /**
  * The Page tab: a toolbar of Ruddy's, and under it the place where the backend lays the page (pane.rs).
- * A document the agent wrote is no page of the backend's: the tab shows it from the thread.
+ * A document the agent wrote is no page of the backend's: the tab shows it from the thread. Nor is
+ * a file opened from a link or a message, which the tab draws itself (FilePreview.tsx).
  */
 export function PagePane(props: Props) {
-  const { project, thread, target, reloadKey, wide, onError } = props;
-  const native = target?.kind === "doc" ? null : target;
+  const { project, thread, pages, target, reloadKey, wide, onError } = props;
+  const native = isNative(target) ? target : null;
+  const preview = usePreview(isPreview(target) ? target : null, project.id);
   const slot = useRef<HTMLDivElement>(null);
   const sent = useRef<Rect | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
@@ -83,7 +96,6 @@ export function PagePane(props: Props) {
   const [dragging, setDragging] = useState(() => document.documentElement.classList.contains("resizing"));
   const [left, setLeft] = useState<string | null>(null);
 
-  const pages = useMemo(() => pagesOf(thread), [thread]);
   const key = native ? keyOf(native) : "";
   const hidden = !native || state === "failed" || covered || dragging;
 
@@ -269,7 +281,7 @@ export function PagePane(props: Props) {
         aria-haspopup="menu"
         aria-expanded={menu}
         aria-label="Pages in this thread"
-        title={bare ? "Pages in this thread" : undefined}
+        title={bare ? "Pages in this thread" : target?.kind === "preview" ? target.path : undefined}
         disabled={pages.length === 0}
         onClick={() => setMenu(!menu)}
       >
@@ -277,8 +289,8 @@ export function PagePane(props: Props) {
           <Icon name="down" small />
         ) : (
           <>
-            {target ? <Icon name={ICONS[target.kind]} small /> : null}
-            <span className={target?.kind === "file" ? "pg-name code" : "pg-name"}>{target ? name : "No page open"}</span>
+            {target ? <Icon name={iconOf(target)} small /> : null}
+            <span className={target?.kind === "file" || target?.kind === "preview" ? "pg-name code" : "pg-name"}>{target ? name : "No page open"}</span>
             {pages.length > 0 && <Icon name="down" small />}
           </>
         )}
@@ -295,13 +307,14 @@ export function PagePane(props: Props) {
                 role="menuitemradio"
                 aria-checked={on}
                 className="pg-item"
+                title={page.kind === "preview" ? page.path : undefined}
                 onClick={() => {
                   setMenu(false);
                   props.onPick(page);
                 }}
               >
-                <Icon name={ICONS[page.kind]} small />
-                <span className={page.kind === "artifact" ? "pg-name" : "pg-name code"}>{nameOf(page, project.path)}</span>
+                <Icon name={iconOf(page)} small />
+                <span className={page.kind === "artifact" || page.kind === "attachment" ? "pg-name" : "pg-name code"}>{nameOf(page, project.path)}</span>
                 {page.kind === "artifact" && page.version ? <span className="pg-ver">v{page.version}</span> : null}
                 {on && <Icon name="check" small />}
               </button>
@@ -313,7 +326,7 @@ export function PagePane(props: Props) {
   );
 
   return (
-    <aside className={wide ? "col review page wide" : "col review page"} aria-label="Page" aria-busy={state === "loading"}>
+    <aside className={wide ? "col review page wide" : "col review page"} aria-label="Page" aria-busy={native !== null && state === "loading"}>
       <ResizeHandle panel={REVIEW} edge="left" label="Resize the page" showing={props.showing} />
       <div className="rv-head">
         {wide && (
@@ -368,7 +381,9 @@ export function PagePane(props: Props) {
         {version ? <span className="pg-ver">v{version}</span> : null}
         {target?.kind === "file" && <span className="pg-note">Reloads when the agent edits it</span>}
         {target?.kind === "doc" && <span className="pg-note code">{target.path.slice(target.path.lastIndexOf("/") + 1)}</span>}
+        <PreviewNote preview={preview} />
         <span className="rv-gap-fill" />
+        <PreviewTools preview={preview} onError={onError} />
         {native && state === "loading" && <span className="spinner small" role="img" aria-label="Loading" />}
         {target?.kind === "doc" && <CopyButton text={target.text} label={`Copy ${target.title.toLowerCase()}`} />}
         {native && state !== "loading" && (
@@ -432,7 +447,7 @@ export function PagePane(props: Props) {
         {!target && (
           <div className="pg-mid">
             <p className="pg-mid-head">No page is open</p>
-            <p>Pages the agent publishes or writes in this thread appear here.</p>
+            <p>Files you open, and pages the agent makes, appear here.</p>
           </div>
         )}
         {target?.kind === "doc" && (
@@ -440,6 +455,7 @@ export function PagePane(props: Props) {
             <Markdown text={target.text} />
           </div>
         )}
+        {preview.target && <PreviewBody preview={preview} project={project} onError={onError} />}
         {native && state === "failed" && (
           <div className="pg-mid">
             <p className="pg-mid-head">This page didn't load</p>

@@ -31,7 +31,8 @@ import {
 import type { AtWork, ForWorker, Preset, TeamSetup, UsualFor, WorkerChoice } from "../lib/team";
 import type { Team, TeamMember } from "../lib/types";
 import { api } from "../lib/api";
-import { cliDefault, defaultEffortName, modelName, pickTitle, resolvePick } from "../lib/options";
+import { cliDefault, defaultEffortWords, modelName, pickTitle, resolvePick } from "../lib/options";
+import { useEdges } from "../lib/scrollEdges";
 import {
   askingAt,
   changedBy,
@@ -155,6 +156,8 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   const [tip, setTip] = useState<{ agent: string; tag: string; top: number; right: number } | null>(null);
   const tipTimer = useRef<number | undefined>(undefined);
   const search = useRef<HTMLInputElement>(null);
+  /** Marks a pull-down's lists where more lies past an edge, to fade them there. */
+  const edges = useEdges<HTMLDivElement>();
   const startChip = useRef<HTMLButtonElement>(null);
   const saveChip = useRef<HTMLButtonElement>(null);
   /** The kinds you kept (~/.ruddy/kinds.json), and the words being written in Start from's field. */
@@ -543,7 +546,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
     const hiddenOlder = fold.older.length - olderShown.length;
     // What Default comes to, beside it: the agent's own model and level, and on the picked model its own level.
     const usual = cliDefault(offered);
-    const usualLevel = defaultEffortName(member, offered);
+    const usualLevel = defaultEffortWords(menuAgent, member, offered);
     const now = resolvePick(member, offered);
     const ownLevel = Boolean(now?.ownEffort);
     // Without Full control, the agent works at the manager's level (team.rs mode_of): its tooltip names that mode.
@@ -565,131 +568,144 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
         }}
       >
         <div className="m2-mm-cols">
-          <div className="m2-mm-col" role="radiogroup" aria-label="Model">
+          <div className="m2-mm-box">
             <div className="m2-mm-head">
               <AgentLogo agent={menuAgent.id} size={13} />
               <span>{menuAgent.name}</span>
             </div>
-            <button
-              type="button"
-              role="radio"
-              className="m2-mm-item"
-              aria-checked={!member.model}
-              tabIndex={!member.model ? undefined : -1}
-              title={`Its own setting in ${menuAgent.name}${offered?.defaultSource ? `\n${offered.defaultSource}` : ""}`}
-              onClick={() => set(withModel(member, null, offered))}
-            >
-              <span className="m2-mm-stack">
-                <span className="m2-mm-name">Default</span>
-                {usual?.words && <span className="m2-mm-res">{usual.words}</span>}
-              </span>
-              {!member.model && check}
-            </button>
-            {[...fold.newer, ...olderShown].map((model) => {
-              const on = member.model === model.value;
-              return (
-                <button
-                  key={model.value}
-                  type="button"
-                  role="radio"
-                  className="m2-mm-item"
-                  aria-checked={on}
-                  tabIndex={on ? undefined : -1}
-                  title={model.description || undefined}
-                  onClick={() => set(withModel(member, model, offered))}
-                >
-                  <span className="m2-mm-name">{model.name}</span>
-                  {on && check}
-                </button>
-              );
-            })}
-            {(older || hiddenOlder > 0) && (
-              <button type="button" className="m2-mm-fold" aria-expanded={older} onClick={() => setOlder(!older)}>
-                <Icon name={older ? "up" : "down"} small />
-                {older ? "Hide older models" : `${hiddenOlder} older model${hiddenOlder === 1 ? "" : "s"}`}
-              </button>
-            )}
-          </div>
-          <div className="m2-mm-col side" role="radiogroup" aria-label="Reasoning">
-            <div className="m2-mm-head">
-              <Icon name="thought" small />
-              <span>Reasoning</span>
-            </div>
-            {levels.length > 0 && (
+            <div className="m2-mm-col" role="radiogroup" aria-label="Model" ref={edges}>
               <button
                 type="button"
                 role="radio"
                 className="m2-mm-item"
-                aria-checked={!ownLevel}
-                tabIndex={ownLevel ? -1 : undefined}
-                title={`Its own setting in ${menuAgent.name}`}
-                onClick={() => set(withLevel(null))}
+                aria-checked={!member.model}
+                tabIndex={!member.model ? undefined : -1}
+                title={`Its own setting in ${menuAgent.name}${offered?.defaultSource ? `\n${offered.defaultSource}` : ""}`}
+                onClick={() => set(withModel(member, null, offered))}
               >
-                <span className="m2-mm-name">Default</span>
-                {usualLevel && <span className="m2-mm-res">({usualLevel})</span>}
-                {!ownLevel && check}
+                <span className="m2-mm-stack">
+                  <span className="m2-mm-name">Default</span>
+                  {usual?.words && <span className="m2-mm-res">{usual.words}</span>}
+                </span>
+                {!member.model && check}
               </button>
-            )}
-            {levels.map((level) => {
-              const on = ownLevel && member.effort === level;
-              return (
+              {[...fold.newer, ...olderShown].map((model) => {
+                const on = member.model === model.value;
+                return (
+                  <button
+                    key={model.value}
+                    type="button"
+                    role="radio"
+                    className="m2-mm-item"
+                    aria-checked={on}
+                    tabIndex={on ? undefined : -1}
+                    title={model.description || undefined}
+                    onClick={() => set(withModel(member, model, offered))}
+                  >
+                    <span className="m2-mm-name">{model.name}</span>
+                    {on && check}
+                  </button>
+                );
+              })}
+              {(older || hiddenOlder > 0) && (
+                <button type="button" className="m2-mm-fold" aria-expanded={older} onClick={() => setOlder(!older)}>
+                  <Icon name={older ? "up" : "down"} small />
+                  {older ? "Hide older models" : `${hiddenOlder} older model${hiddenOlder === 1 ? "" : "s"}`}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="m2-mm-box side">
+            <div className="m2-mm-head">
+              <Icon name="thought" small />
+              <span>Reasoning</span>
+            </div>
+            <div className="m2-mm-col" role="radiogroup" aria-label="Reasoning" ref={edges}>
+              {levels.length > 0 && (
                 <button
-                  key={level}
                   type="button"
                   role="radio"
                   className="m2-mm-item"
-                  aria-checked={on}
-                  tabIndex={on ? undefined : -1}
-                  onClick={() => set(withLevel(level))}
+                  aria-checked={!ownLevel}
+                  tabIndex={ownLevel ? -1 : undefined}
+                  title={usualLevel?.title}
+                  onClick={() => set(withLevel(null))}
                 >
-                  <span className="m2-mm-name">{levelName(level)}</span>
-                  {on && check}
+                  <span className="m2-mm-stack">
+                    <span className="m2-mm-name">Default</span>
+                    {usualLevel && <span className="m2-mm-res">{usualLevel.words}</span>}
+                  </span>
+                  {!ownLevel && check}
                 </button>
-              );
-            })}
-            {levels.length === 0 && <p className="m2-mm-none">None</p>}
+              )}
+              {levels.map((level) => {
+                const on = ownLevel && member.effort === level;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    role="radio"
+                    className="m2-mm-item"
+                    aria-checked={on}
+                    tabIndex={on ? undefined : -1}
+                    onClick={() => set(withLevel(level))}
+                  >
+                    <span className="m2-mm-name">{levelName(level)}</span>
+                    {on && check}
+                  </button>
+                );
+              })}
+              {levels.length === 0 && <p className="m2-mm-none">None</p>}
+            </div>
           </div>
         </div>
-        {now && !now.follows && usual?.words && (
-          <button type="button" className="m2-reset" onClick={() => set(withDefault(member, offered))}>
-            <Icon name="reset" small />
-            <span>
-              Use CLI default <span className="m2-mm-res">({usual.words})</span>
-            </span>
-          </button>
-        )}
-        <div className="m2-mm-foot">
-          {canBeFast(member, offered) && (
-            <button type="button" role="switch" className="m2-toggle" aria-checked={isFast(member)} onClick={() => set({ speed: isFast(member) ? null : "fast" })}>
-              <span className="m2-sw" aria-hidden="true" />
-              <Glyph name="bolt" size={12} filled />
-              Fast
+        <div className="m2-mm-end">
+          {/* Always in its place, quiet while there is nothing to go back from, so the menu keeps its height. */}
+          {now && usual?.words && (
+            <button
+              type="button"
+              className="m2-reset"
+              title={usual.words}
+              aria-disabled={now.follows}
+              onClick={() => !now.follows && set(withDefault(member, offered))}
+            >
+              <Icon name="reset" small />
+              Use CLI default
             </button>
           )}
-          <button
-            type="button"
-            role="switch"
-            className="m2-toggle danger"
-            aria-checked={Boolean(member.full)}
-            title={offName ? `${fullTitle(menuAgent.id)}\nOff: ${offName}` : fullTitle(menuAgent.id)}
-            onClick={() => set({ full: !member.full })}
-          >
-            <span className="m2-sw" aria-hidden="true" />
-            {FULL_LABEL}
-          </button>
-          <span className="m2-fill" />
-          <button
-            type="button"
-            className="m2-ibtn sq"
-            aria-label={`Brief for ${menuAgent.name}`}
-            title="Brief"
-            onClick={() => {
-              setMenu(null);
-              onSheet(`${menuAgent.id}-brief`);
-            }}
-          >
-            <Icon name="pencil" small />
-          </button>
+          <div className="m2-mm-foot">
+            {canBeFast(member, offered) && (
+              <button type="button" role="switch" className="m2-toggle" aria-checked={isFast(member)} onClick={() => set({ speed: isFast(member) ? null : "fast" })}>
+                <span className="m2-sw" aria-hidden="true" />
+                <Glyph name="bolt" size={12} filled />
+                Fast
+              </button>
+            )}
+            <button
+              type="button"
+              role="switch"
+              className="m2-toggle danger"
+              aria-checked={Boolean(member.full)}
+              title={offName ? `${fullTitle(menuAgent.id)}\nOff: ${offName}` : fullTitle(menuAgent.id)}
+              onClick={() => set({ full: !member.full })}
+            >
+              <span className="m2-sw" aria-hidden="true" />
+              {FULL_LABEL}
+            </button>
+            <span className="m2-fill" />
+            <button
+              type="button"
+              className="m2-ibtn sq"
+              aria-label={`Brief for ${menuAgent.name}`}
+              title="Brief"
+              onClick={() => {
+                setMenu(null);
+                onSheet(`${menuAgent.id}-brief`);
+              }}
+            >
+              <Icon name="pencil" small />
+            </button>
+          </div>
         </div>
       </PickerFloat>
     );
@@ -1293,7 +1309,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   const resetButton = changed && (
     <button
       type="button"
-      className="m2-ibtn sq m2-reset"
+      className="m2-ibtn sq outlined"
       aria-label="Reset"
       title="Back to your usual team"
       onClick={() => {

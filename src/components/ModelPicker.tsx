@@ -7,6 +7,7 @@ import {
   SECTION_AT,
   cliDefault,
   defaultEffortName,
+  defaultEffortWords,
   fit,
   pickTitle,
   resolvePick,
@@ -18,6 +19,7 @@ import {
   toggleStarred,
 } from "../lib/options";
 import { levelFor } from "../lib/keep";
+import { useEdges } from "../lib/scrollEdges";
 import { openPiProviders } from "../lib/pi";
 import { ANSWERS_TITLE, answersOf, memberOf, sameTeam, startingTeam } from "../lib/team";
 import {
@@ -289,6 +291,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const chip = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  /** Marks a pull-down's lists where more lies past an edge, to fade them there. */
+  const edges = useEdges<HTMLDivElement>();
   const panel = useRef<HTMLElement>(null);
   const mgrChip = useRef<HTMLButtonElement>(null);
   const moreBtn = useRef<HTMLButtonElement>(null);
@@ -512,19 +516,26 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const modelLabel = resolved?.name ?? (model.value === null ? "Default model" : model.name);
   const shownLevel = resolved ? resolved.effortName : effort ? levelName(effort) : null;
   const usualLevel = defaultEffortName(picked, mine);
+  const usualLevelWords = defaultEffortWords({ id: agent, name: nameOf(agent) }, picked, mine);
   const effortText = effort ? levelName(effort) : usualLevel ? `Default (${usualLevel})` : "Default";
   const chipText = shownLevel ? `${modelLabel} · ${shownLevel}` : modelLabel;
   const pickTip = pickTitle(nameOf(agent), picked, mine);
   /** Back to the agent's own model and level, where it has a Default to go back to. */
   const usualWords = cliDefault(mine)?.words ?? null;
-  const canReset = !follows && Boolean(usualWords) && mine.models.some((m) => m.value === null);
-  const resetRow = (where: "column" | "lead") =>
-    canReset && (
-      <button type="button" className={where === "column" ? "m2-reset in-column" : "m2-reset"} onClick={() => change({ model: null, effort: null })}>
+  const hasDefault = Boolean(usualWords) && mine.models.some((m) => m.value === null);
+  // Always in its place, quiet while there is nothing to go back from, so nothing moves.
+  const resetButton = (where: "column" | "lead") =>
+    hasDefault && (
+      <button
+        type="button"
+        className={where === "column" ? "m2-reset mark" : "m2-reset"}
+        aria-label="Use CLI default"
+        title={where === "column" ? `Use CLI default\n${usualWords}` : (usualWords ?? undefined)}
+        aria-disabled={follows}
+        onClick={() => !follows && change({ model: null, effort: null })}
+      >
         <Icon name="reset" small />
-        <span>
-          Use CLI default <span className="m2-mm-res">({usualWords})</span>
-        </span>
+        {where === "lead" && "Use CLI default"}
       </button>
     );
   // The mode has a button of its own beside the box's +, so the chip is the model and its level alone.
@@ -747,7 +758,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           // A group of radio buttons is one stop for Tab; the arrows move within it.
           tabIndex={where === "menu" || on ? undefined : -1}
           className={where === "column" ? "m2-lvl" : "m2-mm-item"}
-          title={level ? undefined : `Uses your own setting in ${nameOf(agent)}${mine.defaultSource ? `\n${mine.defaultSource}` : ""}`}
+          title={level ? undefined : `${usualLevelWords?.title ?? `Uses your own setting in ${nameOf(agent)}`}${mine.defaultSource ? `\n${mine.defaultSource}` : ""}`}
           onClick={() => {
             change({ effort: level });
             if (where === "menu") {
@@ -756,8 +767,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
             }
           }}
         >
-          <span className="m2-mm-name">{level ? levelName(level) : "Default"}</span>
-          {!level && usualLevel && <span className="m2-mm-res">({usualLevel})</span>}
+          {level ? (
+            <span className="m2-mm-name">{levelName(level)}</span>
+          ) : (
+            <span className="m2-mm-stack">
+              <span className="m2-mm-name">Default</span>
+              {usualLevelWords && <span className="m2-mm-res">{usualLevelWords.words}</span>}
+            </span>
+          )}
           {on && <Icon name="check" small />}
         </button>
       );
@@ -1083,9 +1100,11 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           // In the manager's list the star pins the model, with its level, as a manager.
           const rowPin = leads ? pinFor(r) : null;
           const isStarred = rowPin ? isPinned(pins, rowPin) : starred.includes(r.key);
+          // In the manager's list Default is two lines, as Reasoning's is beside it.
+          const two = inMenu && r.res ? cliDefault(offered[r.agentId])?.words : null;
           const jump = !inMenu && i >= 0 && i < 9 ? i + 1 : null;
           return (
-            <div className="mp-row" key={`${section.id}-${r.key}`} data-row={inMenu ? undefined : i} data-on={on} data-cursor={!inMenu && i === active}>
+            <div className={two ? "mp-row two" : "mp-row"} key={`${section.id}-${r.key}`} data-row={inMenu ? undefined : i} data-on={on} data-cursor={!inMenu && i === active}>
               <button
                 type="button"
                 className="mp-pick"
@@ -1099,8 +1118,17 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 onClick={() => choose(r, false)}
               >
                 {r.showLogo && <AgentLogo agent={r.agentId} size={inMenu ? 13 : 14} />}
-                <span className="mp-name">{r.label}</span>
-                {r.res && <span className="mp-res">{r.res}</span>}
+                {two ? (
+                  <span className="m2-mm-stack">
+                    <span className="mp-name">{r.label}</span>
+                    <span className="m2-mm-res">{two}</span>
+                  </span>
+                ) : (
+                  <>
+                    <span className="mp-name">{r.label}</span>
+                    {r.res && <span className="mp-res">{r.res}</span>}
+                  </>
+                )}
                 {r.sub && <span className="mp-sub">{r.sub}</span>}
                 {r.older && <span className="mp-older">older</span>}
                 <span className="mp-fill" />
@@ -1161,52 +1189,58 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       }}
     >
       <div className="m2-mm-cols wide">
-        <div className="m2-mm-col" role="group" aria-label="The manager’s model">
-          {pinSection}
-          {filterTabs}
-          {sectionRows(true)}
-          {!flat.length && <p className="m2-mm-none">No agent is ready to lead.</p>}
+        <div className="m2-mm-box">
+          <div className="m2-mm-col" role="group" aria-label="The manager’s model" ref={edges}>
+            {pinSection}
+            {filterTabs}
+            {sectionRows(true)}
+            {!flat.length && <p className="m2-mm-none">No agent is ready to lead.</p>}
+          </div>
         </div>
-        <div className="m2-mm-col side" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`}>
+        <div className="m2-mm-box side">
           <div className="m2-mm-head">
             <Icon name="thought" small />
             <span>Reasoning</span>
           </div>
-          {!leading ? (
-            <p className="m2-mm-none">Choose a model</p>
-          ) : levels.length > 0 ? (
-            levelChoices("lead")
-          ) : (
-            <p className="m2-mm-none">None</p>
-          )}
+          <div className="m2-mm-col" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`} ref={edges}>
+            {!leading ? (
+              <p className="m2-mm-none">Choose a model</p>
+            ) : levels.length > 0 ? (
+              levelChoices("lead")
+            ) : (
+              <p className="m2-mm-none">None</p>
+            )}
+          </div>
         </div>
       </div>
-      {leading && resetRow("lead")}
-      {(Boolean(leading && model.fast) || teamBox) && (
-        <div className="m2-mm-foot">
-          {leading && model.fast && (
-            <button type="button" role="switch" className="m2-toggle" aria-checked={fast} onClick={() => change({ speed: fast ? null : "fast" })}>
-              <span className="m2-sw" aria-hidden="true" />
-              <Glyph name="bolt" size={12} filled />
-              Fast
-            </button>
-          )}
-          <span className="m2-fill" />
-          {teamBox && (
-            <button
-              type="button"
-              className="m2-ibtn"
-              onClick={() => {
-                setPop(null);
-                setSheet("ruddy-instructions");
-              }}
-            >
-              <Icon name="pencil" small />
-              Instructions
-            </button>
-          )}
-        </div>
-      )}
+      <div className="m2-mm-end">
+        {leading && resetButton("lead")}
+        {(Boolean(leading && model.fast) || teamBox) && (
+          <div className="m2-mm-foot">
+            {leading && model.fast && (
+              <button type="button" role="switch" className="m2-toggle" aria-checked={fast} onClick={() => change({ speed: fast ? null : "fast" })}>
+                <span className="m2-sw" aria-hidden="true" />
+                <Glyph name="bolt" size={12} filled />
+                Fast
+              </button>
+            )}
+            <span className="m2-fill" />
+            {teamBox && (
+              <button
+                type="button"
+                className="m2-ibtn"
+                onClick={() => {
+                  setPop(null);
+                  setSheet("ruddy-instructions");
+                }}
+              >
+                <Icon name="pencil" small />
+                Instructions
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </PickerFloat>
   );
 
@@ -1442,13 +1476,15 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         </div>
       </div>
       {!narrow && (
-        <div className="m2-levels" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`}>
+        <div className="m2-levels">
           <div className="m2-levels-head" title={modelLabel}>
             <Icon name="thought" small />
             <span>Reasoning</span>
+            {!leading && resetButton("column")}
           </div>
-          {levels.length > 0 ? levelChoices("column") : <p className="m2-mm-none">None</p>}
-          {!leading && resetRow("column")}
+          <div className="m2-levels-list" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`} ref={edges}>
+            {levels.length > 0 ? levelChoices("column") : <p className="m2-mm-none">None</p>}
+          </div>
         </div>
       )}
     </div>

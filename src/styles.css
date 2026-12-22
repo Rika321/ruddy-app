@@ -2564,8 +2564,8 @@ button.title-btn[aria-expanded="true"] {
    (components/ResizeHandle.tsx). Where a handle sits in the 10px gap between two cards
    (the projects always, the right pane while it is its own card, seam.css) it fills the
    gap and 1px of each rim, and its mark is a short grip in the gap's middle. The review
-   lying over the conversation (narrow windows) has a 10px strip over the 2px border it
-   moves, marked with a line. */
+   lying over the conversation (narrow windows) has the same grip just inside its own
+   edge, where it can still be held when the review covers the whole card. */
 
 .sidebar {
   position: relative;
@@ -2611,10 +2611,11 @@ button.title-btn[aria-expanded="true"] {
 }
 
 .review > .resize {
-  left: -5px;
+  left: -3px;
+  width: 12px;
 }
 
-/* A mustard line over the border while you hover, drag, or use the arrow keys. */
+/* A closed panel's strip shows a mustard line over the card's edge while you hover or drag. */
 .resize::after {
   position: absolute;
   top: 0;
@@ -2628,9 +2629,9 @@ button.title-btn[aria-expanded="true"] {
   content: "";
 }
 
-/* The projects' grip, the same as the right pane's (seam.css): faint under the
-   pointer, mustard while held or moved with the arrow keys. */
-.sidebar > .resize::after {
+/* The open panels' grip, the same on both: faint under the pointer, mustard while held or
+   moved with the arrow keys. */
+:is(.sidebar, .review) > .resize::after {
   top: calc(50% - 22px);
   bottom: auto;
   left: 4px;
@@ -2639,13 +2640,13 @@ button.title-btn[aria-expanded="true"] {
   border-radius: 4px;
 }
 
-.sidebar > .resize:hover::after {
+:is(.sidebar, .review) > .resize:hover::after {
   opacity: 0.55;
 }
 
-.sidebar > .resize.dragging::after,
-.sidebar > .resize:focus-visible::after,
-.edge-strip.dragging ~ .sidebar > .resize::after {
+:is(.sidebar, .review) > .resize.dragging::after,
+:is(.sidebar, .review) > .resize:focus-visible::after,
+.edge-strip.dragging ~ :is(.sidebar, .review) > .resize::after {
   background: var(--primary);
   opacity: 1;
 }
@@ -2715,8 +2716,9 @@ button.title-btn[aria-expanded="true"] {
   user-select: none !important;
 }
 
-/* Narrow windows: the review slides over the conversation, inside the card.
-   NARROW in lib/panels.ts matches this width. */
+/* Narrow windows: the review lies over the conversation, inside the card, as a card of its
+   own. Its rim is drawn round it, not in it, so where the two cards' edges meet the rim is
+   under the card's own and one line shows, not two. NARROW in lib/panels.ts matches this width. */
 
 @media (max-width: 1099px) {
   .body {
@@ -2727,12 +2729,18 @@ button.title-btn[aria-expanded="true"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The conversation goes under half its narrowest width, as the panels do: rather than leave
+     less than 200px of it, the review covers the card (what is past that, times 9999, is wider
+     than any card). CONVERSATION_STRIP in lib/panels.ts; 1px less here, as widths there are whole. */
   .review {
+    --pane-w: var(--review-drag, var(--review-w, 440px));
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 5;
-    width: min(var(--review-drag, var(--review-w, 440px)), 100%);
-    border-left-color: var(--line);
+    width: min(var(--pane-w) + max(0px, var(--pane-w) - (100% - 199px)) * 9999, 100%);
+    border-left: 0;
+    border-radius: 20px;
+    box-shadow: 0 0 0 2px var(--line-soft);
   }
 
   /* Placed over the whole card, so 100% above is the card's width, not a column's. */

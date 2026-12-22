@@ -31,7 +31,8 @@ use tauri_plugin_opener::OpenerExt;
 /// name stands for the file's folder while Ruddy runs.
 pub const SCHEME: &str = "ruddypage";
 /// Tauri's schemes and Ruddy's own.
-const OWN_SCHEMES: [&str; 6] = ["tauri", "ipc", "asset", SCHEME, crate::pictures::SCHEME, crate::media::SCHEME];
+const OWN_SCHEMES: [&str; 7] =
+    ["tauri", "ipc", "asset", SCHEME, crate::pictures::SCHEME, crate::media::SCHEME, crate::preview::SCHEME];
 /// The claude.ai view's own store: 10B651CC-7CBE-4B00-9871-EACACCA22895.
 const ARTIFACT_STORE: [u8; 16] =
     [0x10, 0xB6, 0x51, 0xCC, 0x7C, 0xBE, 0x4B, 0x00, 0x98, 0x71, 0xEA, 0xCA, 0xCC, 0xA2, 0x28, 0x95];
@@ -619,7 +620,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, kind: Kind, url: Url, rect: Rect) -> Re
         })
         // This hook sees frames as well as the page itself, so it only bars the
         // schemes no page may reach. Where the page itself goes is checked on load.
-        .on_navigation(|url| !matches!(scheme_of(url), "tauri" | "ipc" | "asset" | "file" | crate::pictures::SCHEME))
+        .on_navigation(|url| !matches!(scheme_of(url), "tauri" | "ipc" | "asset" | "file" | crate::pictures::SCHEME | crate::preview::SCHEME))
         .on_new_window({
             let app = app.clone();
             move |url, features| new_window(&app, kind, url, features)
@@ -898,6 +899,10 @@ mod tests {
             ("tauri://other/index.html", Block),
             ("file:///tmp/preview.html", Block),
             ("ruddypage://folder/preview.html", Block),
+            // A preview is drawn in the window with <img>, <video> and <embed>, which navigate
+            // nothing. Neither a file nor a blob may take the window's place, or fill a frame in it.
+            ("ruddyfile://localhost/%2Fwork%2Ftwo.pdf", Block),
+            ("blob:tauri://localhost/d7481f66-f831-4546-989b-bd20b2eb872a", Block),
             ("data:text/html,preview", Block),
             ("https://user:password@example.org/", Block),
         ] {
@@ -910,6 +915,7 @@ mod tests {
         let of = |link: &str, wrapped| scheme_in(&Url::parse(link).unwrap(), wrapped).to_string();
         assert_eq!(of("http://ruddypage.abc123/page.html", true), SCHEME);
         assert_eq!(of("http://ruddypic.localhost/t~a.png", true), crate::pictures::SCHEME);
+        assert_eq!(of("http://ruddyfile.localhost/C%3A%5Ctwo.pdf", true), crate::preview::SCHEME);
         assert_eq!(of("https://tauri.localhost/", true), "tauri");
         assert_eq!(of("http://ruddypage.abc123/page.html", false), "http");
         assert_eq!(of("http://localhost:5173/", true), "http");

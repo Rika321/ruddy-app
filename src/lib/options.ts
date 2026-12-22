@@ -17,6 +17,7 @@ export const EFFORT_NAMES: Record<string, string> = {
   xhigh: "Extra high",
   max: "Max",
   ultra: "Ultra",
+  persistent: "Persistent",
 };
 
 /** Past this many models, the picker folds an agent's older ones away. */
@@ -115,7 +116,7 @@ export function modelName(id: string | null, offered: AgentOptions | null): stri
 export const AUTO_LEVEL = "auto";
 
 /** Every level any agent lists, lowest first, for finding the nearest one a model takes. */
-const LEVEL_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+const LEVEL_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
 
 /** What a pick runs on, as far as Ruddy can tell: the model and level, and whether each is picked or the agent's own. */
 export interface ResolvedPick {
@@ -199,6 +200,25 @@ export function cliDefault(offered: AgentOptions | null | undefined): ResolvedPi
 /** The level Default comes to on the picked model, for "Default (High)". Null when the model takes none. */
 export function defaultEffortName(pick: { model?: string | null }, offered: AgentOptions | null | undefined): string | null {
   return resolvePick({ model: pick.model ?? null, effort: null }, offered)?.effortName ?? null;
+}
+
+/** An agent's name where there is little room, as in "Claude picks". */
+const SHORT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "Antigravity", dsh: "DeepSeek", pi: "Pi" };
+
+/**
+ * Reasoning's Default in words: "Auto · Claude picks" where the agent has no level set and picks one
+ * itself, "Max · from Codex" where it has one; and the same as a sentence. Null when the model takes none.
+ */
+export function defaultEffortWords(
+  agent: { id: string; name: string },
+  pick: { model?: string | null },
+  offered: AgentOptions | null | undefined,
+): { words: string; title: string } | null {
+  const now = resolvePick({ model: pick.model ?? null, effort: null }, offered);
+  if (!now?.effortName) return null;
+  const short = SHORT_NAMES[agent.id] ?? agent.name;
+  if (now.effort === AUTO_LEVEL) return { words: `Auto · ${short} picks`, title: `${agent.name} has no level set, so it picks one itself` };
+  return { words: `${now.effortName} · from ${short}`, title: `${agent.name} runs at ${now.effortName} by itself` };
 }
 
 /** A chip's tooltip: where Default comes from, or what was picked and what Default would be. */

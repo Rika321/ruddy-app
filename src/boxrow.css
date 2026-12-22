@@ -98,16 +98,18 @@ div.composer .controls {
 }
 
 /* What gives way, measured (useGiveWay in giveWay.ts): a step at a time until the model's chip holds
-   what it shows. The level, then all but one of the workers' marks, then the mode's name, then "/". */
+   what it shows. The level, then all but one of three or more workers' marks (for two, "+1" is wider
+   than the second mark), then the mode's name, then "/", then the marks, then the model's name: the
+   duck and the arrow always stay whole. Last of all the row wraps, and Send stays at the end. */
 .composer .controls.give-1 .mp-chip .level {
   display: none;
 }
 
-.composer .controls.give-2 .mp-marks > .agent-logo:not(:first-child) {
+.composer .controls.give-2 .mp-marks:has(> .agent-logo:nth-child(3)) > .agent-logo:not(:first-child) {
   display: none;
 }
 
-.composer .controls.give-2 .mp-count {
+.composer .controls.give-2 .mp-marks:has(> .agent-logo:nth-child(3)) > .mp-count {
   display: inline;
 }
 
@@ -117,6 +119,30 @@ div.composer .controls {
 
 .composer .controls.give-4 .slash {
   display: none;
+}
+
+.composer .controls.give-5 .mp-marks,
+.composer .controls.give-5 .mp-chip .team-dot {
+  display: none;
+}
+
+.composer .controls.give-6 .mp-chip .label {
+  display: none;
+}
+
+div.composer .controls.give-7 {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 6px;
+}
+
+/* Send holds the room of the ⌄ joined to it, which is drawn over that room: they wrap as one. */
+div.composer .controls.give-7 > .send:has(+ .send-more) {
+  margin-right: 25px;
+}
+
+div.composer .controls.give-7 > .send-more {
+  margin-left: -26px;
 }
 
 /* And should a box be narrower still, the chip cuts its own words short rather than draw over the
@@ -142,11 +168,11 @@ div.composer .controls {
     display: none;
   }
 
-  .composer .mp-marks > .agent-logo:not(:first-child) {
+  .composer .mp-marks:has(> .agent-logo:nth-child(3)) > .agent-logo:not(:first-child) {
     display: none;
   }
 
-  .composer .mp-count {
+  .composer .mp-marks:has(> .agent-logo:nth-child(3)) > .mp-count {
     display: inline;
   }
 }
@@ -156,12 +182,12 @@ div.composer .controls {
 @container box (max-width: 703px) {
   .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-chip .level,
   .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mode-name,
-  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-marks > .agent-logo:not(:first-child),
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-marks:has(> .agent-logo:nth-child(3)) > .agent-logo:not(:first-child),
   .composer .controls:has(> .queue-btn) .queue-btn kbd {
     display: none;
   }
 
-  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-count {
+  .composer .controls:has(> .recorder, > .queue-btn, > .save-btn) .mp-marks:has(> .agent-logo:nth-child(3)) > .mp-count {
     display: inline;
   }
 }
