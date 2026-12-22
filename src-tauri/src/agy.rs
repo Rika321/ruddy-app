@@ -257,10 +257,29 @@ fn listing(bin: &Path, fresh: bool) -> Result<Vec<Listed>, String> {
 /// The models, thinking levels and modes to offer, as `agy models` lists them.
 pub fn options(fresh: bool) -> Result<Options, String> {
     let bin = find().ok_or("Antigravity is not installed.")?;
-    Ok(offered(&listing(&bin, fresh)?))
+    let seen = OWN_DEFAULT.lock().unwrap_or_else(|err| err.into_inner()).clone();
+    Ok(offered(&listing(&bin, fresh)?, seen.as_ref()))
 }
 
-fn offered(models: &[Listed]) -> Options {
+/// The model and thinking level a new session last opened on, before Ruddy set either: what
+/// Antigravity itself runs on when nothing is picked. Unknown until a run has opened one.
+static OWN_DEFAULT: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+
+/// Where Default's model and level come from, when a new session has said them, and when not.
+pub const OWN_DEFAULT_FROM: &str = "Antigravity\u{2019}s own default";
+pub const FIRST_LISTED_FROM: &str = "first model Antigravity lists";
+
+fn offered(models: &[Listed], seen: Option<&(String, Option<String>)>) -> Options {
+    // A new session says what it opened on; until one has, the first model listed stands in.
+    let known = seen.and_then(|(model, level)| models.iter().find(|m| &m.value == model).map(|m| (m, level)));
+    let (default_model, default_effort, default_source) = match known {
+        Some((model, level)) => (
+            Some(model.value.clone()),
+            level.clone().filter(|level| model.levels.contains(level)),
+            Some(OWN_DEFAULT_FROM.to_string()),
+        ),
+        None => (models.first().map(|m| m.value.clone()), None, models.first().map(|_| FIRST_LISTED_FROM.to_string())),
+    };
     Options {
         models: models
             .iter()
@@ -287,6 +306,9 @@ fn offered(models: &[Listed]) -> Options {
             .collect(),
         default_mode: Some(USUAL_MODE.to_string()),
         commands: own_commands(),
+        default_model,
+        default_effort,
+        default_source,
     }
 }
 
@@ -612,8 +634,10 @@ struct Call {
     tool: String,
     input: Value,
     over: bool,
-    /// How the command ended is on its step. Antigravity may say it after the step is over.
+    /// The command's actual output arrived. It can follow an earlier stop notification.
     told: bool,
+    /// The step already showed that this command stopped before its output arrived.
+    stopped: bool,
 }
 
 /// How a turn ended.
@@ -742,7 +766,8 @@ pub struct Run {
     pending: HashMap<String, Pending>,
     /// The steps of this run, by Antigravity's id of each.
     calls: HashMap<String, Call>,
-    /// What the agent has said, by Antigravity's id of each message: its item in the thread, and its words.
+    /// Replies being streamed, by message id (empty for an unnamed reply). An id can be
+    /// reused after a step, a steer or another turn in the same process.
     said: HashMap<String, (String, String)>,
     /// What the agent is thinking, by Antigravity's id of each message: its item in the thread, its
     /// words, and when it began. Apart from `said`, as a step's thinking and its reply share an id.
@@ -955,14 +980,13 @@ impl Run {
 
     /// Asks Antigravity something, and returns the question's id. A question that cannot be
     /// sent is never answered, and the run ends when the process does.
-    fn ask(&mut self, method: &str, params: Value, asked: Asked) -> u64 {
+    fn ask(&mut self, method: &str, params: Value, asked: Asked) -> Option<u64> {
         let id = self.next_id;
         self.next_id += 1;
         let question = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        if self.send(&question).is_ok() {
-            self.asked.insert(id, asked);
-        }
-        id
+        self.send(&question).ok()?;
+        self.asked.insert(id, asked);
+        Some(id)
     }
 
     fn tell(&mut self, method: &str, params: Value) {
@@ -1037,6 +1061,7 @@ impl Run {
         // Each turn sets out its own steps, and has its own plan.
         self.checklist = None;
         self.plan = None;
+        self.said.clear();
         let ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
         let command = command_of(messages);
         // Thinking from before is over: the next turn's is its own.
@@ -1051,6 +1076,10 @@ impl Run {
             Ok(prompt) => prompt,
             Err(why) => return self.fail(why),
         };
+        let Some(id) = self.ask("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Asked::Prompt) else {
+            return self.fail("The message could not be sent to Antigravity.".into());
+        };
+        self.last_prompt = Some(id);
         self.settled = false;
         self.prompting = true;
         self.denied = false;
@@ -1071,8 +1100,6 @@ impl Run {
             }
             _ => Turn::Words,
         };
-        let id = self.ask("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Asked::Prompt);
-        self.last_prompt = Some(id);
         effects
     }
 
@@ -1093,17 +1120,20 @@ impl Run {
             self.held.push((message.id.clone(), prompt));
             return true;
         }
-        self.send_steer(session, message.id.clone(), prompt, false);
-        true
+        self.send_steer(session, message.id.clone(), prompt, false)
     }
 
-    fn send_steer(&mut self, session: String, message: String, prompt: Vec<Value>, again: bool) {
-        let id = self.ask("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Asked::Prompt);
+    fn send_steer(&mut self, session: String, message: String, prompt: Vec<Value>, again: bool) -> bool {
+        // A failed write must leave the message queued and the previous prompt in charge.
+        let Some(id) = self.ask("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Asked::Prompt) else {
+            return false;
+        };
         self.last_prompt = Some(id);
         self.steering.push(message.clone());
         self.steers.insert(id, (message, prompt, again));
         // The agent goes on with the turn.
         self.denied = false;
+        true
     }
 
     /// Sends what waited for the user's answers, once none is left to give.
@@ -1121,26 +1151,47 @@ impl Run {
     /// user. The turn goes on as it was, under the prompt before it.
     fn steer_refused(&mut self, id: u64, error: &str) -> Vec<Effect> {
         let Some((message, prompt, again)) = self.steers.remove(&id) else { return Vec::new() };
-        self.steering.retain(|steering| *steering != message);
+        let mut effects = Vec::new();
+        if let Some(at) = self.steering.iter().position(|sent| *sent == message) {
+            self.steering.remove(at);
+        } else {
+            // The previous prompt finished just as this one was sent. Its answer
+            // looked like an acknowledgment, but this message still needs sending.
+            let refused = message.clone();
+            effects.push(change(true, move |thread| {
+                for item in &mut thread.items {
+                    if let Item::User { id, follow_up, steered, after, .. } = item {
+                        if *id == refused && *steered {
+                            *follow_up = Some(crate::model::FollowUp::Queued);
+                            *steered = false;
+                            *after = None;
+                            break;
+                        }
+                    }
+                }
+            }));
+        }
         if self.last_prompt == Some(id) {
             self.last_prompt = self.asked.iter().filter(|(_, asked)| matches!(asked, Asked::Prompt)).map(|(id, _)| *id).max();
         }
         if self.last_prompt.is_none() {
             // No prompt of the turn is left to answer: the turn is over, and the message starts the next one.
-            return self.turn_over(None, &json!({ "stopReason": "end_turn" }));
+            effects.extend(self.turn_over(None, &json!({ "stopReason": "end_turn" })));
+            return effects;
         }
         if !self.pending.is_empty() {
             self.held.push((message, prompt));
-            return Vec::new();
+            return effects;
         }
         // The step was answered meanwhile (one that Ruddy answers by itself): sent once more.
         if let (false, Some(session)) = (again, self.session.clone()) {
             self.send_steer(session, message, prompt, true);
-            return Vec::new();
+            return effects;
         }
         // It waits in the thread, and starts the next turn.
         let said = first_line(&why(error), 300).to_string();
-        vec![change(false, move |thread| thread.notice(said))]
+        effects.push(change(false, move |thread| thread.notice(said)));
+        effects
     }
 
     /// The answer to the turn's last prompt: the turn is over.
@@ -1259,6 +1310,10 @@ impl Run {
                 }
                 self.session = Some(session.clone());
                 let now = state(&result["configOptions"]);
+                // A new session opens on Antigravity's own default, before anything picked is set.
+                if let (Opening::New, Some(model)) = (&self.opening, now.model.clone()) {
+                    *OWN_DEFAULT.lock().unwrap_or_else(|err| err.into_inner()) = Some((model, now.level.clone()));
+                }
                 let model = now.model.clone();
                 let mut effects = vec![change(true, move |thread| {
                     thread.session_id = Some(session);
@@ -1292,7 +1347,13 @@ impl Run {
                 if self.last_prompt != Some(id) {
                     // A message that steers the turn took this prompt's place: the turn goes on, and
                     // the agent has the message. A prompt that failed has its reason said.
-                    let mut effects = vec![steered_now(std::mem::take(&mut self.steering))];
+                    self.said.clear();
+                    let mut effects = self.thought_over();
+                    // A single answer confirms only the next prompt. A later message
+                    // sent in the same burst can still be refused.
+                    if !self.steering.is_empty() {
+                        effects.push(steered_now(vec![self.steering.remove(0)]));
+                    }
                     if let Some(said) = answer {
                         let said = first_line(&why(&said), 300).to_string();
                         effects.push(change(false, move |thread| thread.notice(said)));
@@ -1324,7 +1385,7 @@ impl Run {
                     return Vec::new();
                 };
                 self.denied = false;
-                let key = update["messageId"].as_str().map_or_else(new_id, str::to_string);
+                let key = update["messageId"].as_str().unwrap_or_default().to_string();
                 let mut effects = self.thought_over();
                 effects.extend(self.says(key, more));
                 effects
@@ -1334,6 +1395,9 @@ impl Run {
                 let Some(more) = update["content"]["text"].as_str().filter(|_| update["content"]["type"] == "text") else {
                     return Vec::new();
                 };
+                if !more.trim().is_empty() {
+                    self.said.clear();
+                }
                 self.thinks(update["messageId"].as_str(), more)
             }
             Some("tool_call") => {
@@ -1409,6 +1473,9 @@ impl Run {
 
     /// Words of the agent's, under Antigravity's id of the message they belong to.
     fn says(&mut self, key: String, more: &str) -> Vec<Effect> {
+        if !key.is_empty() {
+            self.said.remove("");
+        }
         let (item, words) = self.said.entry(key).or_insert_with(|| (new_id(), String::new()));
         words.push_str(more);
         let (text, end) = unmarked(words, self.turn == Turn::Goal);
@@ -1438,11 +1505,12 @@ impl Run {
         if self.calls.contains_key(id) {
             return self.step_changed(update);
         }
+        self.said.clear();
         let (tool, input) = tool_of(update);
         // Antigravity's checklist is no step: it is kept up to date, in one place.
         if tool == STEPS_TOOL {
             let effects = self.steps_are(&input);
-            self.calls.insert(id.to_string(), Call { item: String::new(), tool, input, over: false, told: false });
+            self.calls.insert(id.to_string(), Call { item: String::new(), tool, input, over: false, told: false, stopped: false });
             return effects;
         }
         let item = new_id();
@@ -1466,7 +1534,7 @@ impl Run {
             None => step(&tool, &input, update, &self.cwd, self.browser_at.as_deref()),
         };
         let run = input["CommandLine"].as_str().filter(|_| tool == "run_command").map(Ran::new);
-        self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input, over: false, told: false });
+        self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input, over: false, told: false, stopped: false });
         let mut effects = vec![change(false, move |thread| {
             thread.items.push(Item::Tool {
                 id: item,
@@ -1503,7 +1571,9 @@ impl Run {
         if call.over {
             if call.tool == "run_command" && !call.told && !update["rawOutput"].is_null() {
                 call.told = true;
-                return vec![Effect::Output { step: call.item.clone(), printed: printed(&update["rawOutput"]) }];
+                let mut printed = printed(&update["rawOutput"]);
+                printed.stopped |= call.stopped;
+                return vec![Effect::Output { step: call.item.clone(), printed }];
             }
             return Vec::new();
         }
@@ -1513,8 +1583,8 @@ impl Run {
             return if input["steps"].is_array() { self.steps_are(&input) } else { Vec::new() };
         }
         // A command that was stopped says so at once; what it printed may come later.
-        let told = call.tool == "run_command" && (!update["rawOutput"].is_null() || stopped);
-        call.told = told;
+        call.told = call.tool == "run_command" && !update["rawOutput"].is_null();
+        call.stopped = call.tool == "run_command" && stopped && !call.told;
         let (item, tool, input) = (call.item.clone(), call.tool.clone(), call.input.clone());
         // A command that ran and ended badly is a step that failed.
         if update["rawOutput"]["exit_code"].as_i64().is_some_and(|code| code != 0) {
@@ -1542,9 +1612,9 @@ impl Run {
                 }
             }
         })];
-        if told {
+        if call.told || call.stopped {
             let mut printed = printed(&update["rawOutput"]);
-            printed.stopped |= stopped && update["rawOutput"].is_null();
+            printed.stopped |= call.stopped;
             effects.push(Effect::Output { step: item.clone(), printed });
         }
         // A screenshot the agent gave a file name comes back as a link to the saved file,
@@ -2247,7 +2317,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
                         if let Some(run) = RUNS.lock().unwrap().get_mut(&thread_id).filter(mine) {
                             run.settled = true;
                         }
-                        update_thread(&app, &thread_id, true, |thread| {
+                        settle_thread(&app, &thread_id, |thread| {
                             tidy(thread);
                             thread.status = Status::Failed;
                             thread.notice(why);
@@ -2337,9 +2407,14 @@ pub fn stop_all() {
         asked |= run.cancel();
     }
     if asked {
+        // Let readers apply the final chunks and cancellation replies during the
+        // grace period, before the desktop saves the store and exits.
+        drop(runs);
         thread::sleep(Duration::from_millis(300));
+        runs = RUNS.lock().unwrap();
     }
     for run in runs.values_mut() {
+        run.stopped = true;
         run.kill();
     }
 }
@@ -2378,6 +2453,12 @@ fn read_messages<R: Runtime>(app: AppHandle<R>, thread_id: String, serial: u64, 
     ended(&app, &thread_id, serial, &cwd, last);
 }
 
+/// A cancellation on desktop exit leaves the thread busy for Store::settle to mark
+/// as closed on reload. Settling it here would also hand its manager a report.
+fn settle_thread<R: Runtime>(app: &AppHandle<R>, thread_id: &str, change: impl FnOnce(&mut Thread)) -> bool {
+    crate::update_thread_if(app, thread_id, true, |store| !store.exiting, change)
+}
+
 /// The run's process has gone, or never came. If a later run of the thread took this one's
 /// place, the thread is that run's now. Otherwise the thread says how the run ended, and a
 /// message that was waiting starts the next one.
@@ -2398,7 +2479,7 @@ fn ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str
         let _ = child.wait();
     }
     let mut next = None;
-    update_thread(app, thread_id, true, |thread| {
+    settle_thread(app, thread_id, |thread| {
         // A process that went without saying how its turn ended.
         if !settled {
             tidy(thread);
@@ -2434,7 +2515,7 @@ fn ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str
     // The next run takes this one's place in the list as it starts.
     let args = StartArgs { thread_id: thread_id.to_string(), cwd: cwd.to_string(), messages, resume, fork: false, fork_at: None, options };
     if let Err(err) = start(app, args) {
-        update_thread(app, thread_id, true, |thread| {
+        settle_thread(app, thread_id, |thread| {
             thread.status = Status::Failed;
             thread.notice(err);
             thread.settle_follow_ups(false);
@@ -2509,7 +2590,7 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
 /// process; with none, Ruddy closes its end and the process goes.
 fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str, outcome: Outcome) {
     let mut next = None;
-    update_thread(app, thread_id, true, |thread| {
+    let recorded = settle_thread(app, thread_id, |thread| {
         // The thread is held here, and the run inside it: the same order as when a message is sent.
         let mut runs = RUNS.lock().unwrap();
         let mut run = runs.get_mut(thread_id).filter(|run| run.serial == serial);
@@ -2554,6 +2635,9 @@ fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd:
         }
         thread.last_active_at = now_ms();
     });
+    if !recorded {
+        return;
+    }
     let Some(waiting) = next else {
         gone_within(thread_id, serial, GOES_WITHIN);
         return;

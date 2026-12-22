@@ -14,6 +14,7 @@ import {
   isOwn,
   levelName,
   levelsFor,
+  withDefault,
   presetWords,
   givenModel,
   memberOf,
@@ -30,7 +31,7 @@ import {
 import type { AtWork, ForWorker, Preset, TeamSetup, UsualFor, WorkerChoice } from "../lib/team";
 import type { Team, TeamMember } from "../lib/types";
 import { api } from "../lib/api";
-import { modelName } from "../lib/options";
+import { cliDefault, defaultEffortName, modelName, pickTitle, resolvePick } from "../lib/options";
 import {
   askingAt,
   changedBy,
@@ -370,16 +371,21 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
       document.body,
     );
 
-  /** A worker's chip: its model and level, the level in grey; Default while it is left on its own settings. */
+  /**
+   * A worker's chip: the model and level it runs on, the level in grey, named also while they are its agent's
+   * own (then the chip is quiet). Default only until the agent has said what that is.
+   */
   function chipWords(member: TeamMember, id: string) {
+    const now = resolvePick(member, setup.offered[id]);
+    if (now?.name) return { name: now.name, level: now.effortName, follows: now.follows };
     const name = member.model ? (setup.offered[id]?.models.find((m) => m.value === member.model)?.name ?? member.model) : "Default";
-    return { name, level: member.effort ? levelName(member.effort) : null };
+    return { name, level: member.effort ? levelName(member.effort) : null, follows: !member.model && !member.effort };
   }
 
   /** One agent: whether it is asked, on which model, and for what. */
   const rows = agents.map((a) => {
     const member = memberOf(team, a.id);
-    const { name, level } = chipWords(member, a.id);
+    const { name, level, follows } = chipWords(member, a.id);
     const fast = isFast(member) && canBeFast(member, setup.offered[a.id]);
     const shelf = member.tags.length > SHELF + 1 ? member.tags.slice(0, SHELF) : member.tags;
     const hidden = member.tags.length - shelf.length;
@@ -409,13 +415,13 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
             <>
               <button
                 type="button"
-                className="m2-chip"
+                className={follows ? "m2-chip rd follow" : "m2-chip rd own"}
                 data-model={a.id}
                 data-picked={Boolean(member.model || member.effort)}
                 aria-haspopup="dialog"
                 aria-expanded={menu === a.id}
-                aria-label={`Model and reasoning for ${a.name}: ${name}${level ? ` ${level}` : ""}${fast ? ", fast" : ""}${member.full ? ", full control" : ""}`}
-                title="Model and reasoning"
+                aria-label={`Model and reasoning for ${a.name}: ${follows ? "Default, " : ""}${name}${level ? ` ${level}` : ""}${fast ? ", fast" : ""}${member.full ? ", full control" : ""}`}
+                title={pickTitle(a.name, member, setup.offered[a.id]) ?? "Model and reasoning"}
                 onClick={() => {
                   const was = menu === a.id;
                   closeAll();
@@ -530,11 +536,16 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
     if (!member.on) return null;
     const offered = setup.offered[menuAgent.id];
     const models = modelsFor(offered);
-    const levels = levelsFor(member, models);
+    const levels = levelsFor(member, offered);
     const fold = foldModels(models);
     // The model in use stays in sight when its line is folded, and so does its check mark.
     const olderShown = older ? fold.older : fold.older.filter((model) => model.value === member.model);
     const hiddenOlder = fold.older.length - olderShown.length;
+    // What Default comes to, beside it: the agent's own model and level, and on the picked model its own level.
+    const usual = cliDefault(offered);
+    const usualLevel = defaultEffortName(member, offered);
+    const now = resolvePick(member, offered);
+    const ownLevel = Boolean(now?.ownEffort);
     // Without Full control, the agent works at the manager's level (team.rs mode_of): its tooltip names that mode.
     const autoOk = offered?.models.find((m) => m.value === (member.model ?? null))?.autoMode ?? true;
     const off = lead ? workerMode(lead.agent, lead.mode ?? null, menuAgent.id, false, autoOk) : null;
@@ -565,10 +576,13 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
               className="m2-mm-item"
               aria-checked={!member.model}
               tabIndex={!member.model ? undefined : -1}
-              title={`Its own setting in ${menuAgent.name}`}
+              title={`Its own setting in ${menuAgent.name}${offered?.defaultSource ? `\n${offered.defaultSource}` : ""}`}
               onClick={() => set(withModel(member, null, offered))}
             >
-              <span className="m2-mm-name">Default</span>
+              <span className="m2-mm-stack">
+                <span className="m2-mm-name">Default</span>
+                {usual?.words && <span className="m2-mm-res">{usual.words}</span>}
+              </span>
               {!member.model && check}
             </button>
             {[...fold.newer, ...olderShown].map((model) => {
@@ -601,10 +615,23 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
               <Icon name="thought" small />
               <span>Reasoning</span>
             </div>
-            {levels.map((level, index) => {
-              const on = Boolean(member.model) && member.effort === level;
-              // With none picked the first is the group's stop for Tab.
-              const stop = on || (!levels.includes(member.effort ?? "") && index === 0);
+            {levels.length > 0 && (
+              <button
+                type="button"
+                role="radio"
+                className="m2-mm-item"
+                aria-checked={!ownLevel}
+                tabIndex={ownLevel ? -1 : undefined}
+                title={`Its own setting in ${menuAgent.name}`}
+                onClick={() => set(withLevel(null))}
+              >
+                <span className="m2-mm-name">Default</span>
+                {usualLevel && <span className="m2-mm-res">({usualLevel})</span>}
+                {!ownLevel && check}
+              </button>
+            )}
+            {levels.map((level) => {
+              const on = ownLevel && member.effort === level;
               return (
                 <button
                   key={level}
@@ -612,8 +639,8 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
                   role="radio"
                   className="m2-mm-item"
                   aria-checked={on}
-                  tabIndex={stop ? undefined : -1}
-                  onClick={() => set(withLevel(member, level, models))}
+                  tabIndex={on ? undefined : -1}
+                  onClick={() => set(withLevel(level))}
                 >
                   <span className="m2-mm-name">{levelName(level)}</span>
                   {on && check}
@@ -623,6 +650,14 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
             {levels.length === 0 && <p className="m2-mm-none">None</p>}
           </div>
         </div>
+        {now && !now.follows && usual?.words && (
+          <button type="button" className="m2-reset" onClick={() => set(withDefault(member, offered))}>
+            <Icon name="reset" small />
+            <span>
+              Use CLI default <span className="m2-mm-res">({usual.words})</span>
+            </span>
+          </button>
+        )}
         <div className="m2-mm-foot">
           {canBeFast(member, offered) && (
             <button type="button" role="switch" className="m2-toggle" aria-checked={isFast(member)} onClick={() => set({ speed: isFast(member) ? null : "fast" })}>

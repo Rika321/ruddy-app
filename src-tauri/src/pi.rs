@@ -389,6 +389,8 @@ struct Listing {
     models: Vec<Listed>,
     /// The model Pi starts a new session on by itself.
     usual: Option<Route>,
+    /// The thinking level it starts at, from the same answer.
+    usual_level: Option<String>,
     /// The user's own prompts, skills and extension commands, each asked for with a slash.
     commands: Vec<agents::CommandOption>,
 }
@@ -417,7 +419,8 @@ fn read_listing(models: &Value, state: &Value) -> Listing {
             Some(Listed { name, levels: levels_of(model), route })
         })
         .collect();
-    Listing { models, usual: Route::told(&state["model"]), commands: Vec::new() }
+    let usual_level = state["thinkingLevel"].as_str().filter(|level| !level.is_empty()).map(str::to_string);
+    Listing { models, usual: Route::told(&state["model"]), usual_level, commands: Vec::new() }
 }
 
 /// What Pi says a message can ask for by name: saved prompts, skills (`skill:name`) and the
@@ -549,12 +552,18 @@ pub fn options(fresh: bool) -> Result<Options, String> {
     Ok(offered(&listing(&launch, fresh)?))
 }
 
+/// Where Pi's own model and level are kept, for saying where Default came from.
+pub const SETTINGS_FROM: &str = "~/.pi/agent/settings.json";
+
 fn offered(listing: &Listing) -> Options {
     // The model Pi would start on by itself leads its provider, and that provider leads the rest.
     let mut models: Vec<&Listed> = listing.models.iter().collect();
     if let Some(usual) = &listing.usual {
         models.sort_by_key(|model| (model.route.provider != usual.provider, model.route != *usual));
     }
+    // Default is the model and level Pi starts on: the level only where that model takes it.
+    let usual = listing.usual.as_ref().and_then(|usual| listing.models.iter().find(|model| model.route == *usual));
+    let default_effort = usual.and(listing.usual_level.clone()).filter(|level| usual.is_some_and(|model| model.levels.contains(level)));
     Options {
         models: models
             .into_iter()
@@ -581,6 +590,9 @@ fn offered(listing: &Listing) -> Options {
             .collect(),
         default_mode: Some(USUAL_MODE.to_string()),
         commands: with_compact(&listing.commands),
+        default_model: usual.map(|model| model.route.value()),
+        default_effort,
+        default_source: usual.map(|_| SETTINGS_FROM.to_string()),
     }
 }
 

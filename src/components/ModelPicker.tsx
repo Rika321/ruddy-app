@@ -5,7 +5,11 @@ import {
   EFFORT_NAMES,
   NOTHING_PICKED,
   SECTION_AT,
+  cliDefault,
+  defaultEffortName,
   fit,
+  pickTitle,
+  resolvePick,
   isOlder,
   modelKey,
   modesFor,
@@ -79,6 +83,8 @@ interface Row {
   label: string;
   /** Written after the name: the agent's, among starred models of several agents. */
   sub: string;
+  /** Beside Default, in grey: the model it runs on, as the agent says. */
+  res: string;
   older: boolean;
   showLogo: boolean;
 }
@@ -391,8 +397,9 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     key: modelKey(agentId, m.value),
     agentId,
     model: m,
-    label: m.value === null ? "Default model" : m.name,
+    label: m.value === null ? "Default" : m.name,
     sub: opts.sub ?? "",
+    res: m.value === null ? (cliDefault(offered[agentId])?.name ?? "") : "",
     older: Boolean(opts.older),
     showLogo: Boolean(opts.logo),
   });
@@ -499,9 +506,27 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const modes = modesFor(model, mine);
   const mode = modes.find((m) => m.value === (picked.mode ?? mine.defaultMode)) ?? modes[0];
   const risky = Boolean(mode?.risky);
-  const modelLabel = model.value === null ? "Default model" : model.name;
-  const effortText = effort ? levelName(effort) : "Default";
-  const chipText = effort ? `${modelLabel} · ${levelName(effort)}` : modelLabel;
+  // The model and level it runs on, named also on Default (the chip is quiet then, crisp when picked).
+  const resolved = resolvePick(picked, mine);
+  const follows = resolved?.follows ?? (picked.model === null && !effort);
+  const modelLabel = resolved?.name ?? (model.value === null ? "Default model" : model.name);
+  const shownLevel = resolved ? resolved.effortName : effort ? levelName(effort) : null;
+  const usualLevel = defaultEffortName(picked, mine);
+  const effortText = effort ? levelName(effort) : usualLevel ? `Default (${usualLevel})` : "Default";
+  const chipText = shownLevel ? `${modelLabel} · ${shownLevel}` : modelLabel;
+  const pickTip = pickTitle(nameOf(agent), picked, mine);
+  /** Back to the agent's own model and level, where it has a Default to go back to. */
+  const usualWords = cliDefault(mine)?.words ?? null;
+  const canReset = !follows && Boolean(usualWords) && mine.models.some((m) => m.value === null);
+  const resetRow = (where: "column" | "lead") =>
+    canReset && (
+      <button type="button" className={where === "column" ? "m2-reset in-column" : "m2-reset"} onClick={() => change({ model: null, effort: null })}>
+        <Icon name="reset" small />
+        <span>
+          Use CLI default <span className="m2-mm-res">({usualWords})</span>
+        </span>
+      </button>
+    );
   // The mode has a button of its own beside the box's +, so the chip is the model and its level alone.
   const chipLabel = [
     leading ? "Ruddy" : null,
@@ -722,7 +747,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           // A group of radio buttons is one stop for Tab; the arrows move within it.
           tabIndex={where === "menu" || on ? undefined : -1}
           className={where === "column" ? "m2-lvl" : "m2-mm-item"}
-          title={level ? undefined : `Uses your own setting in ${nameOf(agent)}`}
+          title={level ? undefined : `Uses your own setting in ${nameOf(agent)}${mine.defaultSource ? `\n${mine.defaultSource}` : ""}`}
           onClick={() => {
             change({ effort: level });
             if (where === "menu") {
@@ -732,6 +757,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           }}
         >
           <span className="m2-mm-name">{level ? levelName(level) : "Default"}</span>
+          {!level && usualLevel && <span className="m2-mm-res">({usualLevel})</span>}
           {on && <Icon name="check" small />}
         </button>
       );
@@ -763,7 +789,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
 
   /** A pin's model name and level, as its pill and row show them. */
   const pinLabel = (p: PinnedManager) => {
-    const name = p.model === null ? "Default model" : (modelsOf(p.agent).find((m) => m.value === p.model)?.name ?? p.model);
+    const name = p.model === null ? (cliDefault(offered[p.agent])?.name ?? "Default model") : (modelsOf(p.agent).find((m) => m.value === p.model)?.name ?? p.model);
     return { name, level: p.effort ? levelName(p.effort) : null };
   };
 
@@ -772,18 +798,18 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     <button
       ref={mgrChip}
       type="button"
-      className="m2-chip m2-mgr-chip"
+      className={leading ? `m2-chip m2-mgr-chip rd ${follows ? "follow" : "own"}` : "m2-chip m2-mgr-chip"}
       data-picked={leading}
       aria-haspopup="dialog"
       aria-expanded={pop === "lead"}
-      aria-label={`The manager’s model and reasoning: ${leading ? chipText : "none picked"}${leading && fast ? ", fast" : ""}`}
-      title="The manager’s model and reasoning"
+      aria-label={`The manager’s model and reasoning: ${leading ? `${follows ? "Default, " : ""}${chipText}` : "none picked"}${leading && fast ? ", fast" : ""}`}
+      title={leading && pickTip ? pickTip : "The manager’s model and reasoning"}
       onClick={() => setPop(pop === "lead" ? null : "lead")}
     >
       {leading && <AgentLogo agent={agent} size={13} />}
       <span className="m2-chip-text">
         {leading ? modelLabel : "Choose a model"}
-        {leading && effort && <span className="m2-eff"> · {levelName(effort)}</span>}
+        {leading && shownLevel && <span className="m2-eff"> · {shownLevel}</span>}
       </span>
       {leading && fast && <Glyph name="bolt" size={12} filled />}
       <Icon name="down" small />
@@ -933,7 +959,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         const on = matching?.id === one.id;
         const jump = i < 9 ? i + 1 : null;
         const theirs = offered[one.lead.agent];
-        const leadName = one.lead.model === null ? "Default model" : (theirs?.models.find((m) => m.value === one.lead.model)?.name ?? one.lead.model);
+        const leadName = one.lead.model === null ? (cliDefault(theirs)?.name ?? "Default model") : (theirs?.models.find((m) => m.value === one.lead.model)?.name ?? one.lead.model);
         const asked = Object.entries(one.team.members)
           .filter(([, member]) => member.on)
           .map(([id]) => id);
@@ -1066,14 +1092,15 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 data-item={inMenu ? "" : undefined}
                 aria-pressed={on}
                 aria-keyshortcuts={jump ? `Meta+${jump}` : undefined}
-                // What the model is for shows on hover; the row keeps to one line.
-                title={r.model.description || undefined}
+                // What the model is for shows on hover; the row keeps to one line. Default's says where it comes from.
+                title={(r.model.value === null ? pickTitle(nameOf(r.agentId), {}, offered[r.agentId]) : r.model.description) || undefined}
                 // The mark stands for the agent; said aloud, it is named.
                 aria-label={leads ? `${r.label}, ${nameOf(r.agentId)}` : undefined}
                 onClick={() => choose(r, false)}
               >
                 {r.showLogo && <AgentLogo agent={r.agentId} size={inMenu ? 13 : 14} />}
                 <span className="mp-name">{r.label}</span>
+                {r.res && <span className="mp-res">{r.res}</span>}
                 {r.sub && <span className="mp-sub">{r.sub}</span>}
                 {r.older && <span className="mp-older">older</span>}
                 <span className="mp-fill" />
@@ -1154,6 +1181,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           )}
         </div>
       </div>
+      {leading && resetRow("lead")}
       {(Boolean(leading && model.fast) || teamBox) && (
         <div className="m2-mm-foot">
           {leading && model.fast && (
@@ -1420,6 +1448,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
             <span>Reasoning</span>
           </div>
           {levels.length > 0 ? levelChoices("column") : <p className="m2-mm-none">None</p>}
+          {!leading && resetRow("column")}
         </div>
       )}
     </div>
@@ -1446,18 +1475,18 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       <button
         ref={chip}
         type="button"
-        className="mp-chip"
+        className={`mp-chip rd ${follows ? "follow" : "own"}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Model and reasoning: ${chipLabel}`}
-        title={chipLabel}
+        aria-label={`Model and reasoning: ${follows ? "Default, " : ""}${chipLabel}`}
+        title={pickTip ? `${chipLabel}\n${pickTip}` : chipLabel}
         onClick={toggle}
       >
         {/* The duck says Ruddy leads; the words are the model and its level, the level in grey. */}
         {leading ? <Logo cell={1} /> : <AgentLogo agent={agent} size={18} />}
         <span className="label">
           {modelLabel}
-          {effort && <span className="level">{levelName(effort)}</span>}
+          {shownLevel && <span className="level">{shownLevel}</span>}
         </span>
         {fast && <Glyph name="bolt" size={14} filled />}
         {leading && teamBox && workers.length > 0 && (

@@ -839,8 +839,18 @@ pub fn options_with_refresh(fresh: bool) -> Result<Options, String> {
     Ok(offered(&listing(&launch, fresh)?))
 }
 
+/// Where Default's model comes from: a run with none picked goes on the first model offered (`usual_model`).
+pub const ACCOUNT_FIRST_FROM: &str = "first model in account";
+pub const LISTED_FIRST_FROM: &str = "first model DeepSeek Harness lists";
+
 fn offered(listing: &Listing) -> Options {
+    let first = listing.offered().next().map(|(model, _)| model.route.value());
+    let from = if listing.account { ACCOUNT_FIRST_FROM } else { LISTED_FIRST_FROM };
     Options {
+        default_source: first.as_ref().map(|_| from.to_string()),
+        default_model: first,
+        // The harness keeps a level per session, and says none of its own for a new one: it picks.
+        default_effort: None,
         models: listing
             .offered()
             .map(|(model, levels)| ModelOption {

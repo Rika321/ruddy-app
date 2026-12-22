@@ -37,6 +37,7 @@ import { StorageSettings } from "./StorageSettings";
 import { UpdateSettings } from "./Updates";
 import { WhoDoesWhat } from "./WhoDoesWhat";
 import { THIS_COMPUTER } from "../lib/platform";
+import { cliDefault } from "../lib/options";
 
 interface Props {
   agents: AgentStatus[] | null;
@@ -739,6 +740,8 @@ interface RowProps {
   run?: CliRun;
   /** The models it has listed. Undefined until it has. */
   models: string[] | undefined;
+  /** What it listed for the pickers, which names what its Default runs on. */
+  offered?: AgentOptions | null;
   on: boolean;
   open: boolean;
   signIn: SignIn | undefined;
@@ -755,7 +758,24 @@ interface RowProps {
  * it says is a click away. An agent that is signed in and out in an app of its
  * own (`agent.app`) gets a button that opens that app, and no sign-out here.
  */
-function AgentRow({ agent, update, run, models, on, open, signIn, running, onOpen, onToggle, onCheck }: RowProps) {
+/** The model and level an agent runs on with nothing picked, and where that comes from. Read-only: it is changed in the agent. */
+function DefaultDetail({ agent, offered }: { agent: AgentStatus; offered: AgentOptions | null | undefined }) {
+  const usual = cliDefault(offered);
+  if (!usual?.name) return null;
+  const from = offered?.defaultSource;
+  const path = Boolean(from && /^[~/]/.test(from));
+  return (
+    <Detail title="Default" tip={`What ${agent.name} runs on when Default is picked. Change it in ${agent.name} itself.`}>
+      <span className="set-default-val">
+        {usual.name}
+        {usual.effortName && <span className="set-default-eff"> · {usual.effortName}</span>}
+      </span>
+      {from && <span className="set-default-from"> · {path ? <code>{from}</code> : from}</span>}
+    </Detail>
+  );
+}
+
+function AgentRow({ agent, update, run, models, offered, on, open, signIn, running, onOpen, onToggle, onCheck }: RowProps) {
   const [emailShown, setEmailShown] = useState(false);
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -932,6 +952,7 @@ function AgentRow({ agent, update, run, models, on, open, signIn, running, onOpe
               : null
             : `${agent.name} runs on model providers. Sign in to one with an account, give it a key, or point it at a model on ${THIS_COMPUTER}.`}
         </Detail>
+        {state === "in" && <DefaultDetail agent={agent} offered={offered} />}
         {where}
       </>
     );
@@ -956,6 +977,7 @@ function AgentRow({ agent, update, run, models, on, open, signIn, running, onOpe
           </Detail>
         )}
         {itsModels}
+        <DefaultDetail agent={agent} offered={offered} />
         {where}
       </>
     );
@@ -981,6 +1003,7 @@ function AgentRow({ agent, update, run, models, on, open, signIn, running, onOpe
             `Signed in with ${agent.plan ?? "its own sign-in"}`
           )}
         </Detail>
+        {agent.supported && <DefaultDetail agent={agent} offered={offered} />}
         {trouble && (
           <div className="set-fail" role="alert">
             <Icon name="alert" />
@@ -1288,6 +1311,7 @@ export function Settings({
                     update={cliUpdates.byAgent[agent.id]}
                     run={cliUpdates.runs[agent.id]}
                     models={models?.[agent.id]}
+                    offered={offered?.[agent.id]}
                     on={!off.includes(agent.id)}
                     open={open === agent.id}
                     signIn={signIns[agent.id]}

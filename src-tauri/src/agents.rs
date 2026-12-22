@@ -391,6 +391,16 @@ pub struct Options {
     pub default_mode: Option<String>,
     /// What the agent lists that a message can ask for by name. Empty for an agent that lists nothing.
     pub commands: Vec<CommandOption>,
+    /// The model Default runs on, as far as Ruddy can tell: the `value` of a listed model when one
+    /// matches, else the id the agent gave. `None` when the agent does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    /// The thinking level Default runs at. `None` when the agent's settings name none: it picks itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
+    /// Where those came from, in a few words or a path: `~/.claude/settings.json`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_source: Option<String>,
 }
 
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -487,12 +497,31 @@ fn ask_claude() -> Result<Options, String> {
 
     let event = answer.ok_or("Claude Code did not list its models.")?;
     let body = &event["response"];
-    Ok(parse_options(if body["response"].is_object() { &body["response"] } else { body }))
+    let (settings, from) = claude_settings();
+    Ok(parse_options(if body["response"].is_object() { &body["response"] } else { body }, &settings, &from))
 }
 
+/// The user's own Claude Code settings, and where they are written as the window shows it:
+/// `~/.claude/settings.json`, or the same file under `CLAUDE_CONFIG_DIR`. Null when unread.
+fn claude_settings() -> (Value, String) {
+    let dir = env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| crate::sys::home_var().map(|home| PathBuf::from(home).join(".claude")));
+    let Some(path) = dir.map(|dir| dir.join("settings.json")) else {
+        return (Value::Null, String::new());
+    };
+    let read = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
+    (read.unwrap_or(Value::Null), short_path(&path))
+}
+
+/// Claude Code's own name for its default, when Default follows no setting of the user's.
+pub const CLAUDE_OWN_DEFAULT: &str = "Claude Code\u{2019}s own default";
+
 /// Reads the models and default mode out of the agent's answer. The answer
-/// also names the signed-in account; nothing here reads or keeps that.
-fn parse_options(body: &Value) -> Options {
+/// also names the signed-in account; nothing here reads or keeps that. `settings` is the user's
+/// own settings file (null when unread), `from` where it is, for saying where Default came from.
+fn parse_options(body: &Value, settings: &Value, from: &str) -> Options {
     let listed: Vec<&Value> = body["models"].as_array().into_iter().flatten().collect();
     let text = |model: &Value, key: &str| model[key].as_str().unwrap_or_default().to_string();
     let efforts = |model: &Value| -> Vec<String> {
@@ -508,16 +537,45 @@ fn parse_options(body: &Value) -> Options {
     };
 
     // The agent's own "default" entry describes the model it would pick; ours
-    // stands for passing nothing, which also respects the user's settings.
-    let own_default = listed.iter().find(|m| m["value"] == "default");
+    // stands for passing nothing, which also respects the user's settings. A model the
+    // settings name is the one a run with nothing passed is on.
+    let own_default = listed.iter().find(|m| m["value"] == "default").copied();
+    let named = settings["model"].as_str().map(str::trim).filter(|model| !model.is_empty());
+    let plain = |id: &str| id.split('[').next().unwrap_or(id).to_string();
+    let listed_as = |id: &str| {
+        listed.iter().copied().find(|m| {
+            m["value"] != "default" && (m["value"] == id || m["resolvedModel"].as_str().is_some_and(|r| r == id || r == plain(id)))
+        })
+    };
+    let (default_model, runs_on) = match (named, own_default) {
+        (Some(id), _) => (Some(listed_as(id).map_or_else(|| id.to_string(), |m| text(m, "value"))), listed_as(id).or(own_default)),
+        (None, Some(own)) => {
+            let resolved = own["resolvedModel"].as_str().filter(|r| !r.is_empty());
+            (resolved.map(|r| listed_as(r).map_or_else(|| r.to_string(), |m| text(m, "value"))), Some(own))
+        }
+        (None, None) => (None, None),
+    };
+    let level = |said: &Value| said.as_str().filter(|l| EFFORTS.contains(l)).map(str::to_string);
+    let own_level = own_default.and_then(|m| level(&m["effortLevel"]).or_else(|| level(&m["defaultEffortLevel"])));
+    let set_level = level(&settings["effortLevel"]);
+    let default_source = if named.is_some() || set_level.is_some() {
+        Some(from).filter(|from| !from.is_empty()).map(str::to_string)
+    } else if own_default.is_some() {
+        Some(CLAUDE_OWN_DEFAULT.to_string())
+    } else {
+        None
+    };
     let mut models = vec![ModelOption {
         value: None,
         name: "Default".into(),
         description: "your Claude Code setting".into(),
-        resolved: None,
-        efforts: own_default.map_or_else(|| EFFORTS.map(String::from).to_vec(), |m| efforts(m)),
-        auto_mode: own_default.is_none_or(|m| m["supportsAutoMode"] == true),
-        fast: own_default.is_some_and(|m| m["supportsFastMode"] == true),
+        resolved: match named {
+            Some(id) if listed_as(id).is_none() => Some(plain(id)),
+            _ => runs_on.and_then(|m| m["resolvedModel"].as_str()).filter(|r| !r.is_empty()).map(str::to_string),
+        },
+        efforts: runs_on.map_or_else(|| EFFORTS.map(String::from).to_vec(), |m| efforts(m)),
+        auto_mode: runs_on.is_none_or(|m| m["supportsAutoMode"] == true),
+        fast: runs_on.is_some_and(|m| m["supportsFastMode"] == true),
         group: None,
     }];
     for model in listed {
@@ -554,6 +612,9 @@ fn parse_options(body: &Value) -> Options {
             .filter(|mode| MODES.iter().any(|(value, ..)| value == mode))
             .map(str::to_string),
         commands: parse_commands(body),
+        default_model,
+        default_effort: set_level.or(own_level),
+        default_source,
     }
 }
 
@@ -710,7 +771,7 @@ mod tests {
                 { "value": "small", "displayName": "Small 1", "description": "For quick answers" },
             ],
         });
-        let options = parse_options(&body);
+        let options = parse_options(&body, &Value::Null, "");
 
         let names: Vec<&str> = options.models.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["Default", "Big 1", "Small 1"]);
@@ -738,11 +799,57 @@ mod tests {
 
     #[test]
     fn an_empty_answer_still_offers_the_default_and_the_modes() {
-        let options = parse_options(&json!({ "current_permission_mode": "something-new" }));
+        let options = parse_options(&json!({ "current_permission_mode": "something-new" }), &Value::Null, "");
         assert_eq!(options.models.len(), 1);
         assert_eq!(options.models[0].efforts.len(), EFFORTS.len());
         assert_eq!(options.default_mode, None);
         assert!(options.commands.is_empty());
+        assert_eq!((options.default_model, options.default_effort, options.default_source), (None, None, None));
+    }
+
+    #[test]
+    fn default_names_the_model_and_level_it_runs_on() {
+        let body = json!({ "models": [
+            { "value": "default", "displayName": "Default (recommended)", "resolvedModel": "claude-big-2",
+              "supportedEffortLevels": ["low", "high", "max"], "supportsAutoMode": true, "effortLevel": null },
+            { "value": "big", "displayName": "Big 2", "resolvedModel": "claude-big-2", "supportedEffortLevels": ["low", "high", "max"] },
+            { "value": "small", "displayName": "Small 2", "resolvedModel": "claude-small-2", "supportedEffortLevels": ["low"],
+              "supportsFastMode": true },
+            { "value": "claude-old-1", "displayName": "Old 1", "resolvedModel": "claude-old-1" },
+        ] });
+
+        // No settings of the user's: Claude Code's own default, by the listed name it resolves to, level unknown.
+        let own = parse_options(&body, &Value::Null, "");
+        assert_eq!(own.models[0].resolved.as_deref(), Some("claude-big-2"));
+        assert_eq!(own.models[0].efforts, ["low", "high", "max"]);
+        assert_eq!(own.default_model.as_deref(), Some("big"));
+        assert_eq!(own.default_effort, None);
+        assert_eq!(own.default_source.as_deref(), Some(CLAUDE_OWN_DEFAULT));
+
+        // The settings file names a model and a level: those are what a run with nothing passed is on.
+        let file = "~/.claude/settings.json";
+        let set = parse_options(&body, &json!({ "model": "claude-small-2[1m]", "effortLevel": "low" }), file);
+        assert_eq!(set.default_model.as_deref(), Some("small"));
+        assert_eq!(set.default_effort.as_deref(), Some("low"));
+        assert_eq!(set.default_source.as_deref(), Some(file));
+        assert_eq!((set.models[0].resolved.as_deref(), set.models[0].efforts.as_slice()), (Some("claude-small-2"), ["low".to_string()].as_slice()));
+        assert!(set.models[0].fast);
+
+        // A level alone also comes from the file; a level Ruddy does not know is left out.
+        let level = parse_options(&body, &json!({ "effortLevel": "max" }), file);
+        assert_eq!((level.default_model.as_deref(), level.default_effort.as_deref(), level.default_source.as_deref()), (Some("big"), Some("max"), Some(file)));
+        let odd = parse_options(&body, &json!({ "effortLevel": "huge" }), file);
+        assert_eq!((odd.default_effort, odd.default_source.as_deref()), (None, Some(CLAUDE_OWN_DEFAULT)));
+
+        // A model Claude Code does not list is still named, by the id the settings give.
+        let unlisted = parse_options(&body, &json!({ "model": "claude-new-3" }), file);
+        assert_eq!(unlisted.default_model.as_deref(), Some("claude-new-3"));
+        assert_eq!(unlisted.models[0].resolved.as_deref(), Some("claude-new-3"));
+
+        // Serialised in camelCase, and left out when unknown.
+        let shown = serde_json::to_value(&set).unwrap();
+        assert_eq!((shown["defaultModel"].as_str(), shown["defaultEffort"].as_str()), (Some("small"), Some("low")));
+        assert!(serde_json::to_value(&parse_options(&json!({}), &Value::Null, "")).unwrap().get("defaultModel").is_none());
     }
 
     /// Asks each agent that is installed what it lists. No message is sent, so nothing is used.
@@ -781,7 +888,7 @@ mod tests {
                 { "description": "nameless" },
             ],
         });
-        let commands = parse_options(&body).commands;
+        let commands = parse_options(&body, &Value::Null, "").commands;
         assert_eq!(commands.iter().map(|c| c.typed.as_str()).collect::<Vec<_>>(), ["/code-review", "/design:ux-copy", "/context"]);
         assert_eq!((commands[0].name.as_str(), commands[0].description.as_str(), commands[0].hint.as_str()), ("code-review", "Review the current diff for bugs.", "[low|high]"));
         assert!(commands[1].description.ends_with("word…") && commands[1].description.chars().count() <= 201, "{}", commands[1].description);

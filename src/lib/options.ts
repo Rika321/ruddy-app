@@ -105,10 +105,111 @@ export function fit(picked: RunOptions, offered: AgentOptions): RunOptions {
   return { model: model?.value ?? null, effort, mode, speed };
 }
 
-/** A readable name for a model id a thread reported, e.g. `claude-opus-5-5` → "Opus 5.5". */
+/** A readable name for a model id a thread reported, e.g. `claude-opus-5-5` → "Opus 5.5". Default is never the name: it names the model. */
 export function modelName(id: string | null, offered: AgentOptions | null): string | null {
   if (!id) return null;
-  return offered?.models.find((m) => m.resolved === id || m.value === id)?.name ?? id;
+  return offered?.models.find((m) => m.value !== null && (m.resolved === id || m.value === id))?.name ?? id;
+}
+
+/** A level the agent picks itself: what Default's reasoning is when its settings name none. */
+export const AUTO_LEVEL = "auto";
+
+/** Every level any agent lists, lowest first, for finding the nearest one a model takes. */
+const LEVEL_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+
+/** What a pick runs on, as far as Ruddy can tell: the model and level, and whether each is picked or the agent's own. */
+export interface ResolvedPick {
+  /** The listed model it runs on, never the entry for Default. Null when the agent's is not listed or not known. */
+  model: ModelOption | null;
+  /** That model's name, or the id the agent gave. Null when not known. */
+  name: string | null;
+  /** The level it runs at: one of the model's, `auto` when the agent picks, null when the model takes none. */
+  effort: string | null;
+  /** "High", or "Auto". Null when the model takes no level. */
+  effortName: string | null;
+  /** A model was picked, and is passed. */
+  ownModel: boolean;
+  /** A level was picked that the model takes, and is passed. */
+  ownEffort: boolean;
+  /** Nothing is passed: the agent's own setting decides both. */
+  follows: boolean;
+  /** "Opus 5.5 · High", "Opus 5.5 · Auto", "Haiku 4.5". Null while the model is not known. */
+  words: string | null;
+}
+
+/** The level Default comes to on a model: the agent's own where the model takes it, else the nearest lower one. */
+function defaultLevel(level: string | null | undefined, levels: string[]): string | null {
+  if (!levels.length) return null;
+  if (!level) return AUTO_LEVEL;
+  if (levels.includes(level)) return level;
+  const at = LEVEL_ORDER.indexOf(level);
+  for (let i = at; i >= 0; i--) if (levels.includes(LEVEL_ORDER[i])) return LEVEL_ORDER[i];
+  return levels[0];
+}
+
+/** "High" for `high`, "Auto" for the agent's own pick. */
+export function effortLabel(level: string | null): string | null {
+  if (!level) return null;
+  return level === AUTO_LEVEL ? "Auto" : (EFFORT_NAMES[level] ?? level);
+}
+
+/**
+ * The model and level a pick runs on. Null in either means "pass nothing": the agent's own setting, which
+ * `offered` names (`defaultModel`, `defaultEffort`). An agent that lists no entry for Default runs on its
+ * first model when nothing is picked, as `fit` gives it. Null while the agent has listed nothing.
+ */
+export function resolvePick(pick: { model?: string | null; effort?: string | null }, offered: AgentOptions | null | undefined): ResolvedPick | null {
+  if (!offered) return null;
+  const listed = offered.models.filter((m) => m.value !== null);
+  const own = offered.models.find((m) => m.value === null);
+  const byId = (id: string) => listed.find((m) => m.value === id) ?? listed.find((m) => m.resolved === id);
+  let model: ModelOption | null;
+  let name: string | null;
+  if (pick.model) {
+    model = listed.find((m) => m.value === pick.model) ?? null;
+    name = model?.name ?? pick.model;
+  } else {
+    const id = offered.defaultModel ?? own?.resolved ?? null;
+    model = id ? (byId(id) ?? null) : own ? null : (listed[0] ?? null);
+    name = model?.name ?? id;
+  }
+  // Default's levels are those of the model it stands for, as the agent lists them on its Default entry.
+  const levels = (!pick.model && own ? own.efforts : model?.efforts) ?? [];
+  const ownEffort = Boolean(pick.effort && levels.includes(pick.effort));
+  const effort = ownEffort ? (pick.effort ?? null) : defaultLevel(offered.defaultEffort, levels);
+  const effortName = effortLabel(effort);
+  const ownModel = Boolean(pick.model);
+  return {
+    model,
+    name,
+    effort,
+    effortName,
+    ownModel,
+    ownEffort,
+    follows: !ownModel && !ownEffort,
+    words: name ? (effortName ? `${name} · ${effortName}` : name) : null,
+  };
+}
+
+/** What the agent runs on with nothing picked: its own model and level. */
+export function cliDefault(offered: AgentOptions | null | undefined): ResolvedPick | null {
+  return resolvePick({}, offered);
+}
+
+/** The level Default comes to on the picked model, for "Default (High)". Null when the model takes none. */
+export function defaultEffortName(pick: { model?: string | null }, offered: AgentOptions | null | undefined): string | null {
+  return resolvePick({ model: pick.model ?? null, effort: null }, offered)?.effortName ?? null;
+}
+
+/** A chip's tooltip: where Default comes from, or what was picked and what Default would be. */
+export function pickTitle(agentName: string, pick: { model?: string | null; effort?: string | null }, offered: AgentOptions | null | undefined): string | undefined {
+  const now = resolvePick(pick, offered);
+  if (!now) return undefined;
+  const usual = cliDefault(offered);
+  const from = offered?.defaultSource;
+  const auto = now.effort === AUTO_LEVEL ? `\n${agentName} picks its own reasoning level.` : "";
+  if (now.follows) return `Default: ${agentName}’s own setting${usual?.words ? `\n${usual.words}${from ? ` · ${from}` : ""}` : ""}${auto}`;
+  return `Yours: ${now.words ?? "picked"}${usual?.words ? `\nDefault would be ${usual.words}` : ""}${auto}`;
 }
 
 /** "Opus" for "Opus 4.8": the line a model belongs to. */

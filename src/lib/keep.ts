@@ -86,7 +86,8 @@ export function keepLevel(agent: string, model: string | null, effort: string | 
 export function modelFromRun(ran: string | null | undefined, offered: AgentOptions | null | undefined, now: string | null): string | null | undefined {
   if (!ran || !offered) return undefined;
   const id = ran.replace(/\[[^\]]*\]$/, "");
-  const hits = offered.models.filter((m) => m.resolved === id || m.value === id);
+  // Default names the model it runs on too, but a thread that ran on it is kept on the model it named.
+  const hits = offered.models.filter((m) => m.value !== null && (m.resolved === id || m.value === id));
   if (!hits.length) return undefined;
   return (hits.find((m) => m.value === now) ?? hits.find((m) => m.resolved === id) ?? hits[0]).value;
 }

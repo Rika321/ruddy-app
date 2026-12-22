@@ -48,6 +48,9 @@ export const agyOffered: AgentOptions = {
     { value: "full-access", name: "Full access", description: "edits files and runs commands without asking, as Antigravity’s Turbo", risky: true },
   ],
   defaultMode: "default",
+  defaultModel: "gemini-4-neon",
+  defaultEffort: "high",
+  defaultSource: "Antigravity’s own default",
   // As agy.rs offers them: its own commands and a skill, without Plan, Usage and Schedule.
   commands: [
     { name: "goal", typed: "/goal", description: "Run until the specified goal is completely finished.", hint: "<what must be true>" },

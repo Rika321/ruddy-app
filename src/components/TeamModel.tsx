@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { FULL_LABEL, canBeFast, foldModels, fullTitle, isFast, levelName, levelsFor, modelWords, modelsFor, withLevel, withModel, workerMode } from "../lib/team";
+import { FULL_LABEL, canBeFast, foldModels, fullTitle, isFast, levelName, levelsFor, modelWords, modelsFor, resolvedWords, withDefault, withLevel, withModel, workerMode } from "../lib/team";
+import { cliDefault, defaultEffortName, pickTitle, resolvePick } from "../lib/options";
 import type { AgentOptions, TeamMember } from "../lib/types";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
 import "../team.css";
@@ -87,8 +88,13 @@ export function FullSwitch({ agent, member, offered, lead, onChange }: Pick<Prop
 export function ModelMenuBody({ agent, name, member, offered, lead, onChange }: Props) {
   const [older, setOlder] = useState(false);
   const models = modelsFor(offered);
-  const levels = levelsFor(member, models);
+  const levels = levelsFor(member, offered);
   const fold = foldModels(models);
+  // What Default comes to, beside it: the agent's own model and level, and on the picked model its own level.
+  const usual = cliDefault(offered);
+  const usualLevel = defaultEffortName(member, offered);
+  const now = resolvePick(member, offered);
+  const ownLevel = Boolean(now?.ownEffort);
   // The model in use stays in sight when its line is folded, and so does its check mark.
   const olderShown = older ? fold.older : fold.older.filter((model) => model.value === member.model);
   const hidden = fold.older.length - olderShown.length;
@@ -102,10 +108,14 @@ export function ModelMenuBody({ agent, name, member, offered, lead, onChange }: 
             role="radio"
             aria-checked={!member.model}
             tabIndex={tabStop(!member.model)}
-            title={`Its own setting in ${name}`}
+            className={usual?.words ? "two" : undefined}
+            title={`Its own setting in ${name}${offered?.defaultSource ? `\n${offered.defaultSource}` : ""}`}
             onClick={() => onChange(withModel(member, null, offered))}
           >
-            <span>Default</span>
+            <span className="mi-stack">
+              <span>Default</span>
+              {usual?.words && <span className="mi-res">{usual.words}</span>}
+            </span>
             {!member.model && <Check />}
           </button>
           {[...fold.newer, ...olderShown].map((model) => {
@@ -136,18 +146,30 @@ export function ModelMenuBody({ agent, name, member, offered, lead, onChange }: 
         </div>
         <div className="tp-levels" role="radiogroup" aria-label="Reasoning">
           <h3>Reasoning</h3>
-          {levels.map((level, index) => {
-            const on = Boolean(member.model) && member.effort === level;
-            // With none picked the first is the group's stop for Tab.
-            const stop = on || (!levels.includes(member.effort ?? "") && index === 0);
+          {levels.length > 0 && (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!ownLevel}
+              tabIndex={tabStop(!ownLevel)}
+              title={`Its own setting in ${name}`}
+              onClick={() => onChange(withLevel(null))}
+            >
+              <span>Default</span>
+              {usualLevel && <span className="mi-res">({usualLevel})</span>}
+              {!ownLevel && <Check />}
+            </button>
+          )}
+          {levels.map((level) => {
+            const on = ownLevel && member.effort === level;
             return (
               <button
                 key={level}
                 type="button"
                 role="radio"
                 aria-checked={on}
-                tabIndex={tabStop(stop)}
-                onClick={() => onChange(withLevel(member, level, models))}
+                tabIndex={tabStop(on)}
+                onClick={() => onChange(withLevel(level))}
               >
                 <span>{levelName(level)}</span>
                 {on && <Check />}
@@ -157,6 +179,14 @@ export function ModelMenuBody({ agent, name, member, offered, lead, onChange }: 
           {levels.length === 0 && <p>None</p>}
         </div>
       </div>
+      {now && !now.follows && usual?.words && (
+        <button type="button" className="rd-reset" onClick={() => onChange(withDefault(member, offered))}>
+          <Icon name="reset" small />
+          <span>
+            Use CLI default <span className="mi-res">({usual.words})</span>
+          </span>
+        </button>
+      )}
       <div className="tp-foot">
         <SpeedPick member={member} offered={offered} onChange={onChange} />
         <FullSwitch agent={agent} member={member} offered={offered} lead={lead} onChange={onChange} />
@@ -174,6 +204,10 @@ export function TeamModel({ agent, name, member, offered, onChange }: Props) {
   const chip = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const words = modelWords(member, offered);
+  // The model and level it runs on, named also on Default: quiet then, crisp when picked.
+  const resolved = resolvedWords(member, offered);
+  const shown = resolved?.words ?? words ?? "Default";
+  const follows = resolved ? resolved.follows : words === null;
   // Under the chip where the whole menu fits, else over it.
   const place = useFloatPlace(open ? agent : null, () => chip.current, box, "down");
 
@@ -246,16 +280,16 @@ export function TeamModel({ agent, name, member, offered, onChange }: Props) {
       <button
         ref={chip}
         type="button"
-        className="tp-model who-model"
+        className={follows ? "tp-model who-model rd follow" : "tp-model who-model rd own"}
         data-picked={words !== null}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`${label}: ${words ?? "Default"}${member.full ? `, ${FULL_LABEL.toLowerCase()}` : ""}`}
-        title="Model and reasoning"
+        aria-label={`${label}: ${follows ? "Default, " : ""}${shown}${member.full ? `, ${FULL_LABEL.toLowerCase()}` : ""}`}
+        title={pickTitle(name, member, offered) ?? "Model and reasoning"}
         onClick={() => setOpen(!open)}
       >
         {member.full && <FullMark />}
-        <span>{words ?? "Default"}</span>
+        <span className="tp-model-text">{shown}</span>
         <Icon name="down" small />
       </button>
       {open &&

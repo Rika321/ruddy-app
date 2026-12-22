@@ -931,6 +931,15 @@ fn the_models_are_offered_by_provider_with_pis_own_first() {
     );
     assert_eq!(offered.models[0].efforts, ["off", "minimal", "low", "medium", "high"]);
     assert!(offered.models[1].efforts.is_empty());
+    // Default names the model and level Pi starts on, and where Pi keeps them.
+    assert_eq!(listing.usual_level.as_deref(), Some("medium"));
+    assert_eq!((offered.default_model.as_deref(), offered.default_effort.as_deref()), (Some("standin/echo"), Some("medium")));
+    assert_eq!(offered.default_source.as_deref(), Some(SETTINGS_FROM));
+    // A level the model does not take is not named; with no model of Pi's own, nothing is.
+    let plain = Listing { usual: Route::of("standin", "plain"), ..listing.clone() };
+    assert_eq!((super::offered(&plain).default_model.as_deref(), super::offered(&plain).default_effort), (Some("standin/plain"), None));
+    let none = Listing { usual: None, ..listing.clone() };
+    assert_eq!((super::offered(&none).default_model, super::offered(&none).default_source), (None, None));
     assert_eq!(offered.default_mode.as_deref(), Some("ask"));
     assert_eq!(offered.modes.iter().map(|mode| mode.value.as_str()).collect::<Vec<_>>(), ["read", "ask", "full"]);
     assert!(offered.modes[2].risky && !offered.modes[1].risky);
