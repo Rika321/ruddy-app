@@ -26,6 +26,8 @@ const listeners = new Set<(key: string, by: unknown) => void>();
 const watchers = new Set<() => void>();
 /** Writes waiting for a pause in typing, and whether they carry the cards. */
 const pending = new Map<string, { timer: number; cards: boolean }>();
+/** The last disk operation for each draft, including any still waiting their turn. */
+const writes = new Map<string, Promise<void>>();
 /** Places changed in this run: what the last run kept does not overwrite them. */
 const touched = new Set<string>();
 /** How long typing pauses before the words are written. */
@@ -40,12 +42,24 @@ function publish(next: ReadonlyMap<string, Draft>, key: string, by: unknown) {
   for (const watcher of watchers) watcher();
 }
 
+// Cancelling the timer cannot stop a save already in flight. Keep saves and clears in
+// order for this key, starting immediately when idle so pagehide can flush pending work.
+function persist(key: string, change: () => Promise<void>) {
+  const previous = writes.get(key);
+  const next = (previous ? previous.then(change) : change())
+    .catch((err) => console.warn("ruddy: a draft change was not saved", err))
+    .finally(() => {
+      if (writes.get(key) === next) writes.delete(key);
+    });
+  writes.set(key, next);
+}
+
 function write(key: string) {
   const waiting = pending.get(key);
   pending.delete(key);
   const draft = drafts.get(key);
   if (!draft) return;
-  api.draftSave(key, draft.text, waiting?.cards ? draft.attachments : null).catch((err) => console.warn("ruddy: a draft was not kept", err));
+  persist(key, () => api.draftSave(key, draft.text, waiting?.cards ? draft.attachments : null));
 }
 
 function later(key: string, cards: boolean) {
@@ -85,7 +99,7 @@ export function clearDraft(key: string, by?: unknown) {
     next.delete(key);
     publish(next, key, by);
   }
-  api.draftClear(key).catch((err) => console.warn("ruddy: a draft was not let go", err));
+  persist(key, () => api.draftClear(key));
 }
 
 /** Discards a draft from outside its box (the × on its row); what it held comes back for Undo. */

@@ -885,9 +885,10 @@ export function Composer(props: Props) {
     dictation.cancel();
   }
 
-  // What the box holds is kept as its draft, but not a waiting message being changed: what
-  // stepped aside for it is the draft. (Before the effect below, which puts that back.)
-  useEffect(() => {
+  // Keep the draft during commit. A passive effect could put dictated words back after
+  // submit clears them, just before navigation unmounts this box. While editing a waiting
+  // message, the draft is still what stepped aside for it.
+  useLayoutEffect(() => {
     if (!draftKey || edit || setAside.current) return;
     keepDraft(draftKey, text, cards.flatMap((card) => (card.ready ? [card.ready] : [])), self.current);
   }, [draftKey, text, cards, edit]);
