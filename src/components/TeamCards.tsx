@@ -370,7 +370,7 @@ export function AskedCard({ item }: { item: AskedItem }) {
         </p>
       )}
       {trace && <Trace last={trace} />}
-      {state === "working" && thread.now && <Now summary={thread.now} />}
+      {state === "working" && <div className="team-activity">{thread.now && <Now summary={thread.now} />}</div>}
       {state === "done" && shots.length > 0 && <Shots threadId={thread.id} name={name} agent={thread.agent} list={shots} />}
       {wants?.with === "left" && (
         <div className="team-left">

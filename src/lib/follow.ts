@@ -9,6 +9,9 @@ import type { RefObject } from "react";
 // last line, so no blank is ever left there: not by a message sent, a thread opened, a turn
 // that ends, or a window that changes size.
 //
+// The rail of your messages (TurnNav.tsx) moves the view through here too (`goTo`): going to a
+// message stops the following, so a reply that streams in does not pull the view back down.
+//
 // Only the reader and this file move the view (the page's own anchoring is off, styles.css).
 // WebKit lays a thread out while it is half redrawn, a turn's steps taken out and its reply
 // not yet put in, and cuts the view back to what is left of it. Where the view was is noted
@@ -29,12 +32,31 @@ const AWAY = 112;
 const GLIDE_MS = 120;
 /** What is under the thread's last line: the list's padding. */
 const UNDER = 20;
+/** As GLIDE_MS, for a glide to a message that was asked for: quicker, as it is waited on. */
+const GOAL_MS = 70;
+/** How far under the view's top a message gone to stands: clear of the fade there (edges.css). */
+export const GOAL_TOP = 36;
 
 /** What paced words and growing turns tell the thread: it looks again for a while. */
 export interface Follow {
   kick(): void;
   /** Notes where the view is: called right before the thread is redrawn. */
   before(): void;
+}
+
+/** How the rail of your messages moves the view and asks where it stands. */
+export interface Going {
+  /**
+   * Glides to a message, and says when it is there. The reader's own scroll ends it on the way.
+   * `newest`: it is the last one. Where that is the thread's end too, following starts again.
+   */
+  goTo(el: HTMLElement, newest: boolean, landed: () => void): void;
+  /** Whether the view keeps to the thread's end. */
+  following(): boolean;
+  /** The reader's wheel, turned over something that lies beside the thread. */
+  wheel(by: number): void;
+  /** The lane took another width: what was read moved by this much, and the view goes with it. */
+  shift(by: number): void;
 }
 
 export const FollowContext = createContext<Follow | null>(null);
@@ -70,6 +92,8 @@ interface State {
   pressed: boolean;
   /** Where the view was at the last scroll, to tell a scroll up from one down. */
   lastTop: number;
+  /** The message the view is on its way to. */
+  goal: { el: HTMLElement; newest: boolean; landed: () => void } | null;
   /** The newest words of the thread, and where they were. */
   anchor: { id: string; top: number } | null;
   /** Until when the loop runs without being asked again. */
@@ -117,7 +141,7 @@ export function useFollow(
   end: RefObject<HTMLElement | null>,
   { threadId, busy, sent }: Options,
 ) {
-  const state = useRef<State>({ follow: true, at: 0, before: null, userAt: -1e9, holding: false, pressed: false, lastTop: 0, anchor: null, until: 0, last: 0, frame: 0 });
+  const state = useRef<State>({ follow: true, at: 0, before: null, userAt: -1e9, holding: false, pressed: false, lastTop: 0, goal: null, anchor: null, until: 0, last: 0, frame: 0 });
   const working = useRef(busy);
   working.current = busy;
   const [away, setAway] = useState(false);
@@ -153,7 +177,7 @@ export function useFollow(
       const top = topIn(box, words);
       const was = st.anchor;
       const onScreen = top >= box.scrollTop && top <= box.scrollTop + height;
-      if (!hands && was && was.id === words.dataset.said && Math.abs(top - was.top) >= 0.5 && (st.follow || onScreen)) {
+      if (!hands && !st.goal && was && was.id === words.dataset.said && Math.abs(top - was.top) >= 0.5 && (st.follow || onScreen)) {
         const moved = top - was.top;
         // What the page has moved the view by already, the same way: a view at the thread's end
         // goes up with what shrinks above it. Only the rest is this one's to do.
@@ -173,6 +197,22 @@ export function useFollow(
         const step = left * (1 - Math.exp(-dt / GLIDE_MS));
         box.scrollTop += calm() || Math.abs(left) < 2 ? left : Math.abs(step) < 1 ? Math.sign(left) : step;
         gliding = Math.abs(target - box.scrollTop) >= 1;
+      }
+    }
+    if (st.goal && !st.goal.el.isConnected) st.goal = null;
+    if (st.goal) {
+      // Where the message is now: what is above it may have changed on the way.
+      const { el, newest, landed } = st.goal;
+      const left = Math.max(0, Math.min(maxTop, topIn(box, el) - GOAL_TOP)) - box.scrollTop;
+      const step = left * (1 - Math.exp(-dt / GOAL_MS));
+      if (calm() || Math.abs(left) < 2) {
+        box.scrollTop += left;
+        st.goal = null;
+        if (newest && maxTop - box.scrollTop < NEAR) st.follow = true;
+        landed();
+      } else {
+        box.scrollTop += Math.abs(step) < 1 ? Math.sign(left) : step;
+        gliding = true;
       }
     }
     st.at = box.scrollTop;
@@ -198,6 +238,7 @@ export function useFollow(
     const st = state.current;
     const box = scroller.current;
     st.follow = true;
+    st.goal = null;
     st.anchor = null;
     st.before = null;
     if (box) {
@@ -216,6 +257,7 @@ export function useFollow(
     lastSent.current = { thread: threadId, sent };
     if (was.thread !== threadId || !sent || was.sent === sent) return;
     state.current.follow = true;
+    state.current.goal = null;
     kick();
   }, [threadId, sent, kick]);
 
@@ -223,27 +265,36 @@ export function useFollow(
   const before = useCallback(() => {
     const st = state.current;
     const box = scroller.current;
-    if (box && st.before === null) st.before = box.scrollTop;
-  }, [scroller]);
+    if (box && st.before === null) {
+      st.before = box.scrollTop;
+      const newest = list.current?.querySelectorAll<HTMLElement>("[data-said]");
+      const words = newest?.[newest.length - 1];
+      st.anchor = words?.dataset.said ? { id: words.dataset.said, top: topIn(box, words) } : null;
+    }
+  }, [scroller, list]);
 
   // Every change of the thread is looked at, and the loop goes on while the agent works.
-  // Once all of a redraw is on the page, a view it cut back is put back where it was.
-  const settling = useRef(false);
+  // Keep the newest words in place before paint. The next frame starts from there.
   useLayoutEffect(() => {
     const st = state.current;
-    if (st.before !== null && !settling.current) {
-      settling.current = true;
-      queueMicrotask(() => {
-        settling.current = false;
-        const was = st.before;
-        st.before = null;
-        const box = scroller.current;
-        const hands = st.holding || st.pressed || performance.now() - st.userAt < HANDS_OFF;
-        if (box && was !== null && !hands) {
-          const back = Math.min(was, endTop(box, end.current));
-          if (box.scrollTop < back - 0.5) box.scrollTop = back;
+    const box = scroller.current;
+    const was = st.before;
+    st.before = null;
+    const hands = st.holding || st.pressed || performance.now() - st.userAt < HANDS_OFF;
+    if (box && was !== null && !hands) {
+      let moved = 0;
+      const anchor = st.anchor;
+      if (!st.goal && anchor && (st.follow || (anchor.top >= was && anchor.top <= was + box.clientHeight))) {
+        const words = list.current?.querySelector<HTMLElement>(`[data-said="${CSS.escape(anchor.id)}"]`);
+        if (words) {
+          const top = topIn(box, words);
+          moved = top - anchor.top;
+          anchor.top = top;
         }
-      });
+      }
+      const back = Math.min(was + moved, endTop(box, end.current));
+      if (moved || box.scrollTop < back - 0.5) box.scrollTop = back;
+      st.at = box.scrollTop;
     }
     kick();
   });
@@ -258,6 +309,7 @@ export function useFollow(
     const st = state.current;
     const touched = () => {
       st.userAt = performance.now();
+      st.goal = null;
     };
     const keys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
     const onKey = (event: KeyboardEvent) => {
@@ -285,6 +337,8 @@ export function useFollow(
       st.lastTop = top;
       // A selection dragged past the window's edge scrolls the thread: that is the reader's scroll too.
       if (st.pressed && Math.abs(top - st.at) >= 1) touched();
+      // On the way to a message, near the thread's end or not, this file moves the view.
+      if (st.goal) return;
       if (!st.holding && performance.now() - st.userAt > 250) {
         // Not the reader's scroll, and not this one's: the page moved the view (a window that
         // grew for a moment cuts it back). It is looked at again.
@@ -335,9 +389,51 @@ export function useFollow(
   /** The Latest button: back to the thread's end, following again. */
   const jump = useCallback(() => {
     state.current.follow = true;
+    state.current.goal = null;
     kick();
   }, [kick]);
 
+  const going = useMemo<Going>(
+    () => ({
+      goTo(el, newest, landed) {
+        const st = state.current;
+        const box = scroller.current;
+        if (!box) return;
+        st.follow = false;
+        st.goal = { el, newest, landed };
+        // A wheel turned just before is over: this was asked for after it.
+        st.userAt = -1e9;
+        // A far message is not scrolled to through all that lies between: the last of the way is shown.
+        const to = Math.max(0, Math.min(endTop(box, end.current), topIn(box, el) - GOAL_TOP));
+        const way = to - box.scrollTop;
+        const shown = box.clientHeight * 1.5;
+        if (Math.abs(way) > shown * 1.6) box.scrollTop = to - Math.sign(way) * shown;
+        st.at = st.lastTop = box.scrollTop;
+        kick();
+      },
+      following: () => state.current.follow,
+      wheel(by) {
+        const box = scroller.current;
+        if (!box) return;
+        state.current.userAt = performance.now();
+        state.current.goal = null;
+        box.scrollTop += by;
+      },
+      shift(by) {
+        const st = state.current;
+        const box = scroller.current;
+        if (!box) return;
+        if (!st.follow) {
+          box.scrollTop += by;
+          st.at = st.lastTop = box.scrollTop;
+          st.anchor = null;
+        }
+        kick();
+      },
+    }),
+    [scroller, end, kick],
+  );
+
   const follow = useMemo<Follow>(() => ({ kick: () => kick(), before }), [kick, before]);
-  return { away, jump, follow };
+  return { away, jump, follow, going };
 }

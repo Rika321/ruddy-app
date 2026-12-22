@@ -31,11 +31,14 @@ import { askingReply, ReplyAnswers } from "./ReplyAnswers";
 import { Icon } from "./Icon";
 import { OpenedWith } from "./Said";
 import { StepLine, TurnView, UserMessage } from "./Turn";
+import { TurnNav } from "./TurnNav";
 import { WaitingTray } from "./WaitingTray";
 import { kindAt, kindMatching, readKinds } from "../lib/assemble";
 import { musingKindFor } from "../lib/musings";
 import { keys } from "../lib/platform";
 import { normalizeQuote } from "../lib/quotes";
+import { LEAST, navTurns, sameNav } from "../lib/turnNav";
+import type { NavTurn } from "../lib/turnNav";
 
 interface Props {
   project: Project;
@@ -95,8 +98,11 @@ const FIELDS = "input, textarea, select, [contenteditable]";
 const CHIP_ROOM = 44;
 const CHIP_HALF = 52;
 
+/** The rail of your messages in the lane's left padding (TurnNav.tsx): the button keeps clear of it. */
+const RAIL = 24;
+
 /** The words picked in `list`, or null: none, or some that reach outside it or into a field. */
-function pickedIn(box: HTMLElement, list: HTMLElement): Picked | null {
+function pickedIn(box: HTMLElement, list: HTMLElement, railed: boolean): Picked | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
   const range = selection.getRangeAt(0);
@@ -120,7 +126,7 @@ function pickedIn(box: HTMLElement, list: HTMLElement): Picked | null {
   const frame = box.getBoundingClientRect();
   const top = words.top - frame.top;
   const bottom = Math.min(words.bottom, list.getBoundingClientRect().bottom) - frame.top;
-  const x = Math.min(Math.max(words.left + words.width / 2 - frame.left, CHIP_HALF), Math.max(CHIP_HALF, box.clientWidth - CHIP_HALF));
+  const x = Math.min(Math.max(words.left + words.width / 2 - frame.left, CHIP_HALF + (railed ? RAIL : 0)), Math.max(CHIP_HALF, box.clientWidth - CHIP_HALF));
   const above = top >= CHIP_ROOM || bottom <= 0;
   const below = !above && bottom + CHIP_ROOM <= box.clientHeight;
   // Words taller than the view leave no room on either side: over them, at the foot of the view.
@@ -132,7 +138,7 @@ function pickedIn(box: HTMLElement, list: HTMLElement): Picked | null {
  * The Quote button over words picked in the thread. Q does the same, and Esc lets the words go.
  * It is drawn in the thread's scrolling box, so it moves with them.
  */
-function QuoteChip({ box, list, onQuote }: { box: RefObject<HTMLDivElement | null>; list: RefObject<HTMLDivElement | null>; onQuote(text: string): void }) {
+function QuoteChip({ box, list, railed, onQuote }: { box: RefObject<HTMLDivElement | null>; list: RefObject<HTMLDivElement | null>; railed: boolean; onQuote(text: string): void }) {
   const [picked, setPicked] = useState<Picked | null>(null);
 
   function letGo() {
@@ -150,7 +156,7 @@ function QuoteChip({ box, list, onQuote }: { box: RefObject<HTMLDivElement | nul
     let queued = 0;
     const read = () => {
       queued = 0;
-      setPicked(!held && box.current && list.current ? pickedIn(box.current, list.current) : null);
+      setPicked(!held && box.current && list.current ? pickedIn(box.current, list.current, railed) : null);
     };
     const soon = () => {
       if (!queued) queued = requestAnimationFrame(read);
@@ -180,7 +186,7 @@ function QuoteChip({ box, list, onQuote }: { box: RefObject<HTMLDivElement | nul
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
     };
-  }, [box, list]);
+  }, [box, list, railed]);
 
   // Heard before the window's other keys: Esc lets the words go and does nothing else.
   useEffect(() => {
@@ -245,12 +251,20 @@ export function ThreadView(props: Props) {
     }
     return null;
   }, [thread.items]);
-  const { away, jump, follow } = useFollow(scroller, list, end, { threadId: draft ? `${thread.id}:fork` : thread.id, busy, sent });
+  const { away, jump, follow, going } = useFollow(scroller, list, end, { threadId: draft ? `${thread.id}:fork` : thread.id, busy, sent });
   // What the thread said before it was opened is shown whole; what the agent says after that comes a step at a time.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const openedWith = useMemo(() => ({ ids: new Set(thread.items.map((item) => item.id)) }), [thread.id, draft]);
   // With the phone on for this thread's agent, an approval is asked on the phone as well.
   const alsoOnPhone = phoneAsks(usePhone(), thread.agent);
+  // Your messages, for the rail beside the thread: the same list until one of them changes, so a reply
+  // that streams in does not draw it again.
+  const listed = useRef<NavTurn[]>([]);
+  const said = navTurns(turns);
+  if (!sameNav(listed.current, said)) listed.current = said;
+  const nav = listed.current;
+  /** Where its list goes when it is pinned. */
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   // What was sent now and the agent has not read yet shows at the end of the thread.
   const unread = thread.items.filter(isUnread);
   // A finished thread whose last reply asks something gets buttons that answer it.
@@ -471,6 +485,9 @@ export function ThreadView(props: Props) {
       <OpenedWith.Provider value={openedWith}>
       <main className="col main conversation">
         <BeforeRedraw follow={follow} />
+        <aside className="tn-dock" ref={setDock} aria-label="Your messages" />
+        <div className="tn-main">
+        <div className="tn-area">
         <div className="scroll" ref={scrollerEdges} data-follow="">
           <div className="items" ref={list} aria-live="polite">
             {turns.map((turn, index) => {
@@ -517,7 +534,9 @@ export function ThreadView(props: Props) {
             {draft && <ForkLine parent={props.parent ?? null} draft onOpen={props.onOpenThread} />}
             <div ref={end} />
           </div>
-          <QuoteChip key={draft ? "fork" : thread.id} box={scroller} list={list} onQuote={(text) => toBox.current?.(text)} />
+          <QuoteChip key={draft ? "fork" : thread.id} box={scroller} list={list} railed={nav.length >= LEAST} onQuote={(text) => toBox.current?.(text)} />
+        </div>
+        <TurnNav key={draft ? "fork" : thread.id} turns={nav} box={scroller} list={list} going={going} onLatest={jump} dock={dock} />
         </div>
 
         <div className="foot">
@@ -637,6 +656,7 @@ export function ThreadView(props: Props) {
             onDo={props.onDo}
             meter={draft ? undefined : props.meter}
           />
+        </div>
         </div>
       </main>
       </OpenedWith.Provider>

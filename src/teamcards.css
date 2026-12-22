@@ -302,6 +302,11 @@
   white-space: nowrap;
 }
 
+/* Keep the step's line between calls while the agent works. */
+.team-activity {
+  height: 1lh;
+}
+
 .team-now {
   display: flex;
   align-items: center;

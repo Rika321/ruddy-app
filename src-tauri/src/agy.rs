@@ -1406,7 +1406,7 @@ impl Run {
                 effects.extend(self.step_started(update));
                 effects
             }
-            Some("tool_call_update") => self.step_changed(update),
+            Some("tool_call_update") => self.step_changed(update, None),
             Some("available_commands_update") => {
                 keep_commands(&update["availableCommands"]);
                 Vec::new()
@@ -1503,7 +1503,7 @@ impl Run {
         let Some(id) = update["toolCallId"].as_str().filter(|id| !id.is_empty()) else { return Vec::new() };
         // A step that is still going is being told about again.
         if self.calls.contains_key(id) {
-            return self.step_changed(update);
+            return self.step_changed(update, None);
         }
         self.said.clear();
         let (tool, input) = tool_of(update);
@@ -1535,13 +1535,16 @@ impl Run {
         };
         let run = input["CommandLine"].as_str().filter(|_| tool == "run_command").map(Ran::new);
         self.calls.insert(id.to_string(), Call { item: item.clone(), tool, input, over: false, told: false, stopped: false });
-        let mut effects = vec![change(false, move |thread| {
+        // A step first reported when it is over goes into the thread in its final state.
+        let mut state = ToolState::Running;
+        let mut effects = self.step_changed(update, Some(&mut state));
+        effects.insert(0, change(false, move |thread| {
             thread.items.push(Item::Tool {
                 id: item,
                 at: now_ms(),
                 name: step.name,
                 summary: step.summary,
-                state: ToolState::Running,
+                state,
                 pictures: Vec::new(),
                 sent_files: None,
                 page: step.page,
@@ -1550,15 +1553,11 @@ impl Run {
                 marks: None,
             });
             thread.last_active_at = now_ms();
-        })];
-        // A step may be told about only once it is over, as one is when a session is loaded.
-        if matches!(update["status"].as_str(), Some("completed" | "failed")) {
-            effects.extend(self.step_changed(update));
-        }
+        }));
         effects
     }
 
-    fn step_changed(&mut self, update: &Value) -> Vec<Effect> {
+    fn step_changed(&mut self, update: &Value, initial: Option<&mut ToolState>) -> Vec<Effect> {
         let Some(id) = update["toolCallId"].as_str() else { return Vec::new() };
         let mut state = match update["status"].as_str() {
             Some("completed") => ToolState::Ok,
@@ -1602,16 +1601,21 @@ impl Run {
                 self.browser_at = before;
             }
         }
-        let step = item.clone();
-        let mut effects = vec![change(false, move |thread| {
-            for item in &mut thread.items {
-                if let Item::Tool { id, state: was, .. } = item {
-                    if *id == step {
-                        *was = state;
+        let mut effects = Vec::new();
+        if let Some(initial) = initial {
+            *initial = state;
+        } else {
+            let step = item.clone();
+            effects.push(change(false, move |thread| {
+                for item in &mut thread.items {
+                    if let Item::Tool { id, state: was, .. } = item {
+                        if *id == step {
+                            *was = state;
+                        }
                     }
                 }
-            }
-        })];
+            }));
+        }
         if call.told || call.stopped {
             let mut printed = printed(&update["rawOutput"]);
             printed.stopped |= call.stopped;
