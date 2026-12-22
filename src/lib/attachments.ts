@@ -207,7 +207,53 @@ export function joined(base: string, more: string): string {
   if (!more) return head;
   const tail = more.trimStart();
   if (!head || !tail) return head || tail;
-  const compact = /^[，。！？、；：）”》]/u.test(tail) ||
+  return head + (compact(head, tail) ? "" : " ") + tail;
+}
+
+/** Whether `tail` follows `head` without a space: Chinese after Chinese, or closing punctuation. */
+function compact(head: string, tail: string): boolean {
+  return /^[，。！？、；：）”》]/u.test(tail) ||
     (/[\p{Script=Han}，。！？、；：（“《]$/u.test(head) && /^\p{Script=Han}/u.test(tail));
-  return head + (compact ? "" : " ") + tail;
+}
+
+/**
+ * The space speech needs where it meets the words around it. More than `joined` knows: in the
+ * middle of a draft it can land inside brackets or quotes, or in front of a full stop.
+ */
+function gap(head: string, tail: string): string {
+  if (!head || !tail || /\s$/.test(head) || /^\s/.test(tail) || compact(head, tail)) return "";
+  // Just inside an opening bracket or quote, or just before a closing one.
+  if (/[([{（“‘《「『【]$/u.test(head) || /(?:^|[\s([{])["'`]$/.test(head)) return "";
+  if (/^[)\]}）”’》」』】…]/u.test(tail) || /^["'`](?:$|[\s,.!?;:)\]}])/.test(tail)) return "";
+  // Punctuation that ends something, not the dot of ".env" or "./src".
+  if (/^[,.!?;:]+(?:$|[\s)\]}"'`\p{Script=Han}])/u.test(tail)) return "";
+  // Chinese next to a full-width bracket.
+  if (/[\p{Script=Han}，。！？、；：）”》」』】]$/u.test(head) && /^[\p{Script=Han}（“《「『【]/u.test(tail)) return "";
+  return " ";
+}
+
+/** A draft with speech put in it. `before + inserted + after` is always `text`. */
+export interface Inserted {
+  text: string;
+  before: string;
+  /** The speech, with the space it needs in front of it. */
+  inserted: string;
+  /** What follows, with the space it needs in front of it. */
+  after: string;
+  /** Where the cursor goes: right after the speech. */
+  caret: number;
+}
+
+/**
+ * Puts speech in a draft at the cursor, or in place of what is selected. The draft's own spaces
+ * and line breaks stay as they are. With nothing heard the draft is unchanged, selection and all.
+ */
+export function insertSpeech(draft: string, start: number, end: number, heard: string): Inserted {
+  const speech = heard.trim();
+  if (!speech) return { text: draft, before: draft.slice(0, end), inserted: "", after: draft.slice(end), caret: end };
+  const before = draft.slice(0, start);
+  const rest = draft.slice(end);
+  const inserted = gap(before, speech) + speech;
+  const after = gap(speech, rest) + rest;
+  return { text: before + inserted + after, before, inserted, after, caret: before.length + inserted.length };
 }

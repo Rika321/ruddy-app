@@ -376,6 +376,12 @@
   animation: blink 1s steps(1) infinite;
 }
 
+/* Between words it is a thin line that takes no room, so what follows it does not move. */
+.composer .live .cursor:not(:last-child) {
+  width: 2px;
+  margin: 0 -1px;
+}
+
 @keyframes blink {
   50% {
     opacity: 0;

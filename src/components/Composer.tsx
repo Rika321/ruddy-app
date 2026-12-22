@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { api, inApp } from "../lib/api";
 import type { Loaded } from "../lib/api";
 import {
   MAX_ATTACHMENTS,
   fromFile,
+  insertSpeech,
   isLongPaste,
   isPaste,
   joined,
@@ -20,6 +21,7 @@ import type { Command } from "../lib/commands";
 import { LEVEL_SAMPLES, useDictation } from "../lib/dictation";
 import { useGiveWay } from "../lib/giveWay";
 import { clearDraft, getDraft, keepDraft, onDraftChange } from "../lib/drafts";
+import { addQuote, clearQuotes, formatQuotedMessage, leavesQuotes, quotesOf, removeQuote, watchQuotes } from "../lib/quotes";
 import { setKindAt } from "../lib/assemble";
 import { outgoingTeam } from "../lib/team";
 import type { TeamSetup } from "../lib/team";
@@ -35,6 +37,7 @@ import { PasteCard } from "./PasteCard";
 import { TextSheet } from "./TextSheet";
 import "../waiting.css";
 import "../boxlook.css";
+import "../quote.css";
 import { isMac, keys, SYSTEM_SETTINGS } from "../lib/platform";
 
 interface Props {
@@ -86,6 +89,8 @@ interface Props {
   onEditEnd?(): void;
   /** Leaves the message as it was. */
   onEditCancel?(): void;
+  /** Filled in by the box: takes words picked in the thread over it as a quote, and the keyboard with them. */
+  quoteRef?: RefObject<((text: string) => void) | null>;
 }
 
 /** An attachment on its way in (`ready` is null), or ready to go. */
@@ -102,6 +107,8 @@ interface Notice {
 }
 
 let nextCard = 1;
+/** Names the quotes of a box that keeps no draft. */
+let nextBox = 1;
 
 const cardsOf = (attachments: Attachment[]): Card[] =>
   attachments.map((attachment) => ({ id: nextCard++, kind: attachment.kind, name: attachment.name, ready: attachment }));
@@ -162,6 +169,13 @@ export function Composer(props: Props) {
   const [cards, setCards] = useState<Card[]>(() => cardsOf(initialAttachments ?? getDraft(draftKey)?.attachments ?? []));
   /** This box, to tell its own changes to its draft from others'. */
   const self = useRef({});
+  /**
+   * The quotes over the words, kept by the place they are for (quotes.ts), so they are there after
+   * another thread was opened. A waiting message being changed has its own: the box's step aside.
+   */
+  const [ownKey] = useState(() => `box:${nextBox++}`);
+  const quoteKey = edit ? `edit:${edit.id}` : (draftKey ?? ownKey);
+  const quotes = useSyncExternalStore(watchQuotes, () => quotesOf(quoteKey));
   /** The card whose text is open in the sheet. */
   const [opened, setOpened] = useState<number | null>(null);
   /** Until when a paste goes in as text: ⌘⇧V was just pressed. */
@@ -184,6 +198,14 @@ export function Composer(props: Props) {
   const sendWhenDone = useRef(false);
   /** And queue it then, when it was Queue that was pressed. */
   const queueWhenDone = useRef(false);
+  /** The box the cursor has been in. One never focused reports 0, which nobody chose. */
+  const visited = useRef<HTMLTextAreaElement | null>(null);
+  /** Where dictated words go: the selection as listening began, and the draft it was made in. */
+  const spot = useRef<{ text: string; start: number; end: number } | null>(null);
+  /** The selection the box gets once it is back in place of the live words. */
+  const caretNext = useRef<{ start: number; end: number } | null>(null);
+  const live = useRef<HTMLParagraphElement>(null);
+  const liveCursor = useRef<HTMLSpanElement>(null);
   /** What was in the box when a waiting message was put there to be changed. */
   const setAside = useRef<{ text: string; cards: Card[] } | null>(null);
   const pastes = useRef(0);
@@ -211,17 +233,23 @@ export function Composer(props: Props) {
 
   const dictation = useDictation({
     onDone(heard, reason) {
-      const next = joined(text, heard);
-      setText(next);
+      const { start, end } = speechSpot();
+      const next = insertSpeech(text, start, end, heard);
+      spot.current = null;
+      setText(next.text);
       if (!heard) setNotice({ text: "No speech was heard." });
       else if (reason === "limit") setNotice({ text: "Listening stops after five minutes. What you said so far is in." });
       const send = sendWhenDone.current;
       sendWhenDone.current = false;
-      if (send && heard) void submit(next, false, queueWhenDone.current);
-      else focusEnd();
+      caretNext.current = null;
+      if (send && heard) void submit(next.text, false, queueWhenDone.current);
+      else caretNext.current = heard ? { start: next.caret, end: next.caret } : { start, end };
     },
     onError(code, message) {
       sendWhenDone.current = false;
+      // Nothing was kept (onDone would have used the spot): the box is as it was.
+      if (spot.current) caretNext.current = speechSpot();
+      spot.current = null;
       setNotice(
         code === "mic-denied"
           ? {
@@ -239,7 +267,7 @@ export function Composer(props: Props) {
   const preparing = cards.some((card) => !card.ready);
   const blocked = Boolean(disabled) || sending;
   const heard = joined(dictation.final, dictation.volatile);
-  const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || (listening && Boolean(heard)));
+  const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || quotes.length > 0 || (listening && Boolean(heard)));
 
   // "/" and what it opens. All of it is read off the words in the box: a slash and a word being
   // written shows the list, a command with settings and a space after it shows those.
@@ -322,12 +350,37 @@ export function Composer(props: Props) {
     if (el.style.height !== height) el.style.height = height;
   }, [text, listening]);
 
+  // The box is back after dictation: the cursor goes where it belongs. Selected before it is
+  // focused, so that a long draft scrolls to it.
+  useLayoutEffect(() => {
+    const el = box.current;
+    const caret = caretNext.current;
+    if (listening || !el || !caret) return;
+    caretNext.current = null;
+    el.setSelectionRange(caret.start, caret.end);
+    el.focus();
+  }, [text, listening]);
+
   // The recorder's clock.
   useEffect(() => {
     if (dictation.phase !== "listening") return;
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, [dictation.phase]);
+
+  /** The selection in the box, or the end of a draft whose box the cursor was never in. */
+  function selectionNow(): { start: number; end: number } {
+    const el = box.current;
+    if (!el || visited.current !== el) return { start: text.length, end: text.length };
+    return { start: el.selectionStart, end: el.selectionEnd };
+  }
+
+  /** Where dictated words go. A draft that was swapped for another meanwhile gets them at its end. */
+  function speechSpot(): { start: number; end: number } {
+    const at = spot.current;
+    if (!at || at.text !== text) return { start: text.length, end: text.length };
+    return { start: at.start, end: at.end };
+  }
 
   function focusEnd() {
     requestAnimationFrame(() => {
@@ -344,6 +397,32 @@ export function Composer(props: Props) {
     window.addEventListener("ruddy:focus-box", focusEnd);
     return () => window.removeEventListener("ruddy:focus-box", focusEnd);
   }, []);
+
+  /** Gives the box the keyboard, with its cursor where it was left. */
+  function focusBox() {
+    if (box.current && visited.current === box.current) box.current.focus();
+    else focusEnd();
+  }
+
+  // Quotes that no draft keeps go with the box, or with the message that was being changed.
+  useEffect(() => {
+    if (quoteKey === draftKey) return;
+    return () => clearQuotes(quoteKey);
+  }, [quoteKey, draftKey]);
+
+  // The thread over the box hands it the words that were picked to be quoted.
+  const { quoteRef } = props;
+  useEffect(() => {
+    if (!quoteRef) return;
+    const take = (words: string) => {
+      addQuote(quoteKey, words);
+      focusBox();
+    };
+    quoteRef.current = take;
+    return () => {
+      if (quoteRef.current === take) quoteRef.current = null;
+    };
+  }, [quoteRef, quoteKey]);
 
   /** Puts words in the box, with the cursor after them. */
   function setBox(next: string) {
@@ -466,7 +545,9 @@ export function Composer(props: Props) {
           return;
         }
         setNotice(null);
-        onSide?.(asked.rest);
+        const about = quotesOf(quoteKey);
+        onSide?.(formatQuotedMessage([...about], asked.rest));
+        if (onSide) clearQuotes(quoteKey, about);
         setText("");
         return;
       }
@@ -490,7 +571,14 @@ export function Composer(props: Props) {
       }
     }
     const ready = cardsNow.current.flatMap((card) => (card.ready ? [card.ready] : []));
-    if (blocked || ready.length < cardsNow.current.length || (!body && ready.length === 0)) return;
+    // The quotes go before the words. A command is only read as one at the start of a message, so
+    // there they go after it; one that takes no passage leaves them over the box.
+    const begins = readBox(`${body} `, known);
+    const quoted = leavesQuotes(begins.command?.typed ?? begins.unknown ?? "") ? [] : [...quotesOf(quoteKey)];
+    if (blocked || ready.length < cardsNow.current.length || (!body && ready.length === 0 && quoted.length === 0)) return;
+    if (quoted.length > 0) {
+      body = begins.command || begins.unknown ? `${body}\n\n${formatQuotedMessage(quoted, "")}` : formatQuotedMessage(quoted, body);
+    }
     // Changed, a waiting message goes back to where it stood. Queued, a new one is left for the
     // end of the turn. An agent that takes nothing as it works leaves every message for then.
     if (edit) how = { ...how, replaces: edit.id, queue: true };
@@ -512,6 +600,7 @@ export function Composer(props: Props) {
     }
     setSending(false);
     if (accepted) {
+      clearQuotes(quoteKey, quoted);
       // After a changed message, what was in the box before it comes back (the effect below).
       if (edit) onEditEnd?.();
       else {
@@ -738,14 +827,15 @@ export function Composer(props: Props) {
   /** Puts words where the cursor is, with a space either side. */
   function insert(words: string) {
     const el = box.current;
-    const start = el ? el.selectionStart : text.length;
-    const end = el ? el.selectionEnd : text.length;
+    // While dictation listens there is no box: the cursor is where its words go.
+    const { start, end } = el ? { start: el.selectionStart, end: el.selectionEnd } : speechSpot();
     const head = text.slice(0, start);
     const tail = text.slice(end);
     const before = head && !/\s$/.test(head) ? " " : "";
     const after = /^\s/.test(tail) ? "" : " ";
     const placed = `${head}${before}${words}${after}`;
     setText(placed + tail);
+    if (spot.current) spot.current = { text: placed + tail, start: placed.length, end: placed.length };
     requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(placed.length, placed.length);
@@ -770,10 +860,14 @@ export function Composer(props: Props) {
     setNotice(null);
     if (!isMac) {
       // Windows' own voice typing types into the box, so the box has to have the focus.
-      focusEnd();
+      // Its cursor stays where it was put.
+      if (box.current && visited.current === box.current) box.current.focus();
+      else focusEnd();
       api.voiceTyping().catch((error) => setNotice({ text: String(error) }));
       return;
     }
+    spot.current = { text, ...selectionNow() };
+    caretNext.current = null;
     void dictation.start();
   }
 
@@ -784,8 +878,8 @@ export function Composer(props: Props) {
 
   function cancelDictation() {
     sendWhenDone.current = false;
+    caretNext.current = speechSpot();
     dictation.cancel();
-    focusEnd();
   }
 
   // What the box holds is kept as its draft, but not a waiting message being changed: what
@@ -960,14 +1054,26 @@ export function Composer(props: Props) {
 
   const openedCard = opened === null ? null : (cards.find((card) => card.id === opened) ?? null);
   const levels = [...Array<number>(Math.max(0, LEVEL_SAMPLES - dictation.levels.length)).fill(0), ...dictation.levels];
-  const spoken = joined(text, dictation.final);
-  const preview = joined(spoken, dictation.volatile).slice(spoken.length);
+  const { start: from, end: to } = speechSpot();
+  const said = insertSpeech(text, from, to, heard);
+  // Of the words put in, the last ones may still change.
+  const unsettled = heard.trim().slice(dictation.final.trim().length);
+  const settled = said.inserted.slice(0, said.inserted.length - unsettled.length);
   const language = dictation.language;
   const status =
     dictation.phase === "listening"
       ? "Listening"
       : (dictation.note?.message ?? (dictation.phase === "finishing" ? "Finishing" : "Starting"));
   const percent = dictation.note?.percent;
+
+  // In a long draft the words being heard stay in sight. Only the live words scroll, not the thread.
+  useLayoutEffect(() => {
+    const view = live.current?.getBoundingClientRect();
+    const mark = liveCursor.current?.getBoundingClientRect();
+    if (!live.current || !view || !mark) return;
+    if (mark.bottom > view.bottom - 11) live.current.scrollTop += mark.bottom - view.bottom + 11;
+    else if (mark.top < view.top + 11) live.current.scrollTop -= view.top + 11 - mark.top;
+  }, [listening, text, heard]);
 
   return (
     <>
@@ -1154,17 +1260,44 @@ export function Composer(props: Props) {
           </div>
         )}
 
+        {quotes.length > 0 && (
+          <ul className="quotes" aria-label="Quotes">
+            {quotes.map((quote, index) => (
+              <li key={index} className="quote-row">
+                <Icon name="quote" small />
+                <span className="quote-words" title={quote}>
+                  {quote}
+                </span>
+                <button
+                  type="button"
+                  className="mini"
+                  aria-label="Remove quote"
+                  title="Remove"
+                  onClick={() => {
+                    removeQuote(quoteKey, index);
+                    focusBox();
+                  }}
+                >
+                  <Icon name="close" small />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <div className="entry">
           {listening ? (
             <>
               <span className="rec-dot in-entry" aria-hidden="true" />
-              <p className="live" aria-live="polite">
-                {spoken}
-                {preview && <span className="volatile">{preview}</span>}
-                {!spoken && !dictation.volatile && (
+              <p ref={live} className="live" aria-live="polite">
+                {said.before}
+                {settled}
+                {unsettled && <span className="volatile">{unsettled}</span>}
+                {!text && !heard && (
                   <span className="volatile">{dictation.phase === "listening" ? "Listening…" : "Getting the microphone ready…"}</span>
                 )}
-                <span className="cursor" aria-hidden="true" />
+                <span ref={liveCursor} className="cursor" aria-hidden="true" />
+                {said.after && <span>{said.after}</span>}
               </p>
             </>
           ) : (
@@ -1184,6 +1317,9 @@ export function Composer(props: Props) {
                     // The slash the button put in was taken out again: the words it set aside come back.
                     if (!next && stash.current) setBox(takeStash());
                     else setText(next);
+                  }}
+                  onFocus={(event) => {
+                    visited.current = event.currentTarget;
                   }}
                   onKeyDown={onKeyDown}
                   onPaste={onPaste}
@@ -1332,6 +1468,7 @@ export function Composer(props: Props) {
               aria-label="Dictate"
               title={isMac ? `Dictate · ${language.label}  ${keys("⌘⇧Space")}` : "Voice typing  Win+H"}
               disabled={blocked}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={startDictation}
             >
               <Icon name="mic" />

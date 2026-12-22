@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { RunStrip } from "./RunStrip";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useEdges } from "../lib/scrollEdges";
 import { api } from "../lib/api";
 import { threadDraft } from "../lib/drafts";
@@ -13,6 +13,7 @@ import { StepOutputContext } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
 import { LogsCleanedContext } from "./StepDetail";
 import "../storage.css";
+import "../quote.css";
 import type { PictureAccess } from "../lib/pictures";
 import { BeforeRedraw, FollowContext, useFollow } from "../lib/follow";
 import { isChange, isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
@@ -33,6 +34,8 @@ import { StepLine, TurnView, UserMessage } from "./Turn";
 import { WaitingTray } from "./WaitingTray";
 import { kindAt, kindMatching, readKinds } from "../lib/assemble";
 import { musingKindFor } from "../lib/musings";
+import { keys } from "../lib/platform";
+import { normalizeQuote } from "../lib/quotes";
 
 interface Props {
   project: Project;
@@ -79,6 +82,139 @@ interface Props {
   onAnswerIn?(threadId: string, approvalId: string, answer: Answer): void;
 }
 
+/** Words picked in the thread, and where their Quote button goes in its scrolling box. */
+interface Picked {
+  text: string;
+  x: number;
+  y: number;
+  below: boolean;
+}
+
+const FIELDS = "input, textarea, select, [contenteditable]";
+/** The room the Quote button takes over or under the words, and half its width. */
+const CHIP_ROOM = 44;
+const CHIP_HALF = 52;
+
+/** The words picked in `list`, or null: none, or some that reach outside it or into a field. */
+function pickedIn(box: HTMLElement, list: HTMLElement): Picked | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  if (!list.contains(range.startContainer)) return null;
+  if (!list.contains(range.endContainer)) {
+    // Three clicks on the last line end the pick at the start of what comes after the thread.
+    const past = document.createRange();
+    past.setStartAfter(list);
+    past.setEnd(range.endContainer, range.endOffset);
+    if (past.toString().trim()) return null;
+  }
+  const common = range.commonAncestorContainer;
+  if ((common instanceof Element ? common : common.parentElement)?.closest(`button, ${FIELDS}`)) return null;
+  // Words picked in a field are not in the page's own range: the field has the keyboard then.
+  const active = document.activeElement;
+  if (active && list.contains(active) && active.matches(FIELDS)) return null;
+  const text = normalizeQuote(selection.toString());
+  if (!text) return null;
+
+  const words = range.getBoundingClientRect();
+  const frame = box.getBoundingClientRect();
+  const top = words.top - frame.top;
+  const bottom = Math.min(words.bottom, list.getBoundingClientRect().bottom) - frame.top;
+  const x = Math.min(Math.max(words.left + words.width / 2 - frame.left, CHIP_HALF), Math.max(CHIP_HALF, box.clientWidth - CHIP_HALF));
+  const above = top >= CHIP_ROOM || bottom <= 0;
+  const below = !above && bottom + CHIP_ROOM <= box.clientHeight;
+  // Words taller than the view leave no room on either side: over them, at the foot of the view.
+  const y = above ? top : below ? bottom : box.clientHeight - 8;
+  return { text, x, y: y + box.scrollTop, below };
+}
+
+/**
+ * The Quote button over words picked in the thread. Q does the same, and Esc lets the words go.
+ * It is drawn in the thread's scrolling box, so it moves with them.
+ */
+function QuoteChip({ box, list, onQuote }: { box: RefObject<HTMLDivElement | null>; list: RefObject<HTMLDivElement | null>; onQuote(text: string): void }) {
+  const [picked, setPicked] = useState<Picked | null>(null);
+
+  function letGo() {
+    window.getSelection()?.removeAllRanges();
+    setPicked(null);
+  }
+
+  function quote(words: Picked) {
+    letGo();
+    onQuote(words.text);
+  }
+
+  useEffect(() => {
+    let held = false;
+    let queued = 0;
+    const read = () => {
+      queued = 0;
+      setPicked(!held && box.current && list.current ? pickedIn(box.current, list.current) : null);
+    };
+    const soon = () => {
+      if (!queued) queued = requestAnimationFrame(read);
+    };
+    // While the mouse is still picking, the button would be in its way.
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest(".quote-chip"))) held = true;
+    };
+    const onUp = () => {
+      held = false;
+      soon();
+    };
+    // The thread grew or a step was folded: the words are somewhere else now.
+    const sizes = new ResizeObserver(() => {
+      if (!window.getSelection()?.isCollapsed) soon();
+    });
+    if (list.current) sizes.observe(list.current);
+    document.addEventListener("selectionchange", soon);
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    return () => {
+      cancelAnimationFrame(queued);
+      sizes.disconnect();
+      document.removeEventListener("selectionchange", soon);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onUp, true);
+    };
+  }, [box, list]);
+
+  // Heard before the window's other keys: Esc lets the words go and does nothing else.
+  useEffect(() => {
+    if (!picked) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target instanceof Element && event.target.closest(`${FIELDS}, dialog, [role="dialog"], [role="menu"]`)) return;
+      const q = event.key.toLowerCase() === "q" && !event.shiftKey;
+      if (!q && event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (q) quote(picked);
+      else letGo();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
+  if (!picked) return null;
+  return (
+    <button
+      type="button"
+      className={picked.below ? "quote-chip below" : "quote-chip"}
+      style={{ left: picked.x, top: picked.y }}
+      title={`Quote  ${keys("Q")}`}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => quote(picked)}
+    >
+      <Icon name="quote" small />
+      Quote
+    </button>
+  );
+}
+
 const NO_THREADS: Record<string, ThreadSummary> = {};
 
 const NO_WORDS: ReadonlySet<string> = new Set();
@@ -98,6 +234,8 @@ export function ThreadView(props: Props) {
   // The thread follows its end as replies stream in, so only the top edge fades.
   const scrollerEdges = useEdges(scroller, { foot: false });
   const list = useRef<HTMLDivElement>(null);
+  /** The box's own way in for words picked here to be quoted. */
+  const toBox = useRef<((text: string) => void) | null>(null);
   const turns = toTurns(thread);
   // The newest message sent here: one sent now moves near the top, with room for the reply under it.
   const sent = useMemo(() => {
@@ -379,6 +517,7 @@ export function ThreadView(props: Props) {
             {draft && <ForkLine parent={props.parent ?? null} draft onOpen={props.onOpenThread} />}
             <div ref={end} />
           </div>
+          <QuoteChip key={draft ? "fork" : thread.id} box={scroller} list={list} onQuote={(text) => toBox.current?.(text)} />
         </div>
 
         <div className="foot">
@@ -491,6 +630,7 @@ export function ThreadView(props: Props) {
             edit={editing}
             onEditEnd={() => setEditing(null)}
             onEditCancel={cancelEdit}
+            quoteRef={toBox}
             commands={props.commands}
             agentName={props.agentName}
             onSide={draft ? undefined : props.onSide}

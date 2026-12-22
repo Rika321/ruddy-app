@@ -1,0 +1,126 @@
+/* Quoting a passage of the thread: the button over picked words, the quotes waiting over the box,
+   and the quotes of a sent message. */
+
+/* Over the picked words, the look of .gl-pickchip in gallery.css. Placed in the thread's scrolling
+   box, so it moves with the words. */
+.quote-chip {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: var(--text);
+  border: 0;
+  border-radius: 999px;
+  color: var(--page);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 8px));
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.15);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.quote-chip .i {
+  --icon-fill: transparent;
+}
+
+.quote-chip::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: 6px solid transparent;
+  border-top-color: var(--text);
+  content: "";
+  transform: translateX(-50%);
+}
+
+/* No room over the words: under them, pointing up. */
+.quote-chip.below {
+  transform: translate(-50%, 8px);
+}
+
+.quote-chip.below::after {
+  top: auto;
+  bottom: 100%;
+  border-color: transparent;
+  border-bottom-color: var(--text);
+}
+
+/* Waiting over the box's words. */
+.composer .quotes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 172px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.composer .quote-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 4px 4px 10px;
+  background: var(--band3);
+  border-radius: 11px;
+}
+
+.composer .quote-row > .i {
+  flex: none;
+  color: var(--text-1);
+}
+
+.composer .quote-words {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* At the top of a sent message. */
+.bubble .bubble-quote {
+  margin: 0 0 8px;
+  padding: 1px 0 1px 10px;
+  border-left: 3px solid color-mix(in srgb, var(--text) 28%, transparent);
+  color: var(--text-1);
+  font-size: 0.92em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bubble .bubble-quote:last-child {
+  margin-bottom: 0;
+}
+
+/* A tall message is cut as one piece, its quotes with its words (styles.css cuts the words alone).
+   Keep in step with CLIP_PX in Turn.tsx. */
+.bubble.clipped .bubble-body {
+  max-height: 176px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.bubble.clipped .bubble-body p {
+  max-height: none;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}

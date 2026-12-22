@@ -8,6 +8,7 @@ import type { Answer, Item, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
 import "../notes.css";
+import "../quote.css";
 import { LOADING_ICONS, LOADING_VIEWBOX } from "../lib/loadingIcons";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
@@ -15,6 +16,7 @@ import { DetailCard, LogsCleaned, LogsCleanedContext, StepMarks, ThoughtLine } f
 import { liveMusing, musingKindForWork } from "../lib/musings";
 import type { MusingKind } from "../lib/musings";
 import { copiedMessage, keptOf } from "../lib/kept";
+import { splitLeadingQuotes } from "../lib/quotes";
 import { CommandIcon, Sent } from "./CommandMenu";
 import { CopyButton } from "./CopyButton";
 import { ForkMark } from "./ForkMark";
@@ -144,7 +146,7 @@ const FOLLOW_UP_TIPS = {
   notSent: "The turn ended before the agent read it",
 } as const;
 
-/** A user message taller than this is clipped until asked for. Matches `.bubble.clipped` in the stylesheet. */
+/** A user message taller than this is clipped until asked for. Matches `.bubble.clipped` in quote.css. */
 const CLIP_PX = 176;
 
 function Stamp({ at }: { at: number }) {
@@ -164,7 +166,7 @@ interface MessageProps {
 }
 
 export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
-  const body = useRef<HTMLParagraphElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const [tall, setTall] = useState(false);
   const [full, setFull] = useState(false);
 
@@ -183,6 +185,8 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
     .filter(Boolean)
     .join(" ");
   const attached = item.attachments ?? [];
+  // Passages quoted from the thread stand apart from the words said about them.
+  const { quotes, rest } = splitLeadingQuotes(item.text);
   // What the thread's loop sent again is no new message of yours: a line marks where it went.
   if (item.by === "loop") {
     return (
@@ -226,14 +230,23 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
       )}
       {item.text && (
         <div className={look}>
-          <p ref={body}>
-            {item.lead && (
-              <>
-                <span className="cmd-word">{item.lead}</span>{" "}
-              </>
+          <div ref={body} className="bubble-body">
+            {quotes.map((quote, index) => (
+              <blockquote key={index} className="bubble-quote">
+                {quote}
+              </blockquote>
+            ))}
+            {(rest || item.lead) && (
+              <p>
+                {item.lead && (
+                  <>
+                    <span className="cmd-word">{item.lead}</span>{" "}
+                  </>
+                )}
+                <Sent text={rest} />
+              </p>
             )}
-            <Sent text={item.text} />
-          </p>
+          </div>
         </div>
       )}
       {tall && (
