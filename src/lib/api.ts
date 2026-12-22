@@ -26,6 +26,8 @@ import type {
   ComputerApp,
   DictationEvent,
   DictationLocale,
+  VoiceActive,
+  VoiceView,
   Pairing,
   PhoneView,
   ForkDraft,
@@ -271,6 +273,17 @@ export interface Api {
   /** Windows' own voice typing (Win+H), into the box that has the focus. */
   voiceTyping(): Promise<void>;
   onDictation(handler: (event: DictationEvent) => void): () => void;
+  /** Everything Settings › Voice shows. No key is in it. */
+  voiceView(): Promise<VoiceView>;
+  /** Who turns speech into text now. */
+  voiceActive(): Promise<VoiceActive>;
+  voiceUse(id: string): Promise<void>;
+  voiceModel(id: string, model: string): Promise<void>;
+  /** Checks the key with the provider, then saves it and has the provider listen. Rejects with a VoiceRefusal. */
+  voiceSaveKey(id: string, key: string): Promise<void>;
+  /** The same for a server of the user's own. An empty key keeps the one it had. */
+  voiceSaveCustom(url: string, model: string, key: string): Promise<void>;
+  voiceRemove(id: string): Promise<void>;
   /** Files dragged over the window. Only the app reports these; the browser preview uses drag events. */
   onFileDrag(handler: (event: FileDrag) => void): () => void;
   openPrivacySettings(pane: "microphone" | "screen"): Promise<void>;
@@ -516,6 +529,13 @@ const tauriApi: Api = {
   cancelDictation: () => invoke("cancel_dictation"),
   voiceTyping: () => invoke("voice_typing"),
   onDictation: (handler) => subscribe("ruddy:dictation", handler),
+  voiceView: () => invoke("voice_view"),
+  voiceActive: () => invoke("voice_active"),
+  voiceUse: (id) => invoke("voice_use", { id }),
+  voiceModel: (id, model) => invoke("voice_model", { id, model }),
+  voiceSaveKey: (id, key) => invoke("voice_save_key", { id, key }),
+  voiceSaveCustom: (url, model, key) => invoke("voice_save_custom", { url, model, key }),
+  voiceRemove: (id) => invoke("voice_remove", { id }),
   onFileDrag(handler) {
     let stop = () => {};
     let cancelled = false;

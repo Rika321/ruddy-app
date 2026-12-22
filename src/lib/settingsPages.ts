@@ -1,7 +1,8 @@
 import type { IconName } from "../components/Icon";
+import { isMac } from "./platform";
 
 /** The pages of Settings, one at a time in the card; their list takes the sidebar's place. */
-export type SettingsPage = "agents" | "team" | "browser" | "apps" | "phone" | "general";
+export type SettingsPage = "agents" | "team" | "browser" | "apps" | "phone" | "voice" | "general";
 
 /** In the order listed; a new `group` starts after a line. */
 export const SETTINGS_PAGES: { id: SettingsPage; name: string; icon: IconName; group: number }[] = [
@@ -10,6 +11,7 @@ export const SETTINGS_PAGES: { id: SettingsPage; name: string; icon: IconName; g
   { id: "browser", name: "Browser", icon: "globe", group: 1 },
   { id: "apps", name: "Allowed apps", icon: "apps", group: 1 },
   { id: "phone", name: "Phone", icon: "phone", group: 1 },
+  { id: "voice", name: "Voice", icon: "mic", group: 1 },
   { id: "general", name: "General", icon: "sliders", group: 2 },
 ];
 
@@ -34,6 +36,13 @@ export const SETTINGS_FIND: SettingsHit[] = [
   { page: "phone", find: "phone-claude", name: "Claude Code in the Claude app", words: "remote control mobile phone" },
   { page: "phone", find: "phone-add", name: "Add a phone", words: "pair code device iphone revoke" },
   { page: "phone", find: "phone-quits", name: "When Ruddy quits", words: "background server keep going stops" },
+  ...(isMac ? [{ page: "voice" as const, find: "system", name: "Voice language", words: "dictation speech apple chinese english microphone" }] : []),
+  { page: "voice", find: "now", name: "Test the voice", words: "dictation microphone speech try" },
+  { page: "voice", find: "openai", name: "OpenAI voice", words: "gpt transcribe api key speech dictation" },
+  { page: "voice", find: "groq", name: "Groq voice", words: "whisper api key speech dictation" },
+  { page: "voice", find: "gemini", name: "Gemini voice", words: "google flash api key speech dictation" },
+  { page: "voice", find: "siliconflow", name: "SiliconFlow voice", words: "sensevoice api key speech dictation" },
+  { page: "voice", find: "custom", name: "OpenAI-compatible voice", words: "custom endpoint server base url api key speech dictation" },
   { page: "general", find: "theme", name: "Theme", words: "dark light appearance system" },
   { page: "general", find: "storage", name: "Storage", words: "disk space size bytes threads outputs pictures attachments" },
   { page: "general", find: "auto-archive", name: "Auto-archive", words: "inactive threads storage idle old archive retention" },

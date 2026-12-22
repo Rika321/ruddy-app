@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-voice-view"
+description = "Enables the voice_view command without any pre-configured scope."
+commands.allow = ["voice_view"]
+
+[[permission]]
+identifier = "deny-voice-view"
+description = "Denies the voice_view command without any pre-configured scope."
+commands.deny = ["voice_view"]

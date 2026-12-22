@@ -22,6 +22,8 @@ import type {
   PhoneView,
   DictationEvent,
   DictationLocale,
+  VoiceRefusal,
+  VoiceView,
   DiffLine,
   FileDiff,
   FileStatus,
@@ -3547,12 +3549,48 @@ export const demoApi: Api = {
   screenshot: async () => sampleScreenshot(),
   chooseProjectFiles: async (projectPath) => [`${projectPath}/src/styles.css`],
   startDictation: async (locale) => talk(locale),
+  voiceView: async () => structuredClone(demoVoice),
+  voiceActive: async () => ({ id: demoVoice.active, name: demoVoiceName() }),
+  async voiceUse(id) {
+    demoVoice.active = id;
+  },
+  async voiceModel(id, model) {
+    for (const provider of demoVoice.providers) if (provider.id === id) provider.model = model;
+  },
+  // The preview asks nobody: a key with "bad" in it is refused, one that ends in "tale" is refused later, by Test.
+  async voiceSaveKey(id, key) {
+    await new Promise((done) => window.setTimeout(done, 900));
+    const provider = demoVoice.providers.find((each) => each.id === id);
+    if (!provider || key.includes("bad")) throw { field: "key", message: `${provider?.name} refused this key. Not saved.` } satisfies VoiceRefusal;
+    provider.key = { from: "saved", tail: key.trim().slice(-4) };
+    demoVoice.active = id;
+  },
+  async voiceSaveCustom(url, model, key) {
+    await new Promise((done) => window.setTimeout(done, 900));
+    if (!/^https?:\/\/./.test(url)) throw { field: "url", message: "The base URL starts with http:// or https://." } satisfies VoiceRefusal;
+    if (url.includes("bad")) throw { field: "url", message: `Nothing answers at ${new URL(url).host}. Not saved.` } satisfies VoiceRefusal;
+    demoVoice.custom = { url, model, hasKey: Boolean(key) || Boolean(demoVoice.custom?.hasKey), tail: key.slice(-4) || demoVoice.custom?.tail || null };
+    demoVoice.active = "custom";
+  },
+  async voiceRemove(id) {
+    if (demoVoice.active === id) demoVoice.active = "system";
+    if (id === "custom") demoVoice.custom = null;
+    for (const provider of demoVoice.providers) if (provider.id === id) provider.key = null;
+  },
   voiceTyping: async () => {},
   async stopDictation() {
     const said = speech;
     hush();
     if (!said) return;
-    setTimeout(() => tell({ session: said.session, type: "done", text: said.words.slice(0, said.heard).join(said.space), reason: "stop" }), 300);
+    const { session } = said;
+    const provider = demoVoice.providers.find((each) => each.id === demoVoice.active);
+    if (provider?.key?.from === "saved" && provider.key.tail === "tale") {
+      const title = `${provider.name} refused the key`;
+      setTimeout(() => tell({ session, type: "error", code: "key", message: `${title}. 401: Invalid API key.`, title, detail: "401: Invalid API key." }), 900);
+      return;
+    }
+    const inCloud = demoVoice.active !== "system";
+    setTimeout(() => tell({ session, type: "done", text: said.words.slice(0, said.heard).join(said.space), reason: "stop" }), inCloud ? 900 : 300);
   },
   async cancelDictation() {
     const said = speech;
@@ -3607,6 +3645,30 @@ function sampleScreenshot(): Attachment {
   return { kind: "image", name: "screenshot.png", mediaType: "image/png", data, detail: "", thumb: null };
 }
 
+const demoVoice: VoiceView = {
+  active: "system",
+  providers: [
+    { id: "openai", name: "OpenAI", env: "OPENAI_API_KEY", keysUrl: "https://platform.openai.com/api-keys", models: [{ id: "gpt-transcribe", hint: "" }], model: "gpt-transcribe", key: { from: "saved", tail: "3fK9" } },
+    {
+      id: "groq", name: "Groq", env: "GROQ_API_KEY", keysUrl: "https://console.groq.com/keys",
+      models: [{ id: "whisper-large-v3-turbo", hint: "Faster, costs less" }, { id: "whisper-large-v3", hint: "More accurate" }],
+      model: "whisper-large-v3-turbo", key: { from: "env" },
+    },
+    {
+      id: "gemini", name: "Gemini", env: "GEMINI_API_KEY", keysUrl: "https://aistudio.google.com/apikey",
+      models: [{ id: "gemini-3.6-flash", hint: "More accurate" }, { id: "gemini-3.5-flash-lite", hint: "Faster, costs less" }],
+      model: "gemini-3.6-flash", key: null,
+    },
+    { id: "siliconflow", name: "SiliconFlow", env: "SILICONFLOW_API_KEY", keysUrl: "https://cloud.siliconflow.cn/account/ak", models: [{ id: "FunAudioLLM/SenseVoiceSmall", hint: "" }], model: "FunAudioLLM/SenseVoiceSmall", key: null },
+  ],
+  custom: null,
+};
+
+function demoVoiceName(): string {
+  if (demoVoice.active === "custom") return demoVoice.custom ? new URL(demoVoice.custom.url).host : "";
+  return demoVoice.providers.find((each) => each.id === demoVoice.active)?.name ?? "";
+}
+
 const SAMPLE_SPEECH = "Check the paperclip and the plus button as well, they use the same grey.";
 const hearers = new Set<(event: DictationEvent) => void>();
 let sessions = 0;
@@ -3641,6 +3703,8 @@ function talk(locale: DictationLocale): number {
       window.setInterval(() => {
         if (said.heard >= said.words.length) return;
         said.heard += 1;
+        // A cloud provider has no words until the end.
+        if (demoVoice.active !== "system") return;
         // Words settle a few at a time; the newest stay open to change.
         const settled = said.heard === said.words.length ? said.heard : Math.floor(said.heard / 5) * 5;
         tell({

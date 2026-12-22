@@ -909,8 +909,41 @@ export type DictationEvent = { session: number } & (
   | { type: "text"; final: string; volatile: string }
   | { type: "done"; text: string; reason: "stop" | "limit" }
   | { type: "cancelled" }
-  | { type: "error"; code: string; message: string }
+  /** `message` is whole. A cloud provider's comes in two parts as well, for Settings › Voice. */
+  | { type: "error"; code: string; message: string; title?: string; detail?: string }
 );
+
+/** Who turns speech into text: "system", a cloud provider, or "custom" for a server of the user's own. */
+export interface VoiceActive {
+  id: string;
+  /** Empty for the system. */
+  name: string;
+}
+
+export interface VoiceProvider {
+  id: string;
+  name: string;
+  /** The environment variable its key may be in. */
+  env: string;
+  /** Where to get a key. */
+  keysUrl: string;
+  models: { id: string; hint: string }[];
+  model: string;
+  /** Kept by Ruddy (with its last letters, when they could be read), or found in the environment. Never the key itself. */
+  key: { from: "saved"; tail: string | null } | { from: "env" } | null;
+}
+
+export interface VoiceView {
+  active: string;
+  providers: VoiceProvider[];
+  custom: { url: string; model: string; hasKey: boolean; tail: string | null } | null;
+}
+
+/** Why a key or a server was not saved, and the field it is about. */
+export interface VoiceRefusal {
+  field: "key" | "url" | "model";
+  message: string;
+}
 
 /** How long before Storage's three rules act, in days. `null` is off (never, for deleting). */
 export interface RetentionPolicy {

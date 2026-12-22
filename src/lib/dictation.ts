@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { joined } from "./attachments";
-import type { DictationLocale } from "./types";
+import type { DictationEvent, DictationLocale, VoiceActive } from "./types";
 import { prefs } from "./prefs";
 
 const LOCALE_KEY = "ruddy:dictation-locale";
@@ -25,6 +25,58 @@ function savedLocale(): DictationLocale {
   }
 }
 
+// The language is picked beside the mic and in Settings › Voice: both show the one that was picked last.
+let locale: DictationLocale | undefined;
+const localeWatchers = new Set<() => void>();
+
+function localeNow(): DictationLocale {
+  return (locale ??= savedLocale());
+}
+
+function watchLocale(watcher: () => void) {
+  localeWatchers.add(watcher);
+  return () => void localeWatchers.delete(watcher);
+}
+
+function chooseLocale(value: DictationLocale) {
+  const next = languageFor(value).locale;
+  locale = next;
+  try {
+    if (next) prefs.setItem(LOCALE_KEY, next);
+    else prefs.removeItem(LOCALE_KEY);
+  } catch {
+    // Still use this language until Ruddy closes.
+  }
+  localeWatchers.forEach((watcher) => watcher());
+}
+
+const SYSTEM_VOICE: VoiceActive = { id: "system", name: "" };
+let voice: VoiceActive | null = null;
+const voiceWatchers = new Set<() => void>();
+
+function watchVoice(watcher: () => void) {
+  voiceWatchers.add(watcher);
+  return () => void voiceWatchers.delete(watcher);
+}
+
+/** Asks the backend who turns speech into text, after Settings › Voice changed it. */
+export async function refreshVoice(): Promise<void> {
+  try {
+    voice = await api.voiceActive();
+  } catch {
+    voice = SYSTEM_VOICE;
+  }
+  voiceWatchers.forEach((watcher) => watcher());
+}
+
+/** Who turns speech into text: the system, or a cloud provider with Ruddy's own recorder. */
+export function useVoice(): VoiceActive {
+  useEffect(() => {
+    if (!voice) void refreshVoice();
+  }, []);
+  return useSyncExternalStore(watchVoice, () => voice ?? SYSTEM_VOICE);
+}
+
 export type DictationPhase = "off" | "starting" | "preparing" | "listening" | "finishing";
 
 export interface DictationState {
@@ -44,7 +96,8 @@ export interface DictationState {
 export interface DictationHandlers {
   /** The words heard, once listening has stopped. `limit` means it ran for five minutes. */
   onDone(text: string, reason: "stop" | "limit"): void;
-  onError(code: string, message: string): void;
+  /** `parts` is what a cloud provider's failure comes in, for a place with room for both. */
+  onError(code: string, message: string, parts?: { title: string; detail: string }): void;
 }
 
 /** Loudness samples kept for the meter. */
@@ -52,22 +105,14 @@ export const LEVEL_SAMPLES = 14;
 
 const OFF: DictationState = { phase: "off", final: "", volatile: "", levels: [], since: null, note: null };
 
-/** Dictation through the app's helper: start, stop (keep the words) and cancel. */
+/** Dictation through the app: start, stop (keep the words) and cancel. */
 export function useDictation(handlers: DictationHandlers) {
   const [state, setState] = useState<DictationState>(OFF);
-  const [locale, setLocale] = useState(savedLocale);
-  const chooseLocale = useCallback((value: DictationLocale) => {
-    const next = languageFor(value).locale;
-    setLocale(next);
-    try {
-      if (next) prefs.setItem(LOCALE_KEY, next);
-      else prefs.removeItem(LOCALE_KEY);
-    } catch {
-      // Still use this language for the current composer.
-    }
-  }, []);
+  const locale = useSyncExternalStore(watchLocale, localeNow);
   // The session whose events count. Anything from an older one is ignored.
   const session = useRef<number | null>(null);
+  // Events that came while a session was being started, before its id did: one can fail at once.
+  const early = useRef<DictationEvent[] | null>(null);
   // Words heard before the language was switched: one take with what the new session hears.
   const carry = useRef("");
   const now = useRef(state);
@@ -75,78 +120,89 @@ export function useDictation(handlers: DictationHandlers) {
   const latest = useRef(handlers);
   latest.current = handlers;
 
-  useEffect(
-    () =>
-      api.onDictation((event) => {
-        if (event.session !== session.current) return;
-        switch (event.type) {
-          case "preparing": {
-            const { message, progress } = event;
-            const percent = progress === undefined ? null : Math.round(progress * 100);
-            setState((s) => {
-              if (s.phase !== "starting" && s.phase !== "preparing") return s;
-              if (s.note?.message === message) {
-                if (percent === null || (s.note.percent !== null && percent <= s.note.percent)) return s;
-              }
-              return { ...s, phase: "preparing", note: { message, percent } };
-            });
-            break;
+  const take = useRef((_event: DictationEvent) => {});
+  take.current = (event) => {
+    if (early.current) {
+      early.current.push(event);
+      return;
+    }
+    if (event.session !== session.current) return;
+    switch (event.type) {
+      case "preparing": {
+        const { message, progress } = event;
+        const percent = progress === undefined ? null : Math.round(progress * 100);
+        setState((s) => {
+          if (s.phase !== "starting" && s.phase !== "preparing") return s;
+          if (s.note?.message === message) {
+            if (percent === null || (s.note.percent !== null && percent <= s.note.percent)) return s;
           }
-          case "listening":
-            setState((s) => ({ ...s, phase: s.phase === "finishing" ? s.phase : "listening", since: s.since ?? Date.now(), note: null }));
-            break;
-          case "level":
-            setState((s) => ({ ...s, levels: [...s.levels.slice(1 - LEVEL_SAMPLES), event.value] }));
-            break;
-          case "text":
-            setState((s) => ({ ...s, final: joined(carry.current, event.final), volatile: event.volatile }));
-            break;
-          case "done": {
-            const text = joined(carry.current, event.text);
-            session.current = null;
-            carry.current = "";
-            setState(OFF);
-            latest.current.onDone(text, event.reason);
-            break;
-          }
-          case "cancelled":
-            session.current = null;
-            carry.current = "";
-            setState(OFF);
-            break;
-          case "error":
-            session.current = null;
-            failed(event.code, event.message);
-            break;
-        }
-      }),
-    [],
-  );
+          return { ...s, phase: "preparing", note: { message, percent } };
+        });
+        break;
+      }
+      case "listening":
+        setState((s) => ({ ...s, phase: s.phase === "finishing" ? s.phase : "listening", since: s.since ?? Date.now(), note: null }));
+        break;
+      case "level":
+        setState((s) => ({ ...s, levels: [...s.levels.slice(1 - LEVEL_SAMPLES), event.value] }));
+        break;
+      case "text":
+        setState((s) => ({ ...s, final: joined(carry.current, event.final), volatile: event.volatile }));
+        break;
+      case "done": {
+        const text = joined(carry.current, event.text);
+        session.current = null;
+        carry.current = "";
+        setState(OFF);
+        latest.current.onDone(text, event.reason);
+        break;
+      }
+      case "cancelled":
+        session.current = null;
+        carry.current = "";
+        setState(OFF);
+        break;
+      case "error":
+        session.current = null;
+        failed(event.code, event.message, event.title === undefined ? undefined : { title: event.title, detail: event.detail ?? "" });
+        break;
+    }
+  };
+  useEffect(() => api.onDictation((event) => take.current(event)), []);
 
-  // Never leave the microphone on behind a composer that has gone away.
-  useEffect(
-    () => () => {
+  // Never leave the microphone on behind a composer that has gone away, also when it went before
+  // the session it asked for had started.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       if (session.current !== null) void api.cancelDictation();
-    },
-    [],
-  );
+    };
+  }, []);
 
   // A failure keeps what was heard before a switch rather than lose it.
-  function failed(code: string, message: string) {
+  function failed(code: string, message: string, parts?: { title: string; detail: string }) {
     const kept = carry.current;
     carry.current = "";
     setState(OFF);
     if (kept) latest.current.onDone(kept, "stop");
-    latest.current.onError(code, message);
+    latest.current.onError(code, message, parts);
   }
 
   const begin = useCallback(async (language: DictationLocale, carried = "") => {
     carry.current = carried;
     // A switch keeps the words and the clock; a new start begins afresh.
     setState((s) => (carried ? { ...OFF, phase: "starting", final: carried, since: s.since } : { ...OFF, phase: "starting" }));
+    early.current = [];
     try {
       session.current = await api.startDictation(language);
+      const missed = early.current ?? [];
+      early.current = null;
+      if (gone.current) void api.cancelDictation();
+      else missed.forEach((event) => take.current(event));
     } catch (err) {
+      early.current = null;
       session.current = null;
       failed("start", String(err));
     }
@@ -170,7 +226,7 @@ export function useDictation(handlers: DictationHandlers) {
       session.current = null;
       void begin(languageFor(value).locale, kept);
     },
-    [begin, chooseLocale],
+    [begin],
   );
 
   const stop = useCallback(() => {

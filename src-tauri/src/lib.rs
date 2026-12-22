@@ -46,6 +46,7 @@ mod sys;
 mod threads;
 mod titlebar;
 mod touched;
+mod voice;
 mod watch;
 
 #[cfg(test)]
@@ -1086,6 +1087,45 @@ fn voice_typing() -> Result<(), String> {
     dictation::voice_typing()
 }
 
+/// Everything Settings › Voice shows. Off the window's thread, as is all that touches a key: the
+/// Keychain may ask the user first.
+#[tauri::command(async)]
+fn voice_view() -> voice::View {
+    voice::view()
+}
+
+/// Who turns speech into text now, for the box.
+#[tauri::command]
+fn voice_active() -> voice::Active {
+    voice::active()
+}
+
+#[tauri::command(async)]
+fn voice_use(id: String) -> Result<(), String> {
+    voice::pick(&id)
+}
+
+#[tauri::command(async)]
+fn voice_model(id: String, model: String) -> Result<(), String> {
+    voice::pick_model(&id, &model)
+}
+
+/// Asks the provider whether the key is good; only then is it saved.
+#[tauri::command]
+async fn voice_save_key(id: String, key: String) -> Result<(), voice::Refusal> {
+    voice::save_key(&id, &key).await
+}
+
+#[tauri::command]
+async fn voice_save_custom(url: String, model: String, key: String) -> Result<(), voice::Refusal> {
+    voice::save_custom(&url, &model, &key).await
+}
+
+#[tauri::command(async)]
+fn voice_remove(id: String) -> Result<(), String> {
+    voice::remove(&id)
+}
+
 /// Opens the privacy pane where the user can let Ruddy use the microphone or the screen.
 #[tauri::command]
 fn open_privacy_settings(pane: String) -> Result<(), String> {
@@ -1557,6 +1597,7 @@ pub fn run() {
             // The commands chosen in Settings, before anything looks for an agent; and the login
             // shell's PATH, asked now so the first look does not wait on it.
             find::settle(&data);
+            voice::settle(&data);
             std::thread::spawn(find::warm);
             app.manage(AppState {
                 store: Mutex::new(Store::load(data.join("state.json"))),
@@ -1723,6 +1764,13 @@ pub fn run() {
             stop_dictation,
             cancel_dictation,
             voice_typing,
+            voice_view,
+            voice_active,
+            voice_use,
+            voice_model,
+            voice_save_key,
+            voice_save_custom,
+            voice_remove,
             open_privacy_settings,
             sidebar_shown,
             titlebar::title_bar_double_click,

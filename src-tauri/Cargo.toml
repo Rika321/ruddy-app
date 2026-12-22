@@ -33,8 +33,23 @@ dunce = "1"
 # Review follows the open project's folder (watch.rs).
 notify = "8"
 uuid = { version = "1", features = ["v4"] }
+# Dictation through a cloud provider, or a server of the user's own (src/dictation.rs, src/voice.rs):
+# the microphone on macOS and Windows,
+cpal = "0.18"
+# the API keys, in the Keychain or Credential Manager,
+keyring = "4"
+# and the requests. reqwest and rustls are the updater's, with its choice of ring.
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+base64 = "0.23"
 # DeepSeek Harness keeps each session as zstd frames. A fork reads and writes them (src/dsh/record.rs).
 zstd = "0.14"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Asks macOS for the microphone before cpal opens it: without a yes it hears only silence.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+block2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 # Ends Ruddy's agents with Ruddy (a job object), lists processes, opens no console window

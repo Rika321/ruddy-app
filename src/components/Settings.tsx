@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { INSTALL, stateOf, stateWords } from "../lib/agents";
 import { api, openExternal } from "../lib/api";
@@ -35,6 +35,7 @@ import { PhoneSettings } from "./PhoneSettings";
 import { PiProviders } from "./PiProviders";
 import { StorageSettings } from "./StorageSettings";
 import { UpdateSettings } from "./Updates";
+import { VoiceSettings } from "./VoiceSettings";
 import { WhoDoesWhat } from "./WhoDoesWhat";
 import { THIS_COMPUTER } from "../lib/platform";
 import { cliDefault } from "../lib/options";
@@ -1213,6 +1214,14 @@ export function Settings({
   const readyToUpdate = toUpdate.filter((update) => !(running[update.agent] > 0));
   const nameOf = (id: string) => agents?.find((agent) => agent.id === id)?.name ?? id;
 
+  // With the sidebar hidden, a page whose tab is out of sight brings it into the middle.
+  const tabList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = tabList.current;
+    const tab = list?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (list && tab) list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+  }, [page, tabs, providersOpen]);
+
   // Another page starts at its top.
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
@@ -1241,10 +1250,10 @@ export function Settings({
   return (
     <main className="col main settings" aria-label="Settings">
       <div className="scroll" ref={scroller}>
-        <div className="set-lane set-page" data-page={page}>
+        <div className={page === "voice" ? "set-lane set-page vo" : "set-lane set-page"} data-page={page}>
           {tabs && (
             <div className="set-tabs">
-              <div className="set-seg" role="radiogroup" aria-label="Settings pages">
+              <div className="set-seg" role="radiogroup" aria-label="Settings pages" ref={tabList}>
                 {SETTINGS_PAGES.map((p) => (
                   <button key={p.id} type="button" role="radio" aria-checked={p.id === page} onClick={() => onPage(p.id)}>
                     {p.name}
@@ -1384,6 +1393,8 @@ export function Settings({
           {page === "apps" && <AlwaysApps />}
 
           {page === "phone" && <PhoneSettings />}
+
+          {page === "voice" && <VoiceSettings />}
 
           {page === "general" && (
             <>

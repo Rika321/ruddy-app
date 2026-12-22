@@ -1,0 +1,184 @@
+/* Settings › Voice (mockups/voice/index.html). The rows are Settings' own; this is what the page adds. */
+
+/* A provider's letters on the row's tile, as Pi's providers have them (.pip-tile). */
+.vo-letters {
+  padding-top: 2px;
+  color: var(--text-1);
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* The first box: what is listening now. Its tile is mustard, the one accent of the page. */
+.vo-now .set-logo {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.vo-now .set-logo .i {
+  --icon-fill: #f8e9bf;
+}
+
+/* What the test heard. */
+.vo-heard {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 16px 13px 64px;
+}
+
+.vo-heard .i {
+  margin-top: 3px;
+  color: var(--good-text);
+}
+
+.vo-heard .set-two strong {
+  font-size: 14px;
+  font-weight: 500;
+  user-select: text;
+}
+
+.vo-wait {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* A row under an open provider wraps its control below its words when they don't fit side by side. */
+.vo .set-detail {
+  flex-wrap: wrap;
+}
+
+.vo .set-detail .set-two {
+  flex: 1 1 170px;
+}
+
+.vo .vo-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.vo .set-detail .set-seg {
+  max-width: 100%;
+}
+
+.vo code.vo-id {
+  padding: 0;
+  background: none;
+}
+
+/* Keys of the keyboard, as New thread draws its own. */
+.vo-keys {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0 2px;
+}
+
+.vo-keys kbd {
+  padding: 1px 7px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-1);
+  font: 600 11.5px/16px var(--sans);
+}
+
+/* The custom endpoint: a label beside each field. */
+.vo-form {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.vo-form label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.vo-form .set-cmd-field {
+  min-width: 0;
+}
+
+.vo-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vo-end .set-cmd-hint {
+  flex: 1 1 220px;
+}
+
+/* The language button: the recorder's own marks (LangMark), in a Settings button. */
+.set-lane .set-btn.vo-lang {
+  gap: 7px;
+  padding: 0 10px 0 8px;
+}
+
+/* Its menu, drawn over the page so that the box's edge does not cut it. */
+.mode-menu.lang-menu.vo-menu {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+}
+
+/* Ruddy's recorder, shown as a picture of what a cloud provider brings to Windows. */
+.recorder.vo-pic {
+  height: 36px;
+  padding-right: 12px;
+  border-color: var(--line-soft);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.vo-pic .rec-dot {
+  animation: none;
+}
+
+.vo .recorder {
+  flex: none;
+  height: 36px;
+}
+
+.vo .rec-cancel,
+.vo .rec-stop {
+  width: 26px;
+  height: 26px;
+}
+
+@container (max-width: 560px) {
+  .vo-heard {
+    padding-left: 16px;
+  }
+
+  .vo-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .vo-form .set-cmd-field {
+    margin-bottom: 6px;
+  }
+
+  .vo-now .set-row {
+    flex-wrap: nowrap;
+  }
+
+  .vo-now .rec-bars {
+    display: none;
+  }
+
+  .vo .set-detail .set-seg {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}

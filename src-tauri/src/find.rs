@@ -340,6 +340,9 @@ enum Shell {
 }
 
 static SHELL: Mutex<Shell> = Mutex::new(Shell::NotAsked);
+/// The voice providers' keys the shell's startup files set, asked for along with its PATH. Kept in
+/// memory only: never written down, and never handed to what Ruddy starts.
+static SHELL_KEYS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 /// Wakes the looks that wait for the shell's first answer.
 static SAID: Condvar = Condvar::new();
 
@@ -374,10 +377,30 @@ pub fn shell_dirs() -> Vec<PathBuf> {
     }
 }
 
+/// An API key from the environment: Ruddy's own, or else what the login shell sets, which an app
+/// opened from the Dock does not have. Waits for the shell's answer, as `shell_dirs` does.
+pub fn env_key(name: &str) -> Option<String> {
+    let set = |value: String| Some(value.trim().to_string()).filter(|value| !value.is_empty());
+    if let Some(own) = env::var(name).ok().and_then(set) {
+        return Some(own);
+    }
+    if launched_from_terminal() {
+        return None;
+    }
+    let _ = shell_dirs();
+    shell_keys().get(name).cloned()
+}
+
+fn shell_keys() -> std::sync::MutexGuard<'static, BTreeMap<String, String>> {
+    SHELL_KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[cfg(not(windows))]
 fn ask_shell() -> Result<Vec<PathBuf>, String> {
     let shell = login_shell().ok_or("no login shell")?;
-    probe(&shell, &home().ok_or("no home folder")?)
+    let (dirs, keys) = probe(&shell, &home().ok_or("no home folder")?)?;
+    *shell_keys() = keys;
+    Ok(dirs)
 }
 
 /// On Windows there is no login shell to ask: the PATH Windows keeps for this user and for the
@@ -387,6 +410,15 @@ fn ask_shell() -> Result<Vec<PathBuf>, String> {
 fn ask_shell() -> Result<Vec<PathBuf>, String> {
     use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
     let read = |key: &windows_registry::Key, path: &str| key.open(path).and_then(|key| key.get_string("Path")).ok();
+    // Keys set since Ruddy started, the user's before the computer's.
+    let key_of = |name: &str| {
+        let from = |key: &windows_registry::Key, path: &str| key.open(path).and_then(|key| key.get_string(name)).ok();
+        from(CURRENT_USER, "Environment")
+            .or_else(|| from(LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"))
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    *shell_keys() = crate::voice::ENV_KEYS.iter().filter_map(|name| Some((name.to_string(), key_of(name)?))).collect();
     // The computer's first, then the user's: the order Windows builds a PATH in.
     let system = read(LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
     let user = read(CURRENT_USER, "Environment");
@@ -496,21 +528,42 @@ fn account_shell() -> Option<PathBuf> {
 }
 
 /// Runs `shell -i -l -c` in `home` and reads back only its PATH, between two copies of a random
-/// mark so nothing the startup files print can pass for it. Bash and zsh only: their flags are known.
+/// mark so nothing the startup files print can pass for it, and after it the voice providers' keys
+/// between marks of their own. Bash and zsh only: their flags are known.
 #[cfg_attr(windows, allow(dead_code))]
-fn probe(shell: &Path, home: &Path) -> Result<Vec<PathBuf>, String> {
+fn probe(shell: &Path, home: &Path) -> Result<(Vec<PathBuf>, BTreeMap<String, String>), String> {
     let known = shell.file_name().and_then(OsStr::to_str).is_some_and(|name| matches!(name, "zsh" | "bash"));
     if !known {
         return Err(format!("{} is not a shell Ruddy knows", shell.display()));
     }
     let mark = uuid::Uuid::new_v4().simple().to_string();
+    let key_mark = uuid::Uuid::new_v4().simple().to_string();
+    // Only the keys' names are on the command line; the shell fills them in as it prints.
+    let keys: String = crate::voice::ENV_KEYS.iter().map(|name| format!(" \"${{{name}-}}\" '{key_mark}'")).collect();
     let mut command = crate::sys::command(shell);
     command
-        .args(["-i", "-l", "-c", &format!("printf '%s' '{mark}' \"$PATH\" '{mark}'")])
+        .args(["-i", "-l", "-c", &format!("printf '%s' '{mark}' \"$PATH\" '{mark}' '{key_mark}'{keys}")])
         .current_dir(home)
         .env("RUDDY_RESOLVING_ENVIRONMENT", "1");
     let (_, said) = run(&mut command, SHELL_TIMEOUT, SHELL_OUTPUT_LIMIT)?;
-    marked_path(&said, &mark)
+    Ok((marked_path(&said, &mark)?, marked_keys(&said, &key_mark)))
+}
+
+/// The keys between the marks, in the order they were asked for. None set, or an answer that does
+/// not have them all, is no keys.
+#[cfg_attr(windows, allow(dead_code))]
+fn marked_keys(said: &[u8], mark: &str) -> BTreeMap<String, String> {
+    let said = String::from_utf8_lossy(said);
+    let parts: Vec<&str> = said.split(mark).collect();
+    if parts.len() != crate::voice::ENV_KEYS.len() + 2 {
+        return BTreeMap::new();
+    }
+    crate::voice::ENV_KEYS
+        .iter()
+        .zip(&parts[1..])
+        .map(|(name, value)| (name.to_string(), value.trim().to_string()))
+        .filter(|(_, value)| !value.is_empty())
+        .collect()
 }
 
 /// The one block between two marks, as absolute folders.
@@ -741,6 +794,14 @@ mod tests {
     }
 
     #[test]
+    fn keys_are_read_only_from_a_whole_answer() {
+        let keys = marked_keys(b"noise MAR PATH KEYsk-1KEYKEY g KEYKEY", "KEY");
+        assert_eq!(keys, BTreeMap::from([("OPENAI_API_KEY".into(), "sk-1".into()), ("GEMINI_API_KEY".into(), "g".into())]));
+        assert!(marked_keys(b"KEYsk-1KEY", "KEY").is_empty());
+        assert!(marked_keys(b"", "KEY").is_empty());
+    }
+
+    #[test]
     fn a_shell_level_means_a_terminal_started_ruddy() {
         for (level, terminal) in [(Some("1"), true), (Some(" 3 "), true), (Some("0"), false), (Some(""), false), (Some("x"), false), (None, false)] {
             assert_eq!(shell_level_says_terminal(level.map(OsStr::new)), terminal, "{level:?}");
@@ -761,11 +822,14 @@ mod tests {
                  test \"$1 $2 $3\" = '-i -l -c' || exit 9\n\
                  test \"$PWD\" = '{}' || exit 8\n\
                  test \"$RUDDY_RESOLVING_ENVIRONMENT\" = 1 || exit 7\n\
-                 PATH='/stand/in/bin:rel::/usr/bin' exec /bin/sh -c \"$4\"",
+                 unset OPENAI_API_KEY GEMINI_API_KEY SILICONFLOW_API_KEY\n\
+                 GROQ_API_KEY=' from-the-shell ' PATH='/stand/in/bin:rel::/usr/bin' exec /bin/sh -c \"$4\"",
                 home.display()
             ),
         );
-        assert_eq!(probe(&zsh, &home).unwrap(), [PathBuf::from("/stand/in/bin"), PathBuf::from("/usr/bin")]);
+        let (dirs, keys) = probe(&zsh, &home).unwrap();
+        assert_eq!(dirs, [PathBuf::from("/stand/in/bin"), PathBuf::from("/usr/bin")]);
+        assert_eq!(keys, BTreeMap::from([("GROQ_API_KEY".to_string(), "from-the-shell".to_string())]));
         let fish = root.join("fish");
         script(&fish, "echo nothing");
         assert!(probe(&fish, &home).unwrap_err().contains("not a shell Ruddy knows"));
@@ -874,8 +938,8 @@ mod tests {
     #[ignore = "runs the login shell of the account running the tests"]
     fn this_macs_shell_says_its_path() {
         let shell = login_shell().expect("a login shell");
-        let dirs = probe(&shell, &home().unwrap()).unwrap();
-        println!("{} folders: {dirs:?}", dirs.len());
+        let (dirs, keys) = probe(&shell, &home().unwrap()).unwrap();
+        println!("{} folders: {dirs:?}, {} voice keys", dirs.len(), keys.len());
         assert!(!dirs.is_empty());
     }
 }

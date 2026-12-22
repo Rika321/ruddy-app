@@ -18,7 +18,7 @@ import {
 } from "../lib/attachments";
 import { matchChoices, matchCommands, offNote, parseLoop, readBox } from "../lib/commands";
 import type { Command } from "../lib/commands";
-import { LEVEL_SAMPLES, useDictation } from "../lib/dictation";
+import { LEVEL_SAMPLES, useDictation, useVoice } from "../lib/dictation";
 import { useGiveWay } from "../lib/giveWay";
 import { clearDraft, getDraft, keepDraft, onDraftChange } from "../lib/drafts";
 import { addQuote, clearQuotes, formatQuotedMessage, leavesQuotes, quotesOf, removeQuote, watchQuotes } from "../lib/quotes";
@@ -242,6 +242,9 @@ export function Composer(props: Props) {
   const teamNow = setup ? (teamEdits[setup.key] ?? null) : null;
   const setTeamEdit = (key: string, draft: TeamDraft | null) => setTeamEdits(keepTeamDraft(key, draft));
 
+  // A cloud provider listens through Ruddy's own recorder, on Windows too, and finds the language itself.
+  const voice = useVoice();
+  const cloudVoice = voice.id !== "system";
   const dictation = useDictation({
     onDone(heard, reason) {
       const { start, end } = speechSpot();
@@ -278,7 +281,7 @@ export function Composer(props: Props) {
   const preparing = cards.some((card) => !card.ready);
   const blocked = Boolean(disabled) || sending;
   const heard = joined(dictation.final, dictation.volatile);
-  const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || quotes.length > 0 || (listening && Boolean(heard)));
+  const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || quotes.length > 0 || (listening && (Boolean(heard) || (cloudVoice && dictation.phase === "listening"))));
 
   // "/" and what it opens. All of it is read off the words in the box: a slash and a word being
   // written shows the list, a command with settings and a space after it shows those.
@@ -861,7 +864,7 @@ export function Composer(props: Props) {
     if (blocked || listening) return;
     setMenuOpen(false);
     setNotice(null);
-    if (!isMac) {
+    if (!isMac && !cloudVoice) {
       // Windows' own voice typing types into the box, so the box has to have the focus.
       // Its cursor stays where it was put.
       if (box.current && visited.current === box.current) box.current.focus();
@@ -1301,7 +1304,7 @@ export function Composer(props: Props) {
                 {settled}
                 {unsettled && <span className="volatile">{unsettled}</span>}
                 {!text && !heard && (
-                  <span className="volatile">{dictation.phase === "listening" ? "Listening…" : "Getting the microphone ready…"}</span>
+                  <span className="volatile">{dictation.phase === "listening" ? "Listening…" : dictation.phase === "finishing" ? "Writing…" : "Getting the microphone ready…"}</span>
                 )}
                 <span ref={liveCursor} className="cursor" aria-hidden="true" />
                 {said.after && <span>{said.after}</span>}
@@ -1446,7 +1449,7 @@ export function Composer(props: Props) {
                   </span>
                 </>
               )}
-              {isMac && (
+              {isMac && !cloudVoice && (
                 <LanguageButton
                   locale={language.locale}
                   label={language.label}
@@ -1473,7 +1476,7 @@ export function Composer(props: Props) {
               type="button"
               className="round plain mic"
               aria-label="Dictate"
-              title={isMac ? `Dictate · ${language.label}  ${keys("⌘⇧Space")}` : "Voice typing  Win+H"}
+              title={isMac || cloudVoice ? `Dictate · ${cloudVoice ? voice.name : language.label}  ${keys("⌘⇧Space")}` : "Voice typing  Win+H"}
               disabled={blocked}
               onMouseDown={(event) => event.preventDefault()}
               onClick={startDictation}
