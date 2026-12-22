@@ -1,8 +1,0 @@
-.i {
-  fill: currentColor;
-  shape-rendering: crispEdges;
-}
-
-.i .f {
-  fill: var(--icon-fill, currentColor);
-}
