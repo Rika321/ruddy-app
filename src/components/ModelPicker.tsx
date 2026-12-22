@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 import { AGENT_NAMES } from "../lib/format";
 import {
   EFFORT_NAMES,
@@ -219,40 +219,102 @@ export interface Place {
   below: boolean;
   height: number;
   narrow: boolean;
+  /** Set where it lies over the draft, for want of room on either side of the composer: how far its foot is from the composer's. */
+  over?: number;
 }
 
 /** The M2 frame's width, Solo and Team alike. In a narrower composer it fills the composer and Solo's reasoning column goes. */
 const WIDE = 572;
-/** The least the panel is squeezed to in a short window: the foot and a few models. */
+/** The least room the panel makes do with beside the composer: the foot and a few models. With less, it lies over the draft. */
 const SHORTEST = 240;
 /** Room for the whole panel, with a notice at its top. With less above the composer, it may go below. */
 const ROOMY = 410;
+/** Kept free on a side something opens to: its gap to what it opens from (8 to 10), and air at the pane's edge. */
+const CLEAR = 16;
+
+/** The room over and under something in the composer. */
+function roomAround(at: HTMLElement): { above: number; below: number } {
+  const rect = at.getBoundingClientRect();
+  // What cuts a panel off is the nearest pane around the composer that scrolls or clips.
+  let pane = (at.closest(".composer") ?? at).parentElement;
+  while (pane && getComputedStyle(pane).overflowY === "visible") pane = pane.parentElement;
+  const edge = pane?.getBoundingClientRect();
+  return {
+    above: Math.max(0, Math.floor(rect.top - Math.max(edge?.top ?? 0, 0) - CLEAR)),
+    below: Math.max(0, Math.floor(Math.min(edge?.bottom ?? window.innerHeight, window.innerHeight) - rect.bottom - CLEAR)),
+  };
+}
+
+/** Above `at` where there is `roomy` room, else on the roomier side, and never taller than the room there. */
+export function sideFor(at: HTMLElement, roomy: number): { below: boolean; height: number } {
+  const { above, below } = roomAround(at);
+  const goBelow = above < roomy && below > above;
+  return { below: goBelow, height: goBelow ? below : above };
+}
 
 /**
  * The panel opens above the composer, where a thread has room for it. A
  * composer that sits high on the page, as on a project's home, has little
  * above it: there the panel goes below, or its top, with the agents, is cut off.
+ * A tall draft in a short window can leave neither side the `least` it needs:
+ * then it stands on the row of controls, over the draft.
  */
-export function placeFor(wrap: HTMLElement, roomy = ROOMY, wide = WIDE): Place {
+export function placeFor(wrap: HTMLElement, roomy = ROOMY, wide = WIDE, least = SHORTEST): Place {
   const box = wrap.closest<HTMLElement>(".composer") ?? wrap;
-  const rect = box.getBoundingClientRect();
-  // What cuts the panel off is the nearest pane around the composer that scrolls or clips.
-  let pane = box.parentElement;
-  while (pane && getComputedStyle(pane).overflowY === "visible") pane = pane.parentElement;
-  const edge = pane?.getBoundingClientRect();
-  const above = rect.top - Math.max(edge?.top ?? 0, 0) - 16;
-  const below = Math.min(edge?.bottom ?? window.innerHeight, window.innerHeight) - rect.bottom - 16;
-  const goBelow = above < roomy && below > above;
-  return {
-    below: goBelow,
-    height: Math.round(Math.max(SHORTEST, goBelow ? below : above)),
-    // The panel sits inside the composer's border, so the composer's inner width is all it has.
-    narrow: box.clientWidth < wide,
-  };
+  // The panel sits inside the composer's border, so the composer's inner width is all it has.
+  const narrow = box.clientWidth < wide;
+  const side = sideFor(box, roomy);
+  const row = side.height < least ? box.querySelector<HTMLElement>(".controls") : null;
+  const over = row ? roomAround(row).above : 0;
+  if (!row || over <= side.height) return { ...side, narrow };
+  const foot = box.getBoundingClientRect().bottom - box.clientTop;
+  return { below: false, height: over, narrow, over: Math.round(foot - row.getBoundingClientRect().top + 8) };
 }
 
-export function samePlace(was: Place | null, now: Place): boolean {
-  return was !== null && was.below === now.below && was.height === now.height && was.narrow === now.narrow;
+function samePlace(was: Place | null, now: Place): boolean {
+  return was !== null && was.below === now.below && was.height === now.height && was.narrow === now.narrow && was.over === now.over;
+}
+
+/** What a place asks of the style; its side is the class "below". */
+export function placeStyle(place: Place | null): CSSProperties | undefined {
+  return place ? { maxHeight: place.height, bottom: place.over } : undefined;
+}
+
+/** How tall a menu is with nothing cut, whatever it is cut to now. */
+export function wholeHeight(menu: HTMLElement): number {
+  return menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
+}
+
+/**
+ * The place of something open over the composer: found before it is drawn, and again if the
+ * window or the composer changes size while it is open (a pane opening beside the thread narrows
+ * the composer without resizing the window). Null while it is closed, or not placed yet.
+ */
+export function usePlace(open: boolean, at: RefObject<HTMLElement | null>, find: (at: HTMLElement) => Place): Place | null {
+  const [place, setPlace] = useState<Place | null>(null);
+  const finds = useRef(find);
+  finds.current = find;
+  useLayoutEffect(() => {
+    const el = at.current;
+    if (!open || !el) {
+      setPlace(null);
+      return;
+    }
+    const measure = () => {
+      const now = finds.current(el);
+      setPlace((was) => (samePlace(was, now) ? was : now));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const watch = new ResizeObserver(measure);
+    const box = el.closest(".composer");
+    if (box) watch.observe(box);
+    return () => {
+      window.removeEventListener("resize", measure);
+      watch.disconnect();
+    };
+  }, [open, at]);
+  return place;
 }
 
 /**
@@ -286,8 +348,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const [sheet, setSheet] = useState<string | null>(null);
   /** Bumped whenever a pull-down of the picker's own opens, so the team's close: only one is ever open. */
   const [teamClose, setTeamClose] = useState(0);
-  const [place, setPlace] = useState<Place | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
+  const place = usePlace(open, wrap, placeFor);
   const chip = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -319,9 +381,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     panel.current?.querySelector<HTMLElement>(".m2-mgr-chip, .m2-search input")?.focus();
   }
 
+  // Once placed: focused where it is cut off, it would scroll the page under it.
+  const placed = place !== null;
+  useEffect(() => {
+    if (open && placed) focusStart();
+  }, [open, placed]);
+
   useEffect(() => {
     if (!open) return;
-    focusStart();
     // A menu of the panel's drawn over the page (data-picker), as every pull-down is, is still the panel.
     const onDown = (event: MouseEvent) => {
       const target = event.target as Element | null;
@@ -330,26 +397,6 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  // Placed before it is drawn, and again if the window or the composer changes size while it is open.
-  useLayoutEffect(() => {
-    const at = wrap.current;
-    if (!open || !at) return;
-    const measure = () => {
-      const now = placeFor(at);
-      setPlace((was) => (samePlace(was, now) ? was : now));
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    // A pane opening beside the thread narrows the composer without resizing the window.
-    const watch = new ResizeObserver(measure);
-    const box = at.closest(".composer");
-    if (box) watch.observe(box);
-    return () => {
-      window.removeEventListener("resize", measure);
-      watch.disconnect();
-    };
   }, [open]);
 
   useEffect(() => {
@@ -1549,7 +1596,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           ]
             .filter(Boolean)
             .join(" ")}
-          style={place ? { maxHeight: place.height } : undefined}
+          style={placeStyle(place)}
           role="dialog"
           aria-label={teamMode ? "Manager and workers" : "Model and reasoning"}
           onKeyDown={onKeyDown}

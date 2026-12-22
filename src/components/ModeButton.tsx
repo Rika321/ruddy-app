@@ -5,6 +5,7 @@ import { modesFor, pickedModel } from "../lib/options";
 import type { AgentOptions, RunOptions } from "../lib/types";
 import { Icon } from "./Icon";
 import { ModeIcon } from "./ModeIcon";
+import { placeStyle, sideFor, usePlace, wholeHeight } from "./ModelPicker";
 import "../boxrow.css";
 
 interface Props {
@@ -23,13 +24,18 @@ export function ModeButton({ offered, picked, agentName, onMode }: Props) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(wrap, open, close);
 
-  // The menu opens on what is picked, so the arrow keys go on from there.
+  // Over the button, or under it where the pane ends too soon above, as on a project's home in a short window.
+  const place = usePlace(open, menu, (el) => ({ ...sideFor(wrap.current ?? el, wholeHeight(el)), narrow: false }));
+  const placed = place !== null;
+
+  // Once placed, the menu opens on what is picked, so the arrow keys go on from there.
   useEffect(() => {
-    if (open) wrap.current?.querySelector<HTMLElement>('[role="menu"] [aria-checked="true"]')?.focus();
-  }, [open]);
+    if (placed) menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [placed]);
 
   if (!offered) return null;
   const modes = modesFor(pickedModel(picked, offered), offered);
@@ -70,7 +76,7 @@ export function ModeButton({ offered, picked, agentName, onMode }: Props) {
         <Icon name={open ? "down" : "up"} small />
       </button>
       {open && (
-        <div className="mode-menu" role="menu" aria-label={asks} onKeyDown={onKeyDown}>
+        <div ref={menu} className={place?.below ? "mode-menu below" : "mode-menu"} style={placeStyle(place)} role="menu" aria-label={asks} onKeyDown={onKeyDown}>
           {modes.map((m) => (
             <button
               key={m.value}

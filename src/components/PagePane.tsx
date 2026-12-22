@@ -328,7 +328,7 @@ export function PagePane(props: Props) {
   return (
     <aside className={wide ? "col review page wide" : "col review page"} aria-label="Page" aria-busy={native !== null && state === "loading"}>
       <ResizeHandle panel={REVIEW} edge="left" label="Resize the page" showing={props.showing} />
-      <div className="rv-head">
+      <div className="rv-head" data-tauri-drag-region="deep">
         {wide && (
           <button type="button" className="pg-back" title="Back to the conversation  Esc" onClick={() => props.onWide(false)}>
             <Icon name="back" small />

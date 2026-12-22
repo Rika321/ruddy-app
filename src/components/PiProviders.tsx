@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api, openExternal } from "../lib/api";
 import { answerPi, cancelPiSignIn, dismissPiSignIn, loadPiProviders, pickPiProvider, signOutPi, startPiSignIn, usePi } from "../lib/pi";
@@ -495,6 +495,7 @@ function Custom({ listed }: { listed: PiListed }) {
 export function PiProviders() {
   const { listed, loading, trouble, signIns, picked } = usePi();
   const [query, setQuery] = useState("");
+  const detail = useRef<HTMLDivElement>(null);
 
   // Asked when the page opens, and when the window comes back: a key may have been set in a terminal meanwhile.
   useEffect(() => {
@@ -513,6 +514,12 @@ export function PiProviders() {
     { title: "Set up outside Pi", providers: shown.filter((p) => !p.connected && !p.account && !p.key) },
   ].filter((group) => group.providers.length > 0);
   const open = picked === CUSTOM ? null : (all.find((p) => p.id === picked) ?? all.find((p) => p.connected) ?? all[0] ?? null);
+
+  // Another provider starts at its top.
+  const showing = picked === CUSTOM ? CUSTOM : open?.id;
+  useLayoutEffect(() => {
+    detail.current?.scrollTo({ top: 0 });
+  }, [showing]);
 
   let main: ReactNode;
   if (!listed) {
@@ -608,7 +615,9 @@ export function PiProviders() {
             </button>
           </div>
         </nav>
-        <div className="pip-scroll main">{main}</div>
+        <div className="pip-scroll main" ref={detail}>
+          {main}
+        </div>
       </div>
     </main>
   );

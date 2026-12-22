@@ -20,14 +20,15 @@
   gap: 8px;
 }
 
-/* Add a phone: over the whole window, as a dialog. */
+/* Add a phone: over the whole window, as a dialog. The scrim is one dark in both themes, as the
+   delete dialog's (threadconfirm.css). */
 .phone-veil {
   position: fixed;
   inset: 0;
   z-index: 60;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--text) 22%, transparent);
+  background: rgba(28, 22, 13, 0.45);
 }
 
 .phone-pair {
@@ -85,6 +86,17 @@
   display: flex;
   gap: 8px;
   margin-top: 10px;
+}
+
+/* A size down, as Settings' own buttons are: the dialog is drawn outside its page. */
+.phone-actions .set-btn {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+
+.phone-actions .set-btn.quiet {
+  padding: 0 9px;
 }
 
 /* A message from the phone: where it came from, always in sight. */

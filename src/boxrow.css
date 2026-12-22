@@ -97,6 +97,18 @@ div.composer .controls {
   border-radius: 14px;
 }
 
+/* Under the button, where the pane ends too soon above it (ModeButton.tsx). */
+.mode-menu.below {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+/* As tall as its modes: cut to the room there is, and scrolling, only where neither side holds them. */
+.mode-wrap > .mode-menu {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* What gives way, measured (useGiveWay in giveWay.ts): a step at a time until the model's chip holds
    what it shows. The level, then all but one of three or more workers' marks (for two, "+1" is wider
    than the second mark), then the mode's name, then "/", then the marks, then the model's name: the

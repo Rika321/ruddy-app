@@ -55,6 +55,10 @@
   gap: 6px;
   min-height: 54px;
   padding: 5px 44px 11px 18px;
+  /* It drags the window, as the card's head does. */
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Reserve the top right corner for Close even when the diff controls wrap. */
@@ -62,6 +66,54 @@
   position: absolute;
   top: 10px;
   right: 10px;
+}
+
+/* The wide review's head is one line: its tools hold the right end together, Close among them.
+   As it narrows, words go before anything else does: the layouts' first, then Media | Code's;
+   the packages link and the totals drop out whole (.rv-extra), and the way back keeps its arrow. */
+.rv-head:has(> .rv-head-tools) {
+  flex-wrap: nowrap;
+  padding-right: 10px;
+}
+
+.rv-head-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.rv-head-tools > .rv-close {
+  position: static;
+}
+
+@container pane-head (max-width: 1100px) {
+  .rv-head-tools .rv-seg-label {
+    display: none;
+  }
+}
+
+@container pane-head (max-width: 940px) {
+  .rv-head > .gl-switch .gl-word {
+    display: none;
+  }
+
+  .rv-head > .gl-switch button {
+    padding-left: 8px;
+  }
+}
+
+@container pane-head (max-width: 620px) {
+  .rv-back-word {
+    display: none;
+  }
+}
+
+@container pane-head (max-width: 500px) {
+  .rv-head:has(> .rv-head-tools) > h2 {
+    display: none;
+  }
 }
 
 /* Review's view buttons, grouped in one soft pill at the end of the files row (as Claude Code's
@@ -157,7 +209,7 @@
 }
 
 /* With counts longer still, the Media | Code switch gives way last, clipped inside its own pill. */
-.review .rv-sub > .gl-switch {
+.review :is(.rv-sub, .rv-head) > .gl-switch {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -607,20 +659,23 @@
   color: var(--link);
 }
 
+/* A container, so what is not code can keep to the width in view (100cqw) while long lines
+   run past it: the comments and the folds. */
 .rv-fbody {
   padding: 0 0 12px;
   overflow-x: auto;
   border-radius: 0 0 16px 16px;
+  container-type: inline-size;
 }
 
-/* Positioned for the fade over a long new file's last lines (.rv-fold-more). */
 .rv-rows {
-  position: relative;
   width: max-content;
   min-width: 100%;
 }
 
-.rv-scroll.wrap .rv-rows {
+/* Side by side, lines wrap in their own column whatever the switch says, so After stays in view. */
+.rv-scroll.wrap .rv-rows,
+.rv-rows.split {
   width: auto;
 }
 
@@ -712,6 +767,8 @@
 }
 
 .rv-file:is([data-status="added"], [data-status="deleted"]) .rv-rows:has(> div > .rv-line) {
+  /* The rail and its margin, for what keeps to the width in view beside it. */
+  --rail: 17px;
   min-width: calc(100% - 14px);
   margin: 8px 0 0 14px;
   border-left: 3px solid var(--add-mark);
@@ -784,7 +841,7 @@
   border-left: 2px solid var(--line-soft);
 }
 
-.rv-cell.empty {
+.rv-cell.blank {
   background: var(--band3);
 }
 
@@ -802,6 +859,12 @@
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: 600;
+}
+
+.rv-rows > .rv-fold {
+  position: sticky;
+  left: var(--rail, 0px);
+  width: calc(100cqw - var(--rail, 0px));
 }
 
 .rv-fold-label {
@@ -852,7 +915,7 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   content: "";
   position: absolute;
   right: 0;
-  bottom: 40px;
+  bottom: calc(100% + 4px);
   left: 0;
   height: 64px;
   background: linear-gradient(color-mix(in srgb, var(--surface) 0%, transparent), var(--surface));
@@ -1055,6 +1118,12 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   padding: 6px;
 }
 
+/* Low in the list, over its header instead (CardMenu). */
+.rv-menu.up {
+  top: auto;
+  bottom: 40px;
+}
+
 .rv-item {
   display: flex;
   align-items: center;
@@ -1169,9 +1238,15 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   opacity: 1;
 }
 
+/* Kept to the width in view beside lines that run past it, and over the fade at the end of a
+   long new file. */
 .rv-comment {
+  position: sticky;
+  left: calc(48px + var(--rail, 0px));
+  z-index: 1;
   display: flex;
   gap: 10px;
+  width: calc(100cqw - 62px - var(--rail, 0px));
   margin: 6px 14px 8px 48px;
   padding: 10px 12px;
   background: var(--surface);
@@ -1347,14 +1422,9 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
 }
 
 /* The files opened inside it keep the sticky headers, so its own stays put; it still
-   anchors its ⋯ menu, which opens upward when the list has little room below. */
+   anchors its ⋯ menu. */
 .rv-group > .rv-fhead {
   position: relative;
-}
-
-.rv-group .rv-menu.up {
-  top: auto;
-  bottom: 40px;
 }
 
 .rv-group-pad {
@@ -1549,10 +1619,6 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
 @media (max-width: 1099px) {
   .card.review-wide .review {
     width: 100%;
-  }
-
-  .review.wide .rv-seg-label {
-    display: none;
   }
 
   .rv-tree {

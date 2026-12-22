@@ -102,7 +102,7 @@ export function SidePane(props: Props) {
   return (
     <aside className={exchanges.length ? "col review side-pane" : "col review side-pane sp-none"} aria-label="Side chat" onKeyDown={onKey}>
       <ResizeHandle panel={REVIEW} edge="left" label="Resize the side chat" showing={props.showing} />
-      <div className="rv-head">
+      <div className="rv-head" data-tauri-drag-region="deep">
         {props.lead}
         <span className="sp-tools">
           <button

@@ -61,7 +61,7 @@ export function Home({ project, threads, ready, blocked, error, controls, teamSe
             agentName={agentName}
           />
           {waiting.length > 0 && (
-            <section className="waiting" aria-label="Waiting on you">
+            <section className="home-waiting" aria-label="Waiting on you">
               <h2 className="label">Waiting on you</h2>
               {waiting.map((thread) => (
                 <button key={thread.id} type="button" className="wait-card" onClick={() => onOpen(thread.id)}>

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useEdges } from "../lib/scrollEdges";
 import { api } from "../lib/api";
@@ -492,6 +492,26 @@ interface FileProps {
 
 const EMPTY: ReadonlyMap<number, string> = new Map();
 
+/** The ⋯ menu of a card's header: under it, or over it when the list has too little room below and more above. */
+function CardMenu({ label, children }: { label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
+  // Measured as it opens, before it shows: how tall it is depends on what the file can do.
+  useLayoutEffect(() => {
+    const menu = box.current;
+    const head = menu?.parentElement?.getBoundingClientRect();
+    const list = menu?.closest(".rv-scroll")?.getBoundingClientRect();
+    if (!menu || !head || !list) return;
+    const past = menu.getBoundingClientRect().bottom - list.bottom;
+    setUp(past > 0 && head.top - list.top > list.bottom - head.bottom);
+  }, []);
+  return (
+    <div ref={box} className={up ? "rv-pop rv-menu up" : "rv-pop rv-menu"} role="menu" aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
 /** One changed file: a header that stays at the top while you read it, then its changes. */
 const FileCard = memo(function FileCard(props: FileProps) {
   const { file, open, split, actions, comments, draft } = props;
@@ -715,7 +735,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
       );
     } else if (split) {
       parts.push(
-        <div key="rows" className="rv-rows">
+        <div key="rows" className="rv-rows split">
           {toSplit(rows).map((row, index) => {
             if (row.type === "gap") return gapButton(row, `g${index}`);
             if (row.type === "more") return moreButton(row.count, `m${index}`);
@@ -724,20 +744,20 @@ const FileCard = memo(function FileCard(props: FileProps) {
             return (
               <div key={`p${index}`}>
                 <div className="rv-pair">
-                  <span className={`rv-num rv-cell ${left ? left.kind : "empty"}`}>
+                  <span className={`rv-num rv-cell ${left ? left.kind : "blank"}`}>
                     {anchor && addButton(anchor)}
                     {left?.old}
                   </span>
                   {left ? (
                     <Code tokens={left.tokens} className={`rv-code rv-cell ${left.kind}`} />
                   ) : (
-                    <span className="rv-code rv-cell empty" />
+                    <span className="rv-code rv-cell blank" />
                   )}
-                  <span className={`rv-num right rv-cell ${right ? right.kind : "empty"}`}>{right?.new}</span>
+                  <span className={`rv-num right rv-cell ${right ? right.kind : "blank"}`}>{right?.new}</span>
                   {right ? (
                     <Code tokens={right.tokens} className={`rv-code rv-cell ${right.kind}`} />
                   ) : (
-                    <span className="rv-code rv-cell empty" />
+                    <span className="rv-code rv-cell blank" />
                   )}
                 </div>
                 {notes(left && left !== right && left.kind === "del" ? left : null)}
@@ -860,7 +880,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
           <Icon name="more" small />
         </button>
         {props.menuOpen && (
-          <div className="rv-pop rv-menu" role="menu" aria-label={name}>
+          <CardMenu label={name}>
             {!gone && (
               <button type="button" role="menuitem" className="rv-item" onClick={() => actions.open(file)}>
                 <Icon name="external" />
@@ -894,7 +914,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
                 </span>
               </button>
             )}
-          </div>
+          </CardMenu>
         )}
       </div>
       {body}
@@ -988,10 +1008,11 @@ export function ReviewPanel(props: Props) {
       event.stopPropagation();
       setSpanOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
+    // Heard on the way down: a press on the head drags the window, and goes no further than that.
+    document.addEventListener("mousedown", onDown, true);
     window.addEventListener("keydown", onKey, true);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("mousedown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
     };
   }, [spanOpen]);
@@ -1010,8 +1031,6 @@ export function ReviewPanel(props: Props) {
   const [gapErrors, setGapErrors] = useState<Record<string, string>>({});
   const [modes, setModes] = useState<Record<string, "picture" | "source">>({});
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  /** A folder of packages' ⋯ menu opens upward when the list has little room below its row. */
-  const [menuUp, setMenuUp] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -1234,10 +1253,11 @@ export function ReviewPanel(props: Props) {
       closeJump();
       if (latest.current.props.wide) latest.current.props.onWide?.(false);
     };
-    document.addEventListener("mousedown", onDown);
+    // On the way down, as the span menu's.
+    document.addEventListener("mousedown", onDown, true);
     window.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("mousedown", onDown, true);
       window.removeEventListener("keydown", onKey);
     };
   }, []);
@@ -1687,17 +1707,12 @@ export function ReviewPanel(props: Props) {
             aria-label={`More for ${name}`}
             title="More"
             data-menu-toggle
-            onClick={(event) => {
-              const row = event.currentTarget.getBoundingClientRect();
-              const list = scroller.current?.getBoundingClientRect();
-              setMenuUp(Boolean(list && list.bottom - row.bottom < 150));
-              actions.menu(menuOpen ? null : folder.path);
-            }}
+            onClick={() => actions.menu(menuOpen ? null : folder.path)}
           >
             <Icon name="more" small />
           </button>
           {menuOpen && (
-            <div className={menuUp ? "rv-pop rv-menu up" : "rv-pop rv-menu"} role="menu" aria-label={name}>
+            <CardMenu label={name}>
               <button type="button" role="menuitem" className="rv-item" onClick={() => revealFolder(folder.path)}>
                 <Icon name="folder" />
                 Show in {FILES}
@@ -1706,7 +1721,7 @@ export function ReviewPanel(props: Props) {
                 <Icon name={copied === folder.path ? "check" : "copy"} />
                 {copied === folder.path ? "Copied" : "Copy path"}
               </button>
-            </div>
+            </CardMenu>
           )}
         </div>
         {folder.capped && (
@@ -1790,7 +1805,7 @@ export function ReviewPanel(props: Props) {
         <Icon name="down" small />
       </button>
       {spanOpen && (
-        <div className="rv-pop rv-menu rv-span-menu" role="menu" aria-label="Since">
+        <div className="rv-pop rv-menu rv-span-menu" role="menu" aria-label="Since" data-tauri-drag-region="false">
           {SPANS.filter((each) => spanCount[each.id] != null).map((each) => (
             <button
               key={each.id}
@@ -1965,10 +1980,21 @@ export function ReviewPanel(props: Props) {
     ) : null;
 
   if (wide) {
+    const totals = hasFiles && !folderMode && (side === "code" || !both) && (
+      <span className="rv-totals">
+        {plural(deck.length, "file")}
+        {side === "code" && (
+          <>
+            {" · "}
+            <Counts added={added} removed={removed} />
+          </>
+        )}
+      </span>
+    );
     return (
       <aside className="col review wide" aria-label="Review changes" ref={panel}>
         <ResizeHandle panel={REVIEW} edge="left" label="Resize review" showing={props.showing} />
-        <div className="rv-head">
+        <div className="rv-head" data-tauri-drag-region="deep">
           <button
             type="button"
             className="rv-chip rv-back"
@@ -1976,42 +2002,37 @@ export function ReviewPanel(props: Props) {
             title="Back to the conversation  Esc"
           >
             <Icon name="back" small />
-            Conversation
+            <span className="rv-back-word">Conversation</span>
           </button>
           <h2>Review</h2>
           {sideSwitch}
           {spanChip}
-          {hasFiles && !folderMode && (side === "code" || !both) && (
-            <span className="rv-totals">
-              {plural(deck.length, "file")}
-              {side === "code" && (
-                <>
-                  {" · "}
-                  <Counts added={added} removed={removed} />
-                </>
-              )}
+          {(totals || (side === "code" && packagesLink)) && (
+            <span className="rv-extra">
+              {totals}
+              {side === "code" && packagesLink}
             </span>
           )}
-          {side === "code" && packagesLink}
-          <span className="rv-gap-fill" />
-          {side === "code" && wrapButton}
-          {side === "code" && layoutSwitch}
-          {side === "code" && hasFiles && (
-            <button type="button" className="rv-text-btn" onClick={foldAll}>
-              {anyOpen ? "Fold all" : "Unfold all"}
+          <span className="rv-head-tools" role="group" aria-label="Review tools">
+            {side === "code" && wrapButton}
+            {side === "code" && layoutSwitch}
+            {side === "code" && hasFiles && (
+              <button type="button" className="rv-text-btn" onClick={foldAll}>
+                {anyOpen ? "Fold all" : "Unfold all"}
+              </button>
+            )}
+            {shelvesShown && !finding && findButton}
+            <button
+              type="button"
+              className="mini"
+              aria-label="Back to the side panel"
+              title="Back to the side panel"
+              onClick={() => props.onWide?.(false)}
+            >
+              <Icon name="shrink" small />
             </button>
-          )}
-          {shelvesShown && !finding && findButton}
-          <button
-            type="button"
-            className="mini"
-            aria-label="Back to the side panel"
-            title="Back to the side panel"
-            onClick={() => props.onWide?.(false)}
-          >
-            <Icon name="shrink" small />
-          </button>
-          {closeButton}
+            {closeButton}
+          </span>
         </div>
         <div className="rv-main">
           {hasChanges && side === "code" && (
@@ -2039,7 +2060,7 @@ export function ReviewPanel(props: Props) {
   return (
     <aside className="col review" aria-label="Review changes" ref={panel}>
       <ResizeHandle panel={REVIEW} edge="left" label="Resize review" showing={props.showing} />
-      <div className="rv-head">
+      <div className="rv-head" data-tauri-drag-region="deep">
         {props.lead ?? <h2>Review</h2>}
         {props.tail ?? closeButton}
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import { isMac } from "../lib/platform";
@@ -30,13 +31,16 @@ function phoneName(device: PhoneView["devices"][number]): string {
 
 /**
  * Pairs a phone: the code to type in the ChatGPT app, how long it lasts, and a wait for the
- * phone to take it. Codex says when it has.
+ * phone to take it. Codex says when it has. Esc or a click outside closes it, and Tab stays in it,
+ * as in ThreadConfirmDialog.
  */
 function PairDialog({ onClose }: { onClose(): void }) {
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const box = useRef<HTMLDivElement>(null);
+  const latest = useRef({ onClose });
+  latest.current = { onClose };
 
   function fresh() {
     setPairing(null);
@@ -45,9 +49,30 @@ function PairDialog({ onClose }: { onClose(): void }) {
   }
   useEffect(fresh, []);
   useEffect(() => {
-    box.current?.focus();
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
+  }, []);
+  // The keys are the dialog's wherever the focus is: Esc would close Settings behind it otherwise.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    box.current?.focus();
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") latest.current.onClose();
+      else if (event.key === "Tab") {
+        const stops = [...(box.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
+        if (stops.length === 0) return;
+        const here = stops.indexOf(document.activeElement as HTMLElement);
+        const next = event.shiftKey ? (here <= 0 ? stops.length - 1 : here - 1) : (here + 1) % stops.length;
+        stops[next].focus();
+      } else return;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
   // Every two seconds: has the phone taken the code?
   useEffect(() => {
@@ -63,22 +88,17 @@ function PairDialog({ onClose }: { onClose(): void }) {
   }, [pairing, onClose]);
 
   const over = !!pairing?.expiresAt && pairing.expiresAt <= now;
-  return (
-    <div className="phone-veil" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div
-        ref={box}
-        className="phone-pair"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="phone-pair-title"
-        tabIndex={-1}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          // Settings closes on Esc too; this one is the dialog's.
-          event.preventDefault();
-          onClose();
-        }}
-      >
+  return createPortal(
+    <div
+      className="phone-veil"
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        // The press would take the focus off the button it goes back to.
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <div ref={box} className="phone-pair" role="dialog" aria-modal="true" aria-labelledby="phone-pair-title" tabIndex={-1}>
         <h3 id="phone-pair-title">Add a phone</h3>
         <p className="set-sub">Enter this code in the ChatGPT app on your phone</p>
         {error ? (
@@ -108,7 +128,8 @@ function PairDialog({ onClose }: { onClose(): void }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

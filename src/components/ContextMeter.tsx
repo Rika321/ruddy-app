@@ -1,11 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import "../context.css";
 import { CommandIcon } from "./CommandMenu";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
-import { placeFor, samePlace } from "./ModelPicker";
-import type { Place } from "./ModelPicker";
+import { placeFor, placeStyle, usePlace } from "./ModelPicker";
 import {
   FULL_AT,
   WARN_AT,
@@ -47,28 +46,9 @@ const POP_ROOMY = 320;
 function ContextPop(props: { ring: RefObject<HTMLElement | null>; button: RefObject<HTMLButtonElement | null>; onClose(): void; children: ReactNode }) {
   const { ring, button } = props;
   const pop = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<Place | null>(null);
+  const place = usePlace(true, pop, (at) => placeFor(at, POP_ROOMY, POP_WIDE));
   const close = useRef(props.onClose);
   close.current = props.onClose;
-
-  // Placed before it is drawn, and again if the window or the box changes size while it is open.
-  useLayoutEffect(() => {
-    const at = pop.current;
-    if (!at) return;
-    const measure = () => {
-      const now = placeFor(at, POP_ROOMY, POP_WIDE);
-      setPlace((was) => (samePlace(was, now) ? was : now));
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    const watch = new ResizeObserver(measure);
-    const box = at.closest(".composer");
-    if (box) watch.observe(box);
-    return () => {
-      window.removeEventListener("resize", measure);
-      watch.disconnect();
-    };
-  }, []);
 
   useEffect(() => {
     // The keys go into the card, and Esc gives them back to where they were (the box, after /context).
@@ -94,7 +74,7 @@ function ContextPop(props: { ring: RefObject<HTMLElement | null>; button: RefObj
   }, [ring, button]);
 
   return (
-    <div ref={pop} className={place?.below ? "ctx-pop below" : "ctx-pop"} style={place ? { maxHeight: place.height } : undefined}>
+    <div ref={pop} className={place?.below ? "ctx-pop below" : "ctx-pop"} style={placeStyle(place)}>
       {props.children}
     </div>
   );

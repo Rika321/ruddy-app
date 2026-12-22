@@ -10,6 +10,7 @@ import { AppTile } from "./AppTile";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
+import { PickerFloat } from "./PickerFloat";
 import { Broom } from "./StorageSettings";
 import "../teamcards.css";
 import "../storage.css";
@@ -90,7 +91,7 @@ function ProjectMenu({ project, onRemove }: { project: Project; onRemove(): void
         <Icon name="more" />
       </button>
       {open && (
-        <div className="proj-menu" role="menu" aria-label={project.name}>
+        <div className="proj-menu" role="menu" aria-label={project.name} data-tauri-drag-region="false">
           <span className="path">{project.path}</span>
           <button
             type="button"
@@ -149,7 +150,7 @@ function AppsButton({ thread, onAlwaysApps }: { thread: OpenThread; onAlwaysApps
         </span>
       </button>
       {open && (
-        <div className="apps-pop" role="dialog" aria-label="Apps this thread may use">
+        <div className="apps-pop" role="dialog" aria-label="Apps this thread may use" data-tauri-drag-region="false">
           <h3>Apps this thread may use</h3>
           {rows.map(({ app, always: everywhere }) => (
             <div key={app.id} className="apps-row">
@@ -218,10 +219,8 @@ function ThreadTitle({
   onNew?(): void;
 }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(box, open, close);
-  useEffect(close, [thread.id, close]);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => setOpen(false), [thread.id]);
 
   const state = thread.draft ? null : stateOf(thread.status, thread.withRuddy);
   const agent = thread.ruddy ? "Ruddy" : (AGENT_NAMES[thread.agent] ?? thread.agent);
@@ -241,9 +240,10 @@ function ThreadTitle({
       </div>
     );
   return (
-    <div className="head-name" ref={box}>
+    <div className="head-name">
       <h1 className="head-title">
         <button
+          ref={button}
           type="button"
           className="title-btn"
           aria-haspopup="menu"
@@ -260,8 +260,17 @@ function ThreadTitle({
         </button>
       </h1>
       {open && (
-        <div className="proj-menu thread-menu title-menu" role="menu" aria-label={thread.title}>
-          <div className="about" aria-hidden="true">
+        <PickerFloat
+          id={thread.id}
+          anchor={() => button.current}
+          className="proj-menu thread-menu title-menu"
+          label={thread.title}
+          onClose={(refocus) => {
+            setOpen(false);
+            if (refocus) button.current?.focus();
+          }}
+        >
+          <div className="about" aria-hidden="true" data-tauri-drag-region="false">
             <span className="who">
               <Mark thread={thread} />
               <span className="agent">{agent}</span>
@@ -277,6 +286,7 @@ function ThreadTitle({
           <button
             type="button"
             role="menuitem"
+            data-item=""
             title={
               isBusy(thread)
                 ? "Takes everything up to the last finished turn. The turn under way stays here."
@@ -293,6 +303,7 @@ function ThreadTitle({
           <button
             type="button"
             role="menuitem"
+            data-item=""
             title={`In ${menu.project.name}, without this conversation`}
             onClick={() => {
               setOpen(false);
@@ -303,7 +314,7 @@ function ThreadTitle({
             <span className="what">New thread</span>
             <kbd>{keys("⌘N")}</kbd>
           </button>
-        </div>
+        </PickerFloat>
       )}
     </div>
   );

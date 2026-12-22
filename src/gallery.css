@@ -179,7 +179,7 @@
   z-index: 3;
   margin: 0 -12px 6px;
   padding: 6px 12px;
-  background: var(--page);
+  background: var(--pane-bg, var(--page));
 }
 
 .review.wide .gl-shelf > .gl-shead {
@@ -245,7 +245,7 @@
   overflow: hidden;
   place-items: center;
   background: var(--gl-check);
-  border: 2px solid var(--page);
+  border: 2px solid var(--pane-bg, var(--page));
   border-radius: 8px;
   color: var(--text-2);
   transition: transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
@@ -772,10 +772,11 @@
   white-space: nowrap;
 }
 
-/* A card on the stage, hanging from its mark: the comment being written, or one opened. */
+/* A card on the stage, hanging from its mark: the comment being written, or one opened. Over the
+   legend, and under the dock, which comes after it. */
 .gl-float {
   position: absolute;
-  z-index: 6;
+  z-index: 7;
   width: 300px;
   max-width: calc(100% - 16px);
   cursor: auto;

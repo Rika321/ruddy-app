@@ -131,10 +131,11 @@ export function CommitFoot(props: Props) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(null);
     };
-    window.addEventListener("mousedown", onDown);
+    // Heard on the way down: a press on the head drags the window, and goes no further than that.
+    window.addEventListener("mousedown", onDown, true);
     window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("mousedown", onDown, true);
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);

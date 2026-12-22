@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { footLine } from "../lib/agents";
 import { useBrowserStatus } from "../lib/browser";
-import { useDismiss } from "../lib/dismiss";
 import { draftWords, newDraft, threadDraft, useDrafts } from "../lib/drafts";
 import type { Draft } from "../lib/drafts";
 import { AGENT_NAMES, hash, projectLabel } from "../lib/format";
@@ -15,6 +14,7 @@ import { AgentLogo } from "./AgentLogo";
 import { BrowsersLine } from "./Browsers";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
+import { PickerFloat } from "./PickerFloat";
 import { ResizeHandle } from "./ResizeHandle";
 import { RowMenu, rowMenuLines } from "./RowMenu";
 import { SettingsNav } from "./SettingsNav";
@@ -616,56 +616,60 @@ function Caret() {
 interface SectionMenuProps {
   project: Project;
   open: boolean;
-  /** Opens above the header rather than under it. */
-  up: boolean;
+  /** The project's header, which it opens under, or over where there is no room. */
+  line(): HTMLElement | null;
   /** Every project is folded: the last item opens them all instead. */
   allFolded: boolean;
   /** How many of its threads are archived, and whether they show. */
   archived: number;
   showArchived: boolean;
   onToggleArchived(): void;
-  onOpenChange(open: boolean): void;
+  /** `refocus`: give the focus back to the button that opens it. */
+  onClose(refocus: boolean): void;
   onNew(): void;
   onFoldOthers(): void;
   onFoldAll(): void;
   onOpenAll(): void;
 }
 
-/** A project's ⋯ (also on a right-click of its header): New thread, Fold others, Fold all, and its archived threads. */
-function SectionMenu({ project, open, up, allFolded, archived, showArchived, onOpenChange, ...act }: SectionMenuProps) {
+/**
+ * A project's ⋯ (also on a right-click of its header): New thread, Fold others, Fold all, and its
+ * archived threads. Drawn over the page, so a column narrower than the menu does not cut it.
+ */
+function SectionMenu({ project, open, line, allFolded, archived, showArchived, onClose, ...act }: SectionMenuProps) {
   const pick = (run: () => void) => () => {
-    onOpenChange(false);
+    onClose(false);
     run();
   };
   if (!open) return null;
   return (
-    <div className={up ? "proj-menu thread-menu side-menu up" : "proj-menu thread-menu side-menu"} role="menu" aria-label={project.name}>
-      <button type="button" role="menuitem" onClick={pick(act.onNew)}>
+    <PickerFloat id={project.id} anchor={line} align="right" className="proj-menu thread-menu side-menu" label={project.name} onClose={onClose}>
+      <button type="button" role="menuitem" data-item="" onClick={pick(act.onNew)}>
         <Icon name="compose" small />
         <span className="what">New thread</span>
       </button>
-      <button type="button" role="menuitem" onClick={pick(act.onFoldOthers)}>
+      <button type="button" role="menuitem" data-item="" onClick={pick(act.onFoldOthers)}>
         <Icon name="others" small />
         <span className="what">Fold others</span>
       </button>
       {allFolded ? (
-        <button type="button" role="menuitem" onClick={pick(act.onOpenAll)}>
+        <button type="button" role="menuitem" data-item="" onClick={pick(act.onOpenAll)}>
           <Icon name="unfold" small />
           <span className="what">Open all</span>
         </button>
       ) : (
-        <button type="button" role="menuitem" onClick={pick(act.onFoldAll)}>
+        <button type="button" role="menuitem" data-item="" onClick={pick(act.onFoldAll)}>
           <Icon name="fold" small />
           <span className="what">Fold all</span>
         </button>
       )}
       {archived > 0 && (
-        <button type="button" role="menuitem" onClick={pick(act.onToggleArchived)}>
+        <button type="button" role="menuitem" data-item="" onClick={pick(act.onToggleArchived)}>
           <Icon name="archive" small />
           <span className="what">{showArchived ? "Hide archived" : `Show archived (${archived})`}</span>
         </button>
       )}
-    </div>
+    </PickerFloat>
   );
 }
 
@@ -745,18 +749,7 @@ function NewDraftRow({ project, draft, current, onOpen, onDiscard }: NewDraftRow
 function Section({ project, rows, threadId, settingsOpen, drafting, home, folded, all, forksFolded, homeDraft, threadDrafts, menuOpen, rowOf, ...props }: SectionProps) {
   const line = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLButtonElement>(null);
-  const closeMenu = useCallback(() => props.onMenu(false), [props.onMenu]);
-  useDismiss(line, menuOpen, closeMenu);
-  /** Near the foot of the column the menu opens upward, so the list need not scroll to show it. */
-  const [menuUp, setMenuUp] = useState(false);
-  const toggleMenu = (open: boolean) => {
-    if (open && line.current) {
-      const body = line.current.closest(".side-body");
-      const room = (body?.getBoundingClientRect().bottom ?? window.innerHeight) - line.current.getBoundingClientRect().bottom;
-      setMenuUp(room < 150);
-    }
-    props.onMenu(open);
-  };
+  const more = useRef<HTMLButtonElement>(null);
 
   const own = rows.flatMap((row) => [row.thread, ...under(row)]);
   const empty = rows.length === 0 && !homeDraft;
@@ -786,7 +779,7 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
 
   const openMenu = (event: ReactMouseEvent) => {
     event.preventDefault();
-    toggleMenu(true);
+    props.onMenu(true);
   };
 
   const draftRow = (
@@ -826,25 +819,30 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
             <Icon name="plus" small />
           </button>
           <button
+            ref={more}
             type="button"
             className="side-sec-tool"
             aria-label={`${project.name} menu`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            onClick={() => toggleMenu(!menuOpen)}
+            onClick={() => props.onMenu(!menuOpen)}
           >
             <Icon name="more" small />
           </button>
         </span>
         <SectionMenu
           project={project}
-          open={menuOpen}
-          up={menuUp}
+          // Settings puts the projects out of sight, and their menu with them.
+          open={menuOpen && !settingsOpen}
+          line={() => line.current}
           allFolded={props.allFolded}
           archived={props.archived}
           showArchived={props.showArchived}
           onToggleArchived={props.onToggleArchived}
-          onOpenChange={props.onMenu}
+          onClose={(refocus) => {
+            props.onMenu(false);
+            if (refocus) more.current?.focus();
+          }}
           onNew={props.onNew}
           onFoldOthers={props.onFoldOthers}
           onFoldAll={props.onFoldAll}

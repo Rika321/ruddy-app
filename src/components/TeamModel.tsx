@@ -296,7 +296,7 @@ export function TeamModel({ agent, name, member, offered, onChange }: Props) {
         createPortal(
           <div
             ref={box}
-            className="tp-menu tp-float who-menu"
+            className="tp-menu tp-float who-float"
             role="dialog"
             aria-label={label}
             style={floatStyle(place)}

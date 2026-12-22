@@ -322,7 +322,12 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
         )}
         {gone && (
           <span className="who-gone" role="status">
-            <span>{gone.kind.name} is deleted</span>
+            <span className="who-gone-words">
+              <span className="who-gone-name" title={gone.kind.name}>
+                {gone.kind.name}
+              </span>
+              <span className="who-gone-end"> is deleted</span>
+            </span>
             <button
               type="button"
               onClick={() => {

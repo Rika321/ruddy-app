@@ -144,10 +144,12 @@
   min-width: 0;
 }
 
+/* A name, its version and the newer one: what does not fit beside the name goes under it. */
 .set-name {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
 }
 
@@ -713,6 +715,41 @@
   .set-wait .set-two,
   .set-fail .set-two {
     flex: 1 1 180px;
+  }
+}
+
+/* An agent's words take the line and its buttons go under them, its switch still at the right:
+   sooner for two buttons (its update, and Providers or Sign in), which leave its name no room. */
+@container (max-width: 640px) {
+  .set-agent > .set-row:has(> .set-btn ~ .set-btn) {
+    flex-wrap: wrap;
+  }
+
+  .set-agent > .set-row:has(> .set-btn ~ .set-btn) > .set-logo + .set-names {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .set-agent > .set-row:has(> .set-btn ~ .set-btn) > .set-names + .set-btn {
+    margin-left: 48px;
+  }
+
+  .set-agent > .set-row > .set-btn ~ .set-btn + :is(.set-switch, .set-pill) {
+    margin-left: auto;
+  }
+}
+
+/* One button to press may be a long one: "Open DeepSeek Harness". */
+@container (max-width: 560px) {
+  .set-agent > .set-row:has(> .set-btn.primary) > .set-logo + .set-names {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .set-agent > .set-row:has(> .set-btn.primary) > .set-names + .set-btn {
+    margin-left: 48px;
+  }
+
+  .set-agent > .set-row > .set-btn.primary + :is(.set-switch, .set-pill) {
+    margin-left: auto;
   }
 }
 

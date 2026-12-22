@@ -84,6 +84,12 @@
   pointer-events: none;
 }
 
+/* The box's own type, in tint only: a face or weight of its own would move every letter after it off
+   the textarea's, and the cursor with them. */
+.composer .cmd-mirror .cmd-word {
+  font: inherit;
+}
+
 .composer .cmd-mirror .cmd-ghost {
   color: var(--text-2);
 }
@@ -121,7 +127,8 @@
   stroke-width: 2.2;
 }
 
-/* The list */
+/* The list. The box measures the room it opens to and says it in --cmd-room (Composer.tsx): in a
+   short window the rows give way and scroll, and the kinds and the line under them stay whole. */
 
 .cmd-menu {
   position: absolute;
@@ -129,6 +136,7 @@
   left: 0;
   bottom: calc(100% + 8px);
   width: min(660px, 100%);
+  max-height: var(--cmd-room, none);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -143,6 +151,7 @@
 }
 
 .cmd-body {
+  flex: 0 1 316px;
   display: flex;
   min-height: 0;
 }
@@ -154,11 +163,13 @@
   gap: 2px;
   width: 164px;
   padding: 8px 6px;
+  overflow-y: auto;
   background: var(--band3);
   border-right: 2px solid var(--line-soft);
 }
 
 .cmd-rail [role="tab"] {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -206,19 +217,18 @@
 .cmd-list {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: 316px;
-  max-height: 42vh;
   padding: 6px 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 /* A command's settings are as tall as there are of them. */
-.cmd-menu.staged .cmd-list {
-  height: auto;
-  max-height: min(316px, 42vh);
+.cmd-menu.staged .cmd-body {
+  flex-basis: auto;
+  max-height: 316px;
 }
 
 .cmd-row {
@@ -373,6 +383,7 @@
 /* A narrow composer: the kinds go across the top, and the line under the list says less. */
 
 .cmd-menu.narrow .cmd-body {
+  flex-basis: auto;
   flex-direction: column;
 }
 
@@ -395,7 +406,11 @@
 }
 
 .cmd-menu.narrow .cmd-list {
-  height: 228px;
+  flex: 0 1 228px;
+}
+
+.cmd-menu.narrow.staged .cmd-list {
+  flex-basis: auto;
 }
 
 /* A row has room for its name and what it does; how it is typed shows in the line below. */
@@ -448,7 +463,7 @@
 
 .run-text {
   flex: 1;
-  min-width: 0;
+  min-width: 56px;
   overflow: hidden;
   color: var(--text-1);
   text-overflow: ellipsis;
@@ -456,7 +471,8 @@
 }
 
 .run-meta {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 46%;
   overflow: hidden;
   color: var(--text-2);
@@ -479,6 +495,45 @@
 
 .run-act:hover {
   border-color: var(--line);
+}
+
+/* Too narrow for one line of it all: what it does keeps the first line, and where it stands goes
+   under that, with the buttons at its end. (The team's strip has rules of its own, teamcards.css.) */
+.run-strips:not(.team-up) {
+  container: strips / inline-size;
+}
+
+@container strips (max-width: 519px) {
+  .run-strip:has(> .run-meta) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 6px;
+  }
+
+  /* The end of the first line. */
+  .run-strip:has(> .run-meta)::after {
+    content: "";
+    flex: 0 0 100%;
+    order: 1;
+  }
+
+  /* Under its name. A countdown is wrapped before it is cut. */
+  .run-strip > .run-meta {
+    display: -webkit-box;
+    flex: 1 1 0;
+    order: 2;
+    max-width: none;
+    margin-left: 24px;
+    line-height: 1.3;
+    white-space: normal;
+    text-wrap: balance;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .run-strip > .run-meta ~ .run-act {
+    order: 2;
+  }
 }
 
 /* A message the loop sent again: a line across the thread, not a message of yours. */

@@ -2,11 +2,31 @@
    and the mark on a thread's row when an answer waits in it.
    Colours come from the tokens in styles.css. */
 
-/* Three tabs share the pane's narrowest width with the pane's button. */
-@container pane-head (max-width: 330px) {
+/* Three tabs share a narrow pane with the side chat's own buttons and the pane's. */
+@container pane-head (max-width: 370px) {
   .pane-tabs:has(> :nth-child(3)) .pane-tab {
     padding: 0 6px;
     font-size: 14px;
+  }
+}
+
+@container pane-head (max-width: 325px) {
+  .pane-tabs:has(> :nth-child(3)) {
+    gap: 0;
+  }
+
+  .pane-tabs:has(> :nth-child(3)) .pane-tab {
+    gap: 4px;
+    padding: 0 5px;
+    font-size: 13px;
+  }
+
+  .pane-tabs:has(> :nth-child(3)) + .sp-tools {
+    gap: 0;
+  }
+
+  .pane-tabs:has(> :nth-child(3)) + .sp-tools .mini {
+    width: 24px;
   }
 }
 
@@ -52,9 +72,13 @@
   order: -2;
 }
 
-/* Open as a thread and Clear have nothing to act on yet. */
+/* Open as a thread and Clear have nothing to act on yet, so the tabs get their room. */
 .side-pane.sp-none .sp-tools {
-  visibility: hidden;
+  display: none;
+}
+
+.side-pane.sp-none > .rv-head > .pane-btn {
+  margin-left: auto;
 }
 
 .side-pane.sp-none > .sp-box {

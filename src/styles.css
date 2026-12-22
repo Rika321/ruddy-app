@@ -578,8 +578,6 @@ button.title-btn[aria-expanded="true"] {
 /* The thread's menu hangs from the title, its left edge under the mark. Its top line says what
    the thread runs on and what it is doing. */
 .proj-menu.title-menu {
-  right: auto;
-  left: -10px;
   width: max-content;
   min-width: 240px;
   max-width: 360px;
@@ -717,6 +715,20 @@ button.title-btn[aria-expanded="true"] {
   border: 2px solid var(--line);
   border-radius: 16px;
   color: var(--text);
+}
+
+/* The title's menu and a project's in the column are drawn over the page (PickerFloat.tsx, which
+   places them), 8px from what opened them, so neither the right pane lying over the card nor the
+   column's edge cuts them. */
+.m2-float.proj-menu {
+  top: auto;
+  right: auto;
+  margin: 3px 0;
+  overflow-y: auto;
+  border-radius: 16px;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .proj-menu .path {
@@ -2258,9 +2270,11 @@ button.title-btn[aria-expanded="true"] {
   text-overflow: ellipsis;
 }
 
-/* What an "always" does when it is kept somewhere other than the project, and what approving a plan gives the agent. */
+/* What an "always" does when it is kept somewhere other than the project, and what approving a plan gives the agent.
+   A line of words: the notes of a turn's work, which share the name (notes.css), are columns. */
 .approval .note,
 .plan .note {
+  display: block;
   margin: 0;
   color: var(--text-1);
   font-family: var(--sans);
@@ -2451,14 +2465,14 @@ button.title-btn[aria-expanded="true"] {
   overflow-wrap: anywhere;
 }
 
-.waiting {
+.home-waiting {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 10px;
 }
 
-.waiting .label {
+.home-waiting .label {
   padding: 0 6px;
 }
 
@@ -2746,6 +2760,23 @@ button.title-btn[aria-expanded="true"] {
   /* Placed over the whole card, so 100% above is the card's width, not a column's. */
   .card > .review {
     grid-column: 1 / -1;
+  }
+
+  /* Covering the card with the projects hidden, the pane's head is the one beside the sidebar
+     button and the window buttons, so its tabs start after them, as the card's head and the
+     widened review's (review.css) do. The same switch as the width's above: the card is then
+     the window less 20px, the body's padding and the card's rim on either side. */
+  .app.no-side .review:not(.wide) > .rv-head {
+    --head-clear: 42px;
+    padding-left: clamp(10px, (var(--pane-w) - (100vw - 20px - 199px)) * 9999, var(--head-clear));
+  }
+
+  :root[data-titlebar="own"] .app.no-side .review:not(.wide) > .rv-head {
+    --head-clear: 18px;
+  }
+
+  :root[data-lights="on"] .app.no-side .review:not(.wide) > .rv-head {
+    --head-clear: 124px;
   }
 }
 

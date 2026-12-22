@@ -38,7 +38,9 @@
   /* The pane's corners are its own now. The clip reaches 12px out on the left, into
      the gap, where the resize handle sits. */
   .card.with-review:not(.review-wide) > .review {
-    background: var(--surface);
+    /* For what is painted over the pane in its own colour (the gallery's titles). */
+    --pane-bg: var(--surface);
+    background: var(--pane-bg);
     border: 2px solid var(--line-soft);
     border-radius: 22px;
     clip-path: inset(0 0 0 -12px round 0 22px 22px 0);
@@ -52,9 +54,9 @@
 }
 
 /* The page is a native view laid over its slot, square and beyond the reach of CSS
-   clipping, so in a pane with a rim of its own it keeps 6px off the sides and the bottom:
-   there its corners stay inside the rounded rim, and the narrow window's grip shows. */
-.card.with-review:not(.review-wide) > .review .pg-slot {
+   clipping, so in a pane, and in the card it widens over, it keeps 6px off the sides and the
+   bottom: there its corners stay inside the rounded rim, and the narrow window's grip shows. */
+.card.with-review > .review .pg-slot {
   margin: 0 6px 6px;
   overflow: hidden;
   border-radius: 14px;

@@ -79,6 +79,7 @@
 
 .ask-option.on .ask-mark {
   background: var(--primary);
+  color: var(--on-primary);
 }
 
 .ask-mark .i {

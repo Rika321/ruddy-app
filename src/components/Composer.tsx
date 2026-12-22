@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { api, inApp } from "../lib/api";
 import type { Loaded } from "../lib/api";
 import {
@@ -33,6 +33,8 @@ import { CommandMenu, SlashIcon } from "./CommandMenu";
 import type { KindPick, Stage } from "./CommandMenu";
 import { Icon } from "./Icon";
 import { LanguageButton } from "./LangMark";
+import { placeFor, placeStyle, usePlace, wholeHeight } from "./ModelPicker";
+import type { Place } from "./ModelPicker";
 import { PasteCard } from "./PasteCard";
 import { TextSheet } from "./TextSheet";
 import "../waiting.css";
@@ -128,6 +130,17 @@ function sheetLabel(card: Card): string {
   return ext && ext.length <= 4 ? ext.toUpperCase() : card.kind === "file" ? "FILE" : "TXT";
 }
 
+/** Room for the whole list of commands. With less above the box, and more below, it opens below. */
+const COMMANDS_ROOMY = 370;
+/** A box narrower than this has the kinds across the top of the list. */
+const COMMANDS_WIDE = 520;
+
+/** Where the + menu goes: over the box, under it, or over the draft, wherever it fits whole. */
+function menuPlace(menu: HTMLElement): Place {
+  const whole = wholeHeight(menu);
+  return placeFor(menu, whole, 0, whole);
+}
+
 /** A box nobody sees, in which the height of the words is measured. */
 let sizer: HTMLTextAreaElement | null = null;
 const SIZED_BY = ["font", "letterSpacing", "wordSpacing", "lineHeight", "padding", "border", "boxSizing", "whiteSpace", "wordBreak", "overflowWrap", "tabSize", "textIndent", "textTransform"] as const;
@@ -217,8 +230,6 @@ export function Composer(props: Props) {
   const [kind, setKind] = useState<KindPick>("all");
   /** The row the arrow keys are on. */
   const [active, setActive] = useState(0);
-  /** Where the list goes, measured as it opens. */
-  const [place, setPlace] = useState({ below: false, narrow: false });
   /** What was in the box when the slash button was pressed. It comes back after the pick. */
   const stash = useRef("");
   /**
@@ -329,19 +340,11 @@ export function Composer(props: Props) {
     return () => document.removeEventListener("mousedown", away);
   });
 
-  // Over the box where there is room, as wide as the box lets it be.
-  useLayoutEffect(() => {
-    if (!menuShown) return;
-    const measure = () => {
-      const el = root.current;
-      if (!el) return;
-      const frame = el.getBoundingClientRect();
-      setPlace({ below: frame.top < 390 && window.innerHeight - frame.bottom > frame.top, narrow: el.clientWidth < 520 });
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [menuShown]);
+  // Over the box where there is room, as wide as the box lets it be, and no taller than the room it
+  // opens to (--cmd-room). Never over the draft, as the + menu may be: what is typed there finds its rows.
+  const place = usePlace(menuShown, root, (el) => placeFor(el, COMMANDS_ROOMY, COMMANDS_WIDE, 0));
+  const addPlace = usePlace(menuOpen, menu, menuPlace);
+  const addPlaced = addPlace !== null;
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -967,9 +970,11 @@ export function Composer(props: Props) {
       if (!menu.current?.contains(target) && !plus.current?.contains(target)) setMenuOpen(false);
     }
     document.addEventListener("mousedown", away);
-    menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     return () => document.removeEventListener("mousedown", away);
   }, [menuOpen]);
+  useEffect(() => {
+    if (addPlaced) menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+  }, [addPlaced]);
 
   function onMenuKey(event: KeyboardEvent<HTMLDivElement>) {
     const items = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
@@ -1080,6 +1085,7 @@ export function Composer(props: Props) {
       <div
         ref={root}
         className={dragging ? "composer dropping" : "composer"}
+        style={place ? ({ "--cmd-room": `${place.height}px` } as CSSProperties) : undefined}
         onDragOver={onDragOver}
         onDragLeave={() => setDragging(false)}
         onDrop={onBrowserDrop}
@@ -1093,7 +1099,7 @@ export function Composer(props: Props) {
         )}
 
         {menuOpen && (
-          <div ref={menu} className="add-menu" role="menu" aria-label="Add to this message" onKeyDown={onMenuKey}>
+          <div ref={menu} className={addPlace?.below ? "add-menu below" : "add-menu"} style={placeStyle(addPlace)} role="menu" aria-label="Add to this message" onKeyDown={onMenuKey}>
             <div className="add-items">
               <button
                 type="button"
@@ -1160,8 +1166,8 @@ export function Composer(props: Props) {
             stage={stage}
             typed={read.listing ?? ""}
             agentName={agentSaid}
-            below={place.below}
-            narrow={place.narrow}
+            below={place?.below ?? false}
+            narrow={place?.narrow ?? false}
             onKind={setKind}
             onActive={setActive}
             onPick={(index) => (stage ? pickChoice(index) : pickRow(index))}

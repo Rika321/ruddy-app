@@ -1399,22 +1399,64 @@
   margin: 2px 0 0;
 }
 
+/* On a line of its own under the head's; in a wide card with no Reset, beside the picker. A long
+   name gives way, never "is deleted" or Undo. */
+.set-head:has(> .who-gone) {
+  flex-wrap: wrap;
+}
+
 .who-gone {
-  display: inline-flex;
+  display: flex;
+  flex: 1 0 100%;
+  order: 1;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin-left: auto;
+  min-width: 0;
   color: var(--text-1);
   font-size: 12.5px;
   white-space: nowrap;
 }
 
-.who-gone + .who-pick-wrap {
-  margin-left: 4px;
+.who-gone-words {
+  display: flex;
+  min-width: 0;
+}
+
+.who-gone-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The space before it is kept. */
+.who-gone-end {
+  flex: none;
+  white-space: pre;
+}
+
+@container (min-width: 641px) {
+  .set-head:has(> .who-gone):not(:has(> .tp-reset)) {
+    flex-wrap: nowrap;
+  }
+
+  .set-head:has(> .who-gone):not(:has(> .tp-reset)) > h2 {
+    flex: 1 0 auto;
+  }
+
+  .set-head:not(:has(> .tp-reset)) > .who-gone {
+    flex: 0 1 auto;
+    order: 0;
+  }
+
+  .who-gone + .who-pick-wrap {
+    margin-left: 4px;
+  }
 }
 
 .who-gone button {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 5px;
   height: 24px;
@@ -1960,8 +2002,11 @@
   color: var(--text-1);
 }
 
-.tp-menu.tp-float.who-menu {
+/* In Settings: wider than the Team panel's, and lifted off the card under it. floatMenu.ts places it
+   from its top or its bottom, and measures it with no padding or gap round its parts. */
+.tp-menu.tp-float.who-float {
   width: min(360px, calc(100vw - 16px));
+  box-shadow: 0 10px 28px -14px rgb(60 40 10 / 0.35);
 }
 
 .tp-menu .tp-levels {

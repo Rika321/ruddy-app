@@ -19,7 +19,7 @@
   );
 }
 
-:is(.side-body, .conversation .scroll, .gl-scroll, .sp-log)[data-above] {
+:is(.side-body, .conversation .scroll, .sp-log)[data-above] {
   --fade-top: 30px;
 }
 
@@ -27,6 +27,11 @@
    11px down its 50px). */
 .rv-scroll[data-above] {
   --fade-top: 18px;
+}
+
+/* And over the gallery: a shelf's title held at the top starts 12px down. */
+.gl-scroll[data-above] {
+  --fade-top: 12px;
 }
 
 .side-body[data-more] {

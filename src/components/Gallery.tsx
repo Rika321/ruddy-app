@@ -2753,8 +2753,9 @@ function Viewer(props: {
     const onDown = (event: MouseEvent) => {
       if (!(event.target instanceof Element && event.target.closest(".gl-menu, [data-gl-menu]"))) setMenu(false);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    // Heard on the way down: a press on the head drags the window, and goes no further than that.
+    document.addEventListener("mousedown", onDown, true);
+    return () => document.removeEventListener("mousedown", onDown, true);
   }, [menu]);
 
   const view: ViewProps = { file, projectId: props.projectId, list: props.list, draft: props.draft, actions, revealed: props.revealed };
