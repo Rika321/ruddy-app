@@ -3841,6 +3841,20 @@ pub fn options() -> Result<agents::Options, String> {
     Ok(options)
 }
 
+/// What Codex listed for each project.
+static IN_PROJECTS: agents::PerProject = agents::PerProject::new();
+
+/// The skills Codex has in the project in `cwd`: the project's own, and the user's with them. No
+/// turn is started, and none of the allowance is used.
+pub fn project_commands(cwd: &str) -> Result<Vec<agents::CommandOption>, String> {
+    let folder = Path::new(cwd);
+    let places = [".codex/skills", ".agents/skills"].map(|place| folder.join(place));
+    IN_PROJECTS.get(folder, &places, || {
+        let answers = ask(&bin_for(cwd)?, folder, &[("skills/list", json!({ "cwds": [cwd] }))], Duration::from_secs(20))?;
+        Ok(answers.first().map(parse_skills).unwrap_or_default())
+    })
+}
+
 /// Codex's own commands that Ruddy has a request for. Codex lists none of them itself; a
 /// message asks for each, the way Claude Code's are asked for.
 pub(crate) fn own_commands() -> Vec<agents::CommandOption> {

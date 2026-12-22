@@ -13,7 +13,7 @@
 
 use crate::model::{GoalState, Status, Thread, Tokens};
 use crate::runner::tokens;
-use crate::{agents, agy, codex, context, dsh, runner, update_thread, update_threads, AppState};
+use crate::{agents, agy, codex, context, dsh, pi, runner, update_thread, update_threads, AppState};
 use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -312,6 +312,48 @@ const COMPACTED: &str = "The conversation was compacted. How full it is now come
 /// What Pi has not said yet about a thread.
 const PI_NO_COUNT: &str = "Pi says how full the context is with each reply. This thread has had none since Ruddy began keeping count.";
 
+/// What Pi is, the providers it runs on, and where the thread stands.
+fn pi_status(about: &agents::AgentStatus, thread: Option<&Thread>) -> Vec<Section> {
+    let mut rows = Vec::new();
+    if let Some(version) = &about.version {
+        rows.push(Row::new("Version", version.clone()));
+    }
+    match (about.signed_in, &about.plan) {
+        (Some(true), Some(with)) => rows.push(Row::new("Signed in with", with.clone())),
+        (Some(false), _) => rows.push(Row::new("Signed in", "No. Add a provider under Settings › Pi.")),
+        _ => {}
+    }
+    if let Some(session) = thread.and_then(|thread| thread.session_id.as_deref()) {
+        rows.push(Row::new("Session ID", session));
+    }
+    if let Some(model) = thread.and_then(|thread| thread.model.as_deref()) {
+        rows.push(Row::new("Model", model));
+    }
+    let mut sections = Vec::new();
+    if !rows.is_empty() {
+        sections.push(Section { title: pi::NAME.into(), rows });
+    }
+    if let Some(thread) = thread {
+        sections.push(Section { title: "Context".into(), rows: vec![context_row(thread.tokens.as_ref(), PI_NO_COUNT)] });
+    }
+    sections
+}
+
+/// What a Pi thread has used. Pi runs on the user's own providers and knows no limits of theirs.
+fn pi_usage(thread: Option<&Thread>) -> Vec<Section> {
+    let Some(thread) = thread else {
+        return vec![Section { title: pi::NAME.into(), rows: vec![Row::said(PI_NO_LIMITS)] }];
+    };
+    let row = match thread.tokens.as_ref().filter(|count| count.input + count.output > 0) {
+        Some(count) => spent(count),
+        None => Row::said(PI_NOTHING_USED),
+    };
+    vec![Section { title: "This thread".into(), rows: vec![row] }]
+}
+
+const PI_NO_LIMITS: &str = "Pi reports no plan limits. Open a thread to see what it has used.";
+const PI_NOTHING_USED: &str = "Pi says what a thread has used after each reply. This one has had none since Ruddy began keeping count.";
+
 /// What DeepSeek Harness has not said yet about a thread.
 const DSH_NO_COUNT: &str = "DeepSeek Harness says how full the context is after each reply. This thread has had none since Ruddy began keeping count.";
 
@@ -341,8 +383,17 @@ fn agy_status(about: &agents::AgentStatus, thread: Option<&Thread>) -> Vec<Secti
     sections
 }
 
-/// How much of the plan is used, by family of models, as `agy usage` says.
-fn agy_usage(quotas: &[agy::Quota]) -> Vec<Section> {
+/// What an Antigravity thread has used, or how full it is where that was not said, and how much
+/// of the plan is used, by family of models, as `agy usage` says.
+fn agy_usage(quotas: &[agy::Quota], thread: Option<&Thread>) -> Vec<Section> {
+    let mut sections = Vec::new();
+    if let Some(thread) = thread {
+        let row = match thread.tokens.as_ref().filter(|count| count.input + count.output > 0) {
+            Some(count) => spent(count),
+            None => context_row(thread.tokens.as_ref(), AGY_NO_COUNT),
+        };
+        sections.push(Section { title: "This thread".into(), rows: vec![row] });
+    }
     let mut rows = Vec::new();
     for quota in quotas {
         if let Some(left) = quota.hours {
@@ -352,7 +403,8 @@ fn agy_usage(quotas: &[agy::Quota]) -> Vec<Section> {
             rows.push(Row::used(format!("{} · This week", quota.name), f64::from(100 - left.min(100)), quota.week_resets_at));
         }
     }
-    vec![Section { title: "Plan limits".into(), rows }]
+    sections.push(Section { title: "Plan limits".into(), rows });
+    sections
 }
 
 /// What the harness is, who is signed in to it, and where the thread stands: its session, how
@@ -405,15 +457,18 @@ fn window_name(minutes: Option<u64>) -> String {
     }
 }
 
+/// What a thread has read and written, as its agent counted.
+fn spent(count: &Tokens) -> Row {
+    let cached = if count.cached > 0 { format!(" ({} from the cache)", tokens(count.cached)) } else { String::new() };
+    Row::new("Tokens", format!("{} read{cached} · {} written", tokens(count.input), tokens(count.output)))
+}
+
 /// What a Codex thread has used, and how much of the plan is.
 fn codex_usage(limits: &Value, thread: Option<&Thread>) -> Vec<Section> {
     let mut sections = Vec::new();
     if let Some(thread) = thread {
         let row = match &thread.tokens {
-            Some(count) => {
-                let cached = if count.cached > 0 { format!(" ({} from the cache)", tokens(count.cached)) } else { String::new() };
-                Row::new("Tokens", format!("{} read{cached} · {} written", tokens(count.input), tokens(count.output)))
-            }
+            Some(count) => spent(count),
             None => Row::said(NO_COUNT),
         };
         sections.push(Section { title: "This thread".into(), rows: vec![row] });
@@ -509,14 +564,12 @@ pub fn report<R: Runtime>(
                 codex_status(&account, thread.as_ref(), version)
             }
         }
-        agy::ID if usage => agy_usage(&agy::agy_usage()?),
+        agy::ID if usage => agy_usage(&agy::agy_usage()?, thread.as_ref()),
         agy::ID => agy_status(&agy::status(), thread.as_ref()),
         // The harness has no plan limits to ask for: only Status says something of it.
         dsh::ID if !usage => dsh_status(&dsh::status(), thread.as_ref()),
-        "pi" if !usage => thread
-            .as_ref()
-            .map(|thread| vec![Section { title: "Context".into(), rows: vec![context_row(thread.tokens.as_ref(), PI_NO_COUNT)] }])
-            .unwrap_or_default(),
+        pi::ID if usage => pi_usage(thread.as_ref()),
+        pi::ID => pi_status(&pi::status(), thread.as_ref()),
         // The other agents have nothing to ask yet: the window shows what Ruddy knows.
         _ => Vec::new(),
     };
@@ -785,6 +838,55 @@ mod tests {
         assert_eq!(labels(&home[0]), [said("Version", "0.2.2-rc.5"), said("Signed in with", "an API key")]);
         let out = agents::AgentStatus { signed_in: Some(false), plan: None, ..about };
         assert_eq!(labels(&dsh_status(&out, None)[0]).last(), Some(&said("Signed in", "No. Open DeepSeek Harness to sign in.")));
+    }
+
+    #[test]
+    fn pi_says_what_it_is_and_what_a_thread_has_used() {
+        let about = agents::AgentStatus { version: Some("1.11.0".into()), signed_in: Some(true), plan: Some("OpenAI Codex".into()), ..Default::default() };
+        let said = |label: &str, value: &str| (label.to_string(), value.to_string());
+        let count = Tokens { input: 39_896, cached: 32_768, output: 1_200, context: 19_977, window: Some(272_000), compacts_at: None };
+        let thread = a_thread_of("pi", "openai-codex/gpt-6.1-sol", "idle", Some(count.clone()));
+        let sections = pi_status(&about, Some(&thread));
+        assert_eq!((sections.len(), sections[0].title.as_str(), sections[1].title.as_str()), (2, "Pi", "Context"));
+        assert_eq!(labels(&sections[0]), [
+            said("Version", "1.11.0"),
+            said("Signed in with", "OpenAI Codex"),
+            said("Session ID", "s"),
+            said("Model", "openai-codex/gpt-6.1-sol"),
+        ]);
+        assert_eq!(labels(&sections[1]), [said("In use", "20k of 272k tokens")]);
+        assert_eq!(pi_status(&about, Some(&a_thread_of("pi", "m", "idle", None)))[1].rows, [Row::said(PI_NO_COUNT)]);
+        // At a project's home: Pi alone, with no provider yet, or with no word on it.
+        let out = agents::AgentStatus { signed_in: Some(false), plan: None, ..about };
+        let home = pi_status(&out, None);
+        assert_eq!((home.len(), labels(&home[0])), (1, vec![said("Version", "1.11.0"), said("Signed in", "No. Add a provider under Settings › Pi.")]));
+        assert!(pi_status(&Default::default(), None).is_empty());
+
+        let used = pi_usage(Some(&thread));
+        assert_eq!((used.len(), used[0].title.as_str()), (1, "This thread"));
+        assert_eq!(labels(&used[0]), [said("Tokens", "39.9k read (32.8k from the cache) · 1.2k written")]);
+        for none in [None, Some(Tokens { input: 0, cached: 0, output: 0, ..count })] {
+            assert_eq!(pi_usage(Some(&a_thread_of("pi", "m", "idle", none)))[0].rows, [Row::said(PI_NOTHING_USED)]);
+        }
+        assert_eq!(pi_usage(None)[0].rows, [Row::said(PI_NO_LIMITS)]);
+    }
+
+    #[test]
+    fn antigravitys_usage_is_the_thread_and_the_plan() {
+        let quotas = [agy::Quota { name: "Gemini models".into(), week: Some(91), week_resets_at: Some(5), hours: Some(70), hours_resets_at: None }];
+        let said = |label: &str, value: &str| (label.to_string(), value.to_string());
+        let plan = [said("Gemini models · 5-hour window", "30% used"), said("Gemini models · This week", "9% used")];
+        // At a project's home: the plan alone.
+        let home = agy_usage(&quotas, None);
+        assert_eq!((home.len(), home[0].title.as_str(), labels(&home[0])), (1, "Plan limits", plan.to_vec()));
+        // In a thread, what it has used comes first; how full it is, where Antigravity said only that.
+        let of = |count: Option<Tokens>| agy_usage(&quotas, Some(&an_agy_thread("gemini-4-neon", "idle", count)));
+        let used = of(Some(Tokens { input: 12_000, cached: 0, output: 800, context: 11_504, window: Some(512_000), compacts_at: None }));
+        assert_eq!((used[0].title.as_str(), labels(&used[0])), ("This thread", vec![said("Tokens", "12k read · 800 written")]));
+        assert_eq!((used.len(), labels(&used[1])), (2, plan.to_vec()));
+        let full = of(Some(Tokens { context: 11_504, window: Some(512_000), ..Default::default() }));
+        assert_eq!((labels(&full[0]), full[0].rows[0].percent), (vec![said("In use", "11.5k of 512k tokens")], Some(2)));
+        assert_eq!(of(None)[0].rows, [Row::said(AGY_NO_COUNT)]);
     }
 
     fn an_agy_thread(model: &str, status: &str, tokens: Option<Tokens>) -> Thread {

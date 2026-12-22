@@ -30,9 +30,9 @@ import { TitleBar } from "./components/TitleBar";
 import type { SideMark } from "./components/Sidebar";
 import { ThreadView } from "./components/ThreadView";
 import { storeOff, storedOff } from "./lib/agents";
-import { buildCommands, commandWords } from "./lib/commands";
+import { buildCommands, commandWords, withProjectCommands } from "./lib/commands";
 import { ownStatus } from "./lib/report";
-import { canCompact, contextOf } from "./lib/context";
+import { canCompact, contextOf, tokensShort } from "./lib/context";
 import { discardDraft, flushDrafts, loadDrafts, restoreDraft } from "./lib/drafts";
 import { api, inApp, openLink } from "./lib/api";
 import { showSidebarInMenu } from "./lib/chrome";
@@ -58,6 +58,7 @@ import type {
   AgentStatus,
   Answer,
   Attachment,
+  CommandOption,
   Project,
   Review,
   RunOptions,
@@ -79,6 +80,11 @@ import { keepTeamDraft, teamDrafts } from "./lib/teamDrafts";
 const LAST_PROJECT = "ruddy:last-project";
 const SIDEBAR = "ruddy:sidebar";
 const REVIEW = "ruddy:review";
+
+/** How Ruddy sets where a thread's agent compacts by itself: Codex, Pi, or Antigravity. */
+function setPointOf(agent: string | null) {
+  return agent === "codex" ? api.setCodexAutoCompact : agent === "pi" ? api.setPiAutoCompact : api.setAgyAutoCompact;
+}
 
 function remembered(): string | null {
   try {
@@ -142,6 +148,8 @@ export default function App() {
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("agents");
   /** What the pickers can offer for each agent, once it has listed it. Null for one that did not answer. */
   const [offered, setOffered] = useState<Record<string, AgentOptions | null>>({});
+  /** The commands each agent has in each project, by `agent project`, for the ones that were on screen. */
+  const [projectCommands, setProjectCommands] = useState<Record<string, CommandOption[]>>({});
   /** Each agent's model, thinking level and mode for the next message, in any project. */
   const [picks, setPicks] = useState<Record<string, RunOptions>>(() => ({
     claude: storedOptions("claude"),
@@ -1376,6 +1384,35 @@ export default function App() {
     for (const id of lacking.split(" ").filter(Boolean)) refreshOptions(id);
   }, [lacking, refreshOptions]);
 
+  // The agent in use is asked what it has in this project: as either changes, as a turn starts or
+  // ends (the agent may have written a skill), when the window is looked at again, and when a run
+  // was told of others. Its models are not listed again for it.
+  const offersHere = Boolean(offered[agent]);
+  const openAtWork = Boolean(openSummary && isBusy(openSummary));
+  useEffect(() => {
+    if (!projectId || !offersHere || !api.projectCommands) return;
+    let asked = 0;
+    let current = true;
+    const ask = () => {
+      const mine = ++asked;
+      // Without an answer the list stays as it was.
+      api.projectCommands?.(agent, projectId).then(
+        (commands) => current && mine === asked && setProjectCommands((was) => ({ ...was, [`${agent} ${projectId}`]: commands })),
+        () => {},
+      );
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    const offCommands = api.onProjectCommands?.((which) => which === agent && ask());
+    return () => {
+      current = false;
+      window.removeEventListener("focus", ask);
+      offCommands?.();
+    };
+  }, [agent, projectId, offersHere, openAtWork]);
+  /** What an agent offers in the open project, its commands there included. */
+  const offeredHere = (id: string) => withProjectCommands(id, offered[id] ?? null, projectCommands[`${id} ${projectId}`]);
+
   /** How many threads are running on each agent now; signing an agent out stops them. */
   const runningByAgent = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -1442,6 +1479,18 @@ export default function App() {
     if (threadId) api.renameThread(threadId, title).catch(fail);
   }
 
+  /** The same point the Context card sets, from words: where the open thread's agent compacts by itself. */
+  function autoCompactAt(at: number | null) {
+    if (!threadId || !threadAgent) return;
+    setError(null);
+    setPointOf(threadAgent)(threadId, at).then((figures) => {
+      // Said only where it was asked.
+      if (threadIdRef.current !== threadId) return;
+      setCard((was) => (was?.kind === "context" ? { ...was, error: undefined, report: { ...(was.report ?? { sections: [] }), context: figures } } : was));
+      setSaid(at === null ? `${agentName} compacts where it does by itself again.` : `${agentName} compacts at ${tokensShort(at)} tokens on this model now.`);
+    }, fail);
+  }
+
   /** Copies the open thread's last reply, as the agent wrote it. */
   function copyLastReply() {
     const last = openLoaded?.items.filter((item) => item.kind === "text").pop();
@@ -1455,7 +1504,8 @@ export default function App() {
   }
 
   /** The words that start a command for the open thread's agent, so a sent one is shown as one. */
-  const sentWords = useMemo(() => commandWords(threadAgent ? (offered[threadAgent] ?? null) : null), [offered, threadAgent]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const sentWords = useMemo(() => commandWords(threadAgent ? offeredHere(threadAgent) : null), [offered, projectCommands, projectId, threadAgent]);
 
   /** The models each agent has listed, by name, for Settings. */
   const modelsByAgent = useMemo(() => {
@@ -1601,7 +1651,7 @@ export default function App() {
       ? buildCommands({
           agent,
           agentName,
-          offered: offered[agent] ?? null,
+          offered: offeredHere(agent),
           picked: shownPicks[agent] ?? NOTHING_PICKED,
           inThread,
           canCopy: Boolean(openLoaded?.items.some((item) => item.kind === "text")),
@@ -1622,6 +1672,7 @@ export default function App() {
           onStatus: () => openReport("status"),
           onUsage: () => openReport("usage"),
           onContext: () => openReport("context"),
+          onAutoCompact: autoCompactAt,
           onRename: renameThread,
           onCopy: copyLastReply,
           onExport: exportThread,
@@ -1646,8 +1697,7 @@ export default function App() {
   const pickAutoCompact = (value: "auto" | number) => {
     if (!threadId || card?.kind !== "context") return;
     const id = card.id;
-    const set = threadAgent === "codex" ? api.setCodexAutoCompact : threadAgent === "pi" ? api.setPiAutoCompact : api.setAgyAutoCompact;
-    set(threadId, value === "auto" ? null : value)
+    setPointOf(threadAgent)(threadId, value === "auto" ? null : value)
       .then((figures) =>
         setCard((was) => (was?.id === id ? { ...was, error: undefined, report: { ...(was.report ?? { sections: [] }), context: figures } } : was)),
       )

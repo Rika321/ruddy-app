@@ -74,9 +74,12 @@ export interface Command {
   };
   /** Ruddy does it itself: a loop it keeps, or a question asked on the side. */
   via?: "loop" | "side";
-  /** Done by Ruddy with the words written after it: a thread's new title. */
-  runWith?(rest: string): void;
-  /** Done by Ruddy when nothing is written after it. With words it goes to the agent. */
+  /**
+   * Done by Ruddy with the words written after it: a thread's new title. Gives back what is wrong
+   * with those words when it cannot be done with them, and they then stay in the box.
+   */
+  runWith?(rest: string): string | void;
+  /** Done by Ruddy when nothing is written after it. With words it is `runWith`'s, or goes to the agent. */
   runBare?(): void;
   /** What to say when ↩ is pressed with no words after a command that needs them. */
   needs?: string;
@@ -131,6 +134,8 @@ export interface CommandContext {
   onUsage(): void;
   /** Opens the card that says how full the open thread's context is, and what fills it. */
   onContext(): void;
+  /** Sets where the open thread's agent compacts by itself: at so many tokens, or where it does on its own (null). */
+  onAutoCompact(at: number | null): void;
   onRename(title: string): void;
   onCopy(): void;
   onExport(): void;
@@ -198,7 +203,13 @@ const SIDE_WORD: Record<string, string> = { claude: "/btw", codex: "/side" };
 const SIDE_WORDS = ["btw", "side", "aside"];
 
 /** Agents that say what a thread has used and how much of the plan is. */
-const SAYS_USAGE = new Set(["claude", "codex", "agy"]);
+const SAYS_USAGE = new Set(["claude", "codex", "agy", "pi"]);
+
+/** The ones of them that know of no plan: Pi runs on the user's own providers. */
+const NO_PLAN = new Set(["pi"]);
+
+/** Agents whose auto-compact point Ruddy sets itself. Claude Code has a command of its own for it. */
+const POINT_BY_RUDDY = new Set(["codex", "agy", "pi"]);
 
 /** Commands an agent takes only between turns, though it takes messages in the middle of one. */
 const BETWEEN_TURNS: Record<string, string[]> = { codex: ["/compact", "/review", "/init"], dsh: ["/compact"], pi: ["/compact"] };
@@ -252,6 +263,16 @@ export function everyWords(secs: number): string {
   return `every ${secs} s`;
 }
 
+/** Reads the words after `/autocompact`: a number of tokens (400k, 1m, 200000), or auto. */
+export function parseAutoCompact(rest: string): { at: number | null } | { problem: string } {
+  const words = rest.trim().toLowerCase();
+  if (words === "auto" || words === "default") return { at: null };
+  const said = /^(\d+(?:\.\d+)?)\s?(k|m)?(?:\s?tokens?)?$/.exec(words.replace(/[,_](?=\d{3}(?!\d))/g, ""));
+  const at = said ? Math.round(Number(said[1]) * (said[2] === "m" ? 1_000_000 : said[2] === "k" ? 1000 : 1)) : 0;
+  if (at <= 0 || !Number.isSafeInteger(at)) return { problem: "Write a number of tokens, like 400k, or auto." };
+  return { at };
+}
+
 function loopNote(rest: string): string {
   const plan = parseLoop(rest);
   if ("stop" in plan) return "Ends this thread’s loop.";
@@ -265,6 +286,18 @@ const FIRST_MESSAGE_ONLY = new Set(["claude", "agy"]);
 
 function listed(offered: AgentOptions | null): CommandOption[] {
   return offered?.commands ?? [];
+}
+
+/** Agents whose list for a project is all they have there, and not only what the project adds. */
+const WHOLE_IN_PROJECT = new Set(["agy"]);
+
+/** What an agent offers in a project: what it lists anywhere, and the project's own commands after it. */
+export function withProjectCommands(agent: string, offered: AgentOptions | null, theirs: CommandOption[] | undefined): AgentOptions | null {
+  if (!offered || !theirs?.length) return offered;
+  if (WHOLE_IN_PROJECT.has(agent)) return { ...offered, commands: theirs };
+  const known = new Set(listed(offered).map((command) => command.typed));
+  const added = theirs.filter((command) => !known.has(command.typed));
+  return added.length ? { ...offered, commands: [...listed(offered), ...added] } : offered;
 }
 
 /** The agent's own commands that a row is made of, in its order. */
@@ -341,7 +374,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
       typed: "/compact",
       aliases: ["compaction", "summarize", "summarise"],
       icon: "compact",
-      words: { ghost: "" },
+      words: { ghost: listed(offered).find((command) => command.typed === "/compact")?.hint ?? "" },
       ...heldFor("/compact"),
       ...needsThread("Compact"),
     });
@@ -369,7 +402,9 @@ export function buildCommands(ctx: CommandContext): Command[] {
   });
   // Claude Code's own, as Claude's app has it: alone it opens the Context card, where the window
   // is picked; with a size or "auto" it goes to Claude Code, which saves it for the model.
-  if (has("/autocompact")) {
+  // For the others Ruddy sets the same point the card does, and nothing is sent.
+  const byRuddy = POINT_BY_RUDDY.has(ctx.agent);
+  if (byRuddy || has("/autocompact")) {
     all.push({
       id: "autocompact",
       kind: "thread",
@@ -380,7 +415,15 @@ export function buildCommands(ctx: CommandContext): Command[] {
       icon: "context",
       words: { ghost: "[auto|<tokens>]" },
       runBare: ctx.onContext,
-      ...heldFor("/autocompact"),
+      ...(byRuddy
+        ? {
+            runWith: (rest: string) => {
+              const asked = parseAutoCompact(rest);
+              if ("problem" in asked) return asked.problem;
+              ctx.onAutoCompact(asked.at);
+            },
+          }
+        : heldFor("/autocompact")),
       ...needsThread("Auto-compact"),
     });
   }
@@ -389,7 +432,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
       id: "usage",
       kind: "thread",
       name: "Usage",
-      desc: ctx.inThread ? "What this thread has used, and your plan’s limits" : "Your plan’s limits",
+      desc: NO_PLAN.has(ctx.agent) ? "What this thread has used" : ctx.inThread ? "What this thread has used, and your plan’s limits" : "Your plan’s limits",
       typed: "/usage",
       aliases: ["cost", "stats", "limits", "quota"],
       icon: "usage",

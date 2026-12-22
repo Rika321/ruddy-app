@@ -59,6 +59,14 @@ fn notes_here() {
     settle(&dir);
 }
 
+/// Held by a test while it reads or writes the list every project has (`commands_file`), which all
+/// the tests share: a recorded session brings its own list, and is played beside the test of that file.
+fn the_shared_list() -> std::sync::MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    // A test that failed while it held this has said so itself.
+    ALONE.lock().unwrap_or_else(|err| err.into_inner())
+}
+
 fn message(id: &str, text: &str) -> Message {
     Message { id: id.into(), text: text.into(), attachments: Vec::new() }
 }
@@ -132,6 +140,7 @@ fn apply(thread: &mut Thread, effects: Vec<Effect>) -> Option<Outcome> {
                     set_marks(thread, &step, marks);
                 }
             }
+            Effect::CommandsKept => {}
             Effect::TurnEnded(outcome) => ended = Some(outcome),
         }
     }
@@ -183,6 +192,7 @@ struct User {
 /// Replays a recording: what Antigravity said goes to the run, and what the user did there is
 /// done again. What Ruddy says to open the session and set it up it says by itself.
 fn replay(run: &mut Run, thread: &mut Thread, recorded: &[(String, Value)], wire: &Wire) -> User {
+    let _alone = the_shared_list();
     let mut user = User { sent: 1, ..Default::default() };
     for (dir, msg) in recorded {
         if dir == "<<" {
@@ -996,6 +1006,7 @@ fn a_command_waits_for_the_turn_to_end() {
 
 #[test]
 fn the_slash_list_has_antigravity_s_own_commands_and_skills() {
+    let _alone = the_shared_list();
     notes_here();
     let _ = std::fs::remove_file(commands_file());
     let names = || own_commands().into_iter().map(|command| command.name).collect::<Vec<_>>();
@@ -1012,6 +1023,46 @@ fn the_slash_list_has_antigravity_s_own_commands_and_skills() {
     ]));
     assert_eq!(names(), ["goal", "antigravity-guide"]);
     let _ = std::fs::remove_file(commands_file());
+}
+
+#[test]
+fn each_project_has_its_own_slash_list() {
+    let _alone = the_shared_list();
+    notes_here();
+    let root = std::env::temp_dir().join(format!("ruddy-agy-commands-{}", new_id()));
+    let project = |name: &str| root.join(name).to_string_lossy().into_owned();
+    let (one, two) = (project("one"), project("two"));
+    for skill in [".agents/skills/deploy", ".agents/skills/folder"] {
+        std::fs::create_dir_all(root.join("one").join(skill)).unwrap();
+        std::fs::create_dir_all(root.join("one/.git")).unwrap();
+    }
+    std::fs::write(root.join("one/.agents/skills/folder/SKILL.md"), "---\nname: named\n---\nx\n").unwrap();
+    let names = |cwd: &str| project_commands(cwd).into_iter().map(|command| command.name).collect::<Vec<_>>();
+    // Before a run in it, a project has what every project has.
+    assert!(names(&one).contains(&"goal".to_string()) && !names(&one).contains(&"deploy".to_string()));
+
+    // A run is told of its project's skills. They are kept for that project alone, and the window is told once.
+    let command = |name: &str| json!({ "name": name, "description": "d" });
+    let told = |listed: Value| json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": {
+        "sessionUpdate": "available_commands_update", "availableCommands": listed } } });
+    let wire = Wire::default();
+    let mut run = a_ready_run(&wire);
+    run.cwd = one.clone();
+    let listed = json!([command("deploy"), command("named")]);
+    assert!(matches!(&run.on_message(&told(listed.clone()))[..], [Effect::CommandsKept]));
+    assert!(run.on_message(&told(listed)).is_empty());
+    assert_eq!(names(&one), ["deploy", "named"]);
+    assert!(!names(&two).iter().any(|name| name == "deploy" || name == "named"));
+    assert_ne!(project_commands_file(&one), project_commands_file(&two));
+
+    // What goes into the list every project has is what is not this one's own.
+    let all = json!([command("goal"), command("deploy"), command("named"), command("my-skill")]);
+    assert_eq!(shared_commands(&one, &all), json!([command("goal"), command("my-skill")]));
+    assert_eq!(shared_commands(&two, &all), all);
+    for cwd in [&one, &two] {
+        let _ = std::fs::remove_file(project_commands_file(cwd));
+    }
+    let _ = std::fs::remove_dir_all(root);
 }
 
 /// The answer to the last request, once the talk is over.

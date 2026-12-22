@@ -461,6 +461,37 @@ fn list(launch: &Launch) -> Result<Listing, String> {
     listing
 }
 
+/// What Pi listed for each project.
+static IN_PROJECTS: agents::PerProject = agents::PerProject::new();
+
+/// Whether the project in `cwd` has anything of its own that Pi would read: its `.pi` folder, or
+/// skills in `.agents/skills` there or above it, up to the top of its repository.
+fn has_its_own(cwd: &Path, home: Option<&Path>) -> bool {
+    cwd.join(".pi").is_dir() || agents::project_folders(cwd, home).iter().any(|folder| folder.join(".agents/skills").is_dir())
+}
+
+/// The prompts, skills and extension commands Pi has in the project in `cwd`, with the user's own
+/// among them. Pi itself is asked, as `list` does: it reads a project's files only where the user
+/// told it to trust the project, and a run there has no more than it says here. A project with
+/// nothing for Pi starts no process.
+pub fn project_commands(cwd: &str) -> Result<Vec<agents::CommandOption>, String> {
+    let folder = Path::new(cwd);
+    if !has_its_own(folder, agents::real_home().as_deref()) {
+        return Ok(Vec::new());
+    }
+    let launch = launch_in(cwd)?;
+    let mut places: Vec<PathBuf> = [".pi/prompts", ".pi/skills", ".pi/extensions", ".pi/settings.json", ".agents/skills"].map(|place| folder.join(place)).into();
+    places.extend(pi_home(&launch.env).map(|home| home.join("trust.json")));
+    IN_PROJECTS.get(folder, &places, || {
+        let mut command = launch.command(folder);
+        command.args(["--no-session", "--offline", "--no-mcp", "--no-context-files", "--no-themes"]);
+        let mut talk = Talk::start(command)?;
+        let answer = talk.ask(json!({ "type": "get_commands" }));
+        talk.end();
+        Ok(read_commands(&answer?))
+    })
+}
+
 /// When one of Pi's own files last changed, and how long it is. Ruddy opens none of them here.
 fn file_mark(home: Option<&Path>, name: &str) -> Option<(SystemTime, u64)> {
     let about = home?.join(name).metadata().ok()?;
@@ -850,6 +881,15 @@ impl Run {
             closing: false,
             settled: false,
             options,
+        }
+    }
+
+    /// Whether `session` is the one this run works in: the one Pi said, or, until it has, the one it was told to carry on.
+    fn is_on(&self, session: &str) -> bool {
+        match (&self.session, &self.opening) {
+            (Some(on), _) => on == session,
+            (None, Opening::Resume(on)) => on == session,
+            _ => false,
         }
     }
 
@@ -2040,6 +2080,28 @@ pub fn follow_up(thread_id: &str, message: &Message) -> Option<bool> {
     let mut runs = RUNS.lock().unwrap();
     let run = runs.get_mut(thread_id)?;
     Some(run.steer(message))
+}
+
+/// Gives Pi's own record of a session the name Ruddy shows its thread under, so it is found by
+/// that name in Pi's own list of sessions. The thread's run is told if it has one; if not, a
+/// process is started for it, which gets no prompt.
+pub fn rename(thread_id: &str, cwd: &str, session: &str, name: &str) -> Result<(), String> {
+    let named = json!({ "type": "set_session_name", "name": name });
+    let told = RUNS
+        .lock()
+        .unwrap()
+        .get_mut(thread_id)
+        .filter(|run| run.is_on(session) && !run.closing && !run.stopped && run.input.is_some())
+        .is_some_and(|run| run.ask(named.clone(), Asked::Other));
+    if told {
+        return Ok(());
+    }
+    let mut command = launch_in(cwd)?.command(Path::new(cwd));
+    command.arg("--session").arg(session).args(["--offline", "--no-mcp", "--no-context-files", "--no-themes"]);
+    let mut talk = Talk::start(command)?;
+    let answer = talk.ask(named);
+    talk.end();
+    answer.map(|_| ())
 }
 
 pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answer: Answer) -> Result<(), String> {

@@ -1394,6 +1394,38 @@ fn the_model_list_comes_from_codexs_own_answer() {
     assert!(parse_skills(&json!({})).is_empty());
 }
 
+// Its stand-in is a shell script.
+#[cfg(unix)]
+#[test]
+fn a_projects_skills_are_asked_for_in_its_folder_and_kept_for_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("ruddy-codex-skills-{}", new_id()));
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let script = root.join("codex");
+    let text = concat!(
+        "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n",
+        "    *'\"initialize\"'*) echo '{\"id\":1,\"result\":{}}' ;;\n",
+        "    *'\"skills/list\"'*) echo \"$line\" >> \"$(dirname \"$0\")/asked\"\n",
+        "      echo '{\"id\":2,\"result\":{\"data\":[{\"skills\":[{\"name\":\"ship\",\"description\":\"Ship it\",\"scope\":\"repo\"}]}]}}' ;;\n",
+        "  esac\ndone\n",
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = root.join("project");
+    let cwd = project.to_string_lossy().into_owned();
+    STAND_INS.lock().unwrap().insert(cwd.clone(), script);
+    let typed = || project_commands(&cwd).unwrap().into_iter().map(|skill| skill.typed).collect::<Vec<_>>();
+    let asked = || -> Vec<Value> { std::fs::read_to_string(root.join("asked")).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect() };
+    assert_eq!((typed(), typed()), (vec!["$ship".to_string()], vec!["$ship".to_string()]));
+    assert_eq!(asked().len(), 1);
+    assert_eq!(asked()[0]["params"], json!({ "cwds": [cwd] }));
+    // A skill added to the project: Codex is asked again.
+    std::fs::create_dir_all(project.join(".agents/skills/ship")).unwrap();
+    typed();
+    assert_eq!(asked().len(), 2);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// The window and the backend name these the same way, or the picks and the "always" never arrive.
 #[test]
 fn the_window_and_the_backend_agree_on_the_new_names() {

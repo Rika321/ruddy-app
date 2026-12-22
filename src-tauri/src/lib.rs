@@ -746,8 +746,27 @@ fn agent_command_test(agent: String) -> Result<String, String> {
 
 /// The models, thinking levels and modes to offer under the composer, for one
 /// agent. Claude Code's, when none is named. `fresh` (Check again) asks the agent again.
+/// With a project named, only the commands the agent has there, and nothing else is asked for:
+/// the window puts them with the ones it has, and need not list the models again.
 #[tauri::command(async)]
-fn agent_options(agent: Option<String>, fresh: Option<bool>) -> Result<agents::Options, String> {
+fn agent_options(
+    state: tauri::State<AppState>,
+    agent: Option<String>,
+    fresh: Option<bool>,
+    project_id: Option<String>,
+) -> Result<agents::Options, String> {
+    if let Some(project_id) = project_id {
+        let commands = project_commands(agent.as_deref(), &project_path(&state, &project_id)?)?;
+        return Ok(agents::Options {
+            models: Vec::new(),
+            modes: Vec::new(),
+            default_mode: None,
+            commands,
+            default_model: None,
+            default_effort: None,
+            default_source: None,
+        });
+    }
     let fresh = fresh.unwrap_or(false);
     match agent.as_deref() {
         Some("codex") => codex::options(),
@@ -755,6 +774,18 @@ fn agent_options(agent: Option<String>, fresh: Option<bool>) -> Result<agents::O
         Some(dsh::ID) => dsh::options_with_refresh(fresh),
         Some(pi::ID) => pi::options(fresh),
         _ => agents::options(fresh),
+    }
+}
+
+/// The commands, skills and prompts an agent has in the project in `cwd`.
+fn project_commands(agent: Option<&str>, cwd: &str) -> Result<Vec<agents::CommandOption>, String> {
+    match agent {
+        Some("codex") => codex::project_commands(cwd),
+        Some(agy::ID) => Ok(agy::project_commands(cwd)),
+        Some(pi::ID) => pi::project_commands(cwd),
+        // The harness runs two of its own commands for a thread, in any project.
+        Some(dsh::ID) => Ok(Vec::new()),
+        _ => Ok(agents::project_commands(Path::new(cwd))),
     }
 }
 
@@ -1214,6 +1245,7 @@ fn rename_thread<R: Runtime>(app: AppHandle<R>, thread_id: String, title: String
         let _ = match agent.as_str() {
             "claude" => runner::rename(&app, &thread_id, &cwd, &session, &title),
             "codex" => codex::rename(&thread_id, &cwd, &session, &title),
+            pi::ID => pi::rename(&thread_id, &cwd, &session, &title),
             _ => Ok(()),
         };
     }

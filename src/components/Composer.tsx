@@ -529,9 +529,9 @@ export function Composer(props: Props) {
           setNotice({ text: command.needs ?? `Write what it needs after ${command.typed}.` });
           return;
         }
-        setNotice(null);
-        command.runWith(asked.rest.trim());
-        setText("");
+        const problem = command.runWith(asked.rest.trim());
+        setNotice(problem ? { text: problem } : null);
+        if (!problem) setText("");
         return;
       }
       if (command.via === "side") {

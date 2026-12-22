@@ -1231,6 +1231,88 @@ fn app_with_pi_on(more: Value) -> (AppHandle<MockRuntime>, PathBuf, Tidy) {
     (app.handle().clone(), project, tidy)
 }
 
+/// A project whose Pi is a script: it writes down how it was started and what it was asked, and
+/// gives `data` for an answer to its one question.
+#[cfg(unix)]
+fn a_project_with_a_script_for_pi(data: &str) -> (PathBuf, Tidy) {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("ruddy-pi-script-{}", new_id()));
+    std::fs::create_dir_all(root.join("project/.git")).unwrap();
+    let root = root.real_path().unwrap();
+    let script = root.join("pi");
+    let text = format!(
+        "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$*\" >> asked\nread -r line\necho \"$line\" >> asked\necho '{{\"type\":\"response\",\"id\":\"q1\",\"success\":true,\"data\":{data}}}'\n"
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = root.join("project");
+    let env = vec![("PI_CODING_AGENT_DIR".to_string(), root.join("pi-home").to_string_lossy().into_owned())];
+    RIGS.lock().unwrap().insert(project.to_string_lossy().into_owned(), Launch { bin: script, env, model: None });
+    (project, Tidy(root))
+}
+
+/// What the script for Pi wrote down: how it was started, then what it was asked, for each time.
+#[cfg(unix)]
+fn asked_of(project: &Path) -> Vec<String> {
+    let asked = std::fs::read_to_string(project.parent().unwrap().join("asked")).unwrap_or_default();
+    asked.lines().map(str::to_string).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_name_goes_to_the_run_that_is_on_or_to_a_process_of_its_own() {
+    let (project, _tidy) = a_project_with_a_script_for_pi("{}");
+    let cwd = project.to_string_lossy().into_owned();
+    let id = new_id();
+    rename(&id, &cwd, "s-1", "Fruit, named").unwrap();
+    let asked = asked_of(&project);
+    assert_eq!(asked[0], "--mode rpc --session s-1 --offline --no-mcp --no-context-files --no-themes");
+    let question: Value = serde_json::from_str(&asked[1]).unwrap();
+    assert_eq!((question["type"].as_str(), question["name"].as_str()), (Some("set_session_name"), Some("Fruit, named")));
+
+    // A run that is on the session is told, and nothing else is started, also before Pi has said it opened it.
+    let wire = Wire::default();
+    let mut run = a_run(&wire, Opening::Resume("s-1".into()), on(None));
+    assert!(run.is_on("s-1") && !run.is_on("s-2"));
+    run.session = Some("s-1".into());
+    RUNS.lock().unwrap().insert(id.clone(), run);
+    rename(&id, &cwd, "s-1", "Again").unwrap();
+    let told = wire.lines().last().cloned().unwrap();
+    assert_eq!((told["type"].as_str(), told["name"].as_str()), (Some("set_session_name"), Some("Again")));
+    assert_eq!(asked_of(&project).len(), 2);
+    // One that is on its way out takes no more.
+    RUNS.lock().unwrap().get_mut(&id).unwrap().closing = true;
+    rename(&id, &cwd, "s-1", "Late").unwrap();
+    assert_eq!(asked_of(&project).len(), 4);
+    RUNS.lock().unwrap().remove(&id);
+    // A fork is not on its parent's session.
+    let fork = a_run(&wire, Opening::Fork { parent: "s-1".into(), at: None }, on(None));
+    assert!(!fork.is_on("s-1"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_projects_own_commands_come_from_pi_once_there_are_any() {
+    let data = r#"{"commands":[{"name":"review","description":"Review it"},{"name":"skill:ship","description":"Ship it"}]}"#;
+    let (project, _tidy) = a_project_with_a_script_for_pi(data);
+    let cwd = project.to_string_lossy().into_owned();
+    let typed = || project_commands(&cwd).unwrap().into_iter().map(|command| command.typed).collect::<Vec<_>>();
+    // Nothing of its own: Pi is not started.
+    assert!(typed().is_empty());
+    assert!(asked_of(&project).is_empty());
+    // A prompt of its own: Pi says what there is, and the answer is kept until something is added.
+    std::fs::create_dir_all(project.join(".pi/prompts")).unwrap();
+    assert_eq!(typed(), ["/review", "/skill:ship"]);
+    assert_eq!(typed(), ["/review", "/skill:ship"]);
+    let asked = asked_of(&project);
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0], "--mode rpc --no-session --offline --no-mcp --no-context-files --no-themes");
+    assert!(asked[1].contains("get_commands"));
+    std::fs::create_dir_all(project.join(".agents/skills/new")).unwrap();
+    assert_eq!(typed().len(), 2);
+    assert_eq!(asked_of(&project).len(), 4);
+}
+
 fn on_pi(mode: Option<&str>) -> RunOptions {
     RunOptions { agent: Some(ID.into()), mode: mode.map(str::to_string), ..Default::default() }
 }
@@ -1584,6 +1666,45 @@ fn real_pi_lists_its_models_and_a_session_that_is_gone_says_so() {
     assert_eq!(thread.status, Status::Failed, "{thread:#?}");
     assert!(notices(&thread).last().is_some_and(|said| said.contains("no longer has this conversation")), "{thread:#?}");
     gone(&id);
+}
+
+#[test]
+#[ignore = "runs the real Pi, on a stand-in model"]
+fn real_pi_takes_a_threads_name_and_lists_a_trusted_projects_commands() {
+    let (app, project, _tidy) = app_with_pi();
+    let cwd = project.to_string_lossy().into_owned();
+    let id = send(&app, "Hello.", Choice::New, Some("full"));
+    let first = settled(&app, &id);
+    gone(&id);
+    crate::rename_thread(app.clone(), id.clone(), "Fruit, named".into()).unwrap();
+    let session = current(&app, &id).session_id.unwrap();
+    let state = |session: &str| {
+        let mut command = launch_for(&cwd).unwrap().command(&project);
+        command.arg("--session").arg(session).args(["--offline", "--no-mcp"]);
+        let mut talk = Talk::start(command).unwrap();
+        let state = talk.ask(json!({ "type": "get_state" })).unwrap();
+        talk.end();
+        state
+    };
+    assert_eq!(state(&session)["sessionName"], "Fruit, named");
+    // The conversation goes on from where it was, and is told of a name in the middle of a turn too.
+    say(&app, &id, "REMEMBER this. SLOW", Some("full"));
+    on_a_turn(&id);
+    crate::rename_thread(app.clone(), id.clone(), "At work".into()).unwrap();
+    let after = settled(&app, &id);
+    gone(&id);
+    assert_eq!((after.status, after.session_id.as_deref()), (Status::Idle, Some(session.as_str())), "{after:#?}");
+    assert!(after.items.len() > first.items.len());
+    assert_eq!(state(&session)["sessionName"], "At work");
+
+    // A project Pi was not told to trust has none of its own; a trusted one has them.
+    std::fs::create_dir_all(project.join(".pi/prompts")).unwrap();
+    std::fs::write(project.join(".pi/prompts/ship.md"), "---\ndescription: Ship it\n---\nShip.\n").unwrap();
+    let has = || project_commands(&cwd).unwrap().iter().any(|command| command.typed == "/ship");
+    assert!(!has());
+    let trust = json!({ cwd.clone(): true }).to_string();
+    std::fs::write(project.parent().unwrap().join("pi-home/trust.json"), trust).unwrap();
+    assert!(has());
 }
 
 fn nowhere(_: &str) {}

@@ -1000,9 +1000,13 @@ fn a_message_is_a_command_of_the_harnesss_only_when_it_is_nothing_else() {
     for word in ["clear", "stop", "off", "reset", "none", "cancel", "CLEAR"] {
         assert_eq!(work(&format!("/goal {word}")), Some(Work::GoalWord("clear")), "{word}");
     }
-    assert_eq!(work("/compact"), Some(Work::Compact));
-    // Not one: nothing after it, words after a command that takes none, another word, a path.
-    for text in ["/goal", "/goalkeeper saves", "/compact now", "/status", "/goals/are/here", "the /goal is near"] {
+    assert_eq!(work("/compact"), Some(Work::Compact(None)));
+    assert_eq!(work(" /compact  \n"), Some(Work::Compact(None)));
+    assert_eq!(work("/compact now"), Some(Work::Compact(Some("now".into()))));
+    assert_eq!(work("/compact\nkeep the API\nnames "), Some(Work::Compact(Some("keep the API\nnames".into()))));
+    assert!(is_command("/compact now") && !is_command("/compactor now"));
+    // Not one: nothing after it, another word, a path.
+    for text in ["/goal", "/goalkeeper saves", "/compactor now", "/compact/now", "/status", "/goals/are/here", "the /goal is near"] {
         assert_eq!(work(text), None, "{text}");
     }
     // With a file, the words go to the agent as they are. Two messages are no command either.
@@ -1014,7 +1018,7 @@ fn a_message_is_a_command_of_the_harnesss_only_when_it_is_nothing_else() {
     // Which interface a turn goes through.
     assert_eq!(face_for(&[message("m", "hello")], "workspace-write"), Face::Acp);
     assert_eq!(face_for(&[message("m", "hello")], "plan"), Face::Sdk(Work::Plan));
-    assert_eq!(face_for(&[message("m", "/compact")], "plan"), Face::Sdk(Work::Compact));
+    assert_eq!(face_for(&[message("m", "/compact")], "plan"), Face::Sdk(Work::Compact(None)));
     assert_eq!(face_for(&[message("m", "/goal x")], "read-only"), Face::Sdk(Work::Goal("x".into())));
 }
 
@@ -1455,6 +1459,17 @@ fn a_conversation_is_shortened_by_the_harnesss_own_command() {
     assert_eq!(ended, Some(Outcome::Completed));
     assert_eq!(notices(&thread), ["Conversation compacted: about 539 tokens of it are now a summary."]);
     assert_eq!(MODES_SET.lock().unwrap().get("c-1"), None);
+
+    // Words after it do not go along: the harness would take them for a message. The thread says so.
+    let wire = Wire::default();
+    let mut thread = a_thread();
+    let mut run = a_run_for(&wire, Opening::Resume("c-4".into()), on(FLASH), "/compact keep the API names");
+    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": {} }));
+    assert_eq!(said(&wire), "/compact");
+    let ended = play(&mut run, &mut thread, &taken(3, "cmd-1", "Compacted 7 history items (~539 tokens)."));
+    assert_eq!(ended, Some(Outcome::Completed));
+    assert_eq!(notices(&thread), ["Conversation compacted: about 539 tokens of it are now a summary.", NO_WORDS]);
 
     // What the harness could not do, it says, and the thread is as it was.
     let wire = Wire::default();

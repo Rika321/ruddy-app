@@ -21,6 +21,7 @@ import type {
   AppData,
   Attachment,
   BrowserStatus,
+  CommandOption,
   OpenBrowsers,
   ComputerApp,
   DictationEvent,
@@ -123,6 +124,13 @@ export interface Api {
   agyUsage(): Promise<AgyQuota[]>;
   /** The models, thinking levels and modes one agent offers. Claude Code's, when none is named. `fresh` asks the agent again. */
   agentOptions(agent?: string, fresh?: boolean): Promise<AgentOptions>;
+  /**
+   * The commands, skills and prompts one agent has in a project, read there without listing its
+   * models again. Not in the preview, whose projects have no folder.
+   */
+  projectCommands?(agent: string, projectId: string): Promise<CommandOption[]>;
+  /** A run was told of other commands than its project had: the agent whose list to read again. */
+  onProjectCommands?(handler: (agent: string) => void): () => void;
   /** The browser each run is given: ready or not, and what is missing. Null if the app cannot say. */
   browserStatus(): Promise<BrowserStatus | null>;
   onBrowser(handler: (status: BrowserStatus) => void): () => void;
@@ -414,6 +422,8 @@ const tauriApi: Api = {
   onPiSignIn: (handler) => subscribe("ruddy:pi-sign-in", handler),
   agyUsage: () => invoke("agy_usage"),
   agentOptions: (agent, fresh) => invoke("agent_options", { agent: agent ?? null, fresh: fresh ?? false }),
+  projectCommands: (agent, projectId) => invoke<AgentOptions>("agent_options", { agent, projectId }).then((there) => there.commands ?? []),
+  onProjectCommands: (handler) => subscribe("ruddy:commands", handler),
   browserStatus: () => invoke<BrowserStatus>("browser_status").catch(() => null),
   onBrowser: (handler) => subscribe("ruddy:browser", handler),
   openBrowsers: () => invoke<OpenBrowsers>("open_browsers").catch(() => null),

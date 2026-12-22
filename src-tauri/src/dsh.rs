@@ -303,8 +303,9 @@ enum Work {
     GoalWord(&'static str),
     /// A turn in plan mode: the plan is put to the user before anything is carried out.
     Plan,
-    /// Sum up the conversation so far, and carry on from the summary.
-    Compact,
+    /// Sum up the conversation so far, and carry on from the summary. What was written after
+    /// `/compact`, if anything, is kept to say that the harness has no use for it.
+    Compact(Option<String>),
 }
 
 /// What a message asks of the session's goal, if it is a goal command: `/goal <what must be
@@ -326,6 +327,15 @@ fn goal_command(text: &str) -> Option<Work> {
     })
 }
 
+/// What a message asks of the harness's own Compact: `/compact`, with or without words after it.
+fn compact_command(text: &str) -> Option<Work> {
+    let rest = text.trim().strip_prefix("/compact")?;
+    if rest.chars().next().is_some_and(|next| !next.is_whitespace()) {
+        return None;
+    }
+    Some(Work::Compact(Some(rest.trim().to_string()).filter(|words| !words.is_empty())))
+}
+
 /// The one of the harness's own commands that a turn's messages are, if they are one and
 /// nothing else: a goal's, or `/compact`. With a file attached, the words go to the agent as
 /// they are, as they do on Codex.
@@ -334,15 +344,12 @@ fn command(messages: &[Message]) -> Option<Work> {
     if !only.attachments.is_empty() {
         return None;
     }
-    if only.text.trim() == "/compact" {
-        return Some(Work::Compact);
-    }
-    goal_command(&only.text)
+    compact_command(&only.text).or_else(|| goal_command(&only.text))
 }
 
 /// Whether a message's words alone are one of the harness's commands.
 fn is_command(text: &str) -> bool {
-    text.trim() == "/compact" || goal_command(text).is_some()
+    compact_command(text).is_some() || goal_command(text).is_some()
 }
 
 /// The interface a turn goes through, and what for. A command of the harness's and a turn in
@@ -416,6 +423,9 @@ fn summed_up(tokens: Option<u64>) -> String {
         None => "Conversation compacted.".to_string(),
     }
 }
+
+/// What the thread says when something was written after `/compact`.
+const NO_WORDS: &str = "DeepSeek Harness takes no instructions with /compact, so yours were left out.";
 
 /// Puts the window and where the harness compacts on the thread's count, when it has one:
 /// on `window`, or the window it has, given what a reply may write.
@@ -1379,7 +1389,9 @@ impl Run {
                 let line = plan_line(self.first.as_deref().unwrap_or_default());
                 self.script.push_back((line, Cmd::Main));
             }
-            Work::Compact => self.script.push_back(("/compact".to_string(), Cmd::Main)),
+            // Never with the words: the harness (0.2.2-rc.5) knows the command only when it is alone,
+            // and would take `/compact <words>` for a message, and answer it.
+            Work::Compact(_) => self.script.push_back(("/compact".to_string(), Cmd::Main)),
         }
         let model = self.settings.route.as_ref().map(Route::value);
         let mut effects = vec![change(true, move |thread| {
@@ -1489,11 +1501,14 @@ impl Run {
             return effects;
         }
         match work {
-            Work::Compact => {
+            Work::Compact(words) => {
                 let note = compact_note(&said);
                 let shortened = said.trim_start().starts_with("Compacted");
                 let mut effects = vec![change(false, move |thread| {
                     thread.notice(note);
+                    if words.is_some() && shortened {
+                        thread.notice(NO_WORDS);
+                    }
                     // How full it is now comes with the next reply.
                     if let Some(count) = thread.tokens.as_mut().filter(|_| shortened) {
                         count.context = 0;
@@ -1580,12 +1595,12 @@ impl Run {
         match command(one) {
             // A word for the goal goes to the run that works towards it. A goal that is set
             // anew is the same goal with other words: the round under way gives way to it.
-            Some(asked) if asked != Work::Compact && work != Work::Plan => {
+            Some(asked) if !matches!(asked, Work::Compact(_)) && work != Work::Plan => {
                 let line = match asked {
                     Work::Goal(objective) => format!("/goal edit {objective}"),
                     Work::GoalOn => "/goal resume".to_string(),
                     Work::GoalWord(word) => format!("/goal {word}"),
-                    Work::Plan | Work::Compact => return false,
+                    Work::Plan | Work::Compact(_) => return false,
                 };
                 self.say(&line, Asked::Follow(ids));
                 true
@@ -2094,7 +2109,7 @@ impl Run {
                 let summed = data["compactionId"].as_str().and_then(|id| self.summed.remove(id));
                 let failed = data.get("error").is_some_and(|error| !error.is_null());
                 match summed {
-                    Some(tokens) if !failed && self.sdk() != Some(&Work::Compact) => {
+                    Some(tokens) if !failed && !matches!(self.sdk(), Some(Work::Compact(_))) => {
                         let note = summed_up(tokens);
                         vec![change(true, move |thread| thread.notice(note))]
                     }
@@ -2878,7 +2893,7 @@ fn start_with<R: Runtime>(app: &AppHandle<R>, args: StartArgs, launch: Launch, w
             Work::Goal(_) | Work::GoalOn if settings.mode == PLAN_MODE => {
                 return Err("A goal is worked towards, not planned. Pick the access it should have in place of Plan, then set it again.".into());
             }
-            Work::Compact if !carries_on => return Err("There is no conversation to shorten yet.".into()),
+            Work::Compact(_) if !carries_on => return Err("There is no conversation to shorten yet.".into()),
             Work::GoalOn | Work::GoalWord(_) if !carries_on => return Err("This thread has no goal yet.".into()),
             _ => {}
         }

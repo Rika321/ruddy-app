@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{mpsc, LazyLock, Mutex};
@@ -639,9 +639,292 @@ fn parse_commands(body: &Value) -> Vec<CommandOption> {
         .collect()
 }
 
+/// The folders a project's own commands may be in, the nearest first: `cwd`, and each one above it
+/// up to the top of its repository. The home folder is none of them: what is there is the user's,
+/// which the agents list by themselves.
+pub(crate) fn project_folders(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    for folder in cwd.ancestors() {
+        if home.is_some_and(|home| folder == home) {
+            break;
+        }
+        folders.push(folder.to_path_buf());
+        if folder.join(".git").exists() {
+            break;
+        }
+    }
+    folders
+}
+
+/// The user's home folder, with any link on the way to it followed, as a project's path is kept.
+pub(crate) fn real_home() -> Option<PathBuf> {
+    use crate::sys::RealPath;
+    let home = PathBuf::from(crate::sys::home_var()?);
+    Some(home.real_path().unwrap_or(home))
+}
+
+/// How much of a command's or a skill's file is read for its row: what is said of it comes first.
+const HEAD: u64 = 64 * 1024;
+/// How deep folders of commands may go, and how many commands a project may list. No project of
+/// a person's comes near either; a folder linked into itself would.
+const COMMANDS_DEEP: usize = 8;
+const COMMANDS_MOST: usize = 500;
+
+/// What a command's or a skill's file says of itself.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Written {
+    /// The plain values between the `---` lines at its top.
+    fields: HashMap<String, String>,
+    /// Its first line with words on it after those, without the marks of a heading.
+    first: String,
+}
+
+impl Written {
+    pub(crate) fn read(file: &Path) -> Option<Self> {
+        let mut bytes = Vec::new();
+        std::fs::File::open(file).ok()?.take(HEAD).read_to_end(&mut bytes).ok()?;
+        Some(Self::of(&String::from_utf8_lossy(&bytes)))
+    }
+
+    /// Reads as much of YAML as these files have: a word, a colon and a value, which may be in
+    /// quotes, folded (`>`), kept as it is (`|`), or go on over lines that are set in.
+    fn of(text: &str) -> Self {
+        let text = text.trim_start_matches('\u{feff}');
+        let mut lines = text.lines().peekable();
+        let mut fields: HashMap<String, String> = HashMap::new();
+        let closed = text.lines().skip(1).any(|line| line.trim_end() == "---");
+        if closed && lines.next_if(|line| line.trim_end() == "---").is_some() {
+            let mut key: Option<String> = None;
+            for line in lines.by_ref() {
+                if line.trim_end() == "---" {
+                    break;
+                }
+                if line.starts_with([' ', '\t']) {
+                    if let Some(value) = key.as_ref().and_then(|key| fields.get_mut(key)) {
+                        value.push(' ');
+                        value.push_str(line.trim());
+                    }
+                    continue;
+                }
+                key = line.split_once(':').filter(|(name, _)| !name.starts_with(['#', '-'])).map(|(name, value)| {
+                    let value = value.trim();
+                    let value = if matches!(value, ">" | "|" | ">-" | "|-" | ">+" | "|+") { "" } else { value };
+                    fields.insert(name.trim().to_string(), value.to_string());
+                    name.trim().to_string()
+                });
+            }
+        }
+        for value in fields.values_mut() {
+            let bare = value.trim();
+            let unquoted = ['"', '\''].iter().find_map(|quote| bare.strip_prefix(*quote)?.strip_suffix(*quote));
+            *value = unquoted.map_or_else(|| bare.to_string(), |inside| inside.replace("\\\"", "\"").replace("''", "'"));
+        }
+        let first = lines.map(|line| line.trim_start_matches('#').trim()).find(|line| !line.is_empty()).unwrap_or_default().to_string();
+        Self { fields, first }
+    }
+
+    pub(crate) fn field(&self, name: &str) -> Option<&str> {
+        self.fields.get(name).map(String::as_str).filter(|value| !value.is_empty())
+    }
+
+    /// What its row says of it: its description, else its first line.
+    fn about(&self) -> &str {
+        self.field("description").unwrap_or(&self.first)
+    }
+
+    /// Whether it is for the user to ask for, and not only for the agent.
+    fn for_the_user(&self) -> bool {
+        self.field("user-invocable") != Some("false")
+    }
+}
+
+/// What is in a folder, by name. Nothing for one that is not there.
+pub(crate) fn inside(folder: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    found.sort();
+    found
+}
+
+/// The commands and skills Claude Code has from the project in `cwd`, read from its files: no
+/// process is started for them. Claude Code 2.1.354 does not read `.agents/skills`, so they are not here.
+pub fn project_commands(cwd: &Path) -> Vec<CommandOption> {
+    claude_project_commands(cwd, real_home().as_deref())
+}
+
+fn claude_project_commands(cwd: &Path, home: Option<&Path>) -> Vec<CommandOption> {
+    let mut listed: Vec<CommandOption> = Vec::new();
+    let mut add = |name: &str, written: &Written| {
+        if written.for_the_user() && is_command_name(name) && listed.len() < COMMANDS_MOST && !listed.iter().any(|one| one.name == name) {
+            listed.push(CommandOption::new(name, format!("/{name}"), written.about(), written.field("argument-hint").unwrap_or_default()));
+        }
+    };
+    for folder in project_folders(cwd, home) {
+        let own = folder.join(".claude");
+        // A command goes by where its file is: `commands/front/test.md` is `/front:test`.
+        let mut folders = vec![(own.join("commands"), String::new(), 0)];
+        while let Some((folder, before, deep)) = folders.pop() {
+            for path in inside(&folder) {
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
+                if path.is_dir() {
+                    if deep < COMMANDS_DEEP {
+                        folders.push((path.clone(), format!("{before}{name}:"), deep + 1));
+                    }
+                } else if let (Some(name), Some(written)) = (name.strip_suffix(".md"), Written::read(&path)) {
+                    add(&format!("{before}{name}"), &written);
+                }
+            }
+        }
+        // A skill goes by the name it gives itself, and by its folder's where that cannot be typed.
+        for path in inside(&own.join("skills")) {
+            let Some(folder) = path.file_name().and_then(|name| name.to_str()) else { continue };
+            if let Some(written) = Written::read(&path.join("SKILL.md")) {
+                add(written.field("name").filter(|name| is_command_name(name)).unwrap_or(folder), &written);
+            }
+        }
+    }
+    listed
+}
+
+/// When each place something was listed from last changed; none for one that is not there.
+type Changed = Vec<Option<SystemTime>>;
+
+/// What an agent that has to be asked listed for each project. An answer is kept a while, and
+/// asked for again as soon as something is put into or taken out of the places it came from.
+pub(crate) struct PerProject(LazyLock<Mutex<HashMap<PathBuf, (Instant, Changed, Vec<CommandOption>)>>>);
+
+impl PerProject {
+    /// How long an answer is believed while those places have not changed: a file in them may have.
+    const KEPT_FOR: Duration = Duration::from_secs(120);
+
+    pub(crate) const fn new() -> Self {
+        Self(LazyLock::new(Default::default))
+    }
+
+    /// What was listed for `cwd`, or what `ask` says now. An answer that never came is not kept.
+    pub(crate) fn get(
+        &self,
+        cwd: &Path,
+        places: &[PathBuf],
+        ask: impl FnOnce() -> Result<Vec<CommandOption>, String>,
+    ) -> Result<Vec<CommandOption>, String> {
+        let changed: Changed = places.iter().map(|place| place.metadata().and_then(|about| about.modified()).ok()).collect();
+        let known = || self.0.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some((at, was, listed)) = known().get(cwd) {
+            if at.elapsed() < Self::KEPT_FOR && *was == changed {
+                return Ok(listed.clone());
+            }
+        }
+        let listed = ask()?;
+        known().insert(cwd.to_path_buf(), (Instant::now(), changed, listed.clone()));
+        Ok(listed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder of the test's own, removed when it is dropped.
+    struct Place(PathBuf);
+
+    impl Place {
+        fn new() -> Self {
+            let dir = env::temp_dir().join(format!("ruddy-project-commands-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir.canonicalize().unwrap())
+        }
+
+        fn write(&self, file: &str, text: &str) {
+            let path = self.0.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_files_own_words_are_read_from_its_top() {
+        let of = |text: &str| Written::of(text);
+        let plain = of("---\ndescription: Look: a colon\nargument-hint: [file]\n# a note\n---\n\n# Title\nBody\n");
+        assert_eq!((plain.field("description"), plain.field("argument-hint"), plain.first.as_str()), (Some("Look: a colon"), Some("[file]"), "Title"));
+        let quoted = of("\u{feff}---\r\ndescription: \"Say \\\"hi\\\"\"\r\nargument-hint: '<a> <b>'\r\n---\r\nx\r\n");
+        assert_eq!((quoted.field("description"), quoted.field("argument-hint")), (Some("Say \"hi\""), Some("<a> <b>")));
+        // Folded, kept as it is, and a plain value that goes on.
+        for text in ["---\ndescription: >\n  one\n  two\n---\n", "---\ndescription: |-\n  one\n  two\n---\n", "---\ndescription: one\n  two\n---\n"] {
+            assert_eq!(of(text).field("description"), Some("one two"), "{text}");
+        }
+        // No such lines at its top, or none that end them: all of it is the body.
+        assert_eq!(of("Fix it.\nNow.").first, "Fix it.");
+        assert_eq!(of("---\nname: x\n"), Written { fields: HashMap::new(), first: "---".into() });
+        assert_eq!(of(""), Written::default());
+    }
+
+    #[test]
+    fn claude_codes_commands_and_skills_of_a_project_are_read_from_its_files() {
+        let place = Place::new();
+        // What Claude Code 2.1.354 listed for these files is what is expected here.
+        place.write("home/repo/.git/HEAD", "");
+        place.write("home/repo/.claude/commands/top.md", "---\ndescription: Top\nargument-hint: [file]\nname: passed-over\n---\nDo $ARGUMENTS\n");
+        place.write("home/repo/.claude/commands/plain.md", "First line of body.\n\nMore\n");
+        place.write("home/repo/.claude/commands/front/deep/test.md", "---\ndescription: Nested\n---\nx\n");
+        place.write("home/repo/.claude/commands/hidden.md", "---\nuser-invocable: false\n---\nx\n");
+        place.write("home/repo/.claude/commands/two words.md", "x");
+        place.write("home/repo/.claude/commands/notes.txt", "x");
+        place.write("home/repo/.claude/skills/folder/SKILL.md", "---\nname: its-own-name\ndescription: >\n  folded\n  words\n---\nx\n");
+        place.write("home/repo/.claude/skills/odd/SKILL.md", "---\nname: Two Words\ndescription: d\n---\nx\n");
+        place.write("home/repo/.claude/skills/only-agent/SKILL.md", "---\nuser-invocable: false\n---\nx\n");
+        place.write("home/repo/.claude/skills/empty/README.md", "x");
+        place.write("home/repo/.agents/skills/another/SKILL.md", "---\ndescription: not Claude Code's\n---\nx\n");
+        // Deeper in the repository: its own come first, and one of the same name takes the place of the one above.
+        place.write("home/repo/sub/.claude/commands/top.md", "Nearer");
+        // Above the repository, and in the home folder: not the project's.
+        place.write("home/.claude/commands/mine.md", "x");
+        let home = place.0.join("home");
+        let listed = |folder: &str| -> Vec<(String, String, String)> {
+            claude_project_commands(&place.0.join(folder), Some(&home)).into_iter().map(|one| (one.typed, one.description, one.hint)).collect()
+        };
+        let row = |typed: &str, about: &str, hint: &str| (typed.to_string(), about.to_string(), hint.to_string());
+        let rest = [
+            row("/plain", "First line of body.", ""),
+            row("/top", "Top", "[file]"),
+            row("/front:deep:test", "Nested", ""),
+            row("/its-own-name", "folded words", ""),
+            row("/odd", "d", ""),
+        ];
+        assert_eq!(listed("home/repo"), rest);
+        let deeper = listed("home/repo/sub");
+        assert_eq!(deeper[0], row("/top", "Nearer", ""));
+        assert_eq!(deeper.len(), rest.len());
+        // With no repository, the folders above count too, up to the home folder.
+        place.write("home/loose/.claude/commands/up.md", "Up");
+        place.write("home/loose/in/a.txt", "");
+        assert_eq!(listed("home/loose/in"), [row("/up", "Up", "")]);
+        assert!(listed("home").is_empty());
+    }
+
+    #[test]
+    fn what_was_listed_for_a_project_is_kept_until_its_places_change() {
+        let place = Place::new();
+        std::fs::create_dir_all(place.0.join("a")).unwrap();
+        let known = PerProject::new();
+        let one = |name: &str| vec![CommandOption::new(name, format!("/{name}"), "", "")];
+        let places = [place.0.join("a/skills")];
+        let ask = |cwd: &str, said: Result<Vec<CommandOption>, String>| known.get(&place.0.join(cwd), &places, || said);
+        // No answer is not kept as one.
+        assert!(ask("a", Err("no".into())).is_err());
+        assert_eq!(ask("a", Ok(one("x"))), Ok(one("x")));
+        assert_eq!(ask("a", Ok(one("y"))), Ok(one("x")));
+        // Another project's are its own.
+        assert_eq!(ask("b", Ok(one("z"))), Ok(one("z")));
+        // Something was put there: asked again.
+        std::fs::create_dir_all(&places[0]).unwrap();
+        assert_eq!(ask("a", Ok(one("y"))), Ok(one("y")));
+    }
 
     /// Reads what this machine's own agents report. Changes nothing.
     #[test]

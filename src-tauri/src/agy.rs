@@ -43,7 +43,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// The id threads and picks carry for this agent: the name of its command.
 pub const ID: &str = "agy";
@@ -336,10 +336,32 @@ fn commands_file() -> PathBuf {
     work_dir().join("commands.json")
 }
 
+/// The file the commands a run in the project in `cwd` was last told of are kept in: one for
+/// each project, by its path (FNV-1a, which stays the same from one Ruddy to the next).
+fn project_commands_file(cwd: &str) -> PathBuf {
+    let hash = cwd.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    work_dir().join("commands").join(format!("{hash:016x}.json"))
+}
+
+/// The commands kept in `file`, by name and what is said of each.
+fn kept_in(file: &Path) -> Option<Vec<(String, String)>> {
+    std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
 /// Antigravity's own commands and the user's skills, as the last run was told of them.
 fn own_commands() -> Vec<agents::CommandOption> {
-    let kept: Option<Vec<(String, String)>> = std::fs::read(commands_file()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    let listed = kept.unwrap_or_else(|| COMMANDS.iter().map(|(name, about)| (name.to_string(), about.to_string())).collect());
+    let kept = kept_in(&commands_file());
+    offered_of(kept.unwrap_or_else(|| COMMANDS.iter().map(|(name, about)| (name.to_string(), about.to_string())).collect()))
+}
+
+/// All the commands there are in the project in `cwd`, its own skills included, as the last run
+/// there was told of them. Before a run there, the ones every project has.
+pub fn project_commands(cwd: &str) -> Vec<agents::CommandOption> {
+    kept_in(&project_commands_file(cwd)).map_or_else(own_commands, offered_of)
+}
+
+/// The ones of `listed` that the "/" list offers.
+fn offered_of(listed: Vec<(String, String)>) -> Vec<agents::CommandOption> {
     listed
         .iter()
         .filter(|(name, _)| agents::is_command_name(name) && !NOT_OFFERED.contains(&name.as_str()))
@@ -350,21 +372,55 @@ fn own_commands() -> Vec<agents::CommandOption> {
         .collect()
 }
 
-/// Keeps the commands a run was told of, for the "/" list.
+/// Keeps the commands every project has, for the "/" list of one no run has been in yet.
 fn keep_commands(listed: &Value) {
-    let Some(listed) = listed.as_array() else { return };
+    keep_in(&commands_file(), listed);
+}
+
+/// Keeps the commands a run in the project in `cwd` was told of. Whether they are others than before.
+fn keep_project_commands(cwd: &str, listed: &Value) -> bool {
+    keep_in(&project_commands_file(cwd), listed)
+}
+
+/// `listed` without the skills and workflows that are the project's own, which no other project has.
+fn shared_commands(cwd: &str, listed: &Value) -> Value {
+    let mut its_own: Vec<String> = Vec::new();
+    for folder in agents::project_folders(Path::new(cwd), agents::real_home().as_deref()) {
+        for place in [".agents/skills", ".agent/skills", ".agents/workflows", ".agent/workflows"] {
+            for path in agents::inside(&folder.join(place)) {
+                its_own.extend(path.file_stem().and_then(|name| name.to_str()).map(str::to_string));
+                its_own.extend(agents::Written::read(&path.join("SKILL.md")).and_then(|written| written.field("name").map(str::to_string)));
+            }
+        }
+    }
+    let listed = listed.as_array().into_iter().flatten();
+    listed.filter(|command| !command["name"].as_str().is_some_and(|name| its_own.iter().any(|own| own == name))).cloned().collect()
+}
+
+/// Writes the commands `listed` names to `file`, in one step: another run, or the window's list,
+/// may read it meanwhile. False if there are none, or the file has them already.
+fn keep_in(file: &Path, listed: &Value) -> bool {
+    let Some(listed) = listed.as_array() else { return false };
     let named: Vec<(String, String)> = listed
         .iter()
         .filter_map(|command| Some((command["name"].as_str()?.to_string(), command["description"].as_str().unwrap_or_default().to_string())))
         .collect();
     if named.is_empty() {
-        return;
+        return false;
     }
-    let Ok(bytes) = serde_json::to_vec(&named) else { return };
-    if std::fs::read(commands_file()).is_ok_and(|was| was == bytes) {
-        return;
+    let Ok(bytes) = serde_json::to_vec(&named) else { return false };
+    if std::fs::read(file).is_ok_and(|was| was == bytes) {
+        return false;
     }
-    let _ = std::fs::create_dir_all(work_dir()).and_then(|()| std::fs::write(commands_file(), bytes));
+    // A name of its own: two runs may write the same list at once.
+    let part = file.with_extension(format!("{}.part", new_id()));
+    let kept = std::fs::create_dir_all(file.parent().unwrap_or(file))
+        .and_then(|()| std::fs::write(&part, bytes))
+        .and_then(|()| std::fs::rename(&part, file));
+    if kept.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    kept.is_ok()
 }
 
 /// The file the plan's name is kept in. It names no one.
@@ -661,6 +717,8 @@ enum Effect {
     Output { step: String, printed: outputs::Printed },
     /// What a step that is over did, kept for when it is opened, and the marks its line carries.
     Detail { step: String, detail: details::Detail, marks: Option<Marks> },
+    /// The project has other commands than it had: the window's "/" list is read again.
+    CommandsKept,
     /// The turn is over.
     TurnEnded(Outcome),
 }
@@ -1408,8 +1466,13 @@ impl Run {
             }
             Some("tool_call_update") => self.step_changed(update, None),
             Some("available_commands_update") => {
-                keep_commands(&update["availableCommands"]);
-                Vec::new()
+                let listed = &update["availableCommands"];
+                keep_commands(&shared_commands(&self.cwd, listed));
+                if keep_project_commands(&self.cwd, listed) {
+                    vec![Effect::CommandsKept]
+                } else {
+                    Vec::new()
+                }
             }
             // Antigravity changed the session's settings itself, as when it moves to another model.
             // The new model has its own window, which its next count says.
@@ -2585,6 +2648,9 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
                     }
                 });
             }
+        }
+        Effect::CommandsKept => {
+            let _ = app.emit("ruddy:commands", ID);
         }
         Effect::TurnEnded(outcome) => turn_ended(app, thread_id, serial, cwd, outcome),
     }
