@@ -28,7 +28,7 @@ import type { TeamSetup } from "../lib/team";
 import { TeamBoxContext } from "../lib/teamBox";
 import { keepTeamDraft, teamDrafts } from "../lib/teamDrafts";
 import type { TeamDraft } from "../lib/teamDrafts";
-import type { Attachment, AttachmentKind, DictationLocale, How } from "../lib/types";
+import type { Attachment, AttachmentKind, DictationLocale, How, ScreenshotProblem } from "../lib/types";
 import { CommandMenu, SlashIcon } from "./CommandMenu";
 import type { KindPick, Stage } from "./CommandMenu";
 import { Icon } from "./Icon";
@@ -171,6 +171,18 @@ function heightFor(el: HTMLTextAreaElement): number {
   return sizer.scrollHeight;
 }
 
+const FIELDS = "input, textarea, select, [contenteditable]";
+
+/** Whether `at` is a field other than `box`. */
+function otherField(at: Element | null, box: Element): boolean {
+  return at !== null && at !== box && at.matches(FIELDS);
+}
+
+/** Whether ↩ and Esc there are its own while the box listens: another field, a menu or a dialog. */
+function hasOwnKeys(at: EventTarget | null): boolean {
+  return at instanceof Element && at.closest(`${FIELDS}, dialog, [role="dialog"], [role="menu"], .recorder button`) !== null;
+}
+
 export function Composer(props: Props) {
   const { label, disabled, initialText, initialAttachments, canFork, controls, projectPath, onSend, onStop, commands, agentName, onSide, onDo } = props;
   const { midTurn, onEditEnd, onEditCancel } = props;
@@ -207,10 +219,12 @@ export function Composer(props: Props) {
   const sendMore = useRef<HTMLButtonElement>(null);
   const cardsNow = useRef(cards);
   cardsNow.current = cards;
-  /** Send as soon as dictation has finished, for Send or Enter pressed while listening. */
-  const sendWhenDone = useRef(false);
-  /** And queue it then, when it was Queue that was pressed. */
-  const queueWhenDone = useRef(false);
+  /**
+   * Send as soon as dictation has finished, for Send or Enter pressed while listening: queued or in
+   * a fork, if so asked. `submit` is that moment's, for a box that has gone by then: its last props
+   * are already the next thread's, and would send the message there.
+   */
+  const whenDone = useRef<{ queue: boolean; fork: boolean; submit: typeof submit } | null>(null);
   /** The box the cursor has been in. One never focused reports 0, which nobody chose. */
   const visited = useRef<HTMLTextAreaElement | null>(null);
   /** Where dictated words go: the selection as listening began, and the draft it was made in. */
@@ -246,21 +260,28 @@ export function Composer(props: Props) {
   const voice = useVoice();
   const cloudVoice = voice.id !== "system";
   const dictation = useDictation({
-    onDone(heard, reason) {
+    onDone(heard, reason, left) {
       const { start, end } = speechSpot();
       const next = insertSpeech(text, start, end, heard);
+      const send = whenDone.current;
+      whenDone.current = null;
+      // What was typed goes on Send, also when nothing was said after it.
+      const goes = send && (heard || text.trim() || cards.length > 0 || quotes.length > 0);
+      if (left) {
+        // Another thread was opened meanwhile. Sent, the message still goes; else its words are kept.
+        if (goes) void send.submit(next.text, send.fork, send.queue, heard);
+        else keepHeard(heard);
+        return;
+      }
       spot.current = null;
       setText(next.text);
-      if (!heard) setNotice({ text: "No speech was heard." });
+      if (!heard && !goes) setNotice({ text: "No speech was heard." });
       else if (reason === "limit") setNotice({ text: "Listening stops after five minutes. What you said so far is in." });
-      const send = sendWhenDone.current;
-      sendWhenDone.current = false;
-      caretNext.current = null;
-      if (send && heard) void submit(next.text, false, queueWhenDone.current);
-      else caretNext.current = heard ? { start: next.caret, end: next.caret } : { start, end };
+      caretNext.current = heard ? { start: next.caret, end: next.caret } : { start, end };
+      if (goes) void submit(next.text, send.fork, send.queue);
     },
     onError(code, message) {
-      sendWhenDone.current = false;
+      whenDone.current = null;
       // Nothing was kept (onDone would have used the spot): the box is as it was.
       if (spot.current) caretNext.current = speechSpot();
       spot.current = null;
@@ -273,7 +294,7 @@ export function Composer(props: Props) {
           : { text: message },
       );
     },
-  });
+  }, true);
 
   const listening = dictation.active;
   const row = useRef<HTMLDivElement>(null);
@@ -281,7 +302,7 @@ export function Composer(props: Props) {
   const preparing = cards.some((card) => !card.ready);
   const blocked = Boolean(disabled) || sending;
   const heard = joined(dictation.final, dictation.volatile);
-  const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || quotes.length > 0 || (listening && (Boolean(heard) || (cloudVoice && dictation.phase === "listening"))));
+  const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || quotes.length > 0 || (listening && (Boolean(heard) || dictation.phase === "listening" || dictation.phase === "finishing")));
 
   // "/" and what it opens. All of it is read off the words in the box: a slash and a word being
   // written shows the list, a command with settings and a space after it shows those.
@@ -364,7 +385,8 @@ export function Composer(props: Props) {
     if (listening || !el || !caret) return;
     caretNext.current = null;
     el.setSelectionRange(caret.start, caret.end);
-    el.focus();
+    // Not out of a field that is being typed in meanwhile.
+    if (!otherField(document.activeElement, el)) el.focus();
   }, [text, listening]);
 
   // The recorder's clock.
@@ -386,6 +408,15 @@ export function Composer(props: Props) {
     const at = spot.current;
     if (!at || at.text !== text) return { start: text.length, end: text.length };
     return { start: at.start, end: at.end };
+  }
+
+  /** Words heard for a box that has gone: they join its draft, whatever that says by now. */
+  function keepHeard(heard: string) {
+    if (!draftKey || edit || !heard.trim()) return;
+    const draft = getDraft(draftKey);
+    const ready = cardsNow.current.flatMap((card) => (card.ready ? [card.ready] : []));
+    const words = (draft?.text ?? "") === text ? insertSpeech(text, speechSpot().start, speechSpot().end, heard).text : joined(draft?.text ?? "", heard);
+    keepDraft(draftKey, words, draft?.attachments ?? ready, self.current);
   }
 
   function focusEnd() {
@@ -495,7 +526,8 @@ export function Composer(props: Props) {
     setBox(begun ? text : "/");
   }
 
-  async function submit(words = text, inFork = false, queue = false) {
+  /** `heard`: what was dictated, of a message whose box has gone. It is kept if the message does not go. */
+  async function submit(words = text, inFork = false, queue = false, heard = "") {
     let body = words.trim();
     let how: How | undefined;
     let toQueue = queue;
@@ -605,6 +637,7 @@ export function Composer(props: Props) {
       setNotice({ text: String(err) });
     }
     setSending(false);
+    if (!accepted && heard) keepHeard(heard);
     if (accepted) {
       clearQuotes(quoteKey, quoted);
       // After a changed message, what was in the box before it comes back (the effect below).
@@ -628,14 +661,13 @@ export function Composer(props: Props) {
     }
   }
 
-  /** Send, or (`queue`) Queue. While dictation listens, it goes once the words are in. */
-  function sendNow(queue = false) {
+  /** Send, or (`queue`) Queue, or send in a fork. While dictation listens, it goes once the words are in. */
+  function sendNow(queue = false, fork = false) {
     if (listening) {
-      sendWhenDone.current = true;
-      queueWhenDone.current = queue;
+      whenDone.current = { queue, fork, submit };
       dictation.stop();
     } else {
-      void submit(text, false, queue);
+      void submit(text, fork, queue);
     }
   }
 
@@ -682,9 +714,13 @@ export function Composer(props: Props) {
     // Enter sends; Shift+Enter breaks the line; Enter that confirms an IME word does neither.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
+    sendByKey(event);
+  }
+
+  /** ⌘⌥↩ sends in a fork. ⌘↩ queues: while the agent works, the message waits for the turn to end. */
+  function sendByKey(event: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }) {
     const mod = event.metaKey || event.ctrlKey;
-    // ⌘⌥↩ sends in a fork. ⌘↩ queues: while the agent works, the message waits for the turn to end.
-    void submit(text, Boolean(canFork) && mod && event.altKey, mod && !event.altKey);
+    sendNow(mod && !event.altKey, Boolean(canFork) && mod && event.altKey);
   }
 
   /** Puts cards up straight away, and fills each in once it is ready to send. Returns the cards' ids. */
@@ -804,14 +840,18 @@ export function Composer(props: Props) {
 
   async function takeScreenshot() {
     setMenuOpen(false);
+    setNotice(null);
     try {
       const shot = await api.screenshot();
       if (shot) add([{ ...shot, name: screenshotName(new Date()) }]);
     } catch (err) {
-      setNotice({
-        text: String(err),
-        action: { label: `Open ${SYSTEM_SETTINGS}`, run: () => void api.openPrivacySettings("screen") },
-      });
+      const problem = err as Partial<ScreenshotProblem> | null;
+      const text = problem?.message ?? String(err);
+      setNotice(
+        problem?.code === "screen-denied"
+          ? { text, action: { label: `Open ${SYSTEM_SETTINGS}`, run: () => void api.openPrivacySettings("screen") } }
+          : { text },
+      );
     }
   }
 
@@ -874,6 +914,7 @@ export function Composer(props: Props) {
     }
     spot.current = { text, ...selectionNow() };
     caretNext.current = null;
+    whenDone.current = null;
     void dictation.start();
   }
 
@@ -883,7 +924,7 @@ export function Composer(props: Props) {
   }
 
   function cancelDictation() {
-    sendWhenDone.current = false;
+    whenDone.current = null;
     caretNext.current = speechSpot();
     dictation.cancel();
   }
@@ -926,6 +967,12 @@ export function Composer(props: Props) {
       }
       return;
     }
+    // The words being said are for the message in the box, not for the one that would take its place.
+    if (listening) {
+      onEditCancel?.();
+      setNotice({ text: "Finish dictating first." });
+      return;
+    }
     setAside.current ??= { text, cards: cardsNow.current };
     setText(edit.text);
     setCards(cardsOf(edit.attachments));
@@ -954,12 +1001,12 @@ export function Composer(props: Props) {
       } else if (mod && !(event.metaKey && event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s" && !blocked) {
         event.preventDefault();
         void takeScreenshot();
-      } else if (listening && event.key === "Escape") {
+      } else if (listening && !hasOwnKeys(event.target) && event.key === "Escape") {
         event.preventDefault();
         cancelDictation();
-      } else if (listening && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      } else if (listening && !hasOwnKeys(event.target) && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        sendNow();
+        sendByKey(event);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -998,7 +1045,7 @@ export function Composer(props: Props) {
 
   // The send menu, like the + menu: closes on a click elsewhere, takes the keyboard while open, and
   // goes once the turn it queues behind is over.
-  const splitSend = Boolean(midTurn?.now && !edit && !queueOnly);
+  const splitSend = Boolean(midTurn?.now && !edit && !queueOnly && !listening);
   useEffect(() => {
     if (!sendMenu) return;
     if (!splitSend) {

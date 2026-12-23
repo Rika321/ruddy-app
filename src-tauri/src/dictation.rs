@@ -72,7 +72,48 @@ impl Session {
 #[derive(Default)]
 pub struct Dictation {
     current: Mutex<Option<Session>>,
+    /// Told to stop, with their words still on the way: a new session leaves them be. Oldest first.
+    finishing: Mutex<Vec<Session>>,
     next_id: Mutex<u64>,
+}
+
+impl Dictation {
+    /// Told to stop, the session listening makes way for the next one, and still gives its words.
+    fn stop(&self) {
+        let mut current = self.current.lock().unwrap();
+        let Some(mut session) = current.take() else { return };
+        if let (false, Work::Helper { child, .. }) = (session.tell("stop"), &mut session.work) {
+            let _ = child.kill();
+        }
+        self.finishing.lock().unwrap().push(session);
+    }
+
+    /// Cancels the session listening, or else the last one told to stop.
+    fn cancel(&self) {
+        let mut current = self.current.lock().unwrap();
+        let mut finishing = self.finishing.lock().unwrap();
+        let Some(session) = current.as_mut().or_else(|| finishing.last_mut()) else { return };
+        let sent = session.tell("cancel");
+        if let Work::Helper { child, stdin } = &mut session.work {
+            if sent {
+                // Closing its input as well makes sure the helper goes even if it missed the line.
+                *stdin = None;
+            } else {
+                let _ = child.kill();
+            }
+        }
+    }
+
+    /// Lets go of a session that has ended, wherever it stands.
+    fn ended(&self, id: u64) -> Option<Session> {
+        let mut current = self.current.lock().unwrap();
+        if current.as_ref().is_some_and(|session| session.id == id) {
+            return current.take();
+        }
+        let mut finishing = self.finishing.lock().unwrap();
+        let at = finishing.iter().position(|session| session.id == id)?;
+        Some(finishing.remove(at))
+    }
 }
 
 /// The helper sits next to Ruddy's own executable. A debug build also finds it
@@ -175,14 +216,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, locale: Option<Locale>) -> Result<u
             event["session"] = json!(id);
             let _ = app.emit("ruddy:dictation", event);
         }
-        let state = app.state::<AppState>();
-        let mut current = state.dictation.current.lock().unwrap();
-        if current.as_ref().is_some_and(|s| s.id == id) {
-            if let Some(Session { work: Work::Helper { mut child, .. }, .. }) = current.take() {
-                let _ = child.wait();
-            }
+        if let Some(Session { work: Work::Helper { mut child, .. }, .. }) = app.state::<AppState>().dictation.ended(id) {
+            let _ = child.wait();
         }
-        drop(current);
         if !ended {
             let errors = errors.join().unwrap_or_default();
             let detail = errors.trim().lines().last().unwrap_or_default().to_string();
@@ -196,37 +232,22 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, locale: Option<Locale>) -> Result<u
     Ok(id)
 }
 
-fn tell<R: Runtime>(app: &AppHandle<R>, command: &str) -> bool {
-    let state = app.state::<AppState>();
-    let mut current = state.dictation.current.lock().unwrap();
-    let Some(session) = current.as_mut() else { return false };
-    let sent = session.tell(command);
-    if let (false, Work::Helper { child, .. }) = (sent, &mut session.work) {
-        let _ = child.kill();
-    }
-    sent
-}
-
 /// Stops listening and keeps the words. A `done` event answers.
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {
-    tell(app, "stop");
+    app.state::<AppState>().dictation.stop();
 }
 
 /// Stops listening and throws the words away.
 pub fn cancel<R: Runtime>(app: &AppHandle<R>) {
-    if tell(app, "cancel") {
-        // Closing its input as well makes sure the helper goes even if it missed the line.
-        let state = app.state::<AppState>();
-        if let Some(Session { work: Work::Helper { stdin, .. }, .. }) = state.dictation.current.lock().unwrap().as_mut() {
-            *stdin = None;
-        }
-    }
+    app.state::<AppState>().dictation.cancel();
 }
 
 /// The microphone must not stay on after the window has gone.
 pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<AppState>();
-    if let Some(mut session) = state.dictation.current.lock().unwrap().take() {
+    let current = state.dictation.current.lock().unwrap().take();
+    let finishing = std::mem::take(&mut *state.dictation.finishing.lock().unwrap());
+    for mut session in current.into_iter().chain(finishing) {
         match &mut session.work {
             Work::Helper { child, .. } => {
                 let _ = child.kill();
@@ -285,12 +306,7 @@ fn start_recorder<R: Runtime>(app: &AppHandle<R>) -> u64 {
                 "title": problem.title, "detail": problem.detail,
             }),
         };
-        let state = app.state::<AppState>();
-        let mut current = state.dictation.current.lock().unwrap();
-        if current.as_ref().is_some_and(|session| session.id == id) {
-            *current = None;
-        }
-        drop(current);
+        app.state::<AppState>().dictation.ended(id);
         emit(last);
     });
     id
@@ -659,6 +675,31 @@ fn wav(pcm: &[i16]) -> Vec<u8> {
 #[cfg(test)]
 mod recorder_tests {
     use super::*;
+
+    #[test]
+    fn a_session_told_to_stop_is_left_to_finish_by_the_next() {
+        let dictation = Dictation::default();
+        let listen = |id| {
+            let (to, from) = mpsc::channel();
+            *dictation.current.lock().unwrap() = Some(Session { id, work: Work::Recorder(to) });
+            from
+        };
+        let first = listen(1);
+        dictation.stop();
+        assert!(matches!(first.try_recv(), Ok(Heard::Stop)));
+        // Nothing is left for a new session to cancel.
+        assert!(dictation.current.lock().unwrap().is_none());
+        let second = listen(2);
+        dictation.cancel();
+        assert!(matches!(second.try_recv(), Ok(Heard::Cancel)));
+        assert!(first.try_recv().is_err());
+        assert_eq!(dictation.ended(2).map(|session| session.id), Some(2));
+        // Esc while the words are on their way still drops them.
+        dictation.cancel();
+        assert!(matches!(first.try_recv(), Ok(Heard::Cancel)));
+        assert_eq!(dictation.ended(1).map(|session| session.id), Some(1));
+        assert!(dictation.ended(1).is_none());
+    }
 
     fn tone(rate: u32, hertz: f64, seconds: f64, loud: f64) -> Vec<f32> {
         let count = (f64::from(rate) * seconds) as usize;

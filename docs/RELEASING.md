@@ -114,7 +114,11 @@ RUDDY_RELEASE=1 node scripts/release.mjs build
 ```
 
 The files land in `src-tauri/target/release/bundle/release/`. Without
-`RUDDY_RELEASE` and the keys, `node scripts/release.mjs build` makes an ad hoc
-build that does not update itself.
+`RUDDY_RELEASE` and the keys, `node scripts/release.mjs build` makes a build
+that is not notarized. With one Developer ID in the keychain it is signed with
+that, so what macOS was told to allow Ruddy (the screen, the microphone) holds
+from one build to the next; with none, or with `APPLE_SIGNING_IDENTITY=-`, it is
+ad hoc, and macOS asks again after each build. `npx tauri build` by itself is
+always ad hoc unless `APPLE_SIGNING_IDENTITY` is set.
 
 v0.1.0 has no updater: people on it download the next version once by hand.

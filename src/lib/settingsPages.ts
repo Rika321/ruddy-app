@@ -27,7 +27,7 @@ export const SETTINGS_FIND: SettingsHit[] = [
   { page: "agents", find: null, name: "Sign in or out", words: "account login logout email plan" },
   { page: "agents", find: null, name: "Agent commands", words: "path install cli binary which test" },
   { page: "agents", find: null, name: "Model picker", words: "switch show hide off on" },
-  { page: "team", find: null, name: "Who does what", words: "tags roles usual team every project model reasoning" },
+  { page: "team", find: null, name: "Who does what", words: "tags roles usual swarm team every project model reasoning" },
   { page: "team", find: "answers", name: "Ruddy answers requests", words: "permissions allow deny approve" },
   { page: "browser", find: "browser-after", name: "Close browsers when not used", words: "idle timeout memory chrome hidden" },
   { page: "browser", find: null, name: "Open browsers", words: "close unused memory chrome" },

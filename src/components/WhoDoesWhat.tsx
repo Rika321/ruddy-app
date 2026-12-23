@@ -231,7 +231,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
   /** A usual team, or a kind of work: Ruddy's, then yours, then a new one from the rows shown. */
   const pickMenu = (
     <div className="who-menu who-pick-menu" role="menu" aria-label="What to change">
-      <div className="tp-save-label">Usual team</div>
+      <div className="tp-save-label">Usual swarm</div>
       <button type="button" role="menuitemradio" aria-checked={!kind && !onProject} autoFocus={!kind && !onProject} onClick={() => pick({ kind: null }, false)}>
         <Drawing d={EVERY} size={15} />
         <span>Every project</span>
@@ -243,7 +243,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
           role="menuitemradio"
           aria-checked={!kind && onProject}
           autoFocus={!kind && onProject}
-          title={projectTeam ? undefined : "Follows every project’s team until you change it here"}
+          title={projectTeam ? undefined : "Follows every project’s swarm until you change it here"}
           onClick={() => pick({ kind: null }, true)}
         >
           <Drawing d={FOLDER} size={15} />
@@ -278,7 +278,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
         },
       )}
       {newName === null ? (
-        <button type="button" role="menuitem" onClick={() => setNewName(nextName(kind ?? "My team", kinds))}>
+        <button type="button" role="menuitem" onClick={() => setNewName(nextName(kind ?? "My swarm", kinds))}>
           <Mark name="plus" size={15} />
           <span>New kind…</span>
         </button>
@@ -316,7 +316,7 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
       <div className="set-head" ref={head} onKeyDown={onHeadKey}>
         <h2 id="set-team">Who does what</h2>
         {!kind && onProject && projectTeam && (
-          <button type="button" className="tp-reset" title="Back to every project’s team" onClick={() => onProjectTeam(null)}>
+          <button type="button" className="tp-reset" title="Back to every project’s swarm" onClick={() => onProjectTeam(null)}>
             Reset
           </button>
         )}
@@ -426,8 +426,8 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
               data-kind={kind && !preset ? "yours" : undefined}
               aria-haspopup="menu"
               aria-expanded={menu === "pick"}
-              aria-label={kind ? `Kind of work: ${kind}` : `Usual team for ${onProject && project ? project.name : "every project"}`}
-              title={kind ? "Kind of work" : "Usual team"}
+              aria-label={kind ? `Kind of work: ${kind}` : `Usual swarm for ${onProject && project ? project.name : "every project"}`}
+              title={kind ? "Kind of work" : "Usual swarm"}
               onClick={() => setMenu(menu === "pick" ? null : "pick")}
             >
               <Drawing d={kind ? (preset ? preset.icon : YOURS) : onProject ? FOLDER : EVERY} size={15} className={kind ? "tp-preset-icon" : undefined} />

@@ -1,7 +1,7 @@
 // node --test scripts/release.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STABLE_DMG, STABLE_SETUP, addWindows, archiveName, dmgName, manifest, minisignKeyId, pubkeyLooksReal, setupName, tagProblem, versions, windowsEntry } from "./release.mjs";
+import { STABLE_DMG, STABLE_SETUP, addWindows, archiveName, dmgName, handIdentity, manifest, minisignKeyId, onlyDeveloperId, pubkeyLooksReal, setupName, tagProblem, versions, windowsEntry } from "./release.mjs";
 
 const files = (pkg, cargo, tauri) => ({
   pkg: JSON.stringify({ name: "ruddy", version: pkg }),
@@ -60,6 +60,27 @@ test("a signature's key ID is compared with the public key's", () => {
   const sig = Buffer.from(`untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), id, Buffer.alloc(64)]).toString("base64")}\ntrusted comment: x\nabc\n`).toString("base64");
   assert.equal(minisignKeyId(pub), "0123456789abcdef");
   assert.equal(minisignKeyId(sig), minisignKeyId(pub));
+});
+
+const listed = (...names) => `${names.map((name, i) => `  ${i + 1}) ${String(i).repeat(40)} "${name}"`).join("\n")}\n     ${names.length} valid identities found\n`;
+const MINE = "Developer ID Application: Some One (ABCDE12345)";
+
+test("a build by hand is signed with the keychain's one Developer ID", () => {
+  assert.equal(onlyDeveloperId(listed(MINE)), MINE);
+  assert.equal(onlyDeveloperId(listed("Apple Development: some@one.dev (XYZ)", MINE)), MINE);
+  // None, or no telling which: ad hoc, as tauri.macos.conf.json has it.
+  assert.equal(onlyDeveloperId(listed()), null);
+  assert.equal(onlyDeveloperId(listed("Apple Development: some@one.dev (XYZ)")), null);
+  assert.equal(onlyDeveloperId(listed(MINE, "Developer ID Application: Other (FGHIJ67890)")), null);
+  assert.equal(onlyDeveloperId(""), null);
+});
+
+test("the keychain is not looked at in CI, for a release, or when the build says who signs", () => {
+  assert.equal(handIdentity({}, () => listed(MINE)), MINE);
+  const never = () => assert.fail("looked in the keychain");
+  for (const env of [{ CI: "true" }, { RUDDY_RELEASE: "1" }, { APPLE_CERTIFICATE: "x" }, { APPLE_SIGNING_IDENTITY: "-" }, { APPLE_SIGNING_IDENTITY: MINE }]) {
+    assert.equal(handIdentity(env, never), null);
+  }
 });
 
 test("Windows joins latest.json with its installer, for the same version only", () => {

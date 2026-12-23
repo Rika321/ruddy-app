@@ -1542,7 +1542,7 @@ fn real_antigravity_plans_then_carries_its_plan_out() {
 }
 
 #[test]
-fn a_manager_s_own_team_command_is_let_through_unasked() {
+fn a_manager_s_own_swarm_command_is_let_through_unasked() {
     let wire = Wire::default();
     let mut run = a_ready_run(&wire);
     let mut thread = a_thread();
@@ -1553,12 +1553,18 @@ fn a_manager_s_own_team_command_is_let_through_unasked() {
                 "rawInput": { "CommandLine": command, "WaitMsBeforeAsync": 500 } },
             "options": [{ "optionId": "allow", "kind": "allow_once", "name": "Allow" }, { "optionId": "deny", "kind": "reject_once", "name": "Deny" }] } })
     };
-    let team = crate::team::call(&crate::team::Lead::new(), crate::agy::ID);
-    apply(&mut thread, run.on_message(&asks(7, &format!("{team} spawn --agent codex --name art 'Draw six sprites.'"))));
+    let swarm = crate::team::call(&crate::team::Lead::new(), crate::agy::ID);
+    apply(&mut thread, run.on_message(&asks(7, &format!("{swarm} spawn --agent codex --name art 'Draw six sprites.'"))));
     assert!(waiting(&thread).is_none(), "Ruddy's own command asks nothing");
     assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": 7, "result": { "outcome": { "outcome": "selected", "optionId": "allow" } } }));
+    // Called by its older name, as a thread told before the rename calls it.
+    let team = swarm.replacen("' swarm ", "' team ", 1);
+    assert_ne!(team, swarm);
+    apply(&mut thread, run.on_message(&asks(6, &format!("{team} list"))));
+    assert!(waiting(&thread).is_none(), "nor by its older name");
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": 6, "result": { "outcome": { "outcome": "selected", "optionId": "allow" } } }));
     // Anything the shell would act on beside it is asked for as usual.
-    apply(&mut thread, run.on_message(&asks(8, &format!("{team} list; rm -rf ."))));
+    apply(&mut thread, run.on_message(&asks(8, &format!("{swarm} list; rm -rf ."))));
     assert!(waiting(&thread).is_some());
     apply(&mut thread, run.on_message(&asks(9, "npm test")));
     assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Approval { .. })).count(), 2);

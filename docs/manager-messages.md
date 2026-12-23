@@ -6,10 +6,10 @@ The source is `src-tauri/src/team.rs` (the words) and `src-tauri/src/lib.rs:470�
 Parts in `{braces}` are filled in. `{call}` is the command with its pass:
 
 ```
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass}
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass}
 ```
 
-(On Windows, for an agent that runs PowerShell, it starts with `& `.)
+(On Windows, for an agent that runs PowerShell, it starts with `& `. `ruddy-cli team` remains accepted as a compatibility alias.)
 
 ---
 
@@ -21,17 +21,17 @@ Parts in `{braces}` are filled in. `{call}` is the command with its pass:
 | 2 | Fork note | First message in a fork, after 1 | part of the user's message |
 | 3 | Reports held while stopped | The user's message after they pressed Stop, after 1–2 | part of the user's message |
 | 4 | Report from a worker | A worker's turn ends | yes, if the manager is idle (with 1 in front) |
-| 5 | Request from a worker | A worker wants a step allowed (only if Ruddy answers for the team) | yes if idle (with 1 in front); if working, read after the current step, without 1 |
-| 6 | Team changed | The user changes the team while the manager works | no, read after the current step |
+| 5 | Request from a worker | A worker wants a step allowed (only if Ruddy answers for the swarm) | yes if idle (with 1 in front); if working, read after the current step, without 1 |
+| 6 | Swarm changed | The user changes the swarm while the manager works | no, read after the current step |
 | 7 | Command replies | Each time it runs `{call} …` | no, it is the command's output |
 
-**What is not in any of them:** a list of the workers that already exist. The team list names *agents* (claude, codex, agy…), not worker threads. The manager learns its workers from `list`, from its own earlier `spawn` calls in the conversation, and from reports.
+**What is not in any of them:** a list of the workers that already exist. The swarm list names *agents* (claude, codex, agy…), not worker threads. The manager learns its workers from `list`, from its own earlier `spawn` calls in the conversation, and from reports.
 
 ---
 
 ## 1. Turn start (preamble)
 
-Put in front of every message that starts a turn: the user's, and also a report or request from Ruddy that wakes an idle manager (4, 5). Not before a command like `/compact`, which goes as typed; the block then waits for the next message. A message read in the middle of a turn (a follow-up, a request, a team change) gets no block.
+Put in front of every message that starts a turn: the user's, and also a report or request from Ruddy that wakes an idle manager (4, 5). Not before a command like `/compact`, which goes as typed; the block then waits for the next message. A message read in the middle of a turn (a follow-up, a request, a swarm change) gets no block.
 
 ### Template
 
@@ -39,7 +39,7 @@ Put in front of every message that starts a turn: the user's, and also a report 
 [From Ruddy, the app this thread runs in. The user's message follows.]
 {instructions}
 
-The team for this turn:
+The swarm for this turn:
 {one line per agent that is on}
 
 The command, one call each time, with the brief or message in single quotes and nothing else on the line:
@@ -50,8 +50,8 @@ The command, one call each time, with the brief or message in single quotes and 
 {call} read <name>
 {call} send <name> '<message>'
 {call} stop <name>
-{call} allow <name>                ← only when Ruddy answers for the team
-{call} deny <name> '<why>'          ← only when Ruddy answers for the team
+{call} allow <name>                ← only when Ruddy answers for the swarm
+{call} deny <name> '<why>'          ← only when Ruddy answers for the swarm
 `spawn` returns at once: the agent works in a thread of its own, in this folder, and its report reaches you as a message when its turn ends. Workers with different names can run in parallel on the same agent.{answering}
 
 {the user's message}
@@ -60,12 +60,12 @@ The command, one call each time, with the brief or message in single quotes and 
 **`{instructions}`**: what the user wrote in Settings, or else:
 
 ```
-Do the work yourself unless the team list gives a part to another agent, or the user names one.
+Do the work yourself unless the swarm list gives a part to another agent, or the user names one.
 Hand a part off with the command below and a brief that names its files.
 When two agents fit, ask the user.
 ```
 
-**Each team line**:
+**Each swarm line**:
 
 ```
 - {id}: {name}{ (model, effort, fast, full control)}: {what it does}
@@ -75,41 +75,41 @@ When two agents fit, ask the user.
 - `{what it does}`: the "Ruddy reads" line if the user wrote one, else the tags joined with ` · `, else `nothing said`.
 - If nobody is on: `nobody: do the work yourself.`
 
-**`{answering}`**: only when Ruddy answers for the team (on unless the user turned it off):
+**`{answering}`**: only when Ruddy answers for the swarm (on unless the user turned it off):
 
 ```
  When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it.
 ```
 
-### Example A: the starter team, Ruddy answers (what this thread got)
+### Example A: the starter swarm, Ruddy answers (what this thread got)
 
 ```
 [From Ruddy, the app this thread runs in. The user's message follows.]
-Do the work yourself unless the team list gives a part to another agent, or the user names one.
+Do the work yourself unless the swarm list gives a part to another agent, or the user names one.
 Hand a part off with the command below and a brief that names its files.
 When two agents fit, ask the user.
 
-The team for this turn:
+The swarm for this turn:
 - claude: Claude Code: writes code
 - codex: Codex: writes code · makes pictures
 - agy: Antigravity: writes code · writes articles · writes docs · searches the web · reads long files · makes pictures
 
 The command, one call each time, with the brief or message in single quotes and nothing else on the line:
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} agents
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} spawn --agent <id> --name <short-name> '<brief>'
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} list
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} wait [--timeout <seconds>] [<name> …]
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} read <name>
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} send <name> '<message>'
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} stop <name>
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} allow <name>
-'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' team {pass} deny <name> '<why>'
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} agents
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} spawn --agent <id> --name <short-name> '<brief>'
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} list
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} wait [--timeout <seconds>] [<name> …]
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} read <name>
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} send <name> '<message>'
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} stop <name>
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} allow <name>
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} deny <name> '<why>'
 `spawn` returns at once: … on the same agent. When one of them asks to be allowed a step, … and can answer it.
 
 Can you write down the complete message the manager will receive?
 ```
 
-### Example B: a team with models, own instructions, Ruddy does not answer
+### Example B: a swarm with models, own instructions, Ruddy does not answer
 
 Settings: Claude on Opus 5.5 at max; Codex fast with full control and a "Ruddy reads" line; Antigravity off; own instructions; "Ruddy answers requests" off.
 
@@ -117,7 +117,7 @@ Settings: Claude on Opus 5.5 at max; Codex fast with full control and a "Ruddy r
 [From Ruddy, the app this thread runs in. The user's message follows.]
 Always ask Codex for pictures first.
 
-The team for this turn:
+The swarm for this turn:
 - claude: Claude Code (claude-opus-5-5, max): writes code
 - codex: Codex (gpt-6.2-astra, xhigh, fast, full control): draws sprites and icons for the game
 
@@ -169,7 +169,7 @@ When the user presses Stop on the manager, workers' reports don't start a turn. 
 ### Template
 
 ```
-The user stopped this thread's last turn. What the team reported since:
+The user stopped this thread's last turn. What the swarm reported since:
 
 {report}
 
@@ -181,7 +181,7 @@ The user stopped this thread's last turn. What the team reported since:
 ### Example
 
 ```
-The user stopped this thread's last turn. What the team reported since:
+The user stopped this thread's last turn. What the swarm reported since:
 
 [Report from art, on Codex: stopped by the user after 1m 12s, 6 steps.]
 Drew 3 of 6 sprites in assets/sprites/.
@@ -228,7 +228,7 @@ It said nothing at the end.
 
 ## 5. Request from a worker
 
-Only when Ruddy answers for the team. A worker asks to be allowed a step (a plan is never passed on: that is the user's). If a `wait` is running, `wait` prints it. Otherwise it comes as a message: it starts a turn if the manager is idle, or is read after the step it is on if it is working (not on DeepSeek Harness, which can't read in the middle of a turn).
+Only when Ruddy answers for the swarm. A worker asks to be allowed a step (a plan is never passed on: that is the user's). If a `wait` is running, `wait` prints it. Otherwise it comes as a message: it starts a turn if the manager is idle, or is read after the step it is on if it is working (not on DeepSeek Harness, which can't read in the middle of a turn).
 
 ### Template
 
@@ -250,27 +250,27 @@ Reports and requests can come in one message, reports first.
 
 ---
 
-## 6. Team changed while it works
+## 6. Swarm changed while it works
 
-When the user changes the team (Apply now in the picker, or a message sent mid-turn that carries a team). It is read after the step the manager is on, and starts no turn.
+When the user changes the swarm (Apply now in the picker, or a message sent mid-turn that carries a swarm). It is read after the step the manager is on, and starts no turn.
 On a message sent to be read now, these words go in front of the user's words instead. On DeepSeek Harness, they come at the top of whatever its next `{call} …` prints.
 
 ### Template
 
 ```
-[From Ruddy: the user changed your team while you work. It is in force now: every hand-off from here on is checked against it.]
-The team now:
-{team lines, as in 1}
+[From Ruddy: the user changed your swarm while you work. It is in force now: every hand-off from here on is checked against it.]
+The swarm now:
+{swarm lines, as in 1}
 
 Your instructions now:                       ← only if they changed
 {instructions}
 
-You may answer for the team now:             ← only if answering was turned on
+You may answer for the swarm now:            ← only if answering was turned on
 {call} allow <name>
 {call} deny <name> '<why>'
 When one of them asks … and can answer it.
 
-The user answers what the team asks to be allowed from now on: leave every request to them.   ← only if turned off
+The user answers what the swarm asks to be allowed from now on: leave every request to them.   ← only if turned off
 
 At work: {one sentence per worker whose agent changed}   ← only if any
 
@@ -292,8 +292,8 @@ Each worker's sentence, by what the user chose:
 The user takes Codex off and moves Claude to Sonnet while `art` (Codex) and `ui` (Claude) work:
 
 ```
-[From Ruddy: the user changed your team while you work. It is in force now: every hand-off from here on is checked against it.]
-The team now:
+[From Ruddy: the user changed your swarm while you work. It is in force now: every hand-off from here on is checked against it.]
+The swarm now:
 - claude: Claude Code (claude-sonnet-5-5, high): writes code
 - agy: Antigravity: writes code · writes articles · writes docs · searches the web · reads long files · makes pictures
 
@@ -307,7 +307,7 @@ This is no new task: go on with what you were doing.
 ## 7. What each command prints
 
 ### `agents`
-The team lines, as in 1:
+The swarm lines, as in 1:
 ```
 - claude: Claude Code: writes code
 - codex: Codex: writes code · makes pictures
@@ -320,7 +320,7 @@ art started on Codex. Its report reaches you as a message when its turn ends.
 Errors:
 ```
 Say which agent: --agent <id>. `agents` lists them.
-“pi” is not on the team now. Who is:
+“pi” is not on the swarm now. Who is:
 - claude: Claude Code: writes code
 Give it a short name: --name <short-name>.
 The name takes letters, digits and hyphens.
@@ -349,7 +349,7 @@ moved · Claude Code · starting its step again, on claude-sonnet-5-5, high
 Waits up to 30 s by default, at most 90. It returns:
 - reports and/or requests (as in 4 and 5), as soon as there are any;
 - `Nobody is at work, and no report is waiting.`;
-- after the timeout, or as soon as the user writes or changes the team:
+- after the timeout, or as soon as the user writes or changes the swarm:
   ```
   Nothing to report yet.
   ui · Claude Code · working for 1m 40s, now: Bash npm test
@@ -373,9 +373,9 @@ At most the last 20 steps; earlier ones show as `(N earlier steps)`.
 ```
 Sent to ui. Its report reaches you when its turn ends.
 ```
-If that worker's agent is off the team now:
+If that worker's agent is off the swarm now:
 ```
-art works on Codex, which is off the team now: nothing more goes to it. Its report still reaches you. Who is on the team:
+art works on Codex, which is off the swarm now: nothing more goes to it. Its report still reaches you. Who is on the swarm:
 - claude: Claude Code: writes code
 ```
 
@@ -390,7 +390,7 @@ ui is not at work.
 Allowed: Run a command. sfx goes on.
 Denied: Run a command. sfx was told.
 sfx is not asking for anything.
-The user answers what the team asks to be allowed. Leave this one to them.
+The user answers what the swarm asks to be allowed. Leave this one to them.
 ```
 A denial with a reason also sends the worker `That was denied: {why}`.
 

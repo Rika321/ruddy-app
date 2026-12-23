@@ -1,6 +1,27 @@
 /* Settings › Voice (mockups/voice/index.html). The rows are Settings' own; this is what the page adds. */
 
-/* A provider's letters on the row's tile, as Pi's providers have them (.pip-tile). */
+/* SiliconFlow's violet, lighter on the dark theme's tiles. */
+:root {
+  --vo-siliconflow: #6e29f6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --vo-siliconflow: #936bff;
+  }
+}
+
+:root[data-theme="dark"] {
+  --vo-siliconflow: #936bff;
+}
+
+/* A provider's mark on the row's tile (VoiceLogo); the tile centres it. */
+.vo-logo {
+  display: block;
+  flex: none;
+}
+
+/* The first letter of a provider without a mark, as Pi's providers have them (.pip-tile). */
 .vo-letters {
   padding-top: 2px;
   color: var(--text-1);

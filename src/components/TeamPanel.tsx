@@ -892,7 +892,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
         className="m2-ibtn primary m2-save"
         aria-haspopup="menu"
         aria-expanded={saveMenu}
-        title="Keep this team"
+        title="Keep this swarm"
         onClick={() => {
           const was = saveMenu;
           closeAll();
@@ -925,7 +925,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
           data-autofocus=""
           data-preset={keepPreset?.id}
           data-kind={keepPreset ? undefined : "yours"}
-          title={`Picking ${keepName} puts in this team from now on`}
+          title={`Picking ${keepName} puts in this swarm from now on`}
           onClick={() => keepIn(keepName)}
         >
           <Drawing d={keepPreset ? keepPreset.icon : YOURS} size={15} className="tp-preset-icon" />
@@ -934,7 +934,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
         </button>
       )}
       {newName === null ? (
-        <button type="button" role="menuitem" data-item="" onClick={() => setNewName(nextName(kindName ?? "My team", kinds))}>
+        <button type="button" role="menuitem" data-item="" onClick={() => setNewName(nextName(kindName ?? "My swarm", kinds))}>
           <Mark name="plus" size={15} />
           <span>New kind…</span>
         </button>
@@ -965,7 +965,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
         </label>
       )}
       <div className="m2-sep" role="separator" />
-      <div className="m2-list-label">Usual team</div>
+      <div className="m2-list-label">Usual swarm</div>
       {setup.project && (
         <button type="button" role="menuitem" data-item="" onClick={() => void saveAs("project")}>
           <Drawing d={FOLDER} size={15} />
@@ -1182,7 +1182,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
     const open = kindMore !== null && sameName(kindMore, name);
     const naming = renaming && sameName(renaming.from, name) ? renaming : null;
     const taken = Boolean(naming) && nameTaken(kindOf(naming?.to ?? ""), kinds, name);
-    const title = kept ? `${yours ? "Yours\n" : ""}${teamTitle(kept)}` : preset ? presetTitle(preset) : "No team yet";
+    const title = kept ? `${yours ? "Yours\n" : ""}${teamTitle(kept)}` : preset ? presetTitle(preset) : "No swarm yet";
     return (
       <div key={preset ? preset.id : `own:${name}`} className="tp-kind-row" data-open={open || undefined}>
         {naming ? (
@@ -1311,7 +1311,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
       type="button"
       className="m2-ibtn sq outlined"
       aria-label="Reset"
-      title="Back to your usual team"
+      title="Back to your usual swarm"
       onClick={() => {
         closeAll();
         pickKindHere(null);

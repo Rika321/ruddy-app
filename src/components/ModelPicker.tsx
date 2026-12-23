@@ -1015,7 +1015,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const setupSection = setupCount > 0 && (
     <div className="mp-sec">
       <div className="mp-sec-head">
-        <span>Manager setups</span>
+        <span>Swarm setups</span>
         <span className="n">{setupCount}</span>
       </div>
       {shownSetups.map((one, i) => {
@@ -1089,8 +1089,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 <button
                   type="button"
                   className="mp-iconbtn mp-hov"
-                  aria-label={`Open ${one.name} in Team`}
-                  title="Open in Team"
+                  aria-label={`Open ${one.name} in Swarm`}
+                  title="Open in Swarm"
                   disabled={!ready}
                   onClick={() => {
                     if (applySetup(one)) showTab(RUDDY);
@@ -1326,7 +1326,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         data-item=""
         className="m2-li"
         aria-checked={teamBox.once}
-        title={working ? "After this turn, back to the thread’s team" : "After this message, back to the thread’s team"}
+        title={working ? "After this turn, back to the thread’s swarm" : "After this message, back to the thread’s swarm"}
         onClick={() => teamBox.onOnce(!teamBox.once)}
       >
         <Icon name="clock" small />
@@ -1517,7 +1517,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           )}
           {!blocked && !flat.length && !setupCount && (
             <p className="mp-empty">
-              {q ? `No models match “${query.trim()}”.` : teamBox ? "Star a model, or a setup from Team’s ⋯." : "Star a model to keep it here."}
+              {q ? `No models match “${query.trim()}”.` : teamBox ? "Star a model, or a setup from Swarm’s ⋯." : "Star a model to keep it here."}
             </p>
           )}
         </div>
@@ -1619,14 +1619,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           )}
 
           <header className="m2-head">
-            <div className="m2-seg" role="tablist" aria-label="Solo or team">
+            <div className="m2-seg" role="tablist" aria-label="Solo or swarm">
               <button type="button" role="tab" aria-selected={!teamMode} tabIndex={teamMode ? -1 : undefined} title="One agent" onClick={() => showMode(false)}>
                 <AgentLogo agent={soloAgent} size={14} />
                 <span>Solo</span>
               </button>
-              <button type="button" role="tab" aria-selected={teamMode} tabIndex={teamMode ? undefined : -1} title="Ruddy leads a team" onClick={() => showMode(true)}>
+              <button type="button" role="tab" aria-selected={teamMode} tabIndex={teamMode ? undefined : -1} title="Ruddy leads a swarm" onClick={() => showMode(true)}>
                 <Logo cell={0.85} />
-                <span>Team</span>
+                <span>Swarm</span>
               </button>
             </div>
             <span className="m2-fill" />

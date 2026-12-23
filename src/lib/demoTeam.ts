@@ -459,7 +459,7 @@ export function teamSample({ id, threads, changed }: Deps) {
         }
       }
       if (tell) {
-        const item: Item = { kind: "user", id: id(), at: Date.now(), by: "change", followUp: "queued", text: "[From Ruddy: the user changed your team while you work. It is in force now.]", teamNote: note, teamShown: shown };
+        const item: Item = { kind: "user", id: id(), at: Date.now(), by: "change", followUp: "queued", text: "[From Ruddy: the user changed your swarm while you work. It is in force now.]", teamNote: note, teamShown: shown };
         lead.items.push(item);
         // Read after the step it is on.
         setTimeout(() => {

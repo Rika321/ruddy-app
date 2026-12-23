@@ -144,12 +144,12 @@ Pi's other tests need no Pi. They replay what Pi 1.5.2 really sent, scene by
 scene (`src-tauri/src/pi/recorded-1.5.2.jsonl`, with the folders renamed and
 Pi's own long instructions cut).
 
-The team's tests (`src-tauri/src/team.rs`) need no agent: a thread Ruddy leads
+The swarm's tests (`src-tauri/src/team.rs`) need no agent: a thread Ruddy leads
 asks the Codex stand-in for a part, waits for its report, carries it on, is
 woken by the next report and stops it, and the command is tried over its
 socket and by file; a message reaches the stand-in in the middle of its turn;
 and what it asks to be allowed is answered by the leading thread, once the
-team says it may. More are off by default and run the real agents: Claude Code
+swarm says it may. More are off by default and run the real agents: Claude Code
 leading and being asked, and Claude Code leading Codex (which spends a little
 of your Codex allowance). Build `ruddy-cli` first. Each test runs by itself
 because it starts its own listener for the command.
@@ -215,7 +215,7 @@ for you.
   follow-up (below).
 - **A model of the same agent** keeps the thread and its history. For a thread
   of your own, pick the model under Ruddy and send a message to start a run with
-  a team. Changing models keeps any team already on the thread.
+  a swarm. Changing models keeps any swarm already on the thread.
 - **A model of another agent**, picked inside a thread, starts a new thread on
   that agent: one agent never joins another's conversation.
 - **New thread** sits at the top of the projects column. It, ⌘N (Thread › New
@@ -324,7 +324,7 @@ candidate A of the New thread and Fork mocks, which follows Claude Code.
   twice) is not: the fork stops before it.
 - **Messages from before Ruddy noted their place** (sent before this was
   built) offer no Fork from here. Fork thread still works on such a thread.
-- **A fork of a thread Ruddy leads** is led too, with a team and a pass of its
+- **A fork of a thread Ruddy leads** is led too, with a swarm and a pass of its
   own: it never reaches the agents the thread it came from asked. With its
   first message only, its agent is told that the conversation above was
   copied, that the agents asked there work for that thread, and that work
@@ -707,26 +707,26 @@ about four seconds. Not checked: a sign-in with a real account or a real key,
 anything clicked in Ruddy's own window, other providers and models, and Pi
 installed with npm.
 
-## Ruddy and its team
+## Ruddy and its swarm
 
 Pick **Ruddy** in the model picker (the duck, first in the rail) and a model
 under it, and the thread is led by Ruddy: that model does the work, and may ask
 your other agents for parts of it. Each agent it asks works in a thread of its
 own, in the same folder, and reports back.
 
-- **Who is on the team** is yours to say. **Settings › Who does what** has a row
+- **Who is in the swarm** is yours to say. **Settings › Who does what** has a row
   per agent with what it is asked for, in your words: "writes code", "makes
   pictures". Common ones are a click away, the pencil takes your own, × takes
   one out. "Ruddy reads" under it is the list as the leading model gets it. An
   agent with nothing on its row is not asked.
-- **For one message**, the **Team** button beside the model chip opens the same
+- **For one message**, the **Swarm** button beside the model chip opens the same
   rows with a switch on each, a chip for the model and reasoning the agent runs
   on when asked ("Default" leaves it on its own), and **+** for every kind of
   capability in groups, or your own words. What you change goes with **This
-  turn**, **This thread** or **Always** (which saves it as the usual team);
-  Reset puts the usual team back. A dot on the button says this message's team
+  turn**, **This thread** or **Always** (which saves it as the usual swarm);
+  Reset puts the usual swarm back. A dot on the button says this message's swarm
   differs, and the sent message keeps a line of what differed.
-- **While Ruddy works** in a thread, the picker shows the team in force and,
+- **While Ruddy works** in a thread, the picker shows the swarm in force and,
   once you change something, a bar: "N changes for the next hand-offs",
   **Discard**, **Apply now**. **Apply now** puts the change in force at once:
   the very next hand-off is checked against it. **Only this message** reads
@@ -743,19 +743,19 @@ own, in the same folder, and reports back.
   message of the app's own, read after the step it is on, never cutting it
   short; a `wait` that is running returns early for it; DeepSeek Harness, which
   reads nothing mid-turn, gets it once with what its next `ruddy` command
-  prints. The thread shows one quiet line: "You changed the team", what changed,
+  prints. The thread shows one quiet line: "You changed the swarm", what changed,
   and "in force now · Ruddy reads it after this step", then "Ruddy has read
   it". It starts no turn by itself. An agent switched off: its worker finishes
-  and reports, a new `spawn` on it is refused with who is on the team now, and
-  so is `send` to its worker. A team change sent with a message while Ruddy
+  and reports, a new `spawn` on it is refused with who is in the swarm now, and
+  so is `send` to its worker. A swarm change sent with a message while Ruddy
   works (**Send now** or **Queue**) is in force at once too. If Ruddy's turn
   ends just before you press **Apply now**, nothing is changed and the change
   stays in the picker for your next message.
-- **Ready-made teams**, under Start from at the top of the Team panel: Code,
+- **Ready-made swarms**, under Start from at the top of the Swarm panel: Code,
   Game maker, Movie maker, Research, Review. Movie maker asks Claude Code on
   Opus 5.5 at Max for the code, the video and the sound, and Codex on
   GPT-6.2-Astra at Max for the pictures, with full control; DeepSeek Harness is
-  not asked. A model a ready-made team names is given where the agent lists it.
+  not asked. A model a ready-made swarm names is given where the agent lists it.
 - **Full control**, at the foot of an agent's model menu: the agent works in its
   own Full access whatever the leading thread's mode, and a Codex agent starts
   with every app on the computer allowed, so its steps in apps never ask (its
@@ -777,7 +777,7 @@ own, in the same folder, and reports back.
   thread stops them too.
 - **Requests.** An agent Ruddy asked asks you before a step it may not take by
   itself, on its card. Switch on **Ruddy answers requests**, at the foot of the
-  Team panel or under Settings › Who does what, and the leading model is told
+  Swarm panel or under Settings › Who does what, and the leading model is told
   of each request too, and may allow it (once) or deny it and say why. You
   still see every request, and the first answer stands. While Ruddy may still
   answer, the card, the request in the agent's own thread and the thread's
@@ -790,12 +790,13 @@ own, in the same folder, and reports back.
   quiet line ("tests asks", with the command), and the step in which Ruddy
   answered reads as the answer ("Allowed tests: npm test"). A plan is never
   passed on: approving one stays yours. It is on unless you switch it off, and
-  like the rest of the team it goes with This turn, This thread or Always.
+  like the rest of the swarm it goes with This turn, This thread or Always.
 - **How it works.** Nothing is added to the agents. Every message that starts a
-  turn in a leading thread is given, ahead of your words, the team for that
+  turn in a leading thread is given, ahead of your words, the swarm for that
   turn and the path to `ruddy-cli`, a headless helper bundled with the app.
-  `ruddy-cli team … spawn` starts an agent on a brief in the running app and
-  returns at once. The other commands include `list`, `wait`, `read`,
+  `ruddy-cli swarm … spawn` starts an agent on a brief in the running app and
+  returns at once (the older `ruddy-cli team` subcommand remains accepted as a
+  compatibility alias). The other commands include `list`, `wait`, `read`,
   `send` and `stop`. `send` reaches an agent in the middle of
   its turn as a message of yours does: Claude Code reads it after the step it
   is on, Codex at once (which can cut that step short). The agent runs the
@@ -1755,12 +1756,12 @@ System Settings counts at once.
   never ended; asking before a step of the browser; replies that appear
   word by word; and telling a stored API key from no sign-in at all, which
   Settings shows as a sign-in it could not check.
-- For Ruddy's team: asking you before each hand-off, and moving a part to
+- For Ruddy's swarm: asking you before each hand-off, and moving a part to
   another agent once it has started; letting its command through unasked on
   DeepSeek Harness and Pi (a leading thread there shows the usual request for
   it); a setting for how many work at once and for what asked agents may do
   without asking (they keep their own way of asking, or get Full access under
-  a leading thread in it; the same agent as the leading one works as it does); remembering a pick from a card; a team in a
+  a leading thread in it; the same agent as the leading one works as it does); remembering a pick from a card; a swarm in a
   fork; folders of their own for the agents (they share the project's, so the
   brief has to keep them apart); and a leading thread on Codex, DeepSeek
   Harness or Pi has not been run for real. Codex in Read only cannot reach the

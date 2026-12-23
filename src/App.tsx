@@ -1806,7 +1806,7 @@ export default function App() {
     : manager
       ? {
           ours: [manager.id, ...Object.values(summaries).filter((t) => t.asked?.by === manager.id).map((t) => t.id)],
-          oursName: "This team",
+          oursName: "This swarm",
           target: { name: manager.title, agent: manager.agent, lead: true, away: manager.id !== threadId },
           about: manager.title,
           onSend: (text) => (manager.id === threadId ? sendComments(text) : sendTo(manager.id, text)),

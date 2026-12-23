@@ -40,7 +40,7 @@ pub fn markdown(thread: &Thread) -> String {
                     // The brief Ruddy wrote for an agent it asked, and the reports that came back.
                     Some("ruddy") => "Ruddy",
                     Some("team") => "Reports to Ruddy",
-                    Some(crate::team::CHANGE) => "You changed the team, and Ruddy was told",
+                    Some(crate::team::CHANGE) => "You changed the swarm, and Ruddy was told",
                     _ => "You",
                 };
                 out.push_str(&format!("\n## {who}\n\n"));

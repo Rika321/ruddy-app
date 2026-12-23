@@ -262,7 +262,7 @@ export interface Api {
   /** Keeps a box's words, and its cards when they changed (null leaves them as they were). Nothing typed and no cards lets it go. */
   draftSave(key: string, text: string, attachments: Attachment[] | null): Promise<void>;
   draftClear(key: string): Promise<void>;
-  /** Lets the user drag over an area or pick a window. Null if they pressed Escape. */
+  /** Lets the user drag over an area or pick a window. Null if they pressed Escape. Rejects with a ScreenshotProblem. */
   screenshot(): Promise<Attachment | null>;
   /** Asks for files in the project to mention with @. Resolves to the picked paths. */
   chooseProjectFiles(projectPath: string): Promise<string[]>;

@@ -1,5 +1,5 @@
 /* The model picker, M2 · Aligned Pull-Down of the agent-config mocks (mockups/agent-config/soft-a1.html):
-   one fixed frame, 572 × 384, the same size on Solo and Team. A head of 46, a body of 296, a foot of 42.
+   one fixed frame, 572 × 384, the same size on Solo and Swarm. A head of 46, a body of 296, a foot of 42.
    Every chip opens a pull-down drawn over the page beside it (.m2-float), never in place of the rows.
    Drawn in Ruddy's Soft A1 look: 2px --line frame and pull-downs, no shadows, 2px --line-soft dividers,
    pill controls, --active with 2px --line for what is picked, green switches, and --text-2 for quiet
@@ -44,7 +44,9 @@
   }
 }
 
-.mp.m2 button {
+/* No heavier than one element, so each button's own size and weight hold (as in .m2-float, below).
+   picker.css's ".mp button" still sets color, which is why colours here say !important. */
+:where(.mp.m2) button {
   font: inherit;
   cursor: pointer;
 }
@@ -86,12 +88,12 @@
   padding: 0 6px;
   background: transparent;
   border: 0;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 600;
   text-decoration: underline;
 }
 
-/* ── Head: Solo | Team, then the team's tools ──────────────── */
+/* ── Head: Solo | Swarm, then the swarm's tools ──────────────── */
 
 .m2-head {
   flex: none;
@@ -136,8 +138,14 @@
   border: 2px solid transparent;
   border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 12.5px !important;
+  font-family: var(--display);
+  font-size: 14px;
   font-weight: 600;
+}
+
+/* Baloo 2 sits high in its line: a pixel down puts the word level with its mark. */
+.m2-seg [role="tab"] span {
+  padding-top: 1px;
 }
 
 .m2-seg [role="tab"]:hover {
@@ -148,6 +156,7 @@
   background: var(--surface);
   border-color: var(--line);
   color: var(--text) !important;
+  font-weight: 700;
 }
 
 .m2-seg [role="tab"][aria-selected="false"] .agent-logo,
@@ -169,7 +178,7 @@
   border: 2px solid transparent;
   border-radius: 999px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -321,15 +330,18 @@
 
 .m2-mgr-name {
   flex: none;
-  font-size: 14px;
-  font-weight: 600;
+  padding-top: 2px;
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .m2-count {
   flex: none;
   color: var(--text-2);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -347,7 +359,7 @@
   border: 2px solid var(--line-soft);
   border-radius: 999px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -419,7 +431,7 @@
   border: 2px solid var(--line-soft);
   border-radius: 999px;
   color: var(--text-1) !important;
-  font-size: 12px !important;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -557,9 +569,12 @@
 
 .m2-name {
   min-width: 0;
+  padding-top: 1px;
   overflow: hidden;
-  font-size: 13.5px;
+  font-family: var(--display);
+  font-size: 15px;
   font-weight: 600;
+  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -627,8 +642,9 @@
   background: var(--band3);
   box-shadow: inset 0 0 0 2px var(--line-soft);
   color: var(--text-1) !important;
-  font-size: 11.5px !important;
+  font-size: 11.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .m2-cap-add {
@@ -687,7 +703,7 @@
   border: 2px solid transparent;
   border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 12px !important;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -933,7 +949,7 @@
   height: 30px;
   padding: 0 10px;
   border-radius: 10px;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -991,6 +1007,14 @@
   font-weight: 600;
 }
 
+/* The agent a pull-down is for: named as in its row. */
+.m2-mm-head .agent-logo + span {
+  padding-top: 1px;
+  color: var(--text-1);
+  font-family: var(--display);
+  font-size: 14px;
+}
+
 .m2-levels-head .i.small,
 .m2-mm-head .i.small {
   width: 12px;
@@ -1008,7 +1032,7 @@
   border: 2px solid transparent;
   border-radius: 10px;
   color: var(--text-1) !important;
-  font-size: 13.5px !important;
+  font-size: 13.5px;
   font-weight: 500;
   text-align: left;
 }
@@ -1022,14 +1046,6 @@
   background: var(--active);
   border-color: var(--line);
   color: var(--text) !important;
-}
-
-/* Said over ".mp.m2 button", which sets every button's font back to the panel's. */
-.mp.m2 .m2-lvl {
-  font-weight: 500;
-}
-
-.mp.m2 .m2-lvl[aria-checked="true"] {
   font-weight: 700;
 }
 
@@ -1071,6 +1087,7 @@
   background: var(--surface) !important;
   border-color: var(--bad) !important;
   color: var(--bad-text) !important;
+  font-weight: 700;
 }
 
 .m2-access.risky:hover,
@@ -1113,7 +1130,7 @@
   border: 2px solid var(--line-soft);
   border-radius: 999px;
   color: var(--text) !important;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -1285,7 +1302,7 @@
   border: 2px solid transparent;
   border-radius: 9px;
   color: var(--text-1) !important;
-  font-size: 13px !important;
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -1334,7 +1351,7 @@
   border: 0;
   border-radius: 9px;
   color: var(--text-2) !important;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 500;
   text-align: left;
 }
@@ -1378,7 +1395,7 @@
   border: 0;
   border-radius: 7px;
   color: var(--text-1) !important;
-  font-size: 12.5px !important;
+  font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1413,7 +1430,7 @@
   border: 2px solid transparent;
   border-radius: 999px;
   color: var(--text-2) !important;
-  font-size: 12px !important;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1540,7 +1557,7 @@
   border: 2px solid transparent;
   border-radius: 9px;
   color: var(--text) !important;
-  font-size: 13.5px !important;
+  font-size: 13.5px;
   font-weight: 600;
   text-align: left;
   white-space: nowrap;
@@ -1778,10 +1795,12 @@
   background: var(--surface);
   border-color: var(--line);
   color: var(--text) !important;
+  font-weight: 600;
 }
 
 .m2-chip.rd.own .m2-eff {
-  color: var(--text-1);
+  color: var(--text-2);
+  font-weight: 500;
 }
 
 .m2-chip.rd:hover,

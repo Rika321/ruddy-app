@@ -94,8 +94,11 @@ export interface DictationState {
 }
 
 export interface DictationHandlers {
-  /** The words heard, once listening has stopped. `limit` means it ran for five minutes. */
-  onDone(text: string, reason: "stop" | "limit"): void;
+  /**
+   * The words heard, once listening has stopped. `limit` means it ran for five minutes. `left`: the
+   * box has gone meanwhile, which only a box that finishes its takes (`finish`) is told.
+   */
+  onDone(text: string, reason: "stop" | "limit", left: boolean): void;
   /** `parts` is what a cloud provider's failure comes in, for a place with room for both. */
   onError(code: string, message: string, parts?: { title: string; detail: string }): void;
 }
@@ -105,8 +108,11 @@ export const LEVEL_SAMPLES = 14;
 
 const OFF: DictationState = { phase: "off", final: "", volatile: "", levels: [], since: null, note: null };
 
-/** Dictation through the app: start, stop (keep the words) and cancel. */
-export function useDictation(handlers: DictationHandlers) {
+/**
+ * Dictation through the app: start, stop (keep the words) and cancel. With `finish`, a box that goes
+ * away stops a take rather than drop it: its words still come, to `onDone`.
+ */
+export function useDictation(handlers: DictationHandlers, finish = false) {
   const [state, setState] = useState<DictationState>(OFF);
   const locale = useSyncExternalStore(watchLocale, localeNow);
   // The session whose events count. Anything from an older one is ignored.
@@ -119,6 +125,11 @@ export function useDictation(handlers: DictationHandlers) {
   now.current = state;
   const latest = useRef(handlers);
   latest.current = handlers;
+  // Stop pressed before the session it asked for had started: it is told as soon as it has.
+  const stopNext = useRef(false);
+  // The box has gone away, and what still listens for the end of its last take.
+  const gone = useRef(false);
+  const unhear = useRef(() => {});
 
   const take = useRef((_event: DictationEvent) => {});
   take.current = (event) => {
@@ -154,31 +165,41 @@ export function useDictation(handlers: DictationHandlers) {
         session.current = null;
         carry.current = "";
         setState(OFF);
-        latest.current.onDone(text, event.reason);
+        latest.current.onDone(text, event.reason, gone.current);
+        if (gone.current) unhear.current();
         break;
       }
       case "cancelled":
         session.current = null;
         carry.current = "";
         setState(OFF);
+        if (gone.current) unhear.current();
         break;
       case "error":
         session.current = null;
         failed(event.code, event.message, event.title === undefined ? undefined : { title: event.title, detail: event.detail ?? "" });
+        if (gone.current) unhear.current();
         break;
     }
   };
-  useEffect(() => api.onDictation((event) => take.current(event)), []);
 
   // Never leave the microphone on behind a composer that has gone away, also when it went before
-  // the session it asked for had started.
-  const gone = useRef(false);
+  // the session it asked for had started. A box that finishes its takes still hears the end of one.
   useEffect(() => {
     gone.current = false;
+    unhear.current = api.onDictation((event) => take.current(event));
     return () => {
       gone.current = true;
+      const { phase } = now.current;
+      if (finish && session.current !== null && (phase === "listening" || phase === "finishing")) {
+        if (phase === "listening") void api.stopDictation();
+        return;
+      }
+      unhear.current();
       if (session.current !== null) void api.cancelDictation();
     };
+    // `finish` is the same for as long as the box is there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // A failure keeps what was heard before a switch rather than lose it.
@@ -186,7 +207,7 @@ export function useDictation(handlers: DictationHandlers) {
     const kept = carry.current;
     carry.current = "";
     setState(OFF);
-    if (kept) latest.current.onDone(kept, "stop");
+    if (kept) latest.current.onDone(kept, "stop", gone.current);
     latest.current.onError(code, message, parts);
   }
 
@@ -195,12 +216,16 @@ export function useDictation(handlers: DictationHandlers) {
     // A switch keeps the words and the clock; a new start begins afresh.
     setState((s) => (carried ? { ...OFF, phase: "starting", final: carried, since: s.since } : { ...OFF, phase: "starting" }));
     early.current = [];
+    stopNext.current = false;
     try {
       session.current = await api.startDictation(language);
       const missed = early.current ?? [];
       early.current = null;
       if (gone.current) void api.cancelDictation();
-      else missed.forEach((event) => take.current(event));
+      else {
+        missed.forEach((event) => take.current(event));
+        if (stopNext.current && session.current !== null) void api.stopDictation();
+      }
     } catch (err) {
       early.current = null;
       session.current = null;
@@ -230,9 +255,11 @@ export function useDictation(handlers: DictationHandlers) {
   );
 
   const stop = useCallback(() => {
-    if (session.current === null) return;
+    if (session.current === null && !early.current) return;
+    if (now.current.phase === "finishing") return;
     setState((s) => ({ ...s, phase: "finishing", note: null }));
-    void api.stopDictation();
+    if (session.current === null) stopNext.current = true;
+    else void api.stopDictation();
   }, []);
 
   const cancel = useCallback(() => {

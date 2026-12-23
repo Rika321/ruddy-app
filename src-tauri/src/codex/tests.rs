@@ -3500,8 +3500,10 @@ fn a_long_command_or_search_is_shown_whole() {
 
 #[test]
 fn a_powershell_command_line_is_read_for_its_script() {
-    let line = r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -Command "& 'C:\Users\a b\ruddy-cli.exe' team x list""#;
-    assert_eq!(unwrap_shell(line), r"& 'C:\Users\a b\ruddy-cli.exe' team x list");
+    let line = r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -Command "& 'C:\Users\a b\ruddy-cli.exe' swarm x list""#;
+    assert_eq!(unwrap_shell(line), r"& 'C:\Users\a b\ruddy-cli.exe' swarm x list");
+    let older = r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -Command "& 'C:\Users\a b\ruddy-cli.exe' team x list""#;
+    assert_eq!(unwrap_shell(older), r"& 'C:\Users\a b\ruddy-cli.exe' team x list");
     assert_eq!(unwrap_shell("powershell.exe -NoLogo -ExecutionPolicy Bypass -c Get-ChildItem"), "Get-ChildItem");
     assert_eq!(unwrap_shell("pwsh.exe -File run.ps1"), "pwsh.exe -File run.ps1");
     assert_eq!(unwrap_shell("/bin/zsh -lc 'ls -la'"), "ls -la");

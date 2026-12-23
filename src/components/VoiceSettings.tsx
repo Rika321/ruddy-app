@@ -11,14 +11,13 @@ import type { DictationLocale, VoiceProvider, VoiceRefusal, VoiceView } from "..
 import "../voice.css";
 import { Icon } from "./Icon";
 import { LangMark } from "./LangMark";
+import { VoiceLogo } from "./VoiceLogo";
 
 const SYSTEM = "system";
 const CUSTOM = "custom";
 const SYSTEM_NAME = isMac ? "Apple On-Device" : "Windows Voice Typing";
 /** Where the keys are kept. */
 const STORE = isMac ? "Keychain" : "Credential Manager";
-/** The letters on each provider's tile. */
-const LETTERS: Record<string, string> = { openai: "O", groq: "Gq", gemini: "Ge", siliconflow: "S" };
 const PICTURE = [0.1, 0.3, 0.7, 0.5, 0.9, 0.6, 0.3, 0.8, 1, 0.5, 0.4, 0.7, 0.3, 0.15];
 
 type FieldName = "key" | "url" | "model";
@@ -592,14 +591,14 @@ export function VoiceSettings() {
     );
   }
 
-  function row(id: string, tile: ReactNode, name: string, words: ReactNode, inside: () => ReactNode) {
+  function row(id: string, name: string, words: ReactNode, inside: () => ReactNode) {
     const isOpen = open === id;
     const setUp = id === CUSTOM ? "Set up" : "Add key";
     return (
       <div className="set-agent" data-find={id} key={id}>
         <div className="set-row" data-open={isOpen}>
-          <span className={id === SYSTEM || id === CUSTOM ? "set-logo" : "set-logo vo-letters"} aria-hidden="true">
-            {tile}
+          <span className="set-logo" aria-hidden="true">
+            <VoiceLogo id={id} name={name} />
           </span>
           <div className="set-names">
             <div className="set-name">
@@ -861,7 +860,7 @@ export function VoiceSettings() {
       <section className="set-sec" aria-labelledby="set-system">
         <h2 id="set-system">Built in</h2>
         <div className="set-box">
-          {row(SYSTEM, <Icon name="window" />, SYSTEM_NAME, isMac ? "Free, sound stays on this Mac" : "Free, nothing to set up", systemInside)}
+          {row(SYSTEM, SYSTEM_NAME, isMac ? "Free, sound stays on this Mac" : "Free, nothing to set up", systemInside)}
         </div>
       </section>
       <section className="set-sec" aria-labelledby="set-cloud">
@@ -870,7 +869,6 @@ export function VoiceSettings() {
           {view.providers.map((provider) =>
             row(
               provider.id,
-              LETTERS[provider.id] ?? provider.name.slice(0, 1),
               provider.name,
               !provider.key ? "No key" : provider.key.from === "env" ? "Key found" : "Key saved",
               () => (
@@ -881,7 +879,7 @@ export function VoiceSettings() {
               ),
             ),
           )}
-          {row(CUSTOM, <Icon name="link" />, "OpenAI-compatible", custom ? hostOf(custom.url) : "Any server of your own", customInside)}
+          {row(CUSTOM, "OpenAI-compatible", custom ? hostOf(custom.url) : "Any server of your own", customInside)}
         </div>
       </section>
     </>

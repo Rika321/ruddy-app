@@ -1063,7 +1063,7 @@ fn attachments_of(state: &AppState, message_id: &str) -> Result<Vec<Attachment>,
 
 /// Lets the user take a screenshot to attach. `None` if they pressed Escape.
 #[tauri::command(async)]
-fn take_screenshot() -> Result<Option<Attachment>, String> {
+fn take_screenshot() -> Result<Option<Attachment>, attach::NoScreenshot> {
     attach::screenshot()
 }
 
@@ -1549,9 +1549,10 @@ fn cli_path() -> PathBuf {
 
 /// The command-line entry point. Only the desktop binary can start the window.
 pub fn cli(args: &[String]) -> i32 {
-    const USAGE: &str = "Usage: ruddy-cli team <pass> <command> [args...]\nUse the pass from the manager's latest message. Run `ruddy-cli team --help` for commands.";
+    const USAGE: &str = "Usage: ruddy-cli swarm <pass> <command> [args...]\nUse the pass from the manager's latest message. Run `ruddy-cli swarm --help` for commands.";
     match args.split_first().map(|(command, rest)| (command.as_str(), rest)) {
-        Some(("team", rest)) => team::cli(rest),
+        // `team` is the older name: threads told before the rename still call it.
+        Some(("swarm" | "team", rest)) => team::cli(rest),
         Some(("guard", rest)) => strays::guard(rest),
         Some(("--help" | "-h" | "help", [])) => {
             println!("{USAGE}");

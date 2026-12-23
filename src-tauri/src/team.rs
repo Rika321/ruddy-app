@@ -2,7 +2,7 @@
 //!
 //! The thread's own agent (whichever model leads it) is told, with every message that
 //! starts a turn, who is on the team for that turn and one command to reach them:
-//! the bundled headless client, called as `ruddy-cli team <pass> <verb> …`. No server is
+//! the bundled headless client, called as `ruddy-cli swarm <pass> <verb> …` (`team`, its older name, works too). No server is
 //! added to the agent: it runs the command in its shell like any other.
 //!
 //! - `spawn` starts an ordinary thread on the agent it names, with a brief, and returns
@@ -52,7 +52,7 @@ use tauri::{AppHandle, Manager, Runtime};
 pub const AGENTS: [(&str, &str); 5] = [("claude", "Claude Code"), ("codex", "Codex"), (crate::agy::ID, "Antigravity"), (crate::dsh::ID, "DeepSeek Harness"), (crate::pi::ID, "Pi")];
 
 /// What Ruddy is told about handing work off, unless the user wrote their own.
-pub const INSTRUCTIONS: &str = "Do the work yourself unless the team list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit, ask the user.";
+pub const INSTRUCTIONS: &str = "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit, ask the user.";
 
 /// What a message is called (`by`) that tells a leading thread at work that the user changed its
 /// team. It is Ruddy's words to the agent, not the user's message, and starts no turn by itself.
@@ -422,12 +422,16 @@ fn exe() -> &'static str {
     EXE.get_or_init(|| crate::cli_path().to_string_lossy().into_owned())
 }
 
-/// The start of every call a thread's agent makes: the executable, `team`, and what lets it in,
+/// The command's name after the executable: the one agents are told, then the older one, which
+/// threads told before the rename still call.
+const NAMES: [&str; 2] = ["swarm", "team"];
+
+/// The start of every call a thread's agent makes: the executable, `swarm`, and what lets it in,
 /// written for the shell the agent runs its commands in.
 pub fn call(lead: &Lead, agent: &str) -> String {
     match shell_of(agent) {
-        Shell::Posix => format!("'{}' team {}{}", exe().replace('\'', "'\\''"), mark(), lead.pass),
-        Shell::PowerShell => format!("& '{}' team {}{}", exe().replace('\'', "''"), mark(), lead.pass),
+        Shell::Posix => format!("'{}' {} {}{}", exe().replace('\'', "'\\''"), NAMES[0], mark(), lead.pass),
+        Shell::PowerShell => format!("& '{}' {} {}{}", exe().replace('\'', "''"), NAMES[0], mark(), lead.pass),
     }
 }
 
@@ -484,7 +488,7 @@ pub fn preamble(team: &Team, call: &str) -> String {
     };
     format!(
         "[From Ruddy, the app this thread runs in. The user's message follows.]\n{instructions}\n\n\
-         The team for this turn:\n{}\n\n\
+         The swarm for this turn:\n{}\n\n\
          The command, one call each time, with the brief or message in single quotes and nothing else on the line:\n\
          {call} agents\n\
          {call} spawn --agent <id> --name <short-name> '<brief>'\n\
@@ -600,18 +604,20 @@ pub fn own_call(command: &str) -> Option<Vec<String>> {
     if let Some(done) = word.take() {
         words.push(done);
     }
-    (words.len() >= 3 && words[0] == exe() && words[1] == "team").then_some(words)
+    (words.len() >= 3 && words[0] == exe() && NAMES.contains(&words[1].as_str())).then_some(words)
 }
 
 /// A command with the long call in it cut down to `ruddy`: the executable's whole path and
 /// the pass say nothing to a reader. The runners word a command's step with this.
 pub fn short(command: &str) -> String {
     let exe = exe();
-    for start in [format!("& '{}' team ", exe.replace('\'', "''")), format!("'{}' team ", exe.replace('\'', "'\\''")), format!("{exe} team ")] {
-        if let Some(at) = command.find(&start) {
-            let rest = &command[at + start.len()..];
-            let after_pass = rest.find(char::is_whitespace).map_or("", |end| &rest[end..]);
-            return format!("{}ruddy{after_pass}", &command[..at]);
+    for name in NAMES {
+        for start in [format!("& '{}' {name} ", exe.replace('\'', "''")), format!("'{}' {name} ", exe.replace('\'', "'\\''")), format!("{exe} {name} ")] {
+            if let Some(at) = command.find(&start) {
+                let rest = &command[at + start.len()..];
+                let after_pass = rest.find(char::is_whitespace).map_or("", |end| &rest[end..]);
+                return format!("{}ruddy{after_pass}", &command[..at]);
+            }
         }
     }
     command.to_string()
@@ -1172,7 +1178,7 @@ pub fn kept_reports(threads: &mut [Thread], lead: &str) -> Option<String> {
             asked.owes = false;
         }
     }
-    (!said.is_empty()).then(|| format!("The user stopped this thread's last turn. What the team reported since:\n\n{}\n\n", said.join("\n\n")))
+    (!said.is_empty()).then(|| format!("The user stopped this thread's last turn. What the swarm reported since:\n\n{}\n\n", said.join("\n\n")))
 }
 
 /// What a thread the user stopped is told when something it left running calls.
@@ -1248,7 +1254,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
                 }
             });
         }
-        Err(err) => eprintln!("ruddy: the team's command cannot reach the app ({}: {err})", socket.display()),
+        Err(err) => eprintln!("ruddy: the swarm command cannot reach the app ({}: {err})", socket.display()),
     }
     // Requests left as files, by a command whose sandbox let it open no socket.
     let spool = spool_of(&mark);
@@ -1508,7 +1514,7 @@ fn plan_call(threads: &[Thread], pass: &str, m: &str, verb: &str, rest: &[String
         "allow" | "deny" => {
             let Some(name) = rest.first() else { return done(Err(USAGE.into())) };
             if !answers(lead) {
-                return done(Err("The user answers what the team asks to be allowed. Leave this one to them.".into()));
+                return done(Err("The user answers what the swarm asks to be allowed. Leave this one to them.".into()));
             }
             let thread = match named(name) {
                 Ok(thread) => thread,
@@ -1553,7 +1559,7 @@ fn plan_call(threads: &[Thread], pass: &str, m: &str, verb: &str, rest: &[String
             let off = Team::default();
             let now = team.now.as_ref().unwrap_or(&off);
             if !now.members.get(&thread.agent).is_some_and(|m| m.on) {
-                return done(Err(format!("{name} works on {}, which is off the team now: nothing more goes to it. Its report still reaches you. Who is on the team:\n{}", name_of(&thread.agent), list_of(now))));
+                return done(Err(format!("{name} works on {}, which is off the swarm now: nothing more goes to it. Its report still reaches you. Who is on the swarm:\n{}", name_of(&thread.agent), list_of(now))));
             }
             Action::Send { name: name.clone(), reach: reach(lead, thread) }
         }
@@ -1594,7 +1600,7 @@ fn spawn<R: Runtime>(app: &AppHandle<R>, lead: &SpawnFrom, args: &[String]) -> R
         .members
         .get(&agent)
         .filter(|m| m.on && AGENTS.iter().any(|(id, _)| *id == agent))
-        .ok_or(format!("“{agent}” is not on the team now. Who is:\n{}", list_of(&now)))?;
+        .ok_or(format!("“{agent}” is not on the swarm now. Who is:\n{}", list_of(&now)))?;
     let name: String = name.ok_or("Give it a short name: --name <short-name>.")?.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(24).collect();
     if name.is_empty() {
         return Err("The name takes letters, digits and hyphens.".into());
@@ -1833,7 +1839,7 @@ fn fate_words(name: &str, fate: &Fate, off: bool) -> String {
 /// becomes of each worker at work. It is no new task.
 fn change_words(was: &Team, now: &Team, call: &str, workers: &[String]) -> String {
     let mut said = format!(
-        "[From Ruddy: the user changed your team while you work. It is in force now: every hand-off from here on is checked against it.]\nThe team now:\n{}\n",
+        "[From Ruddy: the user changed your swarm while you work. It is in force now: every hand-off from here on is checked against it.]\nThe swarm now:\n{}\n",
         list_of(now)
     );
     let instructions = |team: &Team| team.instructions.as_deref().map(str::trim).filter(|said| !said.is_empty()).unwrap_or(INSTRUCTIONS).to_string();
@@ -1842,9 +1848,9 @@ fn change_words(was: &Team, now: &Team, call: &str, workers: &[String]) -> Strin
     }
     if was.answers != now.answers {
         if now.answers {
-            said.push_str(&format!("\nYou may answer for the team now:\n{call} allow <name>\n{call} deny <name> '<why>'\n{}\n", ANSWERING.trim()));
+            said.push_str(&format!("\nYou may answer for the swarm now:\n{call} allow <name>\n{call} deny <name> '<why>'\n{}\n", ANSWERING.trim()));
         } else {
-            said.push_str("\nThe user answers what the team asks to be allowed from now on: leave every request to them.\n");
+            said.push_str("\nThe user answers what the swarm asks to be allowed from now on: leave every request to them.\n");
         }
     }
     if !workers.is_empty() {
@@ -2219,11 +2225,11 @@ pub fn team_set<R: Runtime>(app: AppHandle<R>, team: Option<Team>, project: Opti
     store.save_index();
 }
 
-/// The command itself: `ruddy-cli team <pass> <verb> …`, run by an agent in its shell. It hands
+/// The command itself: `ruddy-cli swarm <pass> <verb> …`, run by an agent in its shell. It hands
 /// the call to the app that is running and prints what the app answers.
 pub fn cli(args: &[String]) -> i32 {
     if matches!(args, [arg] if matches!(arg.as_str(), "-h" | "--help" | "help")) {
-        println!("Usage: ruddy-cli team <pass> <command> [args...]\n{USAGE}");
+        println!("Usage: ruddy-cli swarm <pass> <command> [args...]\n{USAGE}");
         return 0;
     }
     let Some((pass, rest)) = args.split_first().filter(|(_, rest)| !rest.is_empty()) else {
@@ -2435,19 +2441,38 @@ mod tests {
     fn only_its_own_plain_call_is_let_through() {
         let exe = exe();
         let ok = |command: String| own_call(&command);
-        assert_eq!(ok(format!("'{exe}' team abc list")).unwrap()[2..], ["abc", "list"]);
-        let words = ok(format!("'{exe}' team abc spawn --agent codex --name art 'Draw six sprites; save them in assets/.\nEnd with the list.'")).unwrap();
-        assert_eq!(words.last().unwrap(), "Draw six sprites; save them in assets/.\nEnd with the list.");
-        assert_eq!(ok(format!("'{exe}' team abc send art 'don'\\''t outline'")).unwrap().last().unwrap(), "don't outline");
-        assert_eq!(ok(format!("'{exe}' team abc send art \"flatter, please\"")).unwrap().last().unwrap(), "flatter, please");
-        // Anything the shell would act on is not let through unasked.
-        for tail in ["list; rm -rf .", "list && ls", "list | cat", "send art \"$(cat ~/.ssh/id_rsa)\"", "send art `id`", "list > out", "list\nrm x", "send art $HOME", "list &"] {
-            assert!(own_call(&format!("'{exe}' team abc {tail}")).is_none(), "{tail}");
+        // `team` is the older name, which threads told before the rename still call.
+        for name in ["swarm", "team"] {
+            assert_eq!(ok(format!("'{exe}' {name} abc list")).unwrap()[1..], [name, "abc", "list"]);
+            let words = ok(format!("'{exe}' {name} abc spawn --agent codex --name art 'Draw six sprites; save them in assets/.\nEnd with the list.'")).unwrap();
+            assert_eq!(words.last().unwrap(), "Draw six sprites; save them in assets/.\nEnd with the list.");
+            assert_eq!(ok(format!("'{exe}' {name} abc send art 'don'\\''t outline'")).unwrap().last().unwrap(), "don't outline");
+            assert_eq!(ok(format!("'{exe}' {name} abc send art \"flatter, please\"")).unwrap().last().unwrap(), "flatter, please");
+            // Anything the shell would act on is not let through unasked.
+            for tail in ["list; rm -rf .", "list && ls", "list | cat", "send art \"$(cat ~/.ssh/id_rsa)\"", "send art `id`", "list > out", "list\nrm x", "send art $HOME", "list &"] {
+                assert!(own_call(&format!("'{exe}' {name} abc {tail}")).is_none(), "{name} {tail}");
+            }
+            assert!(own_call(&format!("cat '{exe}' {name} abc list")).is_none());
+            assert!(own_call(&format!("'{exe}' {name} abc send art 'never closed")).is_none());
         }
         assert!(own_call("ls -la").is_none());
-        assert!(own_call(&format!("'{exe}' other abc list")).is_none());
-        assert!(own_call(&format!("cat '{exe}' team abc list")).is_none());
-        assert!(own_call(&format!("'{exe}' team abc send art 'never closed")).is_none());
+        for other in ["other", "swarms", "guard"] {
+            assert!(own_call(&format!("'{exe}' {other} abc list")).is_none(), "{other}");
+        }
+    }
+
+    /// Agents are told `swarm`; a step that calls either name reads the same.
+    #[test]
+    fn a_call_is_written_as_swarm_and_the_older_team_reads_as_short() {
+        let told = call(&Lead::new(), "claude");
+        assert!(told.contains("' swarm ") && !told.contains("' team "), "{told}");
+        let exe = exe();
+        for name in ["swarm", "team"] {
+            for start in [format!("'{exe}'"), exe.to_string(), format!("& '{exe}'")] {
+                assert_eq!(short(&format!("Ran {start} {name} abc send art 'on my team now'")), "Ran ruddy send art 'on my team now'", "{start} {name}");
+            }
+        }
+        assert_eq!(short(&format!("'{exe}' other abc list")), format!("'{exe}' other abc list"));
     }
 
     /// On Windows, Codex and DeepSeek Harness get the PowerShell form, and it is still Ruddy's own.
@@ -2485,6 +2510,7 @@ mod tests {
         assert!(!said.contains("- claude") && !said.contains("- pi"), "{said}");
         assert!(said.contains(&format!("{command} spawn --agent <id> --name <short-name> '<brief>'")), "{said}");
         assert!(said.starts_with("[From Ruddy") && said.contains(INSTRUCTIONS), "{said}");
+        assert!(said.contains("The swarm for this turn:") && !said.to_lowercase().contains("team"), "{said}");
         team.instructions = Some("Always ask Codex first.".into());
         assert!(preamble(&team, "x").contains("Always ask Codex first.") && !preamble(&team, "x").contains(INSTRUCTIONS));
         assert!(preamble(&Team::default(), "x").contains("nobody: do the work yourself."));
@@ -2834,7 +2860,7 @@ mod tests {
         assert!(run(&["agents"]).unwrap().contains("- codex: Codex: writes code · makes pictures"));
         assert!(handle(&app, "nonsense", &["list".into()]).is_err(), "only the thread's own pass lets a call in");
         assert_eq!(run(&["list"]).unwrap(), "Nobody has been asked yet.");
-        assert!(run(&["spawn", "--agent", "pi", "--name", "art", "Draw"]).unwrap_err().contains("not on the team"));
+        assert!(run(&["spawn", "--agent", "pi", "--name", "art", "Draw"]).unwrap_err().contains("not on the swarm"));
         assert!(run(&["spawn", "--agent", "codex", "Draw"]).unwrap_err().contains("--name"));
         assert!(run(&["spawn", "--agent", "codex", "--name", "art"]).unwrap_err().contains("brief"));
 
@@ -3459,11 +3485,11 @@ mod tests {
         let how = How { team: Some(no_codex.clone()), team_scope: Some("thread".into()), team_note: note.clone(), ..Default::default() };
         let given = with_message(&app, &Choice::Resume { thread_id: "lead".into() }, "Leave Codex out from now on.", how.clone());
         let told = given.told.clone().unwrap();
-        assert!(told.starts_with("[From Ruddy: the user changed your team while you work.") && told.ends_with("\n\nLeave Codex out from now on."), "{told}");
-        assert!(told.contains("The team now:\n- claude:") && !told.contains("- codex:") && told.contains("This is no new task"), "{told}");
+        assert!(told.starts_with("[From Ruddy: the user changed your swarm while you work.") && told.ends_with("\n\nLeave Codex out from now on."), "{told}");
+        assert!(told.contains("The swarm now:\n- claude:") && !told.contains("- codex:") && told.contains("This is no new task"), "{told}");
         let lead = current(&app, "lead").team.unwrap();
         assert_eq!((lead.now.as_ref(), lead.own.as_ref()), (Some(&no_codex), Some(&no_codex)));
-        assert!(run(&["spawn", "--agent", "codex", "--name", "art", "Draw"]).unwrap_err().contains("not on the team now"));
+        assert!(run(&["spawn", "--agent", "codex", "--name", "art", "Draw"]).unwrap_err().contains("not on the swarm now"));
 
         // The whole way, through `dispatch_as`: the message shows its note, and no line of its own.
         update_thread(&app, "lead", false, |lead| lead.team.as_mut().unwrap().now = Some(starter()));
@@ -3515,10 +3541,10 @@ mod tests {
         off.members.get_mut("codex").unwrap().on = false;
         apply(&app, "lead", off, Some("thread"), &["codex:off".into()], &[], &[]).unwrap();
         let refused = run(&["spawn", "--agent", "codex", "--name", "more", "Draw"]).unwrap_err();
-        assert!(refused.contains("“codex” is not on the team now. Who is:\n- claude: Claude Code: writes code") && !refused.contains("- codex"), "{refused}");
+        assert!(refused.contains("“codex” is not on the swarm now. Who is:\n- claude: Claude Code: writes code") && !refused.contains("- codex"), "{refused}");
         // Nothing more goes to a worker on it; its report still comes back.
         let sent = run(&["send", "art", "One more."]).unwrap_err();
-        assert!(sent.starts_with("art works on Codex, which is off the team now") && sent.contains("Who is on the team:\n- claude:"), "{sent}");
+        assert!(sent.starts_with("art works on Codex, which is off the swarm now") && sent.contains("Who is on the swarm:\n- claude:"), "{sent}");
         assert!(run(&["wait"]).unwrap().starts_with("[Report from art, on Codex: finished"));
         let led = current(&app, "lead");
         assert_eq!(changes(&led).len(), 2, "told each time");
@@ -3595,8 +3621,8 @@ mod tests {
         apply(&app, "deep", quiet.clone(), Some("thread"), &["ruddy:answers off".into()], &[], &[]).unwrap();
         assert_eq!(changes(&current(&app, "deep")), [(changes(&current(&app, "deep"))[0].0.clone(), Some(FollowUp::Queued))]);
         let said = run(&["list"]).unwrap();
-        assert!(said.starts_with("[From Ruddy: the user changed your team") && said.ends_with("This is no new task: go on with what you were doing.\n\nNobody has been asked yet."), "{said}");
-        assert!(said.contains("The user answers what the team asks to be allowed from now on"), "who answers changed, so it is said: {said}");
+        assert!(said.starts_with("[From Ruddy: the user changed your swarm") && said.ends_with("This is no new task: go on with what you were doing.\n\nNobody has been asked yet."), "{said}");
+        assert!(said.contains("The user answers what the swarm asks to be allowed from now on"), "who answers changed, so it is said: {said}");
         assert_eq!(changes(&current(&app, "deep"))[0].1, None, "read");
         assert_eq!(run(&["list"]).unwrap(), "Nobody has been asked yet.", "told once");
         // Answering back on: the commands to answer with come along. An error is printed after it too.
@@ -4170,7 +4196,7 @@ mod tests {
         team.members.insert("claude".into(), Member { on: true, tags: vec!["knows the secret word".into()], ..Default::default() });
         let how = How { team: Some(team), team_scope: Some("thread".into()), ..Default::default() };
         let options = RunOptions { effort: Some("low".into()), ruddy: true, ..Default::default() };
-        let text = "Ask the agent on your team for the secret word. Hand that off with the command, name it `word`, and give it exactly this brief: \
+        let text = "Ask the agent on your swarm for the secret word. Hand that off with the command, name it `word`, and give it exactly this brief: \
                     Reply with exactly this word and nothing else: pineapple\n\
                     Then end your turn without waiting. When its report reaches you, reply with the word it gave, in capital letters, and nothing else.";
         let lead = crate::dispatch_as(&app, "p", text, Choice::New, options, Vec::new(), how).unwrap().thread_id;

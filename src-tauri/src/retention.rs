@@ -846,7 +846,7 @@ pub fn summary_of(thread: &Thread) -> String {
             Item::User { .. } if crate::model::is_change(item) => None,
             Item::User { text, by, .. } if !text.trim().is_empty() => {
                 let who = match by.as_deref() {
-                    Some("team") => "Reports from the team",
+                    Some("team") => "Reports from the swarm",
                     Some("ruddy") => "Brief",
                     _ => "User",
                 };

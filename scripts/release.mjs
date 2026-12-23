@@ -11,6 +11,8 @@
 // with RUDDY_RELEASE=1 (the release workflow) it insists on everything a release
 // needs: the updater key, a Developer ID, notarization of the app and the DMG, and
 // the real dictation helper. What it makes goes to src-tauri/target/release/bundle/release/.
+// By hand on a Mac with one Developer ID in its keychain, `build` signs with that one;
+// APPLE_SIGNING_IDENTITY=- makes it ad hoc all the same.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -109,6 +111,22 @@ export function addWindows(latest, entry) {
   if (!latest?.platforms || !latest.version) throw new Error("That latest.json has no version or platforms.");
   if (!entry.url.includes(`/v${latest.version}/`)) throw new Error(`The Windows installer is not for ${latest.version}.`);
   return { ...latest, platforms: { ...latest.platforms, "windows-x86_64": entry } };
+}
+
+/** The Developer ID in what `security find-identity -v -p codesigning` lists, or null with none, or several to pick from. */
+export function onlyDeveloperId(listed) {
+  const found = [...listed.matchAll(/^\s*\d+\) [0-9A-F]{40} "(Developer ID Application: [^"]+)"\s*$/gm)].map(([, name]) => name);
+  return found.length === 1 ? found[0] : null;
+}
+
+/**
+ * Who signs a build made by hand, when APPLE_SIGNING_IDENTITY does not say. macOS keeps what the user
+ * allowed (the screen, the microphone) with the signature it was given to, and each ad hoc build has
+ * its own, so an ad hoc build is refused what the one before it was allowed. CI brings its own certificate.
+ */
+export function handIdentity(env, list) {
+  if (env.APPLE_SIGNING_IDENTITY || env.RUDDY_RELEASE === "1" || env.CI || env.APPLE_CERTIFICATE) return null;
+  return onlyDeveloperId(list());
 }
 
 function setVersion(next) {
@@ -227,8 +245,10 @@ function build() {
   // The updater archive needs the private key, so it is asked for per build: a build
   // without the key stays an ordinary build.
   const overlay = signed ? ["--config", JSON.stringify({ bundle: { createUpdaterArtifacts: true } })] : [];
+  const identity = handIdentity(process.env, () => read("security", ["find-identity", "-v", "-p", "codesigning"]));
+  if (identity) console.log(`Signing with ${identity}, from the keychain. APPLE_SIGNING_IDENTITY=- makes an ad hoc build.`);
   run("npx", ["tauri", "build", "--bundles", "app,dmg", ...overlay], {
-    env: { ...process.env, ...(release ? { RUDDY_REQUIRE_DICTATION: "1" } : {}) },
+    env: { ...process.env, ...(release ? { RUDDY_REQUIRE_DICTATION: "1" } : {}), ...(identity ? { APPLE_SIGNING_IDENTITY: identity } : {}) },
   });
 
   const app = join(BUNDLE, "macos", "ruddy.app");

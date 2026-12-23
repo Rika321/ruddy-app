@@ -22,7 +22,7 @@
 
 <img src="docs/images/zh-CN/how-it-works.png" alt="你向 Ruddy 提问；Ruddy 调用 Claude Code、Codex、Antigravity、DeepSeek Harness 或 Pi；它们在你的项目文件夹里干活" />
 
-<img src="docs/images/zh-CN/film.gif" alt="提问、组队、批准、完成：Claude 主导，Codex 画分镜，Claude Code 渲染 dev-movie.mp4" />
+<img src="docs/images/zh-CN/film.gif" alt="提问、Swarm 协作、批准、完成：Claude 主导，Codex 画分镜，Claude Code 渲染 dev-movie.mp4" />
 
 在模型选择器里选 **Ruddy**，主导模型选 **Opus 5.5**，然后输入：
 
@@ -60,7 +60,7 @@ Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。�
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/dark.png" alt="深色模式与步骤截图" /><br /><b>浅色与深色。</b>截图就显示在拍下它的那一步。</td>
-    <td width="50%"><img src="docs/images/settings.png" alt="设置" /><br /><b>设置。</b>各 Agent 的登录，以及团队里谁做什么。</td>
+    <td width="50%"><img src="docs/images/settings.png" alt="设置" /><br /><b>设置。</b>各 Agent 的登录，以及 Swarm 里谁做什么。</td>
   </tr>
 </table>
 

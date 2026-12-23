@@ -120,8 +120,8 @@ Rules:
 - model: a value from that worker's list, or null to leave it on its own default. effort: one of that model's levels, or null. Bigger models and higher levels for hard, long or creative work; smaller and lower for quick or routine work.
 - fast: true only where that model says fast, and only when speed matters more than cost.
 - why: at most 8 words, for the user.
-- When a kind of work is named, pick the team that kind of work needs here, and fit the task to it if there is one.
-- With no task and no kind of work, pick a team for the kind of work this project shows.
+- When a kind of work is named, pick the swarm that kind of work needs here, and fit the task to it if there is one.
+- With no task and no kind of work, pick a swarm for the kind of work this project shows.
 - If the kind of work makes no sense, change nothing: answer every worker as it is now, with why \"unclear\".
 - Keep what is there now where it still fits.
 Answer with the JSON only.";
@@ -224,7 +224,7 @@ fn workers_block(offers: &[Offer]) -> String {
 fn prompt(ask: &Ask, thread_title: Option<&str>, look: &str) -> String {
     let mut out = Vec::new();
     if let Some(kind) = ask.kind.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
-        out.push(format!("Kind of work the user wants a team for: {kind}"));
+        out.push(format!("Kind of work the user wants a swarm for: {kind}"));
     }
     if let Some(title) = thread_title {
         out.push(format!("This thread is about: {title}"));
@@ -563,7 +563,7 @@ mod tests {
             workers: offers(),
         };
         let text = prompt(&ask, Some("Duck Dash"), "Project: duck-dash");
-        assert!(text.starts_with("Kind of work the user wants a team for: game maker\nThis thread is about: Duck Dash\nTask: Add music."));
+        assert!(text.starts_with("Kind of work the user wants a swarm for: game maker\nThis thread is about: Duck Dash\nTask: Add music."));
         assert!(text.contains("- claude (Claude Code). Now: asked for writes code, on sonnet high."));
         assert!(text.contains("- codex (Codex). Now: not asked."));
         assert!(text.contains("    - opus (OPUS) levels low/medium/high/xhigh/max, fast"));

@@ -560,7 +560,7 @@ function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
           <path d="M3 19c.6-3.2 3-5 6-5s5.4 1.800 6 5" />
           <path d="M16 5.200a3.200 3.200 0 0 1 0 5.600M18 14.500c1.700.7 2.700 2.300 3 4.500" />
         </svg>
-        <strong>Team</strong>
+        <strong>Swarm</strong>
         <span className="team-strip-sep" aria-hidden="true">
           ·
         </span>
@@ -769,7 +769,7 @@ export function TeamChange({ item }: { item: UserItem }) {
           <path d="M3 19c.6-3.2 3-5 6-5s5.4 1.800 6 5" />
           <path d="M16 5.200a3.200 3.200 0 0 1 0 5.600M18 14.500c1.700.7 2.700 2.300 3 4.500" />
         </svg>
-        <strong>You changed the team</strong>
+        <strong>You changed the swarm</strong>
         {note.groups.map((group) => (
           <span key={group.id} className="team-change-pill" title={`${group.name}: ${group.changes.map((one) => one.said).join(", ")}`}>
             <NoteMark id={group.id} />
@@ -817,7 +817,7 @@ export function TurnNotes({ notes, shown }: { notes: string[]; shown?: TeamShown
   const listId = useId();
   if (note.count === 0) return null;
   if (whole) return <WholeTeamNote whole={whole} open={open} onOpen={setOpen} listId={listId} />;
-  const label = `Team changes · ${SCOPE_LABEL[note.scope]}`;
+  const label = `Swarm changes · ${SCOPE_LABEL[note.scope]}`;
   const count = note.count === 1 ? "1 change" : `${note.count} changes`;
   const tip = note.groups.map((group) => `${group.name}: ${group.changes.map((one) => one.said).join(", ")}`).join("\n");
   return (
@@ -895,7 +895,7 @@ function WholeTeamNote({ whole, open, onOpen, listId }: { whole: WholeNote; open
           className="turn-notes-button"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
-          aria-label={`Team for ${label.toLowerCase()}: ${said.join("; ")}. ${count}`}
+          aria-label={`Swarm for ${label.toLowerCase()}: ${said.join("; ")}. ${count}`}
           title={open ? undefined : said.join("\n")}
           onClick={() => onOpen(!open)}
         >
@@ -919,7 +919,7 @@ function WholeTeamNote({ whole, open, onOpen, listId }: { whole: WholeNote; open
         </button>
       </div>
       {open && (
-        <div id={listId} className="turn-notes-list" role="list" aria-label={`Team for ${label.toLowerCase()}`}>
+        <div id={listId} className="turn-notes-list" role="list" aria-label={`Swarm for ${label.toLowerCase()}`}>
           {whole.groups.map((group) => (
             <div key={group.id} className="turn-notes-row" role="listitem" data-off={!group.asked || undefined}>
               <span className="turn-notes-name">

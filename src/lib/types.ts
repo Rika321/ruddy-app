@@ -944,6 +944,12 @@ export interface VoiceView {
   custom: { url: string; model: string; hasKey: boolean; tail: string | null } | null;
 }
 
+/** Why there is no screenshot. `screen-denied`: macOS keeps the screen from Ruddy until System Settings says otherwise. */
+export interface ScreenshotProblem {
+  code: "screen-denied" | "failed";
+  message: string;
+}
+
 /** Why a key or a server was not saved, and the field it is about. */
 export interface VoiceRefusal {
   field: "key" | "url" | "model";

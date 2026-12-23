@@ -22,7 +22,7 @@
 
 <img src="docs/images/how-it-works.png" alt="You ask Ruddy; Ruddy runs Claude Code, Codex, Antigravity, DeepSeek Harness or Pi; they work in your project folder" />
 
-<img src="docs/images/film.gif" alt="Ask, team up, approve, done: Claude leads, Codex draws the storyboard, Claude Code renders dev-movie.mp4" />
+<img src="docs/images/film.gif" alt="Ask, swarm, approve, done: Claude leads, Codex draws the storyboard, Claude Code renders dev-movie.mp4" />
 
 Pick **Ruddy** with **Opus 5.5** as the lead, then ask:
 
@@ -60,7 +60,7 @@ Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP serve
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/dark.png" alt="Dark mode with step screenshots" /><br /><b>Light and dark.</b> Screenshots on the steps that took them.</td>
-    <td width="50%"><img src="docs/images/settings.png" alt="Settings" /><br /><b>Settings.</b> Sign-ins, and who does what on a team.</td>
+    <td width="50%"><img src="docs/images/settings.png" alt="Settings" /><br /><b>Settings.</b> Sign-ins, and who does what in a swarm.</td>
   </tr>
 </table>
 

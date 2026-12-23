@@ -541,7 +541,7 @@ fn a_fork_is_told_it_is_one<R: Runtime>(app: &AppHandle<R>, root: &std::path::Pa
     let first = told_in(&folder).pop().expect("the fork's agent was given its first message");
     assert!(first.starts_with("[From Ruddy"), "{first}");
     let note = first.find("[This thread is a fork.").expect("the note");
-    assert!(note > first.find("The team for this turn:").unwrap() && first.ends_with("asks, and ask agents only for that.\n\nWrite the omni prompt"), "{first}");
+    assert!(note > first.find("The swarm for this turn:").unwrap() && first.ends_with("asks, and ask agents only for that.\n\nWrite the omni prompt"), "{first}");
     assert!(first.contains("The agents asked there (tanks-pla) work for that thread"), "{first}");
     // What the window shows is the user's words, and the thread starts a turn of its own.
     assert!(matches!(&fork.items[fork.carried], Item::User { text, .. } if text == "Write the omni prompt"), "{fork:#?}");
