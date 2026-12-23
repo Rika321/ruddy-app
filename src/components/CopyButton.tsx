@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
 
 export async function copy(text: string): Promise<boolean> {
   try {
@@ -38,7 +39,7 @@ async function copyLater(get: () => Promise<string>): Promise<boolean> {
 }
 
 /** A small icon button that copies `text`, or what `text` reads, and shows a check for a moment. */
-export function CopyButton({ text, label }: { text: string | (() => Promise<string>); label: string }) {
+export function CopyButton({ text, label, icon = "copy" }: { text: string | (() => Promise<string>); label: string; icon?: IconName }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
@@ -54,7 +55,7 @@ export function CopyButton({ text, label }: { text: string | (() => Promise<stri
 
   return (
     <button type="button" className="mini" aria-label={label} title={copied ? "Copied" : label} onClick={() => void onClick()}>
-      <Icon name={copied ? "check" : "copy"} small />
+      <Icon name={copied ? "check" : icon} small />
       <span className="sr-only" role="status">
         {copied ? "Copied" : ""}
       </span>

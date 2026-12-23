@@ -74,6 +74,13 @@ function folderOf(path: string): string {
   return path.slice(0, path.lastIndexOf("/") + 1);
 }
 
+/** The whole of a target's address, to read and to copy. `at` is where a local server's page is now. */
+function addressOf(target: PageTarget | null, at: string): string | null {
+  if (!target || target.kind === "attachment") return null;
+  if (target.kind === "artifact") return target.url;
+  return (target.kind === "address" ? at || target.url : target.path) || null;
+}
+
 /**
  * The Page tab: a toolbar of Ruddy's, and under it the place where the backend lays the page (pane.rs).
  * A document the agent wrote is no page of the backend's: the tab shows it from the thread. Nor is
@@ -265,6 +272,7 @@ export function PagePane(props: Props) {
   // claude.ai names its sign-in screens this way, whether or not the address changes.
   const signIn = target?.kind === "artifact" && /^sign in\b/i.test(title);
   const web = target?.kind === "artifact" ? target.url : target?.kind === "address" ? address || target.url : null;
+  const whole = addressOf(target, address);
 
   function retry() {
     setState("loading");
@@ -281,7 +289,7 @@ export function PagePane(props: Props) {
         aria-haspopup="menu"
         aria-expanded={menu}
         aria-label="Pages in this thread"
-        title={bare ? "Pages in this thread" : target?.kind === "preview" ? target.path : undefined}
+        title={bare ? "Pages in this thread" : (whole ?? undefined)}
         disabled={pages.length === 0}
         onClick={() => setMenu(!menu)}
       >
@@ -368,6 +376,7 @@ export function PagePane(props: Props) {
             <input
               type="text"
               aria-label="Address on this computer"
+              title={whole ?? undefined}
               spellCheck={false}
               value={typed ?? (address || target.url).replace(/^https?:\/\//, "")}
               onChange={(event) => setTyped(event.target.value)}
@@ -402,6 +411,7 @@ export function PagePane(props: Props) {
             <Icon name="link" small />
           </button>
         )}
+        {whole && target && target.kind !== "artifact" && <CopyButton key={keyOf(target)} text={whole} label="Copy address" icon="link" />}
         {web && (
           <button
             type="button"
