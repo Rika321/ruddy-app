@@ -1,18 +1,21 @@
 /* Settings › Voice (mockups/voice/index.html). The rows are Settings' own; this is what the page adds. */
 
-/* SiliconFlow's violet, lighter on the dark theme's tiles. */
+/* Keep the panes and badge distinct from the dark tiles. */
 :root {
+  --vo-windows: #0078d4;
   --vo-siliconflow: #6e29f6;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --vo-siliconflow: #936bff;
+    --vo-windows: #349cff;
+    --vo-siliconflow: #8857ff;
   }
 }
 
 :root[data-theme="dark"] {
-  --vo-siliconflow: #936bff;
+  --vo-windows: #349cff;
+  --vo-siliconflow: #8857ff;
 }
 
 /* A provider's mark on the row's tile (VoiceLogo); the tile centres it. */
@@ -143,6 +146,12 @@
 .set-lane .set-btn.vo-lang {
   gap: 7px;
   padding: 0 10px 0 8px;
+}
+
+/* The system language badge stays pale yellow even when the theme's icon fill turns dark. */
+.vo-lang .mochi.system,
+.vo-menu .mochi.system {
+  --icon-fill: transparent;
 }
 
 /* Its menu, drawn over the page so that the box's edge does not cut it. */
