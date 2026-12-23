@@ -31,6 +31,7 @@
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Item, Page, Ran, RunOptions, Status, Thread, Tokens, ToolState};
+use crate::report::{McpServer, McpState};
 use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
 use crate::{attach, browser, chrome, context, details, outputs, pane, pictures, update_thread, AppState};
@@ -1948,6 +1949,44 @@ pub fn has_run(thread_id: &str) -> bool {
 pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), String> {
     let launch = launch_in(&args.cwd)?;
     start_with(app, args, launch)
+}
+
+/// The MCP servers Pi has in the project in `cwd`, which it starts to see, and what it says of its
+/// own settings: a file it could not read, or a project's it leaves out.
+pub(crate) fn mcp_servers(cwd: &str) -> Result<(Vec<McpServer>, Vec<String>), String> {
+    let launch = launch_in(cwd)?;
+    let mut command = crate::sys::command(&launch.bin);
+    command.args(["mcp", "list", "--json"]).current_dir(cwd).env("PATH", agents::child_path());
+    for (name, value) in &launch.env {
+        command.env(name, value);
+    }
+    // It ends with 1 when a server failed, and lists them all the same.
+    let (_, said) = crate::find::run(&mut command, PATIENCE, 1024 * 1024).map_err(|why| format!("Ruddy could not run Pi: {why}."))?;
+    serde_json::from_slice(&said).map(|listed| parse_mcp(&listed)).map_err(|_| "Pi did not list its MCP servers.".into())
+}
+
+/// Reads `pi mcp list --json`.
+fn parse_mcp(listed: &Value) -> (Vec<McpServer>, Vec<String>) {
+    let servers = listed["servers"].as_array().into_iter().flatten().filter_map(|server| {
+        let state = match server["state"].as_str().unwrap_or_default() {
+            "connected" => McpState::Connected,
+            "connecting" => McpState::Connecting,
+            "needs-auth" => McpState::SignIn,
+            "failed" => McpState::Failed,
+            "disabled" => McpState::Off,
+            "" => McpState::On,
+            other => McpState::Other(other.to_string()),
+        };
+        Some(McpServer {
+            name: server["name"].as_str()?.to_string(),
+            // Only one that connected has said what tools it has.
+            tools: server["tools"].as_array().map(Vec::len).filter(|_| state == McpState::Connected),
+            state,
+            why: server["error"].as_str().map(str::to_string),
+        })
+    });
+    let said = listed["errors"].as_array().into_iter().flatten().chain([&listed["note"]]).filter_map(|said| said.as_str().map(str::to_string));
+    (servers.collect(), said.collect())
 }
 
 /// The Pi that runs in `cwd`: the one on this machine, unless a test set one up for the folder.

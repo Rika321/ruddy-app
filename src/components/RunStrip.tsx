@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { everyWords } from "../lib/commands";
 import { allSections, reportText, resetWords } from "../lib/report";
-import type { Goal, Repeat, Report, ReportSection, Thread } from "../lib/types";
+import type { Goal, Repeat, Report, ReportKind, ReportSection, Thread } from "../lib/types";
 import { CommandIcon } from "./CommandMenu";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
@@ -112,10 +112,10 @@ export function RunStrip({ thread, onDo }: { thread: Thread; onDo(action: string
   );
 }
 
-/** A Status or Usage card that was asked for: what Ruddy knows at once, and the agent's part when it comes. */
+/** A Status, Usage, Context or MCP card that was asked for: what Ruddy knows at once, and the agent's part when it comes. */
 export interface ReportAsked {
   id: number;
-  kind: "status" | "usage" | "context";
+  kind: ReportKind;
   agentName: string;
   pending: boolean;
   /** What Ruddy itself knows, shown before the agent has answered. */
@@ -124,14 +124,19 @@ export interface ReportAsked {
   error?: string;
 }
 
+const CARD_NAMES: Record<ReportKind, string> = { status: "Status", usage: "Usage", context: "Context", mcp: "MCP" };
+
 /**
  * What the agent says of itself and of the thread, over the composer: who is signed in, the
- * session, how full the context is, what has been used and how much of the plan is. It is
+ * session, how full the context is, what has been used, how much of the plan is, and how its
+ * MCP servers stand. It is
  * this view's own and no thread keeps it.
  */
 export function ReportCard({ asked, onDismiss }: { asked: ReportAsked; onDismiss(): void }) {
   const sections = allSections(asked.own, asked.report);
-  const name = asked.kind === "status" ? "Status" : asked.kind === "usage" ? "Usage" : "Context";
+  const name = CARD_NAMES[asked.kind];
+  // The card inside a sentence, for its buttons.
+  const said = asked.kind === "mcp" ? "MCP servers" : name.toLowerCase();
   // A reset that is hours away is said as a time left, which goes on changing.
   const counts = sections.some((section) => section.rows.some((row) => row.resetsAt));
   const [now, setNow] = useState(() => Date.now());
@@ -147,8 +152,8 @@ export function ReportCard({ asked, onDismiss }: { asked: ReportAsked; onDismiss
         <CommandIcon name={asked.kind} />
         <strong>{name}</strong>
         <span className="side-note">{asked.pending ? `asking ${asked.agentName}` : asked.error ? `${asked.agentName} did not answer` : "not added to the thread"}</span>
-        {sections.length > 0 && <CopyButton text={reportText(sections, now)} label={`Copy the ${name.toLowerCase()}`} />}
-        <button type="button" className="round plain side-close" aria-label={asked.pending ? `Stop waiting for the ${name.toLowerCase()}` : `Dismiss the ${name.toLowerCase()}`} onClick={onDismiss}>
+        {sections.length > 0 && <CopyButton text={reportText(sections, now)} label={`Copy the ${said}`} />}
+        <button type="button" className="round plain side-close" aria-label={asked.pending ? `Stop waiting for the ${said}` : `Dismiss the ${said}`} onClick={onDismiss}>
           <Icon name="close" small />
         </button>
       </div>
@@ -158,7 +163,10 @@ export function ReportCard({ asked, onDismiss }: { asked: ReportAsked; onDismiss
           {section.rows.map((row, index) =>
             row.label ? (
               <div key={`${row.label}-${index}`} className="report-row">
-                <span className="report-label">{row.label}</span>
+                {/* A server's name can be one long word: it breaks before it runs into its value. */}
+                <span className="report-label" style={{ overflowWrap: "anywhere" }}>
+                  {row.label}
+                </span>
                 <span className="report-value">
                   {row.percent !== undefined && (
                     <span className={row.percent >= 90 ? "report-bar full" : "report-bar"} aria-hidden="true">

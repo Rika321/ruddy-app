@@ -256,6 +256,7 @@ fn queued(id: &str) -> Item {
         follow_up: Some(FollowUp::Queued),
         steered: false,
         after: None,
+        turn_id: None,
         lead: None,
         by: None,
         device: None,
@@ -3161,6 +3162,93 @@ fn a_review_runs_in_a_turn_inside_the_one_codex_names_and_ends_under_that_ones_i
     assert_eq!(run.turn.as_deref(), Some("turn-9"));
 }
 
+#[test]
+fn a_review_looks_at_what_is_not_committed_a_branch_a_commit_or_what_the_words_say() {
+    let target = |text: &str| match own_command(text) {
+        Some(Own::Review(about)) => review_target(about.as_deref(), |sha| (sha == "abc1234").then(|| "Fix the retry".to_string())),
+        other => panic!("{text} is {other:?}"),
+    };
+    let custom = |words: &str| json!({ "type": "custom", "instructions": words });
+    assert_eq!(target("/review"), json!({ "type": "uncommittedChanges" }));
+    for text in ["/review branch main", "/review base main", "/review --base main", " /review   branch   main "] {
+        assert_eq!(target(text), json!({ "type": "baseBranch", "branch": "main" }), "{text}");
+    }
+    assert_eq!(target("/review branch feature/new-box"), json!({ "type": "baseBranch", "branch": "feature/new-box" }));
+    for text in ["/review commit abc1234", "/review --commit abc1234"] {
+        assert_eq!(target(text), json!({ "type": "commit", "sha": "abc1234", "title": "Fix the retry" }), "{text}");
+    }
+    // A commit git cannot find is asked for all the same, without its first line.
+    assert_eq!(target("/review commit 0123456789abcdef0123456789abcdef01234567")["title"], Value::Null);
+    assert_eq!(target("/review commit HEAD~2"), json!({ "type": "commit", "sha": "HEAD~2", "title": null }));
+    assert_eq!(target("/review --commit v1.2"), json!({ "type": "commit", "sha": "v1.2", "title": null }));
+
+    // Words that only begin like one are the instruction they were before.
+    for words in ["only the retry logic", "branch", "commit", "branch out the parser", "base it on the spec", "commit messages", "commit abc1234 and the one after", "--base", "--commit --all", "HEADER parsing"] {
+        assert_eq!(target(&format!("/review {words}")), custom(words));
+    }
+}
+
+#[test]
+fn a_review_of_a_branch_or_a_commit_is_asked_for_as_one() {
+    let asked_for = |text: &str| {
+        let wire = Wire::default();
+        carried_on(&wire, &mut a_thread(), text);
+        wire.asked("review/start")["params"].clone()
+    };
+    assert_eq!(asked_for("/review branch main"), json!({ "threadId": "th-1", "target": { "type": "baseBranch", "branch": "main" } }));
+    // The run's folder is not there, so git knows no first line, and the review starts anyway.
+    assert_eq!(asked_for("/review commit abc1234"), json!({ "threadId": "th-1", "target": { "type": "commit", "sha": "abc1234", "title": null } }));
+}
+
+#[test]
+fn a_commits_first_line_comes_from_git_and_a_flag_is_no_commit() {
+    let root = std::env::temp_dir().join(format!("ruddy-subject-{}", new_id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let dir = root.to_string_lossy().into_owned();
+    let git = |args: &[&str]| crate::git::git(&dir, args).unwrap_or_else(|| panic!("git {args:?}"));
+    git(&["init", "-q", "-b", "main"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "Fix the retry\n\nIt gave up too soon."]);
+    let sha = git(&["rev-parse", "HEAD"]);
+    assert_eq!(commit_subject(&dir, sha.trim()).as_deref(), Some("Fix the retry"));
+    assert_eq!(commit_subject(&dir, &sha[..8]).as_deref(), Some("Fix the retry"));
+    assert_eq!(commit_subject(&dir, "deadbeef"), None);
+    assert_eq!(commit_subject(&dir, "--all"), None);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn codexs_mcp_servers_are_read_with_what_is_wrong_with_them() {
+    // What Codex 0.179 answered `mcpServerStatus/list` with, cut short. Without an open thread
+    // `runtimeStatus` is null.
+    let server = |name: &str, more: Value| {
+        let mut server = json!({ "name": name, "runtimeStatus": null, "tools": {}, "toolsError": null, "resources": [], "resourceTemplates": [], "authStatus": "unsupported" });
+        server.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        server
+    };
+    let failed = "MCP startup failed: handshaking with MCP server failed";
+    let listed = json!({ "nextCursor": null, "data": [
+        server("node_repl", json!({ "tools": { "js": { "name": "js", "inputSchema": {} }, "js_reset": { "name": "js_reset", "inputSchema": {} } } })),
+        server("telegram", json!({ "toolsError": failed })),
+        server("figma", json!({ "authStatus": "notLoggedIn", "toolsError": "auth required" })),
+        server("docs", json!({ "runtimeStatus": "connected", "authStatus": "oAuth" })),
+        server("slow", json!({ "runtimeStatus": "starting" })),
+        server("old", json!({ "runtimeStatus": "disabled" })),
+        { "tools": {} },
+    ] });
+    let read = parse_mcp(&listed);
+    let states: Vec<(&str, McpState, Option<usize>)> = read.iter().map(|server| (server.name.as_str(), server.state.clone(), server.tools)).collect();
+    assert_eq!(states, [
+        ("node_repl", McpState::On, Some(2)),
+        ("telegram", McpState::Failed, Some(0)),
+        ("figma", McpState::SignIn, Some(0)),
+        ("docs", McpState::Connected, Some(0)),
+        ("slow", McpState::Connecting, Some(0)),
+        ("old", McpState::Off, Some(0)),
+    ]);
+    assert_eq!(read[1].why.as_deref(), Some(failed));
+    assert!(parse_mcp(&json!({ "data": [] })).is_empty() && parse_mcp(&Value::Null).is_empty());
+}
+
 // Its stand-in is a shell script, or its paths are Unix paths.
 #[cfg(unix)]
 #[test]
@@ -3263,6 +3351,7 @@ fn a_run_on_codexs_server_brings_in_the_phones_turns_before_it_starts_its_own() 
         follow_up: None,
         steered: false,
         after: None,
+        turn_id: None,
         lead: None,
         by: None,
         device: None,
@@ -3577,4 +3666,235 @@ fn reasoning_in_turns_brought_in_from_codexs_server_follows_the_same_rule_and_co
         }
     }
     assert_eq!(thoughts(&thread).len(), 2);
+}
+
+// ---- Undo ----
+
+fn turn_ids(thread: &Thread) -> Vec<(String, Option<String>)> {
+    thread.items.iter().filter_map(|item| if let Item::User { id, turn_id, .. } = item { Some((id.clone(), turn_id.clone())) } else { None }).collect()
+}
+
+fn asked_in(id: &str, turn: Option<&str>, after: Option<&str>) -> Item {
+    serde_json::from_value(json!({ "kind": "user", "id": id, "at": 1, "text": format!("text {id}"), "turnId": turn, "after": after })).unwrap()
+}
+
+fn replied(id: &str) -> Item {
+    Item::Text { id: id.into(), at: 1, text: id.into() }
+}
+
+#[test]
+fn a_message_keeps_the_id_of_the_turn_it_is_in() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    thread.items.push(asked_in("msg-1", None, None));
+    let mut run = carried_on(&wire, &mut thread, "one");
+    let started = wire.asked("turn/start");
+    let turn = |id: &str| json!({ "threadId": "th-1", "turn": { "id": id, "status": "inProgress" } });
+    play(&mut run, &mut thread, &says("turn/started", turn("turn-7")));
+    play(&mut run, &mut thread, &json!({ "id": started["id"], "result": { "turn": { "id": "turn-7" } } }));
+    let mine: Vec<Option<String>> = turn_ids(&thread).into_iter().map(|(_, turn)| turn).collect();
+    assert_eq!(mine.last(), Some(&Some("turn-7".to_string())), "{:?}", turn_ids(&thread));
+
+    // Saved under a name of its own, and left out where there is none, as in threads from before.
+    let saved = serde_json::to_value(asked_in("u", Some("turn-7"), None)).unwrap();
+    assert_eq!(saved["turnId"], "turn-7");
+    let old: Item = serde_json::from_value(json!({ "kind": "user", "id": "u", "at": 1, "text": "t" })).unwrap();
+    assert!(matches!(&old, Item::User { turn_id: None, .. }));
+    assert!(serde_json::to_value(&old).unwrap().get("turnId").is_none());
+}
+
+/// Codex starts a goal's turns itself. The goal's message keeps the first of them, where undoing it goes back to.
+#[test]
+fn a_goals_message_keeps_the_first_of_its_turns() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::Resume("th-1".into()), RunOptions::default(), "msg-1");
+    thread.items.push(asked_in("msg-1", None, None));
+    run.codex_thread = Some("th-1".into());
+    run.first = None;
+    run.goal_op(GoalOp::Set("x".into()), vec!["msg-1".into()]);
+    let set = wire.asked("thread/goal/set");
+    play(&mut run, &mut thread, &json!({ "id": set["id"], "result": { "goal": { "objective": "x", "status": "active" } } }));
+    let turn = |id: &str, status: &str| json!({ "threadId": "th-1", "turn": { "id": id, "status": status } });
+    for id in ["turn-1", "turn-2"] {
+        play(&mut run, &mut thread, &says("turn/started", turn(id, "inProgress")));
+        play(&mut run, &mut thread, &says("turn/completed", turn(id, "completed")));
+    }
+    assert_eq!(turn_ids(&thread), [("msg-1".to_string(), Some("turn-1".to_string()))]);
+}
+
+#[test]
+fn the_last_turn_is_cut_at_its_first_message_and_keeps_what_was_not_sent() {
+    let mut thread = a_thread();
+    let mut joined = asked_in("c", Some("t2"), Some("t1"));
+    let mut waits = asked_in("d", None, None);
+    if let (Item::User { steered, .. }, Item::User { follow_up, .. }) = (&mut joined, &mut waits) {
+        *steered = true;
+        *follow_up = Some(FollowUp::NotSent);
+    }
+    thread.items = vec![asked_in("a", Some("t1"), None), replied("r1"), asked_in("b", Some("t2"), Some("t1")), replied("r2"), joined, replied("r3"), waits];
+    thread.leaf = Some("t2".into());
+    let start = thread.last_turn().unwrap();
+    assert_eq!(start, 2);
+    let known = turn_ids(&thread).into_iter().map(|(id, _)| id).collect();
+    // One sent while Codex was asked is not part of what is undone.
+    thread.items.push(asked_in("new", None, None));
+    thread.undo_turn("b", &known);
+    assert_eq!(turn_ids(&thread).into_iter().map(|(id, _)| id).collect::<Vec<_>>(), ["a", "d", "new"]);
+    assert_eq!(thread.items.len(), 4);
+    assert_eq!(thread.leaf.as_deref(), Some("t1"));
+
+    // From before turns were noted: messages with the same place before them are one turn. Two
+    // that began a thread, with none, are not known to be.
+    thread.items = vec![asked_in("a", None, None), asked_in("b", None, Some("t1")), asked_in("c", None, Some("t1"))];
+    assert_eq!(thread.last_turn(), Some(1));
+    thread.items.clear();
+    assert_eq!(thread.last_turn(), None);
+}
+
+/// A Codex that has the turns in `turns` (newest first, one id a line, the message's id after a
+/// space), and writes down what it is asked. As the real one (0.179), it takes a turn back only
+/// in a thread that is open.
+#[cfg(unix)]
+fn app_with_an_undoing_stand_in(turns: &str) -> (AppHandle<MockRuntime>, PathBuf) {
+    let (app, root) = app_with_a_stand_in();
+    std::fs::write(root.join("turns"), turns).unwrap();
+    std::fs::write(root.join("codex-stand-in.sh"), r#"#!/bin/sh
+here=$(dirname "$0")
+opened=
+say() { printf '%s\n' "$1"; }
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\),.*/\1/p')
+  [ -n "$id" ] && printf '%s\n' "$line" >> "$here/asked"
+  case "$line" in
+    *'"thread/resume"'*) opened=yes; say "{\"id\":$id,\"result\":{}}" ;;
+    *'"thread/turns/list"'*)
+      data=$(while read -r turn client; do printf '{"id":"%s","items":[{"type":"userMessage","clientId":"%s"}]},' "$turn" "$client"; done < "$here/turns")
+      say "{\"id\":$id,\"result\":{\"data\":[${data%,}]}}" ;;
+    *'"thread/revert"'*)
+      turn=$(printf '%s' "$line" | sed -n 's/.*"beforeTurnId":"\([^"]*\)".*/\1/p')
+      if [ -z "$opened" ]; then say "{\"id\":$id,\"error\":{\"message\":\"thread not found: x\"}}"
+      elif grep -q "^$turn " "$here/turns"; then say "{\"id\":$id,\"result\":{\"thread\":{}}}"
+      else say "{\"id\":$id,\"error\":{\"message\":\"turn not found: $turn\"}}"; fi ;;
+    *) [ -n "$id" ] && say "{\"id\":$id,\"result\":{}}" ;;
+  esac
+done
+"#).unwrap();
+    (app, root)
+}
+
+#[cfg(unix)]
+fn asked_of(root: &Path, method: &str) -> Vec<Value> {
+    std::fs::read_to_string(root.join("asked"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|asked| asked["method"] == method)
+        .map(|asked| asked["params"].clone())
+        .collect()
+}
+
+#[cfg(unix)]
+fn with_items(app: &AppHandle<MockRuntime>, items: Vec<Item>) -> String {
+    let id = by_hand(app, "codex", Some("th-1"));
+    crate::update_thread(app, &id, false, |thread| {
+        thread.items = items;
+        thread.leaf = Some("t2".into());
+        thread.tokens = Some(crate::model::Tokens { context: 900, input: 5, window: Some(1000), ..Default::default() });
+    });
+    id
+}
+
+#[cfg(unix)]
+#[test]
+fn undo_takes_back_the_turn_the_message_was_in() {
+    let (app, root) = app_with_an_undoing_stand_in("t2 b\nt1 a\n");
+    let id = with_items(&app, vec![asked_in("a", Some("t1"), None), replied("r1"), asked_in("b", Some("t2"), Some("t1")), replied("r2")]);
+    crate::thread_do(app.clone(), id.clone(), "undo".into()).unwrap();
+    assert_eq!(asked_of(&root, "thread/revert"), [json!({ "threadId": "th-1", "beforeTurnId": "t2" })]);
+    assert!(asked_of(&root, "thread/turns/list").is_empty(), "the saved id is enough");
+    let thread = current(&app, &id);
+    assert!(matches!(&thread.items[..], [Item::User { id: a, .. }, Item::Text { id: r1, .. }, Item::Notice { text, .. }] if a == "a" && r1 == "r1" && text == UNDID), "{:#?}", thread.items);
+    // No count is left: one of nothing in a known window would read as a conversation just compacted.
+    assert_eq!((thread.leaf.as_deref(), thread.tokens), (Some("t1"), None));
+
+    // The first turn too, and the line about the last undo with it. Nothing is left to count, and nothing more to undo.
+    undo(&app, &id).unwrap();
+    let thread = current(&app, &id);
+    assert_eq!((thread.items.len(), thread.leaf, thread.tokens, thread.session_id.as_deref()), (1, None, None, Some("th-1")));
+    assert_eq!(undo(&app, &id), Err("There is no turn to undo.".into()));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(unix)]
+#[test]
+fn undo_asks_codex_for_the_turn_of_an_older_thread() {
+    let (app, root) = app_with_an_undoing_stand_in("t2 b\nt1 a\n");
+    let items = || vec![asked_in("a", None, None), replied("r1"), asked_in("b", None, Some("t1")), replied("r2")];
+    let id = with_items(&app, items());
+    undo(&app, &id).unwrap();
+    assert_eq!(asked_of(&root, "thread/turns/list").len(), 1);
+    assert_eq!(asked_of(&root, "thread/revert"), [json!({ "threadId": "th-1", "beforeTurnId": "t2" })]);
+    assert_eq!(turn_ids(&current(&app, &id)).len(), 1);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_turn_is_found_by_its_message_then_by_the_turn_before_it() {
+    let mut thread = a_thread();
+    thread.items = vec![asked_in("a", None, None), asked_in("b", None, Some("t1"))];
+    let listed = |turns: &[(&str, &str)]| json!({ "data": turns.iter().map(|(id, client)| json!({ "id": id, "items": [{ "type": "userMessage", "clientId": client }] })).collect::<Vec<_>>() });
+    let found = |turns: &[(&str, &str)], guess| turn_in(&listed(turns), &thread, 1, guess);
+    assert_eq!(found(&[("t3", ""), ("t2", "b"), ("t1", "a")], true), Ok(Some("t2".into())));
+    // A goal's turns carry no message: the one after the turn before it is its first.
+    assert_eq!(found(&[("t3", ""), ("t2", ""), ("t1", "a")], true), Ok(Some("t2".into())));
+    // Codex never had it: there is nothing to take back there.
+    assert_eq!(found(&[("t1", "a")], true), Ok(None));
+    assert_eq!(found(&[("t9", ""), ("t8", "")], true), Ok(Some("t9".into())));
+    assert!(found(&[("t9", ""), ("t8", "")], false).is_err());
+    assert_eq!(found(&[], true), Ok(None));
+}
+
+#[cfg(unix)]
+#[test]
+fn undo_is_refused_at_work_on_other_agents_and_when_codex_does_not_do_it() {
+    let (app, root) = app_with_an_undoing_stand_in("t1 a\n");
+    let id = with_items(&app, vec![asked_in("a", Some("t1"), None), replied("r1")]);
+    for status in [Status::Working, Status::Waiting] {
+        crate::update_thread(&app, &id, false, |thread| thread.status = status);
+        assert_eq!(undo(&app, &id), Err("The agent is at work in this thread. Stop it first, then undo.".into()));
+    }
+    assert!(!root.join("asked").exists(), "Codex is not asked");
+    let claude = by_hand(&app, "claude", Some("s"));
+    assert_eq!(crate::thread_do(app.clone(), claude, "undo".into()), Err("Only a Codex thread can undo its last turn.".into()));
+
+    // Not the turn Ruddy knows: nothing is guessed at, and the thread stays whole.
+    crate::update_thread(&app, &id, false, |thread| {
+        thread.status = Status::Idle;
+        thread.items = vec![asked_in("z", Some("t7"), Some("t6")), replied("r")];
+    });
+    assert!(undo(&app, &id).unwrap_err().contains("nothing was undone"));
+    assert_eq!(current(&app, &id).items.len(), 2);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Undoing the turn a goal was set in lets the goal go. One set before it stays, and is held
+/// before the thread is opened, or Codex would carry it on.
+#[cfg(unix)]
+#[test]
+fn undo_lets_go_of_a_goal_set_in_the_turn_and_keeps_an_earlier_one() {
+    let (app, root) = app_with_an_undoing_stand_in("t2 b\nt1 a\n");
+    let mut sets = asked_in("a", Some("t1"), None);
+    if let Item::User { text, .. } = &mut sets {
+        *text = "/goal ship it".into();
+    }
+    let id = with_items(&app, vec![sets, replied("r1"), asked_in("b", Some("t2"), Some("t1")), replied("r2")]);
+    let goal = serde_json::from_value(json!({ "text": "ship it", "state": "paused", "since": 1 })).unwrap();
+    crate::update_thread(&app, &id, false, |thread| thread.goal = Some(goal));
+    undo(&app, &id).unwrap();
+    assert!(current(&app, &id).goal.is_some());
+    assert_eq!(asked_of(&root, "thread/goal/set")[0]["status"], "paused");
+    assert!(asked_of(&root, "thread/goal/clear").is_empty());
+    undo(&app, &id).unwrap();
+    assert!(current(&app, &id).goal.is_none());
+    assert_eq!(asked_of(&root, "thread/goal/clear").len(), 1);
+    let _ = std::fs::remove_dir_all(root);
 }

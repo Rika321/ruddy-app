@@ -33,7 +33,7 @@ import { storeOff, storedOff } from "./lib/agents";
 import { buildCommands, commandWords, withProjectCommands } from "./lib/commands";
 import { ownStatus } from "./lib/report";
 import { canCompact, contextOf, tokensShort } from "./lib/context";
-import { discardDraft, flushDrafts, loadDrafts, restoreDraft } from "./lib/drafts";
+import { discardDraft, flushDrafts, getDraft, loadDrafts, restoreDraft, threadDraft } from "./lib/drafts";
 import { api, inApp, openLink } from "./lib/api";
 import { showSidebarInMenu } from "./lib/chrome";
 import { AGENT_NAMES, isBusy } from "./lib/format";
@@ -60,6 +60,7 @@ import type {
   Attachment,
   CommandOption,
   Project,
+  ReportKind,
   Review,
   RunOptions,
   Saved,
@@ -1444,8 +1445,8 @@ export default function App() {
     };
   }, [loaded, projectId, inThread, team, projectTeams]);
 
-  /** Opens the card that says what the agent and the thread are, or what has been used, and asks the agent for its part. */
-  function openReport(kind: "status" | "usage" | "context") {
+  /** Opens the card that says what the agent and the thread are, what has been used or how its MCP servers stand, and asks the agent for its part. */
+  function openReport(kind: ReportKind) {
     if (!project) return;
     const id = Date.now();
     const own =
@@ -1477,6 +1478,40 @@ export default function App() {
 
   function renameThread(title: string) {
     if (threadId) api.renameThread(threadId, title).catch(fail);
+  }
+
+  /**
+   * Takes the open thread's last turn back. What the user wrote in it goes into the box, to be
+   * changed and sent again, unless something is written there already.
+   */
+  async function undoTurn() {
+    const id = threadId;
+    if (!id) return;
+    setError(null);
+    try {
+      const read = (thread: Thread) => thread.items.flatMap((item) => (item.kind === "user" && !item.followUp ? [item] : []));
+      const before = read(await api.getThread(id));
+      // Read before it goes: the files of a message are had only while its thread has the message.
+      const files = new Map<string, Attachment[]>();
+      // The turn's first message, as `Thread::last_turn` in model.rs finds it.
+      let first = before.length - 1;
+      for (; first > 0; first -= 1) {
+        const [prior, item] = [before[first - 1], before[first]];
+        const together = prior.turnId || item.turnId ? prior.turnId === item.turnId : !!item.after && prior.after === item.after;
+        if (!item.steered && !together) break;
+      }
+      for (const item of before.slice(Math.max(first, 0))) {
+        if (item.attachments?.length) files.set(item.id, await api.messageAttachments(item.id).catch(() => []));
+      }
+      await api.threadDo(id, "undo");
+      const left = new Set(read(await api.getThread(id)).map((item) => item.id));
+      const gone = before.filter((item) => !left.has(item.id) && (!item.by || item.by === "phone"));
+      const key = threadDraft(id);
+      if (gone.length === 0 || getDraft(key)) return;
+      restoreDraft(key, { text: gone.map((item) => item.text).join("\n\n"), attachments: gone.flatMap((item) => files.get(item.id) ?? []), at: Date.now() });
+    } catch (err) {
+      fail(err);
+    }
   }
 
   /** The same point the Context card sets, from words: where the open thread's agent compacts by itself. */
@@ -1655,6 +1690,7 @@ export default function App() {
           picked: shownPicks[agent] ?? NOTHING_PICKED,
           inThread,
           canCopy: Boolean(openLoaded?.items.some((item) => item.kind === "text")),
+          canUndo: Boolean(openLoaded?.items.some((item) => item.kind === "user" && !item.followUp)),
           loop: (!draft && openLoaded?.repeat) || null,
           busy: Boolean(threadId) && !draft && openBusy,
           canFork: Boolean(openLoaded) && !draft && !picked,
@@ -1665,12 +1701,14 @@ export default function App() {
           onNewThread: newThread,
           onFork: () => void startFork(null),
           onStop: () => threadId && stop(threadId),
+          onUndo: () => void undoTurn(),
           onSettings: () => setSettingsOpen(true),
           onReview: toggleReview,
           onSidebar: toggleSidebar,
           onTheme: chooseTheme,
           onStatus: () => openReport("status"),
           onUsage: () => openReport("usage"),
+          onMcp: () => openReport("mcp"),
           onContext: () => openReport("context"),
           onAutoCompact: autoCompactAt,
           onRename: renameThread,

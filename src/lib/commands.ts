@@ -17,8 +17,10 @@ export type CommandIconName =
   | "pause"
   | "compact"
   | "status"
+  | "mcp"
   | "usage"
   | "context"
+  | "undo"
   | "rename"
   | "copy"
   | "export"
@@ -112,6 +114,8 @@ export interface CommandContext {
   inThread: boolean;
   /** The open thread has a reply to copy. */
   canCopy: boolean;
+  /** The open thread has a turn to take back. */
+  canUndo: boolean;
   /** The open thread's loop, if it has one. */
   loop: Repeat | null;
   /** The agent is at work on the open thread, or waits there for an answer. */
@@ -125,6 +129,8 @@ export interface CommandContext {
   onNewThread(): void;
   onFork(): void;
   onStop(): void;
+  /** Takes the open thread's last turn out of the conversation. */
+  onUndo(): void;
   onSettings(): void;
   onReview(): void;
   onSidebar(): void;
@@ -132,6 +138,8 @@ export interface CommandContext {
   /** Opens the card that says what the agent and the thread are, or what has been used. */
   onStatus(): void;
   onUsage(): void;
+  /** Opens the card that says which MCP servers the agent has, and how each stands. */
+  onMcp(): void;
   /** Opens the card that says how full the open thread's context is, and what fills it. */
   onContext(): void;
   /** Sets where the open thread's agent compacts by itself: at so many tokens, or where it does on its own (null). */
@@ -145,6 +153,8 @@ export interface CommandContext {
  * What an agent lists that Ruddy leaves out. Some Ruddy does itself, under its own name (a
  * model, a level, a new thread). Some only change the agent's own terminal or its settings.
  * Some need a process that outlives the turn, which a run in Ruddy does not have.
+ * Two of Claude Code's work and are left out all the same: `ultrareview` bills for each review
+ * as soon as it is sent, and `advisor` is one Claude Code says it is about to take away.
  */
 const LEFT_OUT: Record<string, string[]> = {
   claude: [
@@ -157,31 +167,21 @@ const LEFT_OUT: Record<string, string[]> = {
     "compact",
     "config",
     "context",
-    "debug",
     "design",
     "design-consent",
     "design-revoke",
-    "doctor",
     "effort",
     "extra-usage",
     "fast",
     "focus",
     "goal",
     "heapdump",
-    "import",
-    "insights",
     "list-agents",
     "loop",
     "mcp",
     "model",
-    "output-style",
-    "recap",
-    "reload-plugins",
-    "reload-skills",
     "rename",
-    "schedule",
     "send-to-project",
-    "skill-doctor",
     "team-onboarding",
     "ultrareview",
     "usage",
@@ -207,6 +207,12 @@ const SAYS_USAGE = new Set(["claude", "codex", "agy", "pi"]);
 
 /** The ones of them that know of no plan: Pi runs on the user's own providers. */
 const NO_PLAN = new Set(["pi"]);
+
+/** Agents that can take a thread's last turn back. Codex does, in its own record; files stay as they are. */
+const UNDOES = new Set(["codex"]);
+
+/** Agents that say which MCP servers they have. */
+const SAYS_MCP = new Set(["claude", "codex", "agy", "pi"]);
 
 /** Agents whose auto-compact point Ruddy sets itself. Claude Code has a command of its own for it. */
 const POINT_BY_RUDDY = new Set(["codex", "agy", "pi"]);
@@ -385,10 +391,23 @@ export function buildCommands(ctx: CommandContext): Command[] {
     name: "Status",
     desc: ctx.inThread ? "The session, the model and how full the context is" : `${agentName}, its sign-in and what the next thread runs on`,
     typed: "/status",
-    aliases: ["info", "about", "mcp"],
+    // Where there is no MCP card the word still opens this one, and is not sent as a message.
+    aliases: SAYS_MCP.has(ctx.agent) ? ["info", "about"] : ["info", "about", "mcp"],
     icon: "status",
     run: ctx.onStatus,
   });
+  if (SAYS_MCP.has(ctx.agent)) {
+    all.push({
+      id: "mcp",
+      kind: "thread",
+      name: "MCP",
+      desc: `${agentName}’s MCP servers, and how each one stands`,
+      typed: "/mcp",
+      aliases: ["servers"],
+      icon: "mcp",
+      run: ctx.onMcp,
+    });
+  }
   all.push({
     id: "context",
     kind: "thread",
@@ -437,6 +456,23 @@ export function buildCommands(ctx: CommandContext): Command[] {
       aliases: ["cost", "stats", "limits", "quota"],
       icon: "usage",
       run: ctx.onUsage,
+    });
+  }
+  if (ctx.inThread && UNDOES.has(ctx.agent)) {
+    all.push({
+      id: "undo",
+      kind: "thread",
+      name: "Undo last turn",
+      desc: "Take it out of the conversation; your files stay as they are",
+      typed: "/undo",
+      aliases: ["revert"],
+      icon: "undo",
+      run: ctx.onUndo,
+      ...(ctx.busy
+        ? { off: "While it works", why: `${agentName} is at work in this thread. Stop it first, then undo.` }
+        : ctx.canUndo
+          ? {}
+          : { off: "No turn yet", why: "There is no turn in this thread to undo yet." }),
     });
   }
   all.push({

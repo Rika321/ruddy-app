@@ -12,6 +12,8 @@ const SHAPES: Record<CommandIconName, ReactNode> = {
   pause: <path d="M9 6v12M15 6v12" />,
   compact: <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />,
   status: <path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 11v6M12 7.5h.01" />,
+  undo: <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />,
+  mcp: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
   usage: <path d="M4 20V10M10 20V4M16 20v-8M22 20H2" />,
   context: (
     <>

@@ -36,6 +36,7 @@ import type {
   PullRequest,
   Project,
   Report,
+  ReportKind,
   ContextFigures,
   Review,
   RunOptions,
@@ -207,7 +208,7 @@ export interface Api {
    * What the agent says of itself and of a thread: its status, or what has been used. No message
    * is sent and nothing joins the thread. With no thread, the agent picked at a project's home is asked.
    */
-  report(kind: "status" | "usage" | "context", projectId: string, agent: string, threadId: string | null, model: string | null): Promise<Report>;
+  report(kind: ReportKind, projectId: string, agent: string, threadId: string | null, model: string | null): Promise<Report>;
   /**
    * Where Antigravity compacts on the thread's model, from its next run: tokens, or null for where
    * it compacts by itself. Kept per model; the thread's window changes at once.

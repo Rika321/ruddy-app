@@ -135,6 +135,8 @@ export type Item =
       steered?: boolean;
       /** Where the agent's own record stood before this message's turn: a fork can be cut here. Missing on a first turn. */
       after?: string;
+      /** Codex's id of the turn the message started or joined. Missing on older messages, and with other agents. */
+      turnId?: string;
       /** A command of Ruddy's own the message was sent under, as it was typed: `/loop 10m`. The agent got the words, not this. */
       lead?: string;
       /**
@@ -474,7 +476,10 @@ export interface ReportSection {
   rows: ReportRow[];
 }
 
-/** What an agent says of itself and of a thread, when asked for its status or its usage. */
+/** The cards an agent is asked for: `/status`, `/usage`, `/context` and `/mcp`. */
+export type ReportKind = "status" | "usage" | "context" | "mcp";
+
+/** What an agent says of itself and of a thread, when asked for its status, its usage or its MCP servers. */
 export interface Report {
   sections: ReportSection[];
   /** For the Context card: how full the thread is, and what fills it where the agent says. */

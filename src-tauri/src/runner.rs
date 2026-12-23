@@ -41,13 +41,13 @@
 //! Harness (`dsh.rs`) or on Pi (`pi.rs`). What starts, answers and stops a run
 //! here hands such a thread over, so callers need not tell them apart.
 
-use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Todo, TodoState, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Todo, TodoState, Tokens, ToolState};
 use crate::store::expire_approvals;
 use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, outputs, pane, pi, pictures, sent_files, update_thread, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::{mpsc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -432,6 +432,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
     // The thread's process still waits on what its last turn left in the background: it takes
     // the message itself. A new one would end that work.
     if hand_to_waiting(app, &args) {
+        goal_asked(app, &args.thread_id, &args.messages, &args.options);
         return Ok(());
     }
     let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
@@ -556,6 +557,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         let _ = stderr.read_to_string(&mut text);
         text
     });
+    goal_asked(app, &args.thread_id, &args.messages, &args.options);
     let app = app.clone();
     thread::spawn(move || read_events(app, args.thread_id, args.cwd, pid, stdout, errors));
     Ok(())
@@ -881,6 +883,9 @@ fn read_events<R: Runtime>(
     // The run's browser went with it. What it wrote for the agent can go too.
     state.browser.forget(&thread_id);
 
+    let session = state.store.lock().unwrap().data.threads.iter().find(|thread| thread.id == thread_id).and_then(|thread| thread.session_id.clone());
+    let goal_seen = goal_seen(&app, &thread_id, session.as_deref(), false);
+
     // Follow-ups that never reached the agent, and the session they continue.
     let mut next = None;
     update_thread(&app, &thread_id, true, |thread| {
@@ -907,6 +912,10 @@ fn read_events<R: Runtime>(
         } else if thread.status != Status::Failed {
             thread.status = Status::Idle;
         }
+        // A goal still at work when the process goes was cut off with it. One that was met may be
+        // said to be only now, with the record written to its end.
+        let end = if stopped { GoalEnd::Stopped } else if thread.status == Status::Failed { GoalEnd::Failed } else { GoalEnd::Clean };
+        goal_settled(thread, Some(goal_seen.unwrap_or_default()), end);
         // A message sent just as the run was ending never reached the agent.
         // After a turn that went well it starts the next one; otherwise it is
         // kept, marked as not sent.
@@ -1000,6 +1009,10 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
         // The reply's words as they are written.
         "stream_event" if !from_helper => {
             let shown = app.state::<AppState>().runs.lock().unwrap().get_mut(thread_id).and_then(|run| run.writing.on(&event["event"], Instant::now()));
+            // A reply's last event before its end says what it wrote.
+            if event["event"]["type"] == "message_delta" {
+                goal_spends(app, thread_id, event["event"]["usage"]["output_tokens"].as_u64().unwrap_or(0));
+            }
             if let Some(shown) = shown {
                 update_thread(app, thread_id, false, |thread| {
                     match shown {
@@ -1399,6 +1412,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 }
             });
             if let Some((item, cut, left)) = read {
+                let options = state.runs.lock().unwrap().get(thread_id).map(|run| run.options.clone()).unwrap_or_default();
                 update_thread(app, thread_id, true, |thread| {
                     // What goes before it ends on a line that says why it stops where it does.
                     if left {
@@ -1407,6 +1421,9 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                         thread.notice(CUT_SHORT);
                     }
                     thread.mark_read(&item);
+                    if let Some(asked) = goal_in_message(thread, &item) {
+                        goal_begins(thread, asked, &options);
+                    }
                 });
             }
         }
@@ -1434,6 +1451,11 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
             let failed = failed && !giving_way;
             // The window of the model the turn ran on.
             let window = context::claude_window(event, said_model.as_deref());
+            // Where the goal stands, which only the session's record says. A turn given up for a
+            // message leaves the goal at work: Claude Code goes on with it after the message.
+            let stopped = app.state::<AppState>().runs.lock().unwrap().get(thread_id).is_some_and(|run| run.stopped);
+            let goal_seen = if giving_way { None } else { goal_seen(app, thread_id, session, !failed && !stopped) };
+            let wrote = event["usage"]["output_tokens"].as_u64().unwrap_or(0);
             update_thread(app, thread_id, true, |thread| {
                 // Whatever it compacted is done or given up by its turn's end.
                 thread.compacting = None;
@@ -1454,6 +1476,12 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 } else if ended_at.is_some() {
                     // A turn that ended well is one a later fork can be cut after.
                     thread.leaf = ended_at;
+                }
+                if !giving_way {
+                    if let Some(goal) = thread.goal.as_mut().filter(|goal| goal.state == GoalState::Active && goal.tokens == 0) {
+                        goal.tokens = wrote;
+                    }
+                    goal_settled(thread, goal_seen, if stopped { GoalEnd::Stopped } else if failed { GoalEnd::Failed } else { GoalEnd::Clean });
                 }
             });
             // Closing stdin tells the process there is nothing more to do. While
@@ -1507,6 +1535,13 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
             if let Some(text) = status_notice(event) {
                 let retry = event["subtype"] == "api_retry";
                 update_thread(app, thread_id, true, |thread| {
+                    if let Some(why) = goal_given_up(&text)
+                        && let Some(goal) = thread.goal.as_mut().filter(|goal| goal.state == GoalState::Active)
+                    {
+                        goal.state = GoalState::Stuck;
+                        goal.note = Some(why);
+                        goal.secs = now_ms().saturating_sub(goal.since) / 1000;
+                    }
                     // One line for a run of retries, saying the latest.
                     if retry
                         && let Some(Item::Notice { text: was, .. }) = thread.items.last_mut()
@@ -1522,6 +1557,296 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
         _ => {}
     }
     false
+}
+
+/// The words after `/goal` that end a goal, as Claude Code reads them.
+const GOAL_ENDS: [&str; 6] = ["clear", "stop", "off", "reset", "none", "cancel"];
+
+/// What a message asks of the thread's goal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum GoalAsk {
+    Set(String),
+    Clear,
+}
+
+/// Reads `/goal <what must be true>` and `/goal clear`. Claude Code takes either only as a whole
+/// message. `/goal` alone asks how the goal stands, and changes nothing.
+fn goal_command(text: &str) -> Option<GoalAsk> {
+    let goal = text.trim().strip_prefix("/goal").filter(|rest| rest.starts_with(char::is_whitespace)).map(str::trim).filter(|goal| !goal.is_empty())?;
+    Some(if GOAL_ENDS.contains(&goal.to_lowercase().as_str()) { GoalAsk::Clear } else { GoalAsk::Set(goal.to_string()) })
+}
+
+/// What a message in the thread asks of its goal.
+fn goal_in_message(thread: &Thread, message: &str) -> Option<GoalAsk> {
+    thread.items.iter().find_map(|item| match item {
+        Item::User { id, text, attachments, .. } if id == message && attachments.is_empty() => goal_command(text),
+        _ => None,
+    })
+}
+
+/// The turn that begins is a goal's, or ends one. Claude Code can say so of a message Ruddy has
+/// already taken for it: the goal is then left as it is.
+fn goal_begins(thread: &mut Thread, asked: GoalAsk, options: &RunOptions) {
+    match asked {
+        GoalAsk::Clear => thread.goal = None,
+        GoalAsk::Set(text) if thread.goal.as_ref().is_some_and(|goal| goal.state == GoalState::Active && goal.text == text) => {}
+        GoalAsk::Set(text) => {
+            thread.goal = Some(Goal { text, state: GoalState::Active, since: now_ms(), tokens: 0, secs: 0, note: None, options: options.clone() });
+        }
+    }
+}
+
+/// The messages that start a turn were handed over: a goal among them, by itself, is the thread's now.
+fn goal_asked<R: Runtime>(app: &AppHandle<R>, thread_id: &str, messages: &[Message], options: &RunOptions) {
+    let [only] = messages else { return };
+    if !only.attachments.is_empty() {
+        return;
+    }
+    if let Some(asked) = goal_command(&only.text) {
+        update_thread(app, thread_id, true, |thread| goal_begins(thread, asked, options));
+    }
+}
+
+/// A reply in a goal's turn is written: what it took is counted to the goal.
+fn goal_spends<R: Runtime>(app: &AppHandle<R>, thread_id: &str, wrote: u64) {
+    let at_work = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.data.threads.iter().any(|thread| thread.id == thread_id && thread.goal.as_ref().is_some_and(|goal| goal.state == GoalState::Active))
+    };
+    if at_work {
+        update_thread(app, thread_id, false, |thread| {
+            if let Some(goal) = thread.goal.as_mut() {
+                goal.tokens += wrote;
+                goal.secs = now_ms().saturating_sub(goal.since) / 1000;
+            }
+        });
+    }
+}
+
+/// Where a goal stands by Claude Code's own record of the session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct GoalSeen {
+    met: bool,
+    tokens: Option<u64>,
+    secs: Option<u64>,
+}
+
+/// How much of a record's end is read for its goal. What says a goal is met is written as its turn ends.
+const GOAL_WITHIN: u64 = 4 << 20;
+
+/// How long a record may take to say that a goal is met, once the turn's result is out.
+const GOAL_WRITTEN_WITHIN: Duration = Duration::from_millis(500);
+
+/// The last word on a goal at the end of a record (Claude Code 2.1.354). Its events say nothing
+/// of a goal, so this is the only place that does: a `goal_status` with `met`, set down as the
+/// goal is set (`sentinel`, not met), found met, or cleared (`sentinel`, met).
+fn goal_in_record(end: &str, goal: &str) -> Option<GoalSeen> {
+    let last = end.lines().rev().filter(|line| line.contains("\"goal_status\"")).find_map(|line| {
+        let entry = serde_json::from_str::<Value>(line).ok()?;
+        (entry["attachment"]["type"] == "goal_status").then(|| entry["attachment"].clone())
+    })?;
+    if last["condition"].as_str().map(str::trim) != Some(goal.trim()) {
+        return None;
+    }
+    Some(GoalSeen {
+        met: last["met"] == true && last["sentinel"] != true,
+        tokens: last["tokens"].as_u64(),
+        secs: last["durationMs"].as_u64().map(|ms| ms / 1000),
+    })
+}
+
+/// The last `GOAL_WITHIN` bytes of a file, as text.
+fn end_of(path: &std::path::Path) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let from = file.metadata().ok()?.len().saturating_sub(GOAL_WITHIN);
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut end = Vec::new();
+    file.read_to_end(&mut end).ok()?;
+    Some(String::from_utf8_lossy(&end).into_owned())
+}
+
+/// Where the thread's goal stands by the session's record, if it has a goal that is not met.
+/// With `went_well` the record is given a moment to say that it is.
+fn goal_seen<R: Runtime>(app: &AppHandle<R>, thread_id: &str, session: Option<&str>, went_well: bool) -> Option<GoalSeen> {
+    let goal = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.data.threads.iter().find(|thread| thread.id == thread_id)?.goal.clone().filter(|goal| goal.state != GoalState::Met)?
+    };
+    let record = context::claude_record(session?)?;
+    let deadline = Instant::now() + GOAL_WRITTEN_WITHIN;
+    loop {
+        let seen = goal_in_record(&end_of(&record)?, &goal.text)?;
+        if seen.met || !went_well || goal.state != GoalState::Active || Instant::now() >= deadline {
+            return Some(seen);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// How a turn ended, for its goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GoalEnd {
+    Clean,
+    Failed,
+    Stopped,
+}
+
+/// Where the thread's goal stands once a turn is over. The record's word goes first: a goal that
+/// was paused can be met by the turns after it. Without one, a turn that ended well met its goal.
+fn goal_settled(thread: &mut Thread, seen: Option<GoalSeen>, end: GoalEnd) {
+    let limit = thread
+        .items
+        .iter()
+        .rev()
+        .take_while(|item| !matches!(item, Item::User { .. }))
+        .any(|item| matches!(item, Item::Notice { text, .. } if text.starts_with("Reached the ") && text.contains("usage limit")));
+    let Some(goal) = thread.goal.as_mut() else { return };
+    let met = seen.as_ref().is_some_and(|seen| seen.met);
+    if !met && goal.state != GoalState::Active {
+        return;
+    }
+    let (state, note) = match end {
+        _ if met => (GoalState::Met, None),
+        GoalEnd::Stopped => (GoalState::Paused, Some("Stopped.")),
+        GoalEnd::Failed if limit => (GoalState::Stuck, Some("Your Claude usage limit was reached.")),
+        GoalEnd::Failed => (GoalState::Paused, Some("The turn failed.")),
+        GoalEnd::Clean if seen.is_some() => (GoalState::Paused, Some("The turn ended before it was met.")),
+        GoalEnd::Clean => (GoalState::Met, None),
+    };
+    goal.state = state;
+    goal.note = note.map(str::to_string);
+    goal.secs = seen.as_ref().filter(|seen| seen.met).and_then(|seen| seen.secs).unwrap_or_else(|| now_ms().saturating_sub(goal.since) / 1000);
+    if let Some(tokens) = seen.filter(|seen| seen.met).and_then(|seen| seen.tokens) {
+        goal.tokens = tokens;
+    }
+}
+
+/// Why Claude Code will not go on with a goal, from a line it says of the run. These are the words
+/// its terminal has for it ("Goal paused · the goal check timed out · send a message to continue").
+fn goal_given_up(said: &str) -> Option<String> {
+    if !said.starts_with("Goal paused") && !said.starts_with("Goal cleared after") {
+        return None;
+    }
+    let why = said.split(['\u{b7}', '\u{2014}']).nth(1).map(str::trim).filter(|why| !why.is_empty());
+    Some(match why {
+        Some(why) => {
+            let mut letters = why.chars();
+            let first: String = letters.next().map(|letter| letter.to_uppercase().collect()).unwrap_or_default();
+            format!("{first}{}.", letters.as_str().trim_end_matches('.'))
+        }
+        None => first_line(said, 160),
+    })
+}
+
+/// Has Claude Code let its own goal for the session go. It keeps one that is not met, through a
+/// stop and into the next process, where the next message would carry it on. No model is asked.
+fn clear_in_claude<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, session: &str) -> Result<(), String> {
+    // A process that waits between turns takes it itself.
+    {
+        let state = app.state::<AppState>();
+        let mut runs = state.runs.lock().unwrap();
+        if let Some(run) = runs.get_mut(thread_id).filter(|run| !run.stopped && run.stdin.is_some()) {
+            let (uuid, line) = clear_line();
+            write_line(run, &line)?;
+            // Known, so that it is not taken for a message from the phone. It is no item's.
+            run.unread.insert(uuid, String::new());
+            return Ok(());
+        }
+    }
+    // One that was stopped is let go first: two would write the session at once.
+    let gone_by = Instant::now() + Duration::from_secs(5);
+    while app.state::<AppState>().runs.lock().unwrap().contains_key(thread_id) && Instant::now() < gone_by {
+        thread::sleep(Duration::from_millis(40));
+    }
+    say_once(cwd, session, &clear_line().1)
+}
+
+fn clear_line() -> (String, Value) {
+    user_line(&Message { id: String::new(), text: "/goal clear".into(), attachments: Vec::new() }, false)
+}
+
+/// For tests: what would have been said to a session, by session. No Claude Code is started.
+#[cfg(test)]
+static SAID_ONCE: std::sync::LazyLock<Mutex<HashMap<String, String>>> = std::sync::LazyLock::new(Default::default);
+
+#[cfg(test)]
+fn say_once(_cwd: &str, session: &str, line: &Value) -> Result<(), String> {
+    if session.starts_with("refuses-") {
+        return Err("Claude Code kept its goal for this session.".into());
+    }
+    SAID_ONCE.lock().unwrap().insert(session.to_string(), line["message"]["content"].to_string());
+    Ok(())
+}
+
+/// Hands one command to a session with no run, in a process that takes it and goes.
+#[cfg(not(test))]
+fn say_once(cwd: &str, session: &str, line: &Value) -> Result<(), String> {
+    let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
+    let mut child = crate::sys::command(bin)
+        .current_dir(cwd)
+        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--resume", session])
+        .env("PATH", agents::child_path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("Could not start Claude Code: {err}"))?;
+    let told = child.stdin.take().ok_or("Could not connect to Claude Code.".to_string()).and_then(|mut stdin| {
+        writeln!(stdin, "{line}").map_err(|err| format!("Could not reach Claude Code: {err}"))
+    });
+    let deadline = Instant::now() + ASKED_WITHIN;
+    while told.is_ok() && Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(None) => thread::sleep(Duration::from_millis(40)),
+            Ok(Some(ended)) if ended.success() => return Ok(()),
+            _ => return Err("Claude Code kept its goal for this session.".into()),
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    told.and(Err("Claude Code did not answer in time.".into()))
+}
+
+/// What the strip over the composer does to the thread's goal. A goal is worked towards in the
+/// turn it is set in, so clearing one at work stops that turn, and carrying it on sets it again.
+pub fn goal_do<R: Runtime>(app: &AppHandle<R>, thread_id: &str, action: &str) -> Result<(), String> {
+    let (goal, project, cwd, session, working) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|t| t.id == thread_id).ok_or("That thread is no longer there.")?;
+        let cwd = store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| p.path.clone());
+        (thread.goal.clone(), thread.project_id.clone(), cwd, thread.session_id.clone(), matches!(thread.status, Status::Working | Status::Waiting))
+    };
+    let goal = goal.ok_or("This thread has no goal.")?;
+    match action {
+        "goal-dismiss" | "goal-clear" => {
+            let stops = action == "goal-clear" && working && goal.state == GoalState::Active;
+            if stops {
+                stop(app, thread_id);
+            }
+            // Claude Code lets go of it first: if it does not, the strip still shows the goal it keeps.
+            // One that is met it has let go of already. In a turn that is not the goal's, it is let be.
+            if let (Some(session), Some(cwd)) = (session, cwd)
+                && goal.state != GoalState::Met
+                && (stops || !working)
+            {
+                clear_in_claude(app, thread_id, &cwd, &session)?;
+            }
+            // Not one set meanwhile.
+            update_thread(app, thread_id, true, |thread| thread.goal = thread.goal.take().filter(|now| now.since != goal.since));
+            Ok(())
+        }
+        "goal-resume" => {
+            if working {
+                return Err("The agent is at work in this thread.".into());
+            }
+            let again = crate::Choice::Resume { thread_id: thread_id.to_string() };
+            crate::dispatch_as(app, &project, &format!("/goal {}", goal.text), again, goal.options, Vec::new(), crate::How::default()).map(|_| ())
+        }
+        _ => Err("Ruddy does not know that.".into()),
+    }
 }
 
 /// What a notice of a retry begins with.
@@ -1722,6 +2047,7 @@ fn from_phone<R: Runtime>(app: &AppHandle<R>, thread_id: &str, uuid: &str) {
                 follow_up: None,
                 steered: false,
                 after: None,
+                turn_id: None,
                 lead: None,
                 by: Some("phone".into()),
                 device: None,
@@ -3645,5 +3971,259 @@ mod writing_tests {
         // Older threads, saved without it, still read.
         let old: Item = serde_json::from_value(json!({ "kind": "thought", "id": "x", "at": 1, "text": "Hm." })).unwrap();
         assert!(matches!(old, Item::Thought { redacted: false, .. }));
+    }
+}
+
+#[cfg(test)]
+mod goal_tests {
+    use super::*;
+
+    fn a_thread(app: &AppHandle<tauri::test::MockRuntime>) {
+        let thread: Thread = serde_json::from_value(json!({
+            "id": "t", "projectId": "p", "title": "Goals", "agent": "claude",
+            "createdAt": 0, "lastActiveAt": 0, "status": "working", "items": [],
+        })).unwrap();
+        app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+    }
+
+    fn goal_of(app: &AppHandle<tauri::test::MockRuntime>) -> Option<(String, GoalState, Option<String>, u64)> {
+        crate::e2e::current(app, "t").goal.map(|goal| (goal.text, goal.state, goal.note, goal.tokens))
+    }
+
+    fn with_goal(app: &AppHandle<tauri::test::MockRuntime>, state: GoalState, status: Status) {
+        update_thread(app, "t", false, |thread| {
+            goal_begins(thread, GoalAsk::Set("the tests pass".into()), &RunOptions { effort: Some("low".into()), ..Default::default() });
+            thread.goal.as_mut().unwrap().state = state;
+            thread.status = status;
+        });
+    }
+
+    fn one(text: &str) -> Vec<Message> {
+        vec![Message { id: "m".into(), text: text.into(), attachments: Vec::new() }]
+    }
+
+    #[test]
+    fn a_goal_is_read_only_from_a_whole_message_of_its_own() {
+        assert_eq!(goal_command("/goal the tests pass"), Some(GoalAsk::Set("the tests pass".into())));
+        assert_eq!(goal_command("  /goal\nthe tests pass\n"), Some(GoalAsk::Set("the tests pass".into())));
+        for word in GOAL_ENDS {
+            assert_eq!(goal_command(&format!("/goal {}", word.to_uppercase())), Some(GoalAsk::Clear));
+        }
+        for other in ["/goal", "/goal  ", "/goals are good", "set a /goal now", "goal x", ""] {
+            assert_eq!(goal_command(other), None, "{other:?}");
+        }
+        assert_eq!(goal_command("/goal clear the old logs"), Some(GoalAsk::Set("clear the old logs".into())));
+    }
+
+    #[test]
+    fn a_goal_begins_with_the_turn_it_is_set_in_and_goes_when_it_is_cleared() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let options = RunOptions { effort: Some("low".into()), ..Default::default() };
+        goal_asked(&app, "t", &one("say hello"), &options);
+        assert_eq!(goal_of(&app), None);
+        // With another message beside it, it is plain words.
+        goal_asked(&app, "t", &one("/goal the tests pass").into_iter().chain(one("and this")).collect::<Vec<_>>(), &options);
+        assert_eq!(goal_of(&app), None);
+        goal_asked(&app, "t", &one("/goal the tests pass"), &options);
+        assert_eq!(goal_of(&app), Some(("the tests pass".into(), GoalState::Active, None, 0)));
+        assert_eq!(crate::e2e::current(&app, "t").goal.unwrap().options, options);
+        goal_asked(&app, "t", &one("/goal stop"), &options);
+        assert_eq!(goal_of(&app), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// One that waited for the turn before it is the thread's goal once Claude Code starts on it.
+    #[test]
+    fn a_queued_goal_begins_when_claude_starts_on_it() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let child = std::process::Command::new("sh").arg("-c").arg("cat > /dev/null").stdin(Stdio::piped()).spawn().unwrap();
+        stand_in_run(&app, "t", child, RunOptions::default());
+        update_thread(&app, "t", false, |thread| {
+            thread.items.push(serde_json::from_value(json!({ "kind": "user", "id": "g", "at": 1, "text": "/goal the tests pass", "followUp": "queued" })).unwrap());
+        });
+        app.state::<AppState>().runs.lock().unwrap().get_mut("t").unwrap().unread.insert("u1".into(), "g".into());
+        assert_eq!(goal_of(&app), None);
+        handle_event(&app, "t", "", &json!({ "type": "command_lifecycle", "command_uuid": "u1", "state": "started" }));
+        assert_eq!(goal_of(&app).map(|goal| goal.1), Some(GoalState::Active));
+        let mut run = app.state::<AppState>().runs.lock().unwrap().remove("t").unwrap();
+        run.stdin = None;
+        let _ = run.child.wait();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_goal_counts_what_its_turn_writes_and_settles_with_the_result() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        with_goal(&app, GoalState::Active, Status::Working);
+        let wrote = |tokens: u64| handle_event(&app, "t", "", &json!({ "type": "stream_event", "event": { "type": "message_delta", "usage": { "output_tokens": tokens } } }));
+        wrote(40);
+        wrote(2);
+        assert_eq!(goal_of(&app), Some(("the tests pass".into(), GoalState::Active, None, 42)));
+        handle_event(&app, "t", "", &json!({ "type": "result", "is_error": false, "session_id": "no-such-session", "usage": { "output_tokens": 42 } }));
+        assert_eq!(goal_of(&app), Some(("the tests pass".into(), GoalState::Met, None, 42)));
+
+        // Nothing was counted as it went: the result says it. A failed turn leaves the goal paused.
+        with_goal(&app, GoalState::Active, Status::Working);
+        update_thread(&app, "t", false, |thread| thread.goal = None);
+        with_goal(&app, GoalState::Active, Status::Working);
+        handle_event(&app, "t", "", &json!({ "type": "result", "is_error": true, "result": "Broke.", "session_id": "no-such-session", "usage": { "output_tokens": 7 } }));
+        assert_eq!(goal_of(&app), Some(("the tests pass".into(), GoalState::Paused, Some("The turn failed.".into()), 7)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The lines are the ones Claude Code 2.1.354 wrote for a goal that was met, and one cleared.
+    #[test]
+    fn the_session_record_says_whether_a_goal_is_met() {
+        let line = |status: Value| json!({ "type": "attachment", "attachment": status }).to_string();
+        let set = line(json!({ "type": "goal_status", "met": false, "sentinel": true, "condition": "a.txt exists" }));
+        let met = line(json!({ "type": "goal_status", "met": true, "condition": "a.txt exists", "reason": "It does.", "iterations": 1, "durationMs": 2771, "tokens": 302 }));
+        let cleared = line(json!({ "type": "goal_status", "met": true, "sentinel": true, "condition": "a.txt exists" }));
+        let talk = json!({ "type": "user", "message": { "content": "what is \"goal_status\"?" } }).to_string();
+        let seen = |lines: &[&String]| goal_in_record(&lines.iter().map(|line| line.as_str()).collect::<Vec<_>>().join("\n"), "a.txt exists");
+        assert_eq!(seen(&[&set, &talk]), Some(GoalSeen::default()));
+        assert_eq!(seen(&[&set, &met, &talk]), Some(GoalSeen { met: true, tokens: Some(302), secs: Some(2) }));
+        assert_eq!(seen(&[&set, &cleared]).map(|seen| seen.met), Some(false));
+        // Set again since: the word on the last one does not count for this one.
+        assert_eq!(seen(&[&set, &met, &set]), Some(GoalSeen::default()));
+        assert_eq!(seen(&[&talk]), None);
+        assert_eq!(goal_in_record(&met, "something else"), None);
+    }
+
+    #[test]
+    fn a_goal_settles_by_the_record_first_and_then_by_how_the_turn_ended() {
+        let settle = |was: GoalState, notice: Option<&str>, seen: Option<GoalSeen>, end: GoalEnd| {
+            let mut thread: Thread = serde_json::from_value(json!({
+                "id": "t", "projectId": "p", "title": "G", "agent": "claude", "createdAt": 0, "lastActiveAt": 0, "status": "working",
+                "items": [{ "kind": "user", "id": "u", "at": 1, "text": "/goal x" }],
+            })).unwrap();
+            goal_begins(&mut thread, GoalAsk::Set("x".into()), &RunOptions::default());
+            thread.goal.as_mut().unwrap().state = was;
+            if let Some(notice) = notice {
+                thread.notice(notice);
+            }
+            goal_settled(&mut thread, seen, end);
+            let goal = thread.goal.unwrap();
+            (goal.state, goal.note, goal.tokens, goal.secs)
+        };
+        let met = || Some(GoalSeen { met: true, tokens: Some(302), secs: Some(2) });
+        let unmet = || Some(GoalSeen::default());
+        let said = |state, note: &str| (state, Some(note.to_string()), 0, 0);
+        use GoalState::*;
+        assert_eq!(settle(Active, None, met(), GoalEnd::Clean), (Met, None, 302, 2));
+        assert_eq!(settle(Active, None, None, GoalEnd::Clean), (Met, None, 0, 0));
+        assert_eq!(settle(Active, None, unmet(), GoalEnd::Clean), said(Paused, "The turn ended before it was met."));
+        assert_eq!(settle(Active, None, unmet(), GoalEnd::Stopped), said(Paused, "Stopped."));
+        assert_eq!(settle(Active, None, None, GoalEnd::Failed), said(Paused, "The turn failed."));
+        assert_eq!(settle(Active, Some("Reached the 5-hour usage limit, resets in 2 h"), None, GoalEnd::Failed), said(Stuck, "Your Claude usage limit was reached."));
+        // Claude Code keeps a paused goal: a later turn can meet it, and nothing else moves it.
+        assert_eq!(settle(Paused, None, met(), GoalEnd::Clean).0, Met);
+        assert_eq!(settle(Paused, None, None, GoalEnd::Clean).0, Paused);
+    }
+
+    #[test]
+    fn a_goal_claude_gives_up_is_stuck_and_says_why() {
+        assert_eq!(goal_given_up("Goal paused \u{b7} the goal check timed out \u{b7} send a message to continue").as_deref(), Some("The goal check timed out."));
+        assert_eq!(goal_given_up("Retrying the request"), None);
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        with_goal(&app, GoalState::Active, Status::Working);
+        handle_event(&app, "t", "", &json!({ "type": "system", "subtype": "notification", "text": "Goal paused \u{b7} usage limit reached \u{b7} send a message to continue" }));
+        handle_event(&app, "t", "", &json!({ "type": "result", "is_error": false, "session_id": "no-such-session" }));
+        assert_eq!(goal_of(&app), Some(("the tests pass".into(), GoalState::Stuck, Some("Usage limit reached.".into()), 0)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Stop ends the process before any result: the goal is paused as the run goes.
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_goals_turn_pauses_it_and_clearing_it_stops_the_turn() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let session = format!("s-{}", new_id());
+        update_thread(&app, "t", false, |thread| thread.session_id = Some(session.clone()));
+        let at_work = || {
+            let mut child = std::process::Command::new("sleep").arg("30").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            let (pid, stdout) = (child.id(), child.stdout.take().unwrap());
+            stand_in_run(&app, "t", child, RunOptions::default());
+            with_goal(&app, GoalState::Active, Status::Working);
+            let app = app.clone();
+            thread::spawn(move || read_events(app, "t".into(), String::new(), pid, stdout, thread::spawn(String::new)))
+        };
+        let reader = at_work();
+        stop(&app, "t");
+        reader.join().unwrap();
+        assert_eq!(goal_of(&app), Some(("the tests pass".into(), GoalState::Paused, Some("Stopped.".into()), 0)));
+        assert!(!SAID_ONCE.lock().unwrap().contains_key(&session));
+
+        let reader = at_work();
+        goal_do(&app, "t", "goal-clear").unwrap();
+        reader.join().unwrap();
+        let thread = crate::e2e::current(&app, "t");
+        assert_eq!((thread.goal, thread.status), (None, Status::Idle));
+        // Claude Code keeps its own goal through a stop, so it is told to let go of it.
+        assert!(SAID_ONCE.lock().unwrap().get(&session).is_some_and(|said| said.contains("/goal clear")));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_goal_claude_does_not_let_go_of_stays_in_the_strip() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        update_thread(&app, "t", false, |thread| thread.session_id = Some("refuses-1".into()));
+        with_goal(&app, GoalState::Paused, Status::Idle);
+        assert_eq!(goal_do(&app, "t", "goal-clear"), Err("Claude Code kept its goal for this session.".into()));
+        assert_eq!(goal_of(&app).map(|goal| goal.1), Some(GoalState::Paused));
+        // With no session there is no one else to ask.
+        update_thread(&app, "t", false, |thread| thread.session_id = None);
+        goal_do(&app, "t", "goal-clear").unwrap();
+        assert_eq!(goal_of(&app), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_strip_clears_dismisses_and_carries_on_a_goal() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let session = format!("s-{}", new_id());
+        update_thread(&app, "t", false, |thread| thread.session_id = Some(session.clone()));
+        assert_eq!(goal_do(&app, "t", "goal-clear"), Err("This thread has no goal.".into()));
+        // One that is met Claude Code has let go of itself.
+        with_goal(&app, GoalState::Met, Status::Idle);
+        goal_do(&app, "t", "goal-dismiss").unwrap();
+        assert_eq!(goal_of(&app), None);
+        assert!(!SAID_ONCE.lock().unwrap().contains_key(&session));
+        with_goal(&app, GoalState::Paused, Status::Idle);
+        // By way of the command the window sends, for a Claude thread.
+        crate::thread_do(app.clone(), "t".into(), "goal-clear".into()).unwrap();
+        assert_eq!(goal_of(&app), None);
+        assert!(SAID_ONCE.lock().unwrap().contains_key(&session));
+
+        with_goal(&app, GoalState::Paused, Status::Working);
+        assert_eq!(goal_do(&app, "t", "goal-resume"), Err("The agent is at work in this thread.".into()));
+        assert_eq!(goal_do(&app, "t", "goal-dance"), Err("Ruddy does not know that.".into()));
+
+        // Carried on, the goal is sent again on its own options. A process that waits takes it.
+        let written = root.join("stdin.jsonl");
+        let child = std::process::Command::new("sh").arg("-c").arg(format!("cat > '{}'", written.display())).stdin(Stdio::piped()).spawn().unwrap();
+        stand_in_run(&app, "t", child, RunOptions { effort: Some("low".into()), ..Default::default() });
+        app.state::<AppState>().runs.lock().unwrap().get_mut("t").unwrap().between_turns = true;
+        update_thread(&app, "t", false, |thread| {
+            thread.status = Status::Idle;
+            thread.goal.as_mut().unwrap().note = Some("Stopped.".into());
+        });
+        goal_do(&app, "t", "goal-resume").unwrap();
+        let thread = crate::e2e::current(&app, "t");
+        assert_eq!(thread.status, Status::Working);
+        assert!(matches!(thread.items.last(), Some(Item::User { text, .. }) if text == "/goal the tests pass"));
+        let goal = thread.goal.unwrap();
+        assert_eq!((goal.state, goal.note, goal.options.effort.as_deref()), (GoalState::Active, None, Some("low")));
+        let mut run = app.state::<AppState>().runs.lock().unwrap().remove("t").unwrap();
+        run.stdin = None;
+        let _ = run.child.wait();
+        assert!(std::fs::read_to_string(&written).unwrap().contains("/goal the tests pass"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

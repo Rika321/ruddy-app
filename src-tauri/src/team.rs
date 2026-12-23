@@ -1912,6 +1912,7 @@ fn tell_change<R: Runtime>(app: &AppHandle<R>, threads: &mut [Thread], lead_id: 
         follow_up: Some(FollowUp::Queued),
         steered: false,
         after: None,
+        turn_id: None,
         lead: None,
         by: Some(CHANGE.into()),
         device: None,

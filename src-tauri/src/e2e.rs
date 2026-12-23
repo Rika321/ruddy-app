@@ -1101,6 +1101,7 @@ fn a_follow_up_that_missed_the_run_starts_the_next_turn() {
             follow_up: Some(FollowUp::Queued),
             steered: false,
             after: None,
+            turn_id: None,
             lead: None,
             by: None,
             device: None,

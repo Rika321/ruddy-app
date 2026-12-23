@@ -557,6 +557,7 @@ fn dispatch_as<R: Runtime>(
             follow_up: follow_up.then_some(waits),
             steered: false,
             after,
+            turn_id: None,
             lead: how.lead.clone(),
             by: how.by.clone(),
             device: None,
@@ -1227,7 +1228,12 @@ fn step_detail<R: Runtime>(app: AppHandle<R>, thread_id: String, step_id: String
     }
 }
 
-/// What the strip over the composer does to the thread's loop or goal.
+/// The agent a thread is on.
+fn agent_of<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> Option<String> {
+    app.state::<AppState>().store.lock().unwrap().data.threads.iter().find(|thread| thread.id == thread_id).map(|thread| thread.agent.clone())
+}
+
+/// What the strip over the composer does to the thread's loop or goal, and `/undo` to its last turn.
 #[tauri::command(async)]
 fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String) -> Result<(), String> {
     match action.as_str() {
@@ -1238,7 +1244,13 @@ fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String) -
         }
         "goal-clear" | "goal-resume" | "goal-dismiss" if dsh::runs(&app, &thread_id) => dsh::goal_do(&app, &thread_id, &action),
         "goal-clear" | "goal-resume" | "goal-dismiss" if agy::runs(&app, &thread_id) => agy::goal_do(&app, &thread_id, &action),
+        "goal-clear" | "goal-resume" | "goal-dismiss" if agent_of(&app, &thread_id).as_deref() == Some("claude") => runner::goal_do(&app, &thread_id, &action),
         "goal-clear" | "goal-resume" | "goal-dismiss" => codex::goal_do(&app, &thread_id, &action),
+        "undo" => match agent_of(&app, &thread_id).as_deref() {
+            Some("codex") => codex::undo(&app, &thread_id),
+            Some(_) => Err("Only a Codex thread can undo its last turn.".into()),
+            None => Err("That thread is no longer there.".into()),
+        },
         _ if action.starts_with("waiting-") => waiting_do(&app, &thread_id, &action),
         // Stop on a card for something the agent left running in the background.
         _ if action.starts_with("background-stop:") => runner::stop_background(&app, &thread_id, &action["background-stop:".len()..]),
@@ -1874,6 +1886,7 @@ mod tests {
             follow_up,
             steered: false,
             after: None,
+            turn_id: None,
             lead: None,
             by: None,
             device: None,

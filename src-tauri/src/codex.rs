@@ -30,6 +30,7 @@ use crate::model::{
     now_ms, new_id, ApprovalState, Ask, Attachment, AttachmentKind, Choice, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread,
     Todo, TodoState, Tokens, ToolState,
 };
+use crate::report::{McpServer, McpState};
 use crate::runner::{first_line, is_model_name, relative, show_checklist, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
 use crate::{agents, apps, attach, browser, chrome, details, outputs, pane, phone, pictures, update_thread, AppState};
@@ -287,7 +288,7 @@ enum GoalOp {
 enum Own {
     /// Sum up the conversation so far and carry on from the summary.
     Compact,
-    /// Review the changes that are not committed, or what the words say to look at.
+    /// Review the changes that are not committed, or what the words say to look at (`review_target`).
     Review(Option<String>),
 }
 
@@ -300,6 +301,36 @@ fn own_command(text: &str) -> Option<Own> {
         "/review" => Some(Own::Review(Some(rest.to_string()).filter(|rest| !rest.is_empty()))),
         _ => None,
     }
+}
+
+/// What `/review` is to look at, as Codex names it: nothing said is what is not committed, a
+/// branch is what changed since it, a commit is what that one changed, and anything else is an
+/// instruction in the user's own words. `subject` finds a commit's first line, if it can.
+///
+/// A name is one word: "branch out the parser" is an instruction. After a plain `commit` it must
+/// also look like one, so that "commit messages" still is what it was.
+fn review_target(about: Option<&str>, subject: impl Fn(&str) -> Option<String>) -> Value {
+    let Some(about) = about else { return json!({ "type": "uncommittedChanges" }) };
+    let words: Vec<&str> = about.split_whitespace().collect();
+    match words[..] {
+        ["branch" | "base" | "--base", name] if !name.starts_with('-') => json!({ "type": "baseBranch", "branch": name }),
+        [word @ ("commit" | "--commit"), sha] if !sha.starts_with('-') && (word == "--commit" || is_revision(sha)) => {
+            json!({ "type": "commit", "sha": sha, "title": subject(sha) })
+        }
+        _ => json!({ "type": "custom", "instructions": about }),
+    }
+}
+
+/// Whether a word reads as a commit: its id, whole or cut short, or a place counted from HEAD.
+fn is_revision(word: &str) -> bool {
+    let id = (4..=64).contains(&word.len()) && word.chars().all(|c| c.is_ascii_hexdigit());
+    id || word.strip_prefix("HEAD").is_some_and(|rest| rest.is_empty() || rest.starts_with(['~', '^', '@']))
+}
+
+/// The first line of a commit's message. `None` where git does not know the commit.
+fn commit_subject(cwd: &str, sha: &str) -> Option<String> {
+    let said = crate::git::git(cwd, &["log", "-1", "--format=%s", "--end-of-options", sha, "--"])?;
+    Some(said.trim().to_string()).filter(|said| !said.is_empty())
 }
 
 /// A lone message that is one of Codex's own commands.
@@ -519,6 +550,8 @@ pub struct Run {
     pending: HashMap<String, Pending>,
     /// Follow-ups that arrived before there was a turn to add them to.
     held: Vec<Prepared>,
+    /// Messages Codex begins a turn for by itself (a goal, a compaction), until that turn starts.
+    begins: Vec<String>,
     /// What each file change says it changes, for the approval that may follow it.
     changes: HashMap<String, String>,
     /// The browser the run was given, if one was ready when it started.
@@ -692,6 +725,7 @@ impl Run {
             next_id: 1,
             pending: HashMap::new(),
             held: Vec::new(),
+            begins: Vec::new(),
             changes: HashMap::new(),
             browser: None,
             chrome: None,
@@ -803,10 +837,7 @@ impl Run {
         match what {
             Own::Compact => self.ask("thread/compact/start", json!({ "threadId": thread }), Asked::Own(ids, "shorten the conversation")),
             Own::Review(about) => {
-                let target = match about {
-                    Some(instructions) => json!({ "type": "custom", "instructions": instructions }),
-                    None => json!({ "type": "uncommittedChanges" }),
-                };
+                let target = review_target(about.as_deref(), |sha| commit_subject(&self.cwd, sha));
                 self.ask("review/start", json!({ "threadId": thread, "target": target }), Asked::Own(ids, "start the review"));
             }
         }
@@ -1061,6 +1092,25 @@ impl Run {
         }
     }
 
+    /// Codex has read these messages. Those that are in a turn are noted as being in it.
+    fn read_here(&self, ids: Vec<String>) -> Effect {
+        let Some(turn) = self.turn.clone() else { return read(ids) };
+        change(true, move |thread| {
+            for id in &ids {
+                thread.mark_read(id);
+                thread.in_turn(id, &turn);
+            }
+        })
+    }
+
+    /// As `read_here`, of messages Codex begins a turn for by itself, which may still be to come.
+    fn took(&mut self, ids: Vec<String>) -> Effect {
+        if self.turn.is_none() {
+            self.begins.extend(ids.iter().cloned());
+        }
+        self.read_here(ids)
+    }
+
     /// Asks Codex to stop the running turn. False if there is none it could stop.
     fn interrupt(&mut self) -> bool {
         let (Some(thread), Some(turn)) = (self.codex_thread.clone(), self.turn.clone()) else {
@@ -1179,7 +1229,7 @@ impl Run {
                 self.goal_status = goal["status"].as_str().unwrap_or_default().to_string();
                 let options = self.options.clone();
                 let mut effects = vec![
-                    read(ids),
+                    self.took(ids),
                     change(true, move |thread| thread.goal = goal_from(&goal, &options, thread.goal.as_ref(), None)),
                 ];
                 if self.turn.is_none() {
@@ -1195,7 +1245,7 @@ impl Run {
                 effects
             }
             (Asked::Goal(ids), Some(error)) => {
-                let mut effects = vec![read(ids)];
+                let mut effects = vec![self.read_here(ids)];
                 if self.turn.is_some() {
                     effects.push(change(true, move |thread| thread.notice(format!("Codex did not take the goal: {error}"))));
                 } else {
@@ -1207,7 +1257,7 @@ impl Run {
             (Asked::GoalCleared(ids), _) => {
                 self.goal_live = false;
                 self.goal_status.clear();
-                let mut effects = vec![read(ids), change(true, |thread| thread.goal = None)];
+                let mut effects = vec![self.read_here(ids), change(true, |thread| thread.goal = None)];
                 if self.turn.is_none() {
                     self.settled = true;
                     effects.push(Effect::TurnEnded(Outcome::Completed));
@@ -1220,7 +1270,7 @@ impl Run {
                 if let Some(turn) = result["turn"]["id"].as_str() {
                     self.turn_known(turn);
                 }
-                let mut effects = vec![read(ids)];
+                let mut effects = vec![self.took(ids)];
                 if self.turn.is_none() {
                     // Codex starts the turn itself. If it does not, the run ends.
                     effects.push(Effect::GoalTurn(self.turns));
@@ -1300,10 +1350,18 @@ impl Run {
                         self.turn_known(turn);
                     }
                 }
-                vec![read(messages)]
+                vec![self.read_here(messages)]
             }
             (Asked::Turn(_), Some(error)) => self.fail(error),
-            (Asked::Steer(message), None) => vec![change(true, move |thread| thread.mark_steered(&message))],
+            (Asked::Steer(message), None) => {
+                let turn = self.turn.clone();
+                vec![change(true, move |thread| {
+                    thread.mark_steered(&message);
+                    if let Some(turn) = turn {
+                        thread.in_turn(&message, &turn);
+                    }
+                })]
+            }
             // A message the turn could not take stays queued, and starts the next turn.
             (Asked::Steer(_), Some(_)) | (Asked::Other, _) => Vec::new(),
         }
@@ -1336,6 +1394,10 @@ impl Run {
                 let inner = turn["rootTurnId"].as_str().is_some_and(|root| self.turn.as_deref() == Some(root) && turn["id"] != root);
                 if let Some(turn) = turn["id"].as_str().filter(|_| !inner) {
                     self.turn_known(turn);
+                    let begun = std::mem::take(&mut self.begins);
+                    if !begun.is_empty() {
+                        return vec![self.read_here(begun)];
+                    }
                 }
                 Vec::new()
             }
@@ -1522,11 +1584,14 @@ impl Run {
                 } else {
                     thread.mark_read(&client);
                 }
+                if let Some(turn) = &turn {
+                    thread.in_turn(&client, turn);
+                }
                 return;
             }
             let Some(device) = device.filter(|_| !id.is_empty()) else { return };
             if !holds(thread, &id) {
-                thread.items.push(outside_message(id, now_ms(), text, device));
+                thread.items.push(outside_message(id, now_ms(), text, device, turn.clone()));
             }
             if let Some(turn) = turn {
                 thread.phone.get_or_insert_with(Default::default).took(&turn);
@@ -2307,7 +2372,7 @@ fn bring_in(thread: &mut Thread, outside: Vec<Outside>, device: &str, running: O
         kept.took(&turn.turn);
         for said in turn.messages.into_iter().filter(|said| !said.id.is_empty()) {
             if !holds(thread, &said.id) {
-                thread.items.push(outside_message(said.id, turn.started, said.text, device.to_string()));
+                thread.items.push(outside_message(said.id, turn.started, said.text, device.to_string(), Some(turn.turn.clone())));
             }
         }
         for step in turn.steps {
@@ -2330,7 +2395,7 @@ fn bring_in(thread: &mut Thread, outside: Vec<Outside>, device: &str, running: O
 const AWAY: &str = "While Ruddy was away";
 
 /// A message the user sent from their phone.
-fn outside_message(id: String, at: u64, text: String, device: String) -> Item {
+fn outside_message(id: String, at: u64, text: String, device: String, turn_id: Option<String>) -> Item {
     Item::User {
         id,
         at,
@@ -2339,6 +2404,7 @@ fn outside_message(id: String, at: u64, text: String, device: String) -> Item {
         follow_up: None,
         steered: false,
         after: None,
+        turn_id,
         lead: None,
         by: Some("phone".into()),
         device: Some(device),
@@ -3861,7 +3927,7 @@ pub(crate) fn own_commands() -> Vec<agents::CommandOption> {
     [
         ("goal", "Keep working until something is true", "<what must be true>"),
         ("compact", "Sum up the conversation so far to make room", ""),
-        ("review", "Review my current changes and find issues", "[what to review]"),
+        ("review", "Review my current changes and find issues", "[branch <name> | commit <sha> | instructions]"),
         ("init", "Create an AGENTS.md file with instructions for Codex", ""),
     ]
     .into_iter()
@@ -3896,6 +3962,151 @@ pub fn rename(thread_id: &str, cwd: &str, codex_thread: &str, name: &str) -> Res
     ask(&bin_for(cwd)?, Path::new(cwd), &[("thread/name/set", params)], Duration::from_secs(20)).map(|_| ())
 }
 
+/// What `/undo` leaves in the thread. Codex takes back what was said, never what was done.
+pub const UNDID: &str = "Undid the last turn. Local file changes were not reverted.";
+
+/// The threads whose last turn is being undone.
+static UNDOING: LazyLock<Mutex<std::collections::HashSet<String>>> = LazyLock::new(Default::default);
+
+struct Undoing(String);
+
+impl Drop for Undoing {
+    fn drop(&mut self) {
+        UNDOING.lock().unwrap().remove(&self.0);
+    }
+}
+
+/// How many of a thread's last turns are looked through for the one to undo.
+const LOOKED_THROUGH: u32 = 100;
+
+/// Takes the thread's last turn out of the conversation, in Codex's own record (`thread/revert`)
+/// and in Ruddy's. Files the turn changed stay as they are. No turn is started, and none of the
+/// allowance is used.
+pub fn undo<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> Result<(), String> {
+    let (thread, cwd) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|t| t.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
+        let cwd = store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| p.path.clone()).ok_or("That project is no longer in Ruddy.")?;
+        (thread, cwd)
+    };
+    if thread.agent != "codex" {
+        return Err("Only a Codex thread can undo its last turn.".into());
+    }
+    if matches!(thread.status, Status::Working | Status::Waiting) {
+        return Err("The agent is at work in this thread. Stop it first, then undo.".into());
+    }
+    let start = thread.last_turn().ok_or("There is no turn to undo.")?;
+    let session = thread.session_id.clone().ok_or("There is no turn to undo.")?;
+    if !UNDOING.lock().unwrap().insert(thread_id.to_string()) {
+        return Err("The last turn is being undone already.".into());
+    }
+    let _undoing = Undoing(thread_id.to_string());
+
+    // A process that has just ended its turn is let go first. One that stays on Codex's server
+    // for the phone has the thread open there, and the server is asked.
+    let gone_by = Instant::now() + Duration::from_secs(5);
+    while RUNS.lock().unwrap().get(thread_id).is_some_and(|run| !run.idle_on_server()) {
+        if Instant::now() >= gone_by {
+            return Err("Codex is still finishing its last turn. Try again in a moment.".into());
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    let bin = bin_for(&cwd)?;
+    let query = |questions: &[(&str, Value)]| {
+        let patience = Duration::from_secs(60);
+        match connect_to_worker_server() {
+            Some((to, from)) => ask_over(phone::ws::Lines::new(to), from, questions, patience),
+            None => ask(&bin, Path::new(&cwd), questions, patience),
+        }
+    };
+    // Codex carries an active goal on as soon as the thread is opened. One Ruddy holds as paused
+    // may be active there still, if Ruddy was closed while it ran.
+    if thread.goal.as_ref().is_some_and(|goal| matches!(goal.state, GoalState::Active | GoalState::Paused)) {
+        let _ = query(&[("thread/goal/set", json!({ "threadId": session, "status": "paused", "origin": "user" }))]);
+    }
+    // Codex 0.179 takes a turn back only in a thread it has open ("thread not found" otherwise).
+    let revert = |turn: &str| {
+        query(&[
+            ("thread/resume", json!({ "threadId": session, "excludeTurns": true })),
+            ("thread/revert", json!({ "threadId": session, "beforeTurnId": turn })),
+        ])
+    };
+    let look_up = |guess: bool| -> Result<Option<String>, String> {
+        let params = json!({ "threadId": session, "limit": LOOKED_THROUGH, "sortDirection": "desc", "itemsView": "summary" });
+        // Opened first: Codex lists nothing of a thread it has not taken stock of yet.
+        let opened = ("thread/resume", json!({ "threadId": session, "excludeTurns": true }));
+        let answers = query(&[opened, ("thread/turns/list", params)]).map_err(|why| format!("Codex could not undo the turn: {why}"))?;
+        turn_in(&answers[1], &thread, start, guess)
+    };
+    let saved = thread.items[start..].iter().find_map(|item| if let Item::User { turn_id, follow_up: None, .. } = item { turn_id.clone() } else { None });
+    let turn = match saved {
+        Some(turn) => match revert(&turn) {
+            Ok(_) => None,
+            // Codex knows it by another id, or has let it go already.
+            Err(why) if why.contains("turn not found") => look_up(false)?,
+            Err(why) => return Err(format!("Codex could not undo the turn: {why}")),
+        },
+        None => look_up(true)?,
+    };
+    if let Some(turn) = turn {
+        revert(&turn).map_err(|why| format!("Codex could not undo the turn: {why}"))?;
+    }
+
+    let known: std::collections::HashSet<String> =
+        thread.items.iter().filter_map(|item| if let Item::User { id, .. } = item { Some(id.clone()) } else { None }).collect();
+    let sets_goal = |item: &Item| matches!(item, Item::User { text, follow_up: None, .. } if matches!(goal_command(text), Some(GoalOp::Set(_))));
+    let goal_goes = thread.goal.is_some() && thread.items[start..].iter().any(sets_goal);
+    if goal_goes {
+        // Codex may have no goal for the thread any more. Ruddy then has none either.
+        let _ = query(&[("thread/goal/clear", json!({ "threadId": session, "origin": "user" }))]);
+    }
+    let first = item_id(&thread.items[start]).to_string();
+    update_thread(app, thread_id, true, move |thread| {
+        thread.undo_turn(&first, &known);
+        if goal_goes {
+            thread.goal = None;
+        }
+        // What the thread has used, and how full it is, Codex says with the next turn.
+        thread.tokens = None;
+        if thread.status == Status::Failed {
+            thread.status = Status::Idle;
+        }
+        thread.notice(UNDID);
+        thread.last_active_at = now_ms();
+    });
+    Ok(())
+}
+
+/// The id of the turn that begins at the thread's item `start`, in Codex's list of its turns,
+/// newest first: the one that holds a message of the turn, or follows the turn before it. With
+/// neither to go by it is the newest, if Ruddy may `guess`. None if Codex never had the turn, as
+/// when its process could not start.
+fn turn_in(listed: &Value, thread: &Thread, start: usize, guess: bool) -> Result<Option<String>, String> {
+    let turns: Vec<&Value> = listed["data"].as_array().map(|all| all.iter().collect()).unwrap_or_default();
+    let id = |turn: &Value| turn["id"].as_str().map(str::to_string);
+    let ours: Vec<&str> = thread.items[start..].iter().filter_map(|item| if let Item::User { id, .. } = item { Some(id.as_str()) } else { None }).collect();
+    let holds_ours = |turn: &&&Value| {
+        turn["items"].as_array().into_iter().flatten().any(|item| item["clientId"].as_str().is_some_and(|client| ours.contains(&client)))
+    };
+    // A goal's message is followed by turns of Codex's own: the first is where it began.
+    if let Some(turn) = turns.iter().rev().find(holds_ours) {
+        return Ok(id(turn));
+    }
+    if let Item::User { after: Some(after), .. } = &thread.items[start] {
+        if let Some(at) = turns.iter().position(|turn| turn["id"] == after.as_str()) {
+            return Ok(at.checked_sub(1).and_then(|next| id(turns[next])));
+        }
+    }
+    if turns.is_empty() {
+        return Ok(None);
+    }
+    if !guess {
+        return Err("Codex does not have the last turn as Ruddy knows it, so nothing was undone.".into());
+    }
+    Ok(id(turns[0]))
+}
+
 /// Who is signed in to Codex, and how much of the plan's allowance is used. No turn is
 /// started, and none of the allowance is used. Without the allowance (an API key has none)
 /// the second answer is null.
@@ -3910,6 +4121,44 @@ pub fn account(cwd: &str) -> Result<(Value, Value), String> {
     answers.resize(2, Value::Null);
     let limits = answers.pop().unwrap_or_default();
     Ok((answers.pop().unwrap_or_default(), limits))
+}
+
+/// The MCP servers Codex has in the project in `cwd`, and what each offers. Codex starts them to
+/// see; no turn is started, and none of the allowance is used. A new Codex is asked each time, so
+/// what its settings say now is what is shown.
+pub(crate) fn mcp_servers(cwd: &str, patience: Duration) -> Result<Vec<McpServer>, String> {
+    let questions = [("mcpServerStatus/list", json!({ "detail": "toolsAndAuthOnly", "limit": 100 }))];
+    let answers = ask(&bin_for(cwd)?, Path::new(cwd), &questions, patience)?;
+    Ok(answers.first().map(parse_mcp).unwrap_or_default())
+}
+
+/// Reads the servers out of Codex's answer. It names a connection only for a thread that is open
+/// (`runtimeStatus`); otherwise what it could not start and who is not signed in still show.
+fn parse_mcp(listed: &Value) -> Vec<McpServer> {
+    listed["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|server| {
+            let why = server["toolsError"].as_str().map(str::trim).filter(|why| !why.is_empty());
+            let state = match server["runtimeStatus"].as_str() {
+                Some("connected") => McpState::Connected,
+                Some("starting") => McpState::Connecting,
+                Some("authenticationRequired") => McpState::SignIn,
+                Some("failed" | "cancelled") => McpState::Failed,
+                Some("disabled") => McpState::Off,
+                _ if server["authStatus"] == "notLoggedIn" => McpState::SignIn,
+                _ if why.is_some() => McpState::Failed,
+                _ => McpState::On,
+            };
+            Some(McpServer {
+                name: server["name"].as_str()?.to_string(),
+                state,
+                tools: server["tools"].as_object().map(|tools| tools.len()),
+                why: why.map(str::to_string),
+            })
+        })
+        .collect()
 }
 
 /// The skills Codex lists, each asked for the way Codex spells it: `$name` in the message.

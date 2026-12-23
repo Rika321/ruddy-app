@@ -2,6 +2,7 @@
 //! `src/lib/types.ts` mirrors this file.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_ms() -> u64 {
@@ -302,6 +303,10 @@ pub enum Item {
         /// before Ruddy noted it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
+        /// Codex's id of the turn this message started or joined: the turn `/undo` takes back.
+        /// Missing on other agents' messages, and on ones from before Ruddy noted it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<String>,
         /// A command of Ruddy's own that the message was sent under, as it was typed:
         /// `/loop 10m`. The agent gets the words after it, not this.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -636,6 +641,54 @@ impl Thread {
 
     pub fn mark_steered(&mut self, id: &str) {
         self.mark_follow_up_read(id, true);
+    }
+
+    /// Message `id` is in the agent's turn `turn`: the first one it was in is kept.
+    pub fn in_turn(&mut self, id: &str, turn: &str) {
+        for item in &mut self.items {
+            if let Item::User { id: mine, turn_id, .. } = item {
+                if mine == id && turn_id.is_none() {
+                    *turn_id = Some(turn.to_string());
+                }
+            }
+        }
+    }
+
+    /// Where the last turn the agent has read begins: the place of its first message. Messages
+    /// that joined a turn, or started it together, are one turn.
+    pub fn last_turn(&self) -> Option<usize> {
+        let read = |at: usize| match &self.items[at] {
+            Item::User { follow_up: None, steered, turn_id, after, .. } => Some((*steered, turn_id, after)),
+            _ => None,
+        };
+        let mut start = (0..self.items.len()).rev().find(|&at| read(at).is_some())?;
+        while let Some(before) = (0..start).rev().find(|&at| read(at).is_some()) {
+            let (Some((steered, turn, after)), Some((_, turn_before, after_before))) = (read(start), read(before)) else { break };
+            let same = match (turn, turn_before) {
+                (Some(turn), Some(before)) => turn == before,
+                (None, None) => after.is_some() && after == after_before,
+                _ => false,
+            };
+            if !steered && !same {
+                break;
+            }
+            start = before;
+        }
+        Some(start)
+    }
+
+    /// Takes the turn that began with message `first` out of the thread, with all that came after
+    /// it but what was never sent (`FollowUp`) and messages not in `known`, sent since.
+    pub fn undo_turn(&mut self, first: &str, known: &HashSet<String>) {
+        let Some(start) = self.items.iter().position(|item| matches!(item, Item::User { id, .. } if id == first)) else { return };
+        let end = (start..self.items.len()).find(|&at| matches!(&self.items[at], Item::User { id, .. } if !known.contains(id))).unwrap_or(self.items.len());
+        if let Item::User { after, .. } = &self.items[start] {
+            self.leaf = after.clone();
+        }
+        let gone: Vec<Item> = self.items.splice(start..end, []).collect();
+        let unsent = gone.into_iter().filter(|item| matches!(item, Item::User { follow_up: Some(_), .. }));
+        self.items.splice(start..start, unsent);
+        self.carried = self.carried.min(start);
     }
 
     fn mark_follow_up_read(&mut self, id: &str, joined_turn: bool) {
@@ -1094,6 +1147,7 @@ mod tests {
             follow_up,
             steered: false,
             after: None,
+            turn_id: None,
             lead: None,
             by: None,
             device: None,
@@ -1113,6 +1167,7 @@ mod tests {
             follow_up: None,
             steered: false,
             after: after.map(str::to_string),
+            turn_id: None,
             lead: None,
             by: None,
             device: None,

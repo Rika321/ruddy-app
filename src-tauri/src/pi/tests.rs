@@ -515,7 +515,7 @@ fn a_message_sent_mid_turn_is_steered_in_and_read_when_pi_hands_it_over() {
 
     let scene = recorded("steer");
     let rest = play_until(&mut run, &wire, &mut thread, &scene, "queue_update");
-    thread.items.push(Item::User { id: "f1".into(), at: 0, text: "steered words".into(), attachments: Vec::new(), follow_up: Some(FollowUp::Queued), steered: false, after: None , lead: None, by: None, device: None, about: Vec::new(), team_note: Vec::new(), team_shown: Vec::new() });
+    thread.items.push(Item::User { id: "f1".into(), at: 0, text: "steered words".into(), attachments: Vec::new(), follow_up: Some(FollowUp::Queued), steered: false, after: None , turn_id: None, lead: None, by: None, device: None, about: Vec::new(), team_note: Vec::new(), team_shown: Vec::new() });
     assert!(run.steer(&message("f1", "steered words")));
     let steered = wire.sent("steer");
     assert_eq!(steered.len(), 1);
@@ -2080,4 +2080,53 @@ fn any_other_step_of_pi_s_opens_on_its_words_and_a_command_keeps_none() {
     assert_eq!(detail, None);
     let (detail, _) = a_step_detail("bash", json!({ "command": "ls" }), said("a\nb"), false);
     assert_eq!(detail, None);
+}
+
+#[test]
+fn pis_mcp_servers_are_read_with_what_it_says_of_its_settings() {
+    // What Pi 1.11.0 printed for `pi mcp list --json`, with the paths cut short.
+    let listed = json!({
+        "servers": [
+            { "name": "probe", "scope": "global", "source": "/home/.pi/agent/mcp.json", "enabled": true, "exposure": "codemode", "transport": "python3 srv.py", "state": "connected", "tools": ["a", "b"] },
+            { "name": "broken", "scope": "global", "source": "/home/.pi/agent/mcp.json", "enabled": true, "exposure": "codemode", "transport": "/nonexistent/x", "state": "failed", "tools": [], "error": "spawn /nonexistent/x ENOENT" },
+            { "name": "notion", "scope": "project", "enabled": true, "state": "needs-auth", "tools": [] },
+            { "name": "off", "scope": "global", "enabled": false, "state": "disabled", "tools": [] },
+        ],
+        "errors": ["/work/.pi/mcp.json: Unexpected end of JSON input"],
+    });
+    let (servers, said) = parse_mcp(&listed);
+    let server = |name: &str, state: McpState, tools: Option<usize>, why: Option<&str>| McpServer { name: name.into(), state, tools, why: why.map(str::to_string) };
+    assert_eq!(servers, [
+        server("probe", McpState::Connected, Some(2), None),
+        server("broken", McpState::Failed, None, Some("spawn /nonexistent/x ENOENT")),
+        server("notion", McpState::SignIn, None, None),
+        server("off", McpState::Off, None, None),
+    ]);
+    assert_eq!(said, ["/work/.pi/mcp.json: Unexpected end of JSON input"]);
+    assert_eq!(parse_mcp(&json!({ "servers": [], "errors": [] })), (vec![], vec![]));
+    // In a project it does not trust, Pi says that it leaves the project's own file out.
+    assert_eq!(parse_mcp(&json!({ "servers": [], "errors": [], "note": "Not trusted." })).1, ["Not trusted."]);
+}
+
+// Its stand-in is a shell script.
+#[cfg(unix)]
+#[test]
+fn pis_servers_are_listed_though_it_ends_with_a_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("ruddy-pi-mcp-{}", new_id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let cwd = root.to_string_lossy().into_owned();
+    let bin = root.join("pi");
+    let list = |script: &str| {
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        mcp_servers(&cwd)
+    };
+    RIGS.lock().unwrap().insert(cwd.clone(), Launch { bin: bin.clone(), env: Vec::new(), model: None });
+    let listed = list("#!/bin/sh\n[ \"$*\" = \"mcp list --json\" ] && echo '{\"servers\":[{\"name\":\"x\",\"state\":\"failed\",\"error\":\"gone\",\"tools\":[]}],\"errors\":[]}'\nexit 1\n").unwrap();
+    assert_eq!(listed.0, [McpServer { name: "x".into(), state: McpState::Failed, tools: None, why: Some("gone".into()) }]);
+    // An older Pi that has no such command says something else.
+    assert_eq!(list("#!/bin/sh\necho 'Unknown command: mcp'\nexit 1\n"), Err("Pi did not list its MCP servers.".to_string()));
+    RIGS.lock().unwrap().remove(&cwd);
+    let _ = std::fs::remove_dir_all(root);
 }

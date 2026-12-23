@@ -553,6 +553,7 @@ fn a_message_steers_only_a_turn_under_way() {
         follow_up: Some(crate::model::FollowUp::Queued),
         steered: false,
         after: None,
+        turn_id: None,
         lead: None,
         by: None,
         device: None,
@@ -1627,6 +1628,7 @@ fn sent_mid_turn(thread: &mut Thread, id: &str, text: &str) {
         follow_up: Some(crate::model::FollowUp::Queued),
         steered: false,
         after: None,
+        turn_id: None,
         lead: None,
         by: None,
         device: None,
@@ -1927,4 +1929,19 @@ fn a_search_or_a_server_s_tool_opens_on_what_it_returned() {
     let input = json!({ "CommandLine": "ls" });
     let (detail, _) = a_step_detail("run_command", input.clone(), a_call_ended("c1", "run_command", input, returned_words("a\nb"), json!({ "output": "a\nb", "exit_code": 0 })));
     assert_eq!(detail, None);
+}
+
+#[test]
+fn the_mcp_servers_are_read_from_the_table_agy_prints() {
+    // What agy 1.6.1 printed for servers added with `agy mcp add`, one of them switched off.
+    let printed = "NAME                                TYPE   STATUS    COMMAND/URL\n\
+                   api                                 http   disabled  https://example.com/mcp\n\
+                   gh                                  stdio  enabled   docker run  -i img\n\
+                   long-name-server-with-many-letters  http   enabled   https://example.com/a/very/long/path\n";
+    let server = |name: &str, state: McpState| McpServer { name: name.into(), state, tools: None, why: None };
+    assert_eq!(parse_mcp(printed), [server("api", McpState::Off), server("gh", McpState::On), server("long-name-server-with-many-letters", McpState::On)]);
+    assert!(parse_mcp("No MCP servers configured.\n").is_empty());
+    assert!(parse_mcp("").is_empty());
+    // A word it has not used so far is shown as it is.
+    assert_eq!(parse_mcp("NAME  TYPE  STATUS  COMMAND/URL\nx  http  blocked  https://x\n"), [server("x", McpState::Other("blocked".into()))]);
 }

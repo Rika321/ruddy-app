@@ -30,6 +30,7 @@ use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Marks, Page, Ran, RunOptions, Status, Thread, Todo, TodoState,
     Tokens, ToolState,
 };
+use crate::report::{McpServer, McpState};
 use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
 use crate::{attach, browser, chrome, details, find, outputs, pane, pictures, update_thread, AppState, Choice, How};
@@ -561,6 +562,39 @@ pub fn agy_usage() -> Result<Vec<Quota>, String> {
         return Err("Antigravity did not say what is left.".into());
     }
     Ok(quotas)
+}
+
+/// The MCP servers Antigravity is set up with. It says which are on; it starts them only for a
+/// conversation, so whether they connect it does not say here.
+pub(crate) fn mcp_servers(cwd: &str) -> Result<Vec<McpServer>, String> {
+    let mut command = Command::new(bin_in(cwd)?);
+    command.args(["mcp", "list"]).current_dir(cwd).env("PATH", agents::child_path());
+    let (ended, said) = find::run(&mut command, PATIENCE, 256 * 1024).map_err(|why| format!("Ruddy could not run agy: {why}."))?;
+    if !ended.success() {
+        return Err("Antigravity did not list its MCP servers.".into());
+    }
+    Ok(parse_mcp(&String::from_utf8_lossy(&said)))
+}
+
+/// Reads `agy mcp list`: a table of NAME, TYPE, STATUS and COMMAND/URL with two spaces or more
+/// between them, or a sentence that there are none. The command and the address are left out:
+/// either can hold a key.
+fn parse_mcp(printed: &str) -> Vec<McpServer> {
+    printed
+        .lines()
+        .skip_while(|line| !line.starts_with("NAME "))
+        .skip(1)
+        .filter_map(|line| {
+            let mut cells = line.split("  ").map(str::trim).filter(|cell| !cell.is_empty());
+            let (name, _, status) = (cells.next()?, cells.next()?, cells.next()?);
+            let state = match status {
+                "enabled" => McpState::On,
+                "disabled" => McpState::Off,
+                other => McpState::Other(other.to_string()),
+            };
+            Some(McpServer { name: name.to_string(), state, tools: None, why: None })
+        })
+        .collect()
 }
 
 /// Whether Antigravity can take these files. It reads pictures and text. PDFs are not sent.

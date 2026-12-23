@@ -1,4 +1,4 @@
-//! `/status` and `/usage`: what an agent says of itself and of a thread, shown in a
+//! `/status`, `/usage` and `/mcp`: what an agent says of itself and of a thread, shown in a
 //! card over the composer. No message is sent, no model is called, and nothing joins
 //! the thread.
 //!
@@ -9,6 +9,8 @@
 //! after every reply, and Ruddy keeps the last count with the thread (`Thread::tokens`).
 //! DeepSeek Harness says how full the context is after every reply, which is kept the same
 //! way; who is signed in is what Settings shows of it.
+//! `/mcp` is the agent's MCP servers and how each one stands: Claude Code has a request for it
+//! (`mcp_status`), Codex another (`mcpServerStatus/list`), and Antigravity and Pi a command.
 //! The window puts what Ruddy itself knows in front: the model, level and mode picked.
 
 use crate::model::{GoalState, Status, Thread, Tokens};
@@ -17,6 +19,11 @@ use crate::{agents, agy, codex, context, dsh, pi, runner, update_thread, update_
 use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::process::Stdio;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
 
 /// One line of a report: a name and what it is, or a sentence on its own.
@@ -497,8 +504,370 @@ fn codex_usage(limits: &Value, thread: Option<&Thread>) -> Vec<Section> {
     sections
 }
 
+/// How an MCP server stands, as its agent says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum McpState {
+    /// Set up and switched on. Whether it connects the agent did not say.
+    On,
+    Connected,
+    Connecting,
+    SignIn,
+    Failed,
+    Off,
+    /// A word Ruddy does not know, as the agent wrote it.
+    Other(String),
+}
+
+impl McpState {
+    fn words(&self) -> String {
+        match self {
+            Self::On => "On".into(),
+            Self::Connected => "Connected".into(),
+            Self::Connecting => "Connecting".into(),
+            Self::SignIn => "Needs sign-in".into(),
+            Self::Failed => "Failed".into(),
+            Self::Off => "Off".into(),
+            Self::Other(word) => words(word),
+        }
+    }
+}
+
+/// An MCP server an agent is set up with. Its command, its address and its settings are not kept:
+/// they can hold a key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct McpServer {
+    pub name: String,
+    pub state: McpState,
+    /// How many tools it has, where the agent says.
+    pub tools: Option<usize>,
+    /// Why it does not work, in the agent's words.
+    pub why: Option<String>,
+}
+
+/// The most of a server's own words about a failure that a row shows.
+const WHY: usize = 200;
+
+/// The most of what an agent says of its settings, or of why it could not answer.
+const SAID: usize = 400;
+
+/// Stands where a key, a token or a value was.
+const HIDDEN: &str = "[hidden]";
+
+/// How keys that are known by their first letters begin.
+const KEY_STARTS: [&str; 22] = [
+    "sk-", "sk_", "pk-", "pk_", "rk-", "rk_", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "xapp-", "npm_", "ntn_", "AKIA", "AIza", "ya29",
+    "eyJ",
+];
+
+/// The first line of an agent's words about an MCP server or its settings, without what could be
+/// a secret: addresses, keys and tokens, the values of settings, and pieces of a broken file. The
+/// card shows it, and Copy takes it along.
+fn safe_words(said: &str, most: usize) -> String {
+    // A complaint about broken JSON quotes the file, over many lines and with its quotes unclosed:
+    // only the file's name and that it is broken are kept.
+    let quotes = said.char_indices().any(|(at, c)| matches!(c, '"' | '`' | '{') || c == '\'' && !said[..at].ends_with(char::is_alphanumeric));
+    let about = said.to_lowercase().replace(".json", "");
+    if quotes && ["json", "unexpected token", "unexpected identifier"].iter().any(|word| about.contains(word)) {
+        let file = said.find(".json").map(|at| &said[..at + ".json".len()]).filter(|file| !file.contains(['"', '`', '{', '\n']));
+        return match file {
+            Some(file) => format!("{}: Invalid JSON", hide_secrets(file)),
+            None => "Invalid JSON".into(),
+        };
+    }
+    let line = runner::first_line(said, usize::MAX);
+    // Any other piece of a file is cut off where it begins.
+    let piece = line.char_indices().map(|(at, _)| at).find(|&at| {
+        let rest = &line[at..];
+        let opens = rest.strip_prefix(['{', '[']).is_some_and(|rest| rest.trim_start().starts_with(['"', '\'']));
+        opens || rest.strip_prefix('"').and_then(|rest| rest.split_once('"')).is_some_and(|(_, after)| after.trim_start().starts_with(':'))
+    });
+    let whole = match piece {
+        Some(at) => format!("{} …", line[..at].trim_end()),
+        None => line,
+    };
+    runner::first_line(&hide_secrets(&whole), most)
+}
+
+/// A line with its addresses, keys, tokens and settings' values hidden, word by word.
+fn hide_secrets(line: &str) -> String {
+    let mut words: Vec<String> = Vec::new();
+    // The next word is a secret; the words up to this quote are.
+    let mut next = false;
+    let mut until: Option<char> = None;
+    for word in line.split(' ') {
+        if let Some(quote) = until {
+            if word.contains(quote) {
+                until = None;
+            }
+            continue;
+        }
+        if word.is_empty() {
+            words.push(String::new());
+            continue;
+        }
+        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+        let plain = bare.to_lowercase();
+        let scheme = matches!(plain.as_str(), "bearer" | "basic");
+        if std::mem::take(&mut next) {
+            // "Authorization: Bearer x", "token = x": the secret is still to come.
+            if scheme || matches!(word, "=" | ":") {
+                next = true;
+                words.push(word.to_string());
+                continue;
+            }
+            // "a Bearer token is needed" gives nothing away.
+            if !matches!(plain.as_str(), "token" | "tokens" | "auth" | "authentication" | "authorization") {
+                until = word.chars().next().filter(|quote| matches!(quote, '"' | '\'') && !word[1..].contains(*quote));
+                words.push(HIDDEN.into());
+                continue;
+            }
+        }
+        if let Some(at) = word.find("://") {
+            let from = word[..at].rfind(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-' | '.')).map_or(0, |last| last + word[last..].chars().next().map_or(1, char::len_utf8));
+            let ends = &word[word.trim_end_matches(['"', '\'', '`', ')', ']', '>', ',', '.', ';', ':']).len()..];
+            words.push(format!("{}[address]{ends}", hide_value(&word[..from])));
+            continue;
+        }
+        if let Some((name, value)) = word.split_once('=').filter(|(name, value)| !name.is_empty() && !value.is_empty()) {
+            until = value.chars().next().filter(|quote| matches!(quote, '"' | '\'') && !value[1..].contains(*quote));
+            // An address without its scheme: what is asked of it goes too.
+            words.push(format!("{}{HIDDEN}", name.split_once('?').map_or(format!("{name}="), |(place, _)| format!("{place}?"))));
+            continue;
+        }
+        let names = names_a_secret(&plain) || plain == "key" && words.last().is_some_and(|before| matches!(before.to_lowercase().as_str(), "api" | "access" | "secret"));
+        next = scheme || names && (word.ends_with([':', '=']) || word.starts_with("--"));
+        // "token = x", with the sign on its own.
+        if matches!(word, "=" | ":") && words.last().is_some_and(|before| names_a_secret(&before.to_lowercase())) {
+            next = true;
+        }
+        words.push(if word.contains('@') && word.split('@').next().is_some_and(|who| who.contains(':')) { HIDDEN.into() } else { hide_keys(word) });
+    }
+    words.join(" ")
+}
+
+/// What comes before an address in its word: `URL=` keeps its name, and a value goes.
+fn hide_value(before: &str) -> String {
+    before.split_once('=').map_or(before.to_string(), |(name, _)| format!("{name}="))
+}
+
+/// Whether a word is the name of a secret: `token`, `API_KEY`, `x-api-key`, `Authorization`.
+fn names_a_secret(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+    ["token", "secret", "password", "passwd", "authorization", "credentials", "apikey", "_key", "-key"].iter().any(|name| word.ends_with(name))
+}
+
+/// A word with the parts of it that are keys hidden.
+fn hide_keys(word: &str) -> String {
+    word.split_inclusive(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'))
+        .map(|part| {
+            let key = part.trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'));
+            if is_key(key) { format!("{HIDDEN}{}", &part[key.len()..]) } else { part.to_string() }
+        })
+        .collect()
+}
+
+/// Whether a run of letters and digits is a key: by how it begins, or long and mixed as no word is.
+fn is_key(part: &str) -> bool {
+    let mixed = |run: &str| run.chars().any(|c| c.is_ascii_digit()) && run.chars().any(|c| c.is_ascii_alphabetic());
+    let uuid = part.len() == 36 && part.split('-').map(str::len).eq([8, 4, 4, 4, 12]);
+    uuid || part.len() >= 8 && KEY_STARTS.iter().any(|start| part.starts_with(start)) || part.split(['-', '_']).any(|run| run.len() >= 20 && mixed(run))
+}
+
+/// A server as a row: "Connected · 43 tools", "Failed: spawn npx ENOENT".
+fn mcp_row(server: &McpServer) -> Row {
+    let mut value = server.state.words();
+    match (&server.state, server.tools, &server.why) {
+        (McpState::Failed | McpState::Other(_), _, Some(why)) => value = format!("{value}: {}", safe_words(why, WHY)),
+        (McpState::On | McpState::Connected, Some(tools), _) => {
+            value = match tools {
+                0 => format!("{value} · no tools"),
+                1 => format!("{value} · 1 tool"),
+                many => format!("{value} · {} tools", grouped(many as u64)),
+            }
+        }
+        _ => {}
+    }
+    Row::new(&server.name, value)
+}
+
+/// An agent's MCP servers, or that it has none.
+fn mcp_section(agent: &str, servers: &[McpServer]) -> Section {
+    let rows = if servers.is_empty() { vec![Row::said(&format!("No MCP servers are set up for {agent}."))] } else { servers.iter().map(mcp_row).collect() };
+    Section { title: agent.into(), rows }
+}
+
+/// All of an agent's MCP servers in one row, for Status: "5 on, 1 failed". None where it has none.
+fn mcp_summary(servers: &[McpServer]) -> Option<Row> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for server in servers {
+        let state = server.state.words().to_lowercase();
+        match counts.iter_mut().find(|(known, _)| *known == state) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((state, 1)),
+        }
+    }
+    let said: Vec<String> = counts.into_iter().map(|(state, count)| format!("{count} {state}")).collect();
+    (!said.is_empty()).then(|| Row::new("MCP servers", said.join(", ")))
+}
+
+/// Codex's Status with its MCP servers in a row of its own, after what else Codex is.
+fn with_mcp(mut sections: Vec<Section>, servers: &[McpServer]) -> Vec<Section> {
+    if let Some(row) = mcp_summary(servers) {
+        match sections.iter_mut().find(|section| section.title == "Codex") {
+            Some(codex) => codex.rows.push(row),
+            None => sections.insert(0, Section { title: "Codex".into(), rows: vec![row] }),
+        }
+    }
+    sections
+}
+
+/// Reads Claude Code's answer to `mcp_status`. None if it is not one.
+fn claude_mcp(body: &Value) -> Option<Vec<McpServer>> {
+    let servers = body["mcpServers"].as_array()?.iter().filter_map(|server| {
+        let state = match server["status"].as_str().unwrap_or_default() {
+            "connected" => McpState::Connected,
+            "pending" => McpState::Connecting,
+            "needs-auth" => McpState::SignIn,
+            "failed" => McpState::Failed,
+            "disabled" => McpState::Off,
+            "" => McpState::On,
+            other => McpState::Other(other.to_string()),
+        };
+        Some(McpServer {
+            name: server["name"].as_str()?.to_string(),
+            state,
+            tools: server["tools"].as_array().map(Vec::len),
+            why: server["error"].as_str().map(str::to_string),
+        })
+    });
+    Some(servers.collect())
+}
+
+/// Whether Claude Code is still connecting: a server is on its way, or claude.ai's own are not listed yet.
+fn claude_mcp_settling(body: &Value) -> bool {
+    body["connectorsPending"] == true || body["mcpServers"].as_array().is_some_and(|servers| servers.iter().any(|server| server["status"] == "pending"))
+}
+
+/// What a Claude Code that does not know `mcp_status` says of its servers on its status screen:
+/// all of them in one row.
+fn claude_mcp_said(status: &Value) -> Section {
+    let rows: Vec<Row> = claude_status(status).into_iter().flat_map(|section| section.rows).filter(|row| row.label.as_deref() == Some("MCP servers")).collect();
+    if rows.is_empty() {
+        return mcp_section("Claude Code", &[]);
+    }
+    Section { title: "Claude Code".into(), rows }
+}
+
+/// How long Claude Code's servers are given to connect before they are shown as they are.
+const MCP_SETTLES_WITHIN: Duration = Duration::from_secs(8);
+const MCP_ASKED_EVERY: Duration = Duration::from_millis(300);
+
+/// Asks a Claude Code started for it how the servers of the project in `cwd` stand. It connects to
+/// them as it starts, and says "pending" of each until then, so it is asked again until they have
+/// settled. It is given no message, and no model is called.
+fn claude_mcp_settled(cwd: &str) -> Result<Value, String> {
+    let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
+    let mut child = crate::sys::command(bin)
+        .current_dir(cwd)
+        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
+        .env("PATH", agents::child_path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("Could not start Claude Code: {err}"))?;
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Could not connect to Claude Code.".into());
+    };
+    let said = settled_over(stdin, stdout, Duration::from_secs(20), MCP_SETTLES_WITHIN);
+    // With its input closed it ends its servers and goes by itself. The card does not wait for that.
+    thread::spawn(move || {
+        let leaves_by = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < leaves_by && matches!(child.try_wait(), Ok(None)) {
+            thread::sleep(Duration::from_millis(40));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    });
+    said
+}
+
+/// Asks for `mcp_status` until nothing is on its way any more, or `settles` has passed. The last
+/// answer is given, and an error only if there was none within `patience`.
+fn settled_over(mut input: impl Write, output: impl std::io::Read + Send + 'static, patience: Duration, settles: Duration) -> Result<Value, String> {
+    let (found, answers) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(output).lines() {
+            let Ok(line) = line else { break };
+            let Ok(event) = serde_json::from_str::<Value>(&line) else { continue };
+            if event["type"] == "control_response" && found.send(event["response"].clone()).is_err() {
+                break;
+            }
+        }
+    });
+    let begun = Instant::now();
+    let mut last = None;
+    loop {
+        let asked = json!({ "type": "control_request", "request_id": "mcp", "request": { "subtype": "mcp_status" } });
+        let answer = match writeln!(input, "{asked}").and_then(|()| input.flush()) {
+            Ok(()) => answers.recv_timeout(patience.saturating_sub(begun.elapsed())).ok(),
+            Err(_) => None,
+        };
+        let Some(answer) = answer else { return last.ok_or_else(|| "Claude Code did not answer.".into()) };
+        if answer["subtype"] != "success" {
+            return last.ok_or_else(|| answer["error"].as_str().unwrap_or("Claude Code could not answer.").to_string());
+        }
+        let body = answer["response"].clone();
+        if !claude_mcp_settling(&body) || begun.elapsed() >= settles {
+            return Ok(body);
+        }
+        last = Some(body);
+        thread::sleep(MCP_ASKED_EVERY);
+    }
+}
+
+/// An agent's MCP servers, for the MCP card.
+fn mcp_of<R: Runtime>(app: &AppHandle<R>, agent: &str, thread: Option<&Thread>, cwd: &str, model: Option<&str>) -> Result<Vec<Section>, String> {
+    let sections = match agent {
+        "claude" => {
+            let session = thread.and_then(|thread| thread.session_id.as_deref());
+            let model = thread.and_then(|thread| thread.model.as_deref()).or(model);
+            let ask = |subtype: &str| {
+                let asked = [json!({ "subtype": subtype })];
+                runner::ask(app, thread.map(|thread| thread.id.as_str()), cwd, session, model, &asked).pop().unwrap_or_else(|| Err("Claude Code did not answer.".into()))
+            };
+            // A run at work has its servers connected, Ruddy's own among them, and is asked itself.
+            let said = if thread.is_some_and(at_work) { ask("mcp_status") } else { claude_mcp_settled(cwd) };
+            match said.ok().as_ref().and_then(claude_mcp) {
+                Some(servers) => vec![mcp_section("Claude Code", &servers)],
+                None => vec![claude_mcp_said(&ask("get_status")?)],
+            }
+        }
+        "codex" => vec![mcp_section("Codex", &codex::mcp_servers(cwd, Duration::from_secs(20))?)],
+        agy::ID => vec![mcp_section(agy::NAME, &agy::mcp_servers(cwd)?)],
+        pi::ID => pi_mcp(&pi::mcp_servers(cwd)?),
+        // The harness has no way to say. The window does not offer the card there.
+        _ => vec![Section { title: "MCP".into(), rows: vec![Row::said("This agent does not say which MCP servers it has.")] }],
+    };
+    Ok(sections)
+}
+
+/// Pi's servers, and what it says of the files they are set up in. With a file it could not read
+/// and no server, that is all there is to say.
+fn pi_mcp((servers, said): &(Vec<McpServer>, Vec<String>)) -> Vec<Section> {
+    let mut section = mcp_section(pi::NAME, servers);
+    if servers.is_empty() && !said.is_empty() {
+        section.rows.clear();
+    }
+    section.rows.extend(said.iter().map(|said| Row::said(&safe_words(said, SAID))));
+    vec![section]
+}
+
 /// What the agent says of itself and of a thread: `status` (who is signed in, the session, how
-/// full the context is) or `usage` (what the thread has used, and how much of the plan is).
+/// full the context is), `usage` (what the thread has used, and how much of the plan is) or
+/// `mcp` (its MCP servers and how each stands).
 /// At a project's home there is no thread, and the agent picked there is asked.
 #[tauri::command(async)]
 pub fn report<R: Runtime>(
@@ -510,7 +879,7 @@ pub fn report<R: Runtime>(
     model: Option<String>,
 ) -> Result<Report, String> {
     let usage = match kind.as_str() {
-        "status" | "context" => false,
+        "status" | "context" | "mcp" => false,
         "usage" => true,
         _ => return Err("Ruddy does not know that.".into()),
     };
@@ -528,6 +897,9 @@ pub fn report<R: Runtime>(
         return context_of(&app, thread.as_ref(), &cwd);
     }
     let agent = thread.as_ref().map(|thread| thread.agent.clone()).or(agent).unwrap_or_else(|| "claude".into());
+    if kind == "mcp" {
+        return Ok(Report { sections: mcp_of(&app, &agent, thread.as_ref(), &cwd, model.as_deref()).map_err(|why| safe_words(&why, SAID))?, ..Default::default() });
+    }
     let unanswered = || Err("Claude Code did not answer.".to_string());
     let sections = match agent.as_str() {
         "claude" => {
@@ -556,12 +928,16 @@ pub fn report<R: Runtime>(
             }
         }
         "codex" => {
+            // Status names the MCP servers too, asked meanwhile. Without them the rest is shown all the same.
+            let folder = cwd.clone();
+            let servers = (!usage).then(|| thread::spawn(move || codex::mcp_servers(&folder, MCP_SETTLES_WITHIN)));
             let (account, limits) = codex::account(&cwd)?;
             if usage {
                 codex_usage(&limits, thread.as_ref())
             } else {
+                let servers = servers.and_then(|asked| asked.join().ok()).and_then(Result::ok).unwrap_or_default();
                 let version = agents::find_bin("codex").and_then(|bin| agents::version(&bin));
-                codex_status(&account, thread.as_ref(), version)
+                with_mcp(codex_status(&account, thread.as_ref(), version), &servers)
             }
         }
         agy::ID if usage => agy_usage(&agy::agy_usage()?, thread.as_ref()),
@@ -1163,6 +1539,165 @@ mod tests {
         assert_eq!((home.len(), labels(&home[0])), (1, vec![("Signed in with".to_string(), "an API key".to_string())]));
         assert!(codex_status(&Value::Null, None, None).is_empty());
         assert_eq!(context_row(Some(&Tokens { window: None, ..count }), NO_COUNT).value, "20k tokens");
+    }
+
+    fn a_server(name: &str, state: McpState, tools: Option<usize>, why: Option<&str>) -> McpServer {
+        McpServer { name: name.into(), state, tools, why: why.map(str::to_string) }
+    }
+
+    #[test]
+    fn an_mcp_server_is_a_row_that_says_how_it_stands() {
+        let row = |state: McpState, tools: Option<usize>, why: Option<&str>| mcp_row(&a_server("docs", state, tools, why)).value;
+        assert_eq!(row(McpState::Connected, Some(43), None), "Connected · 43 tools");
+        assert_eq!(row(McpState::Connected, Some(1), None), "Connected · 1 tool");
+        assert_eq!(row(McpState::On, Some(1540), None), "On · 1,540 tools");
+        assert_eq!(row(McpState::On, Some(0), None), "On · no tools");
+        assert_eq!(row(McpState::On, None, None), "On");
+        assert_eq!(row(McpState::Connecting, Some(0), None), "Connecting");
+        assert_eq!(row(McpState::SignIn, Some(0), Some("auth required")), "Needs sign-in");
+        assert_eq!(row(McpState::Off, Some(0), None), "Off");
+        // Only the first line of what went wrong, and not all of a long one.
+        assert_eq!(row(McpState::Failed, Some(0), Some("spawn npx ENOENT\nat line 1")), "Failed: spawn npx ENOENT");
+        assert_eq!(row(McpState::Failed, None, None), "Failed");
+        assert_eq!(row(McpState::Failed, None, Some(&"x".repeat(900))).chars().count(), "Failed: ".len() + WHY + 1);
+        assert_eq!(row(McpState::Other("shutting_down".into()), None, None), "Shutting down");
+
+        assert_eq!(mcp_section("Codex", &[]), Section { title: "Codex".into(), rows: vec![Row::said("No MCP servers are set up for Codex.")] });
+        let listed = mcp_section(agy::NAME, &[a_server("api", McpState::Off, None, None), a_server("gh", McpState::On, None, None)]);
+        assert_eq!((listed.title.as_str(), labels(&listed)), ("Antigravity", vec![("api".into(), "Off".into()), ("gh".into(), "On".into())]));
+    }
+
+    #[test]
+    fn claude_codes_mcp_servers_are_read_and_waited_for() {
+        // What Claude Code 2.1.354 answered `mcp_status` with, cut short.
+        let body = json!({ "mcpServers": [
+            { "name": "claude-artifacts", "status": "connected", "config": { "type": "http", "url": "https://example.com", "headers": { "key": "secret" } }, "tools": [{ "name": "a" }, { "name": "b" }], "scope": "dynamic" },
+            { "name": "plugin:design:slack", "status": "needs-auth" },
+            { "name": "plugin:design:gmail", "status": "failed", "error": "No URL configured for this server" },
+            { "name": "old", "status": "disabled" },
+        ] });
+        let servers = claude_mcp(&body).unwrap();
+        assert_eq!(labels(&mcp_section("Claude Code", &servers)), [
+            ("claude-artifacts".to_string(), "Connected · 2 tools".to_string()),
+            ("plugin:design:slack".into(), "Needs sign-in".into()),
+            ("plugin:design:gmail".into(), "Failed: No URL configured for this server".into()),
+            ("old".into(), "Off".into()),
+        ]);
+        assert_eq!(claude_mcp(&json!({ "mcpServers": [] })), Some(vec![]));
+        assert_eq!(claude_mcp(&json!({})), None);
+
+        assert!(!claude_mcp_settling(&body));
+        assert!(claude_mcp_settling(&json!({ "mcpServers": [{ "name": "x", "status": "pending" }] })));
+        assert!(claude_mcp_settling(&json!({ "mcpServers": [], "connectorsPending": true })));
+
+        // One that does not know the request says it on its status screen, all in one row.
+        let status = json!({ "sections": [{ "title": "Environment", "rows": [{ "label": "Model", "value": "claude-opus-5-6" }, { "label": "MCP servers", "value": "7 pending, 2 failed · /mcp" }] }] });
+        assert_eq!(labels(&claude_mcp_said(&status)), [("MCP servers".to_string(), "7 pending, 2 failed".to_string())]);
+        assert_eq!(claude_mcp_said(&json!({ "sections": [] })).rows, [Row::said("No MCP servers are set up for Claude Code.")]);
+    }
+
+    #[test]
+    fn claude_code_is_asked_again_until_its_servers_have_settled() {
+        let answer = |status: &str| json!({ "type": "control_response", "response": { "subtype": "success", "request_id": "mcp", "response": { "mcpServers": [{ "name": "x", "status": status }] } } }).to_string();
+        let ask = |lines: &[String], settles: Duration| {
+            let mut asked = Vec::new();
+            let said = settled_over(&mut asked, std::io::Cursor::new(lines.join("\n")), Duration::from_secs(5), settles);
+            (said.map(|body| body["mcpServers"][0]["status"].as_str().unwrap_or_default().to_string()), String::from_utf8(asked).unwrap().lines().count())
+        };
+        let long = Duration::from_secs(5);
+        let other = json!({ "type": "system", "subtype": "hook_started" }).to_string();
+        assert_eq!(ask(&[other, answer("pending"), answer("connected")], long), (Ok("connected".into()), 2));
+        // Out of time, or gone while a server was on its way: what it said last is shown.
+        assert_eq!(ask(&[answer("pending"), answer("connected")], Duration::ZERO), (Ok("pending".into()), 1));
+        assert_eq!(ask(&[answer("pending")], long).0, Ok("pending".into()));
+        // One that does not know the request, or says nothing.
+        let refused = json!({ "type": "control_response", "response": { "subtype": "error", "request_id": "mcp", "error": "Unknown request" } }).to_string();
+        assert_eq!(ask(&[refused], long).0, Err("Unknown request".into()));
+        assert_eq!(ask(&[], long).0, Err("Claude Code did not answer.".into()));
+    }
+
+    #[test]
+    fn codexs_status_names_its_mcp_servers_in_a_row() {
+        let servers = [
+            a_server("a", McpState::On, Some(3), None),
+            a_server("b", McpState::Failed, Some(0), Some("gone")),
+            a_server("c", McpState::On, Some(1), None),
+            a_server("d", McpState::SignIn, None, None),
+        ];
+        let account = json!({ "account": { "type": "apiKey" } });
+        let sections = with_mcp(codex_status(&account, Some(&a_codex_thread(None)), None), &servers);
+        assert_eq!(labels(&sections[0]).last(), Some(&("MCP servers".to_string(), "2 on, 1 failed, 1 needs sign-in".to_string())));
+        assert_eq!(sections[1].title, "Context");
+        // With none, or with nothing else to say.
+        assert_eq!(with_mcp(codex_status(&account, None, None), &[]), codex_status(&account, None, None));
+        assert_eq!(with_mcp(Vec::new(), &servers[..1])[0].rows, [Row::new("MCP servers", "1 on")]);
+    }
+
+    #[test]
+    fn pis_mcp_card_says_what_is_wrong_with_its_settings() {
+        let broken = "/work/.pi/mcp.json: Unexpected end of JSON input".to_string();
+        assert_eq!(pi_mcp(&(vec![], vec![]))[0].rows, [Row::said("No MCP servers are set up for Pi.")]);
+        assert_eq!(pi_mcp(&(vec![], vec![broken.clone()]))[0].rows, [Row::said(&broken)]);
+        let both = pi_mcp(&(vec![a_server("x", McpState::Connected, Some(2), None)], vec![broken.clone()]));
+        assert_eq!(both[0].rows, [Row::new("x", "Connected · 2 tools"), Row::said(&broken)]);
+    }
+
+    #[test]
+    fn an_mcp_failure_never_shows_an_address_a_key_or_a_piece_of_a_file() {
+        let safe = |said: &str| safe_words(said, WHY);
+        for (said, shown) in [
+            ("fetch failed: https://bob:hunter2@api.test/mcp?api_key=abc123 (401).", "fetch failed: [address] (401)."),
+            ("POST \"https://api.test/s/zzz\", refused", "POST \"[address]\", refused"),
+            ("No answer from api.test/mcp?session=abc", "No answer from api.test/mcp?[hidden]"),
+            ("Authorization: Bearer abc.def was refused", "Authorization: Bearer [hidden] was refused"),
+            ("Authorization: Basic Ym9iOmh1bnRlcg== refused", "Authorization: Basic [hidden] refused"),
+            ("Incorrect API key provided: sk-proj-fake1234.", "Incorrect API key provided: [hidden]."),
+            ("Invalid API key: hunter2", "Invalid API key: [hidden]"),
+            ("env GITHUB_TOKEN=ghp_fake TEAM=\"red blue\" npx x failed", "env GITHUB_TOKEN=[hidden] TEAM=[hidden] npx x failed"),
+            ("token = hunter2 is not valid", "token = [hidden] is not valid"),
+            ("srv --api-key hunter2 exited with 1", "srv --api-key [hidden] exited with 1"),
+            ("bad value 0123456789abcdef0123456789abcdef", "bad value [hidden]"),
+            ("bob:hunter2@db.test refused", "[hidden] refused"),
+            ("answered {\"password\": \"hunter2\"}", "answered …"),
+            ("got \"password\": \"hunter2\"", "got …"),
+            ("/work/.pi/mcp.json: Unexpected token 'h', ...\"en\": hunter2\n}\" is not valid JSON", "/work/.pi/mcp.json: Invalid JSON"),
+            ("Unexpected token 'h', \"hunter2\" is not valid JSON", "Invalid JSON"),
+        ] {
+            assert_eq!(safe(said), shown);
+        }
+        // What gives nothing away stays as it was said.
+        for plain in [
+            "spawn /nonexistent/x ENOENT",
+            "command not found: npx",
+            "MCP startup failed: handshaking with MCP server failed: connection closed",
+            "No URL configured for this server",
+            "A Bearer token is needed",
+            "/work/.pi/mcp.json: Unexpected end of JSON input",
+            "mcp.json: server \"docs\" has no command",
+            "Can't reach localhost:3000",
+        ] {
+            assert_eq!(safe(plain), plain);
+        }
+        // In the rows of the card, which Copy takes too.
+        let failed = a_server("x", McpState::Failed, None, Some("401 from https://api.test/?key=hunter2"));
+        let shown = pi_mcp(&(vec![failed], vec!["mcp.json: TOKEN=hunter2 is not a setting".into()]));
+        assert_eq!(shown[0].rows, [Row::new("x", "Failed: 401 from [address]"), Row::said("mcp.json: TOKEN=[hidden] is not a setting")]);
+    }
+
+    /// Asks the agents on this machine, signed in as the user. No turn is started and no model is called:
+    ///
+    ///     cargo test -- --ignored --nocapture the_real_agents_name_their_mcp_servers
+    #[test]
+    #[ignore]
+    fn the_real_agents_name_their_mcp_servers() {
+        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        let claude = claude_mcp_settled(&folder).unwrap();
+        assert!(!claude_mcp_settling(&claude), "{claude:#}");
+        println!("{:#?}", labels(&mcp_section("Claude Code", &claude_mcp(&claude).unwrap())));
+        let codex = codex::mcp_servers(&folder, Duration::from_secs(20)).unwrap();
+        println!("{:#?}\n{:?}", labels(&mcp_section("Codex", &codex)), mcp_summary(&codex));
+        println!("{:#?}", mcp_section(agy::NAME, &agy::mcp_servers(&folder).unwrap()));
+        println!("{:#?}", pi_mcp(&pi::mcp_servers(&folder).unwrap()));
     }
 
     #[test]
