@@ -337,6 +337,23 @@ test("a team of no kind, by what its workers are asked for", () => {
   assert.equal(musingKindFor("Saturday", team({ claude: ["makes video"] })), "movie");
 });
 
+test("a team of no kind, by the newer capabilities", () => {
+  const kinds = {
+    movie: ["reviews video"],
+    game: ["playtests"],
+    review: ["reviews visuals", "tests the app", "fact-checks", "spots poison", "trims bloat"],
+    writing: ["edits writing"],
+    research: ["explores codebases", "watches video"],
+    code: ["designs systems", "optimizes code"],
+  };
+  for (const [kind, tags] of Object.entries(kinds)) for (const tag of tags) assert.equal(musingKindFor(null, team({ claude: [tag] })), kind, tag);
+  // Coders who also check, or look round the code first, are still at code.
+  assert.equal(musingKindFor(null, team({ claude: ["writes code", "reviews code", "spots poison"], codex: ["fixes bugs", "optimizes code", "tests the app"], dsh: ["writes tests"] })), "code");
+  assert.equal(musingKindFor(null, team({ claude: ["writes code", "explores codebases"], codex: ["writes code"] })), "code");
+  // Asked to check more than to write: review.
+  assert.equal(musingKindFor(null, team({ claude: ["reviews code", "spots poison"], codex: ["writes code"] })), "review");
+});
+
 test("nothing to go by: the old crafts", () => {
   assert.equal(musingKindFor(null), "craft");
   assert.equal(musingKindFor(undefined, null), "craft");

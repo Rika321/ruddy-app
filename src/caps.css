@@ -1,10 +1,12 @@
 /* A capability's look: a tint and a text colour for each group of the Team panel's list (Code blue,
-   Make pink, Look up green, Computer purple, Words orange, Manner yellow, your own words plain), and
-   its 8 by 8 pixel icon (CapIcon). Used by the Team panel, Settings' Who does what and a message's
+   Check teal, Make pink, Look up green, Computer purple, Words orange, Manner yellow, your own words
+   plain), and its 8 by 8 pixel icon (CapIcon). Used by the Team panel, Settings' Who does what and a message's
    team note. An element with `data-look` gets `--look-bg` and `--look-fg`. */
 :root {
   --cap-code: #dbe8fb;
   --cap-code-text: #2f5d9e;
+  --cap-check: #d4f0ee;
+  --cap-check-text: #1c6a6b;
   --cap-make: #fbdde6;
   --cap-make-text: #a8395e;
   --cap-lookup: #d9f0de;
@@ -23,6 +25,8 @@
   :root:not([data-theme="light"]) {
     --cap-code: rgba(120, 160, 230, 0.2);
     --cap-code-text: #b3cff7;
+    --cap-check: rgba(100, 200, 195, 0.2);
+    --cap-check-text: #9ae0dd;
     --cap-make: rgba(230, 120, 160, 0.2);
     --cap-make-text: #f4b3c8;
     --cap-lookup: rgba(110, 190, 130, 0.2);
@@ -41,6 +45,8 @@
 :root[data-theme="dark"] {
   --cap-code: rgba(120, 160, 230, 0.2);
   --cap-code-text: #b3cff7;
+  --cap-check: rgba(100, 200, 195, 0.2);
+  --cap-check-text: #9ae0dd;
   --cap-make: rgba(230, 120, 160, 0.2);
   --cap-make-text: #f4b3c8;
   --cap-lookup: rgba(110, 190, 130, 0.2);
@@ -56,6 +62,7 @@
 }
 
 [data-look="code"] { --look-bg: var(--cap-code); --look-fg: var(--cap-code-text); }
+[data-look="check"] { --look-bg: var(--cap-check); --look-fg: var(--cap-check-text); }
 [data-look="make"] { --look-bg: var(--cap-make); --look-fg: var(--cap-make-text); }
 [data-look="lookup"] { --look-bg: var(--cap-lookup); --look-fg: var(--cap-lookup-text); }
 [data-look="computer"] { --look-bg: var(--cap-computer); --look-fg: var(--cap-computer-text); }

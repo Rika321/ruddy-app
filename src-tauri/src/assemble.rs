@@ -20,12 +20,13 @@ const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The phrases a tag should be, where one fits (the window's `CAPABILITIES`).
 const LISTED: &[&str] = &[
-    "writes code", "fixes bugs", "writes tests", "reviews code", "refactors",
-    "makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models",
-    "searches the web", "reads long files", "analyses data",
-    "uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types",
-    "writes articles", "writes docs", "plans the work", "translates",
-    "fast", "cheap", "careful",
+    "writes code", "fixes bugs", "writes tests", "reviews code", "refactors", "designs systems", "optimizes code",
+    "reviews video", "reviews visuals", "playtests", "tests the app", "fact-checks", "spots poison", "trims bloat",
+    "makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models", "designs UI",
+    "searches the web", "reads long files", "analyses data", "explores codebases", "watches video",
+    "uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types", "records screen",
+    "writes articles", "writes docs", "plans the work", "translates", "edits writing", "brainstorms",
+    "fast", "cheap", "careful", "creative",
 ];
 
 /// What the window asks: who manages, where, for what, and what each worker can be given.
@@ -237,9 +238,10 @@ fn prompt(ask: &Ask, thread_title: Option<&str>, look: &str) -> String {
     out.join("\n")
 }
 
-/// A tag as the team keeps it: lower case, single spaces, a few words.
+/// A tag as the team keeps it: a listed one as it is spelled, any other in lower case, single spaces, a few words.
 fn tag_of(words: &str) -> String {
-    words.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().chars().take(48).collect()
+    let tag: String = words.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().chars().take(48).collect();
+    LISTED.iter().find(|cap| cap.to_lowercase() == tag).map_or(tag, |cap| cap.to_string())
 }
 
 /// The manager's answer, held to what each worker offers. A model it does not list keeps the one
@@ -513,7 +515,7 @@ mod tests {
     fn an_answer_is_held_to_what_each_worker_offers() {
         let answer = json!({ "workers": [
             { "agent": "claude", "on": true, "tags": ["Writes  Code", "writes code", "plans the work", "a", "b", "c"], "model": "claude-sonnet-5-5", "effort": "max", "fast": true, "why": "Keeps the code" },
-            { "agent": "codex", "on": true, "tags": ["makes sound"], "model": "gpt-6.2-astra", "effort": "ultra", "fast": true, "why": "Music" },
+            { "agent": "codex", "on": true, "tags": ["makes sound", "Designs ui"], "model": "gpt-6.2-astra", "effort": "ultra", "fast": true, "why": "Music" },
             { "agent": "codex", "on": false, "tags": [], "model": null, "effort": null, "fast": false, "why": "again" },
             { "agent": "dsh", "on": true, "tags": ["writes tests"], "model": null, "effort": null, "fast": false, "why": "not here" }
         ]});
@@ -524,6 +526,8 @@ mod tests {
         assert_eq!(picks[0].effort.as_deref(), Some("high"));
         assert_eq!(picks[0].tags, vec!["writes code", "plans the work", "a", "b"]);
         assert!(!picks[0].fast, "sonnet has no fast output");
+        // A listed tag is kept as it is spelled.
+        assert_eq!(picks[1].tags, vec!["makes sound", "designs UI"]);
         // A level the model lacks is dropped.
         assert_eq!(picks[1].model.as_deref(), Some("gpt-6.2-astra"));
         assert_eq!(picks[1].effort, None);

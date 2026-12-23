@@ -102,18 +102,17 @@ function kindOfTeam(team: Team): MusingKind | null {
     }
   }
   if (tags.size === 0) return null;
-  if (count(tags, "makes video")) return "movie";
-  if (count(tags, "makes sound") && count(tags, "makes pictures")) return "game";
-  // Reviews code, and is asked for nothing as much.
-  const reviews = count(tags, "reviews code");
-  if (reviews && [...tags].every(([name, n]) => name === "reviews code" || n < reviews)) return "review";
-  // Writers often search too, and researchers often write: whichever the team does more.
-  const writing = count(tags, "writes articles", "writes docs");
-  const research = count(tags, "searches the web", "reads long files", "analyses data");
-  if (writing && writing >= research) return "writing";
-  if (research) return "research";
-  if (count(tags, "writes code", "fixes bugs", "writes tests")) return "code";
-  return null;
+  if (count(tags, "makes video", "reviews video")) return "movie";
+  if (count(tags, "playtests") || (count(tags, "makes sound") && count(tags, "makes pictures"))) return "game";
+  // Writers often search too, and coders often review: whichever the team does most, the first of those that tie.
+  const work: [MusingKind, number][] = [
+    ["writing", count(tags, "writes articles", "writes docs", "edits writing")],
+    ["research", count(tags, "searches the web", "reads long files", "analyses data", "explores codebases", "watches video")],
+    ["code", count(tags, "writes code", "fixes bugs", "writes tests", "refactors", "designs systems", "optimizes code")],
+    ["review", count(tags, "reviews code", "reviews visuals", "tests the app", "fact-checks", "spots poison", "trims bloat")],
+  ];
+  const [kind, most] = work.reduce((top, one) => (one[1] > top[1] ? one : top));
+  return most ? kind : null;
 }
 
 /**

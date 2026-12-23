@@ -17,15 +17,18 @@ export function needsYou(thread: Pick<ThreadSummary, "status" | "wants">): boole
 
 /** What an agent can be asked for, in the groups the Team panel's "+" lists them in. */
 export const CAPABILITIES: { name: string; caps: string[] }[] = [
-  { name: "Code", caps: ["writes code", "fixes bugs", "writes tests", "reviews code", "refactors"] },
-  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models"] },
-  { name: "Look up", caps: ["searches the web", "reads long files", "analyses data"] },
-  { name: "Computer", caps: ["uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types"] },
-  { name: "Words", caps: ["writes articles", "writes docs", "plans the work", "translates"] },
-  { name: "Manner", caps: ["fast", "cheap", "careful"] },
+  { name: "Code", caps: ["writes code", "fixes bugs", "writes tests", "reviews code", "refactors", "designs systems", "optimizes code"] },
+  { name: "Check", caps: ["reviews video", "reviews visuals", "playtests", "tests the app", "fact-checks", "spots poison", "trims bloat"] },
+  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models", "designs UI"] },
+  { name: "Look up", caps: ["searches the web", "reads long files", "analyses data", "explores codebases", "watches video"] },
+  { name: "Computer", caps: ["uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types", "records screen"] },
+  { name: "Words", caps: ["writes articles", "writes docs", "plans the work", "translates", "edits writing", "brainstorms"] },
+  { name: "Manner", caps: ["fast", "cheap", "careful", "creative"] },
 ];
 
 const LISTED = new Set(CAPABILITIES.flatMap((group) => group.caps));
+/** Each listed one by its lower case: "designs ui" is "designs UI". */
+const SPELLED = new Map([...LISTED].map((cap) => [cap.toLowerCase(), cap]));
 
 /** Whether a tag is one of the listed ones. Any other is the user's own words. */
 export function isListed(tag: string): boolean {
@@ -294,9 +297,10 @@ export function askable(agents: AgentStatus[] | null, off: string[]): AgentStatu
   return agents?.filter((a) => a.supported && a.installed && a.signedIn !== false && !off.includes(a.id)) ?? null;
 }
 
-/** A tag as it is kept: lower case, single spaces, no longer than a few words. */
+/** A tag as it is kept: a listed one as it is spelled, any other in lower case, single spaces, no longer than a few words. */
 export function tagOf(words: string): string {
-  return words.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 48);
+  const tag = words.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 48);
+  return SPELLED.get(tag) ?? tag;
 }
 
 /** A text the user wrote, or null for one left as it comes: an emptied field is left as it comes. */

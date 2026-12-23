@@ -6,7 +6,7 @@ import { ANSWERS_NOTE, CAPABILITIES, FULL_NOTE, SCOPE_NOTE } from "./team";
 import type { TeamShown } from "./types";
 
 /** The colour a change is drawn in: its capability's group, or one of the plain looks. */
-export type Look = "code" | "make" | "lookup" | "computer" | "words" | "manner" | "yours" | "plain" | "gone" | "off";
+export type Look = "code" | "check" | "make" | "lookup" | "computer" | "words" | "manner" | "yours" | "plain" | "gone" | "off";
 
 export type ChangeKind = "off" | "on" | "add" | "drop" | "words" | "model";
 
@@ -39,6 +39,7 @@ export interface ReadNote {
 
 const LOOK_OF_GROUP: Record<string, Look> = {
   Code: "code",
+  Check: "check",
   Make: "make",
   "Look up": "lookup",
   Computer: "computer",

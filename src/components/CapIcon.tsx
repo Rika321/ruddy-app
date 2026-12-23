@@ -23,6 +23,70 @@ const SHAPES: Record<string, ReactNode> = {
     </>
   ),
   refactors: <path d="M3 7.5h17.6m-4.3-4.3 4 3.6q.8.7 0 1.4l-4 3.6m4.7 4.7H3.4m4.3 4.3-4-3.6q-.8-.7 0-1.4l4-3.6" strokeWidth="2.75" />,
+  "designs systems": (
+    <>
+      <path d="m3.3 6.2 7-3.4q1.7-.8 3.4 0l7 3.4q1.9.9 0 1.8l-7 3.4q-1.7.8-3.4 0L3.3 8q-1.9-.9 0-1.8Z" strokeWidth="2.5" className="f" />
+      <path d="m2.7 12.1 7.6 3.7q1.7.8 3.4 0l7.6-3.7M2.7 17l7.6 3.7q1.7.8 3.4 0l7.6-3.7" strokeWidth="2.55" />
+    </>
+  ),
+  "optimizes code": (
+    <>
+      <path d="M5 8 2.4 11q-.9 1 0 2L5 16m14-8 2.6 3q.9 1 0 2L19 16" strokeWidth="2.65" />
+      <path d="M12.8 3q.9-1.5 1.9-.9.6.4.4 1.5l-1.2 5.6h2.2q2.1 0 1.1 1.9l-6 9.9q-.9 1.5-1.9.9-.6-.4-.4-1.5l1.2-5.6H7.9q-2.1 0-1.1-1.9Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "reviews video": (
+    <>
+      <path d="m2.8 10.1-.6-2.2q-.5-1.9 1.4-2.4l13.8-3.4q2.1-.5 2.6 1.5l.5 1.9Z" strokeWidth="2.3" className="f" />
+      <path d="m7.9 4.5-1.3 4.6m8-6.3-1.3 4.6" strokeWidth="2.1" />
+      <path d="M2.8 10.1h18.6V17q0 4.7-4.7 4.7H7.5q-4.7 0-4.7-4.7Z" strokeWidth="2.45" className="f" />
+      <path d="m8.3 15.7 2.2 2.1q.6.6 1.2 0l4.3-4.2" strokeWidth="2.35" />
+    </>
+  ),
+  "reviews visuals": (
+    <>
+      <path d="m15.8 15.8 5.5 5.5" strokeWidth="3.1" />
+      <path d="M2.3 10.2a7.9 7.9 0 1 0 15.8 0a7.9 7.9 0 1 0 -15.8 0Z" strokeWidth="2.55" className="f" />
+      <path d="m4.7 15.7 6.4-5q1.4-1.1 2.7.2l3.1 3.2" strokeWidth="2.2" />
+      <path d="M6 7.8a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  playtests: (
+    <>
+      <path d="m2.3 15.2 1.4-6.6Q4.8 4 9 4.8q3 .6 6 0 4.2-.8 5.3 3.8l1.4 6.6c.9 4.6-2.8 5.8-5.2 2.9l-1.8-2.2H9.3l-1.8 2.2c-2.4 2.9-6.1 1.7-5.2-2.9Z" strokeWidth="2.55" className="f" />
+      <path d="M6.4 10.5h4M8.4 8.5v4" strokeWidth="2.25" />
+      <path d="M12.55 11.9a1.45 1.45 0 1 0 2.9 0a1.45 1.45 0 1 0 -2.9 0ZM15.15 9.2a1.45 1.45 0 1 0 2.9 0a1.45 1.45 0 1 0 -2.9 0Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "tests the app": (
+    <>
+      <path d="M2.4 9.8V8q0-5.1 5.1-5.1h7.2q5.1 0 5.1 5.1v1.8Z" strokeWidth="2.45" className="f" />
+      <path d="M2.4 9.8V15q0 5 5 5" strokeWidth="2.5" />
+      <path d="M5.45 6.4a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z" fill="currentColor" stroke="none" />
+      <path d="m11.8 17.2 2.9 3q.7.7 1.4 0l5.6-6.4" strokeWidth="2.85" />
+    </>
+  ),
+  "fact-checks": (
+    <>
+      <path d="M12 2.7v18.4M8 21.1h8M5.3 6.3h13.4" strokeWidth="2.5" />
+      <path d="m2 14.1 3.3-7.8 3.3 7.8m6.8 0 3.3-7.8 3.3 7.8" strokeWidth="2.1" />
+      <path d="M2 14.1h6.6q-.5 3.7-3.3 3.7T2 14.1Zm13.4 0H22q-.5 3.7-3.3 3.7t-3.3-3.7Z" strokeWidth="2.15" className="f" />
+    </>
+  ),
+  "spots poison": (
+    <>
+      <path d="M8.9 5.9v2.3c-3.4.9-5.9 3.3-5.9 6.8 0 4.2 2.9 6.6 7.5 6.6h3c4.6 0 7.5-2.4 7.5-6.6 0-3.5-2.5-5.9-5.9-6.8V5.9Z" strokeWidth="2.5" className="f" />
+      <path d="m8.5 5.9-.6-2.1q-.4-1.8 1.5-1.8h5.2q1.9 0 1.5 1.8l-.6 2.1Z" strokeWidth="2.2" className="f" />
+      <path d="M7.2 5.9h9.6" strokeWidth="2.3" />
+      <path d="m9.2 12 5.6 5.6m0-5.6-5.6 5.6" strokeWidth="2.6" />
+    </>
+  ),
+  "trims bloat": (
+    <>
+      <path d="m8.6 8.4 12.7 11.3q-.4-2-2.7-3.8Zm0 7.2L21.3 4.3q-.4 2-2.7 3.8Z" strokeWidth="2.4" fill="currentColor" />
+      <path d="M2.4 6a3.6 3.6 0 1 0 7.2 0a3.6 3.6 0 1 0 -7.2 0Zm0 12a3.6 3.6 0 1 0 7.2 0a3.6 3.6 0 1 0 -7.2 0Z" strokeWidth="2.6" className="f" />
+    </>
+  ),
   "makes pictures": (
     <>
       <path d="M2.4 9q0-5.6 5.6-5.6h8q5.6 0 5.6 5.6v6q0 5.6-5.6 5.6H8q-5.6 0-5.6-5.6Z" strokeWidth="2.55" className="f" />
@@ -49,6 +113,12 @@ const SHAPES: Record<string, ReactNode> = {
       <path d="M3.6 7.3 12 11.5l8.4-4.2M12 11.5v9.7" strokeWidth="2.2" />
     </>
   ),
+  "designs UI": (
+    <>
+      <path d="M2.4 8.4q0-5 5-5h9.2q5 0 5 5v7.2q0 5-5 5H7.4q-5 0-5-5Z" strokeWidth="2.55" className="f" />
+      <path d="M9.2 3.6v16.8m.1-10h12" strokeWidth="2.3" />
+    </>
+  ),
   "makes sound": (
     <>
       <path d="M8.6 17.8V7.7q0-2.4 2.2-2.9l7.4-1.7q2-.5 2 1.7v10.5" strokeWidth="2.8" />
@@ -68,6 +138,18 @@ const SHAPES: Record<string, ReactNode> = {
     </>
   ),
   "analyses data": <path d="M4.5 19v-5m7.5 5V9m7.5 10V4" strokeWidth="4.3" />,
+  "explores codebases": (
+    <>
+      <path d="M2.4 12a9.6 9.6 0 1 0 19.2 0a9.6 9.6 0 1 0 -19.2 0Z" strokeWidth="2.55" className="f" />
+      <path d="M16.1 6.7q1.8-.6 1.2 1.2l-3 6.4-6.4 3q-1.8.6-1.2-1.2l3-6.4ZM10.6 12a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0Z" fillRule="evenodd" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "watches video": (
+    <>
+      <path d="M2.2 9.8q0-5.6 5.6-5.6h8.4q5.6 0 5.6 5.6v4.4q0 5.6-5.6 5.6H7.8q-5.6 0-5.6-5.6Z" strokeWidth="2.55" className="f" />
+      <path d="M9.3 8.7q0-1.5 1.3-.8l5.4 3.2q1.5.9 0 1.8l-5.4 3.2q-1.3.7-1.3-.8Z" fill="currentColor" stroke="none" />
+    </>
+  ),
   "uses the computer": (
     <>
       <path d="M2.4 8.4q0-4.9 4.9-4.9h9.4q4.9 0 4.9 4.9v3.8q0 4.8-4.9 4.8H7.3q-4.9 0-4.9-4.8Z" strokeWidth="2.55" className="f" />
@@ -92,6 +174,13 @@ const SHAPES: Record<string, ReactNode> = {
     <>
       <path d="M3 4.9Q2 2 4.9 3l15.4 5.9c1.5.6 1.5 2.3 0 2.8l-6.5 2.1-2.1 6.5c-.5 1.5-2.2 1.5-2.8 0Z" strokeWidth="2.65" className="f" />
       <path d="m14 14 6.3 6.3" strokeWidth="2.8" />
+    </>
+  ),
+  "records screen": (
+    <>
+      <path d="M3.6 16.6V8.2q0-4.7 4.7-4.7h7.4q4.7 0 4.7 4.7v8.4Z" strokeWidth="2.5" className="f" />
+      <path d="M2.1 16.6h19.8q-.6 3.9-4.5 3.9H6.6q-3.9 0-4.5-3.9Z" strokeWidth="2.3" className="f" />
+      <path d="M8.7 10a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z" fill="currentColor" stroke="none" />
     </>
   ),
   "writes articles": (
@@ -120,6 +209,20 @@ const SHAPES: Record<string, ReactNode> = {
       <path d="m12 21.2 4-10.3q.9-2.1 1.8 0l4 10.3m-8.2-3.5h6.6" strokeWidth="2.5" />
     </>
   ),
+  "edits writing": (
+    <>
+      <path d="M2.6 4.9h11M2.6 11h6.5M2.6 17.1h1.9" strokeWidth="2.55" />
+      <path d="m16.8 8.2-6.6 6.7q-.8.8-1 1.9l-.6 3q-.2 1.2 1 1l3.1-.6q1.1-.2 1.9-1l6.4-6.8a2.97 2.97 0 0 0-4.2-4.2Z" strokeWidth="2.45" className="f" />
+      <path d="m15 10 4.2 4.2" strokeWidth="2.1" />
+    </>
+  ),
+  brainstorms: (
+    <>
+      <path d="M8.6 17.1c0-3.3-3-3.9-3-8a6.4 6.4 0 1 1 12.8 0c0 4.1-3 4.7-3 8Z" strokeWidth="2.5" className="f" />
+      <path d="M10 21.3h4" strokeWidth="2.65" />
+      <path d="m1.9 6.3.8.4m18.6 0 .8-.4M2.2 14l1-.5m17.6 0 1 .5" strokeWidth="2.2" />
+    </>
+  ),
   fast: <path d="M14 2.8C14.8 2 16 2.4 15.7 4l-1.4 6h4.5q2 0 .7 1.7L10 21.2c-.9.9-2 .4-1.7-1l1.4-6.3H5.1q-2 0-.6-1.7Z" strokeWidth="2.55" className="f" />,
   cheap: (
     <>
@@ -131,6 +234,12 @@ const SHAPES: Record<string, ReactNode> = {
     <>
       <path d="M12 2.5c2.1 0 4.3 2.1 7.5 2.8q1.4.3 1.4 2v3c0 5.5-3.5 9.2-7.8 11a2.9 2.9 0 0 1-2.2 0c-4.3-1.8-7.8-5.5-7.8-11v-3q0-1.7 1.4-2c3.2-.7 5.4-2.8 7.5-2.8Z" strokeWidth="2.5" className="f" />
       <path d="m8.3 11.8 2.6 2.6 4.9-5.1" strokeWidth="2.4" />
+    </>
+  ),
+  creative: (
+    <>
+      <path d="M2.3 12.3c0-5.6 4.3-9.9 10-9.9 5.2 0 9.4 3.6 9.4 8.1 0 2.9-1.5 4.1-4.2 4.1H16q-3.2 0-1.8 2.9c1.1 2.6-.2 4.1-3.1 4.1-5 0-8.8-4.1-8.8-9.3Z" strokeWidth="2.55" className="f" />
+      <path d="M5.4 10.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM10 7a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM15.1 9.4a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM6.5 16a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0Z" fill="currentColor" stroke="none" />
     </>
   ),
   yours: (

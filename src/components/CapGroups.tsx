@@ -13,7 +13,7 @@ export function capSearch(tags: string[], query: string) {
   const own = tags.filter((tag) => !isListed(tag));
   const addable = Boolean(word) && !tags.includes(word) && !isListed(word);
   const groups = [...CAPABILITIES, { name: "Yours", caps: own }]
-    .map((group) => ({ name: group.name, caps: group.caps.filter((cap) => !word || cap.includes(word)) }))
+    .map((group) => ({ name: group.name, caps: group.caps.filter((cap) => cap.toLowerCase().includes(word.toLowerCase())) }))
     .filter((group) => group.caps.length > 0 || (group.name === "Yours" && addable));
   return { word, addable, groups };
 }

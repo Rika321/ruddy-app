@@ -1013,6 +1013,7 @@
 }
 
 :is(.turn-tile, .turn-chip)[data-look="code"] { --tile-bg: var(--cap-code); --tile-fg: var(--cap-code-text); }
+:is(.turn-tile, .turn-chip)[data-look="check"] { --tile-bg: var(--cap-check); --tile-fg: var(--cap-check-text); }
 :is(.turn-tile, .turn-chip)[data-look="make"] { --tile-bg: var(--cap-make); --tile-fg: var(--cap-make-text); }
 :is(.turn-tile, .turn-chip)[data-look="lookup"] { --tile-bg: var(--cap-lookup); --tile-fg: var(--cap-lookup-text); }
 :is(.turn-tile, .turn-chip)[data-look="computer"] { --tile-bg: var(--cap-computer); --tile-fg: var(--cap-computer-text); }
