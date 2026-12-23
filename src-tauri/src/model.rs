@@ -62,6 +62,42 @@ pub enum ToolState {
     Error,
 }
 
+/// What a turn ends on when it was stopped, whichever agent it is.
+pub const STOPPED: &str = "Stopped.";
+
+/// Who a message is by when it is Resume's own (`resume` in `lib.rs`): the window shows none.
+pub const RESUME: &str = "resume";
+
+/// What a stop cut off, kept on its notice: the thread is a checkpoint to go on from there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Halt {
+    /// The step the agent was on, by its id, and as the thread words it. Neither when it was on none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub during: Option<String>,
+    /// How long that step had run, or without one the turn.
+    pub ms: u64,
+    /// Stop was pressed twice: the agent was ended at once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub forced: bool,
+    /// The thread went on from here since.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub resumed: bool,
+}
+
+/// Stop was pressed, and the agent is ending its turn. Pressed again, it is ended at once.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Stopping {
+    /// The step the agent was on, by its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub forced: bool,
+}
+
 /// How something the agent left running in the background stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -402,6 +438,9 @@ pub enum Item {
         id: String,
         at: u64,
         text: String,
+        /// On the notice of a stop: what it cut off.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        halt: Option<Halt>,
     },
     /// Ruddy asked another agent for a part of the work here: `thread` is that agent's own thread.
     Asked {
@@ -590,13 +629,91 @@ pub fn is_change(item: &Item) -> bool {
     matches!(item, Item::User { by: Some(by), .. } if by == crate::team::CHANGE)
 }
 
+/// Whether an item is Resume's own message (`RESUME`): no words of the user's.
+pub fn is_resume(item: &Item) -> bool {
+    matches!(item, Item::User { by: Some(by), .. } if by == RESUME)
+}
+
 impl Thread {
     pub fn notice(&mut self, text: impl Into<String>) {
         self.items.push(Item::Notice {
             id: new_id(),
             at: now_ms(),
             text: text.into(),
+            halt: None,
         });
+    }
+
+    /// The notice of the stop the thread stands at, by its place: the last thing in it, but for
+    /// messages that were never sent. None once anything came after it.
+    fn stop_notice(&self) -> Option<usize> {
+        let at = self.items.iter().rposition(|item| !matches!(item, Item::User { follow_up: Some(_), .. }))?;
+        matches!(&self.items[at], Item::Notice { text, .. } if text == STOPPED).then_some(at)
+    }
+
+    /// The stop the thread stands at, for Resume to go on from. None while its agent is at work,
+    /// and where its last turn ended any other way. One from before Ruddy kept what a stop cut
+    /// off says nothing of it.
+    pub fn halted(&self) -> Option<Halt> {
+        if self.status != Status::Idle {
+            return None;
+        }
+        match &self.items[self.stop_notice()?] {
+            Item::Notice { halt, .. } => Some(halt.clone().unwrap_or_default()),
+            _ => None,
+        }
+    }
+
+    /// Stop was pressed. The step the agent is on is noted now: it ends with the turn.
+    pub fn stop_asked(&mut self) {
+        if !matches!(self.status, Status::Working | Status::Waiting) {
+            return;
+        }
+        if let Some(stopping) = self.marks.stopping.as_mut() {
+            stopping.forced = true;
+            return;
+        }
+        let step = self.items.iter().rev().find_map(|item| match item {
+            Item::Tool { id, state: ToolState::Running, .. } => Some(id.clone()),
+            _ => None,
+        });
+        self.marks.stopping = Some(Stopping { step, forced: false });
+    }
+
+    /// Kept up with every change to the thread: once a turn that was being stopped is over, its
+    /// notice says what the stop cut off.
+    pub fn stop_over(&mut self) {
+        if matches!(self.status, Status::Working | Status::Waiting) {
+            return;
+        }
+        let Some(stopping) = self.marks.stopping.take() else { return };
+        let Some(at) = self.stop_notice() else { return };
+        // A step that came to its own end in the moment the stop took was not cut off.
+        let step = self.items.iter().find_map(|item| match item {
+            Item::Tool { id, at, summary, state, .. } if Some(id) == stopping.step.as_ref() && *state != ToolState::Ok => Some((id.clone(), summary.clone(), *at)),
+            _ => None,
+        });
+        let turn = self.items[..at].iter().rev().find_map(|item| match item {
+            Item::User { at, follow_up: None, steered: false, .. } | Item::Woke { at, .. } => Some(*at),
+            _ => None,
+        });
+        if let Item::Notice { at, halt, .. } = &mut self.items[at] {
+            let since = step.as_ref().map(|(.., at)| *at).or(turn).unwrap_or(*at);
+            let (step, during) = step.map(|(id, summary, _)| (id, summary)).unzip();
+            *halt = Some(Halt { step, during, ms: at.saturating_sub(since), forced: stopping.forced, resumed: false });
+        }
+    }
+
+    /// A turn is about to begin. The stop the thread stood at is one it went on from, and what
+    /// stood in the way of the last turn is over.
+    pub fn goes_on(&mut self) {
+        if let Some(at) = self.halted().and_then(|_| self.stop_notice()) {
+            if let Item::Notice { halt, .. } = &mut self.items[at] {
+                halt.get_or_insert_with(Halt::default).resumed = true;
+            }
+        }
+        self.marks.stopping = None;
+        self.marks.session_lost = false;
     }
 
     /// How many of the things the agent left running in the background still run.
@@ -959,6 +1076,9 @@ pub struct ThreadSummary {
     /// Its last message came from the user's phone.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub phone: bool,
+    /// The stop it stands at, for Resume to go on from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<Halt>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -981,6 +1101,9 @@ pub struct AskedSummary {
     /// Its step was stopped to start again on other options: it is at work, not done.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restarting: bool,
+    /// Who stopped its last turn, if anyone did: `user`, or `ruddy` for the thread that asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
 }
 
 /// An approval a thread waits on, enough of it to answer from the thread that asked.
@@ -1018,7 +1141,7 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
         .find_map(|item| match item {
             Item::Text { text, .. } => Some(text.clone()),
             // A change of the team is Ruddy's words to the agent: the thread is not about it.
-            Item::User { .. } if is_change(item) => None,
+            Item::User { .. } if is_change(item) || is_resume(item) => None,
             Item::User { text, attachments, .. } if text.is_empty() => {
                 Some(attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))
             }
@@ -1084,6 +1207,7 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
             last: asked.last.clone(),
             options: Some(asked.options.clone()).filter(|options| *options != RunOptions::default()),
             restarting: asked.restart.is_some(),
+            stopped: asked.stopped.clone(),
         }),
         model: thread.model.clone(),
         now,
@@ -1097,6 +1221,7 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
             Item::User { by, .. } => Some(by.as_deref() == Some("phone")),
             _ => None,
         }) == Some(true),
+        stopped: thread.halted(),
     }
 }
 
@@ -1155,6 +1280,75 @@ mod tests {
             team_note: Vec::new(),
             team_shown: Vec::new(),
         }
+    }
+
+    /// A thread at work since 1000: a message, a step that ended and one that began at 4000.
+    fn on_a_step() -> Thread {
+        let step = |id: &str, at: u64, summary: &str, state: &str| {
+            serde_json::from_value::<Item>(serde_json::json!({ "kind": "tool", "id": id, "at": at, "name": "Bash", "summary": summary, "state": state })).unwrap()
+        };
+        let mut thread = thread(vec![user("a", None), step("one", 2000, "Read notes.txt", "ok"), step("two", 4000, "Ran npm test", "running")]);
+        if let Item::User { at, .. } = &mut thread.items[0] {
+            *at = 1000;
+        }
+        thread.status = Status::Working;
+        thread
+    }
+
+    /// Ends the thread's turn at `at`, as a runner does once its agent has stopped.
+    fn stopped_at(thread: &mut Thread, at: u64, step: ToolState) {
+        if let Some(Item::Tool { state, .. }) = thread.items.last_mut() {
+            *state = step;
+        }
+        thread.status = Status::Idle;
+        thread.items.push(Item::Notice { id: "n".into(), at, text: STOPPED.into(), halt: None });
+        thread.stop_over();
+    }
+
+    #[test]
+    fn a_stop_says_which_step_it_cut_off_and_for_how_long() {
+        let mut thread = on_a_step();
+        thread.stop_asked();
+        assert_eq!(thread.marks.stopping, Some(Stopping { step: Some("two".into()), forced: false }));
+        assert_eq!(thread.halted(), None, "its agent is still ending its turn");
+        // Kept up with every change: nothing is said before the turn is over.
+        thread.stop_over();
+        assert!(thread.marks.stopping.is_some());
+        stopped_at(&mut thread, 9000, ToolState::Error);
+        let halt = Halt { step: Some("two".into()), during: Some("Ran npm test".into()), ms: 5000, forced: false, resumed: false };
+        assert_eq!((thread.halted(), thread.marks.stopping.clone()), (Some(halt.clone()), None));
+        assert_eq!(summarize(&thread, &[]).stopped, Some(halt.clone()));
+        // A message kept back as not sent is not what the thread stands at.
+        thread.items.push(user("late", Some(FollowUp::NotSent)));
+        assert_eq!(thread.halted(), Some(halt));
+        // Going on, it stands there no more, and the notice remembers that it did.
+        thread.goes_on();
+        thread.items.push(user("b", None));
+        thread.status = Status::Working;
+        assert_eq!(thread.halted(), None);
+        assert!(thread.items.iter().any(|item| matches!(item, Item::Notice { halt: Some(halt), .. } if halt.resumed)));
+    }
+
+    #[test]
+    fn a_stop_pressed_twice_is_forced_and_one_between_steps_counts_the_turn() {
+        let mut thread = on_a_step();
+        thread.stop_asked();
+        thread.stop_asked();
+        // The step came to its own end meanwhile: it was not cut off, so the turn is what was.
+        stopped_at(&mut thread, 9000, ToolState::Ok);
+        assert_eq!(thread.halted(), Some(Halt { step: None, during: None, ms: 8000, forced: true, resumed: false }));
+
+        // Stop on a thread that is not at work marks nothing.
+        thread.stop_asked();
+        assert_eq!(thread.marks.stopping, None);
+        // One from before Ruddy kept what a stop cut off can go on all the same.
+        let mut old = on_a_step();
+        old.status = Status::Idle;
+        old.notice(STOPPED);
+        assert_eq!(old.halted(), Some(Halt::default()));
+        // A turn that failed is no stop.
+        old.status = Status::Failed;
+        assert_eq!(old.halted(), None);
     }
 
     /// A message the agent read, in the turn that began where its record stood at `after`.
@@ -1389,7 +1583,7 @@ mod tests {
             user("b", Some(FollowUp::Queued)),
             text("1"),
             user("c", Some(FollowUp::Queued)),
-            Item::Notice { id: "n".into(), at: 0, text: "Stopped.".into() },
+            Item::Notice { id: "n".into(), at: 0, text: "Stopped.".into(), halt: None },
         ];
         let mut carried = thread(items.clone());
         let next = carried.settle_follow_ups(true);

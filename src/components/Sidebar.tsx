@@ -7,7 +7,8 @@ import type { Draft } from "../lib/drafts";
 import { AGENT_NAMES, hash, projectLabel } from "../lib/format";
 import { SIDEBAR } from "../lib/panels";
 import { usePhone } from "../lib/phone";
-import { needsYou } from "../lib/team";
+import { needsYou as waitsOnYou } from "../lib/team";
+import { pausedBy, stoppedAt } from "../lib/turns";
 import type { Theme } from "../lib/theme";
 import type { AgentStatus, Project, ThreadSummary } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
@@ -24,6 +25,7 @@ import type { Showing } from "./ResizeHandle";
 import "../sections.css";
 import "../drafts.css";
 import "../phone.css";
+import "../stopresume.css";
 import { CliUpdateDot, UpdatePill } from "./Updates";
 import { useEdges } from "../lib/scrollEdges";
 import { keys, addsToPick } from "../lib/platform";
@@ -126,12 +128,15 @@ function span(ms: number): string {
 /** How many soft colours a project's folder picks from (.side-folder.c0 to .c4 in sections.css). */
 const TINTS = 5;
 
+/** Whether a thread waits on you. One being stopped waits on nobody any more. */
+const needsYou = (thread: ThreadSummary) => waitsOnYou(thread) && !thread.stopping;
+
 function dotClass(thread: ThreadSummary): string {
   if (needsYou(thread)) return "dot bad live";
   // One whose request is with Ruddy is still under way, as far as you are concerned.
   if (thread.status === "working" || thread.status === "waiting") return "dot good live";
   if (thread.status === "failed") return "dot bad";
-  return "dot off";
+  return stoppedAt(thread) ? "dot halted" : "dot off";
 }
 
 /** A thread with what hangs under it: the threads Ruddy asked for from it, and the forks cut from it. */
@@ -296,7 +301,10 @@ function DraftMark({ title, said }: { title: string; said: string }) {
  * while it waits on you, or else how long it has worked, or took.
  */
 function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, drafted, side, calls }: ThreadRowProps) {
-  const state = needsYou(thread) ? "waiting on you" : thread.status === "waiting" ? "waiting on Ruddy" : thread.status === "working" ? "working" : null;
+  const halted = stoppedAt(thread);
+  /** In place of its time: where Stop has got to, or that it left the thread for you to resume. */
+  const word = thread.stopping ? "Stopping" : halted ? "Stopped" : null;
+  const state = word ? null : needsYou(thread) ? "waiting on you" : thread.status === "waiting" ? "waiting on Ruddy" : thread.status === "working" ? "working" : null;
   const forks = hidden?.forks.length ?? 0;
   // A fork waits on you when it does, or when one of its own workers does.
   const forkWaits = (hidden?.forks.some(needsYou) || [...(hidden?.owned.values() ?? [])].flat().some(needsYou)) ?? false;
@@ -413,13 +421,18 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
             <Icon name="archive" small />
             <span className="sr-only">, archived</span>
           </span>
+        ) : word && !drafted ? (
+          <span className="when sr-word" title={halted ? [halted.during && `During ${halted.during}`, time].filter(Boolean).join(" · ") : undefined}>
+            <span className="sr-only">, </span>
+            {word}
+          </span>
         ) : asked && needsYou(thread) ? (
           <span className="side-badge" title="Waiting on you">
             1<span className="sr-only"> waiting on you</span>
           </span>
         ) : asked ? (
           <>
-            {state && <span className="sr-only">, {state}</span>}
+            {(state ?? word) && <span className="sr-only">, {state ?? word}</span>}
             {drafted ? <DraftMark title="Draft" said="draft" /> : <span className="when">{time}</span>}
           </>
         ) : state ? (
@@ -1079,10 +1092,11 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
   /** What the open thread menu is over, of the threads still here. */
   const menuThreads = rowMenu ? rowMenu.ids.map((id) => byId.get(id)).filter((t): t is ThreadSummary => !!t) : [];
   // A thread Ruddy asked for goes by the name Ruddy gave it, which is not the thread's own to change.
-  const menuLines = (): Line[] =>
-    menuThreads.length === 1 && menuThreads[0].asked
-      ? rowMenuLines(menuThreads).filter((line) => line === "sep" || line.action !== "rename")
-      : rowMenuLines(menuThreads);
+  const menuLines = (): Line[] => {
+    const [one] = menuThreads;
+    const lines = rowMenuLines(menuThreads, !!one && pausedBy(Object.fromEntries(byId), one.id).length > 0);
+    return menuThreads.length === 1 && one.asked ? lines.filter((line) => line === "sep" || line.action !== "rename") : lines;
+  };
 
   const fold = (ids: string[]) => {
     setFolded(ids);

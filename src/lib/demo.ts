@@ -18,6 +18,8 @@ import type {
   AgentOptions,
   AgentStatus,
   Attachment,
+  BrowserStatus,
+  BrowserSwitches,
   ComputerApp,
   PhoneView,
   DictationEvent,
@@ -54,6 +56,13 @@ const kept = new Map<string, Attachment[]>();
 let demoAlwaysApps: ComputerApp[] = [{ id: "org.blenderfoundation.blender", name: "Blender" }];
 const alwaysListeners = new Set<(apps: ComputerApp[]) => void>();
 const alwaysChanged = () => alwaysListeners.forEach((listener) => listener(structuredClone(demoAlwaysApps)));
+/** The two switches of Settings › Browser, and what the browser's own says of it (`browser.rs`). */
+let demoSwitches: BrowserSwitches = { hidden: true, hiddenHeld: false, chrome: true, chromeHeld: false, extension: "found" };
+const demoBrowserHandlers = new Set<(status: BrowserStatus) => void>();
+const demoBrowserStatus = (): BrowserStatus =>
+  demoSwitches.hidden
+    ? { ready: true, hint: null, detail: "Agents can open pages and take screenshots. Each run gets a hidden browser of its own." }
+    : { ready: false, hint: "off", detail: "Turned off in Settings." };
 /** The phone, as Settings shows it: Codex's remote on with one iPhone, and Claude Code's on (`phone.rs`). */
 let demoPhone: PhoneView = {
   codex: true,
@@ -2657,12 +2666,17 @@ export const demoApi: Api = {
     if (demoAgents.find((a) => a.id === agent)?.signedIn === false) throw "That agent is not signed in.";
     return offeredBy[agent] ?? offered;
   },
-  browserStatus: async () => ({
-    ready: true,
-    hint: null,
-    detail: "Agents can open pages and take screenshots. Each run gets a hidden browser of its own.",
-  }),
-  onBrowser: () => () => {},
+  browserStatus: async () => demoBrowserStatus(),
+  onBrowser(handler) {
+    demoBrowserHandlers.add(handler);
+    return () => demoBrowserHandlers.delete(handler);
+  },
+  browserSwitches: async () => ({ ...demoSwitches }),
+  async browserSwitch(which, on) {
+    demoSwitches = { ...demoSwitches, [which]: on };
+    if (which === "hidden") demoBrowserHandlers.forEach((handler) => handler(demoBrowserStatus()));
+    return { ...demoSwitches };
+  },
   ...demoBrowsersApi,
   alwaysApps: async () => structuredClone(demoAlwaysApps),
   codexComputerUseStatus: async () => ({ ready: true, label: "Ready", detail: "via ChatGPT.app" }),

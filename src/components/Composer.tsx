@@ -40,6 +40,7 @@ import { TextSheet } from "./TextSheet";
 import "../waiting.css";
 import "../boxlook.css";
 import "../quote.css";
+import "../stopresume.css";
 import { isMac, keys, SYSTEM_SETTINGS } from "../lib/platform";
 
 interface Props {
@@ -74,6 +75,13 @@ interface Props {
   onDo?(action: string): void;
   /** Given while the agent works on this thread: Stop shows beside Send, which hands the agent a follow-up. */
   onStop?: () => void;
+  /** Stop was pressed, and the agent is ending its turn: the next press ends it at once. */
+  stopping?: boolean;
+  /**
+   * Given where the thread was stopped: with nothing in the box, its round button and ↩ let the
+   * thread go on, with the agents that were stopped too (`all`). Words typed say how to go on.
+   */
+  resume?: { all: boolean; run(): Promise<void> } | null;
   /** What "/" lists: Ruddy's own, the picks, and what the agent in use lists for itself. */
   commands?: Command[];
   /** The agent the next message goes to, as people call it. */
@@ -187,6 +195,7 @@ export function Composer(props: Props) {
   const { label, disabled, initialText, initialAttachments, canFork, controls, projectPath, onSend, onStop, commands, agentName, onSide, onDo } = props;
   const { midTurn, onEditEnd, onEditCancel } = props;
   const edit = props.edit ?? null;
+  const resume = props.resume ?? null;
   const draftKey = props.draftKey;
   // What was typed here before and not sent comes back.
   const [text, setText] = useState(() => initialText ?? getDraft(draftKey)?.text ?? "");
@@ -303,6 +312,17 @@ export function Composer(props: Props) {
   const blocked = Boolean(disabled) || sending;
   const heard = joined(dictation.final, dictation.volatile);
   const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || quotes.length > 0 || (listening && (Boolean(heard) || dictation.phase === "listening" || dictation.phase === "finishing")));
+
+  /** With nothing in it to send, the box lets a stopped thread go on. */
+  const resumes = resume !== null && !blocked && !listening && !edit && !onStop && !text.trim() && cards.length === 0 && quotes.length === 0;
+
+  async function goOn() {
+    if (!resumes) return;
+    setSending(true);
+    setNotice(null);
+    await resume.run();
+    setSending(false);
+  }
 
   // "/" and what it opens. All of it is read off the words in the box: a slash and a word being
   // written shows the list, a command with settings and a space after it shows those.
@@ -714,6 +734,11 @@ export function Composer(props: Props) {
     // Enter sends; Shift+Enter breaks the line; Enter that confirms an IME word does neither.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
+    if (resumes && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      // Held down since the message before, it is no answer to the stop.
+      if (!event.repeat) void goOn();
+      return;
+    }
     sendByKey(event);
   }
 
@@ -988,9 +1013,9 @@ export function Composer(props: Props) {
       if (event.defaultPrevented) return;
       const mod = event.metaKey || event.ctrlKey;
       if (onStop && mod && event.key === ".") {
-        // ⌘. is the Mac's own "stop" key.
+        // ⌘. is the Mac's own "stop" key. Pressed again it forces the stop; held down it does not.
         event.preventDefault();
-        onStop();
+        if (!event.repeat) onStop();
       } else if (mod && event.shiftKey && event.code === "Space") {
         event.preventDefault();
         if (listening) dictation.stop();
@@ -1532,7 +1557,13 @@ export function Composer(props: Props) {
             </button>
           )}
           {onStop && (
-            <button type="button" className="round send halt tap" aria-label="Stop the agent" title={`Stop  ${keys("⌘.")}`} onClick={onStop}>
+            <button
+              type="button"
+              className={props.stopping ? "round send halt asked tap" : "round send halt tap"}
+              aria-label={props.stopping ? "Force stop" : "Stop the agent"}
+              title={props.stopping ? "Force stop" : `Stop  ${keys("⌘.")}`}
+              onClick={onStop}
+            >
               <Icon name="stop" />
             </button>
           )}
@@ -1554,13 +1585,20 @@ export function Composer(props: Props) {
           ) : (
             <button
               type="button"
-              className="round send tap"
-              aria-label={midTurn ? "Send now" : "Send"}
-              title={midTurn ? `Send now  ${keys("↩")}` : canFork ? `Send  ${keys("↩")}     Send in a fork  ${keys("⌘⌥↩")}` : `Send  ${keys("↩")}`}
-              disabled={!canSend}
-              onClick={() => sendNow()}
+              className="round send sr-round tap"
+              data-face={resumes ? "resume" : "send"}
+              aria-label={resumes ? (resume?.all ? "Resume all" : "Resume") : midTurn ? "Send now" : "Send"}
+              title={resumes ? undefined : midTurn ? `Send now  ${keys("↩")}` : canFork ? `Send  ${keys("↩")}     Send in a fork  ${keys("⌘⌥↩")}` : `Send  ${keys("↩")}`}
+              disabled={!resumes && !canSend}
+              onClick={() => (resumes ? void goOn() : sendNow())}
             >
               <Icon name="send" />
+              {/* Both are there, so that one turns into the other as the first letter is typed. */}
+              <Icon name="play" />
+              <span className="sr-tip" aria-hidden="true">
+                {resume?.all ? "Resume all" : "Resume"}
+                {`  ${keys("↩")}`}
+              </span>
             </button>
           )}
           {splitSend && (

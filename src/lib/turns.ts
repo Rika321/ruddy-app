@@ -2,7 +2,7 @@
 // one turn per prompt, with the agent's steps apart from its final answer.
 
 import { isBusy } from "./format.ts";
-import type { Item, Thread } from "./types";
+import type { Halt, Item, Thread, ThreadSummary } from "./types";
 
 export type UserItem = Extract<Item, { kind: "user" }>;
 export type TextItem = Extract<Item, { kind: "text" }>;
@@ -58,6 +58,11 @@ export function isUnread(item: Item): item is UnreadItem {
  */
 export function isChange(item: Item): boolean {
   return item.kind === "user" && item.by === "change";
+}
+
+/** Resume: Ruddy has the agent go on where it was stopped. No message of yours, it shows none. */
+export function isResume(item: Item): boolean {
+  return item.kind === "user" && item.by === "resume";
 }
 
 /** A message that waits over the composer: queued for the end of the turn, or never sent. */
@@ -199,9 +204,61 @@ export function groupClosing(items: ClosingItem[]): ClosingRow[] {
   return rows;
 }
 
-/** Whether a thread's summary says its last turn was stopped: every agent's runner ends one on this notice. */
+/** What a turn that was stopped ends on, whichever agent it is (`model.rs` `STOPPED`). */
+export const STOPPED_NOTICE = "Stopped.";
+
+/** Whether a thread's summary says its last turn was stopped. */
 export function wasStopped(thread: { status: string; preview: string }): boolean {
-  return thread.status === "idle" && thread.preview.trim() === "Stopped.";
+  return thread.status === "idle" && thread.preview.trim() === STOPPED_NOTICE;
+}
+
+/** What a stop says where Ruddy has not kept what it cut off: that there was one. */
+const BARE: Halt = { ms: 0 };
+
+/** The stop a thread stands at (`Thread::halted` in model.rs): none while it works, or once it went on. */
+export function haltOf(thread: Pick<Thread, "status" | "items">): Halt | null {
+  if (thread.status !== "idle") return null;
+  for (let at = thread.items.length - 1; at >= 0; at--) {
+    const item = thread.items[at];
+    // What was never sent waits over the box, and does not carry the thread on.
+    if (item.kind === "user" && item.followUp) continue;
+    return item.kind === "notice" && item.text === STOPPED_NOTICE ? (item.halt ?? BARE) : null;
+  }
+  return null;
+}
+
+/** The same, from a thread's summary. */
+export function stoppedAt(thread: Pick<ThreadSummary, "status" | "preview" | "stopped">): Halt | null {
+  if (thread.status !== "idle") return null;
+  return thread.stopped ?? (wasStopped(thread) ? BARE : null);
+}
+
+/** The agents a thread asked for that your stop paused, which its Resume all takes along (`team::paused`). */
+export function pausedBy(threads: Record<string, ThreadSummary>, lead: string): ThreadSummary[] {
+  return Object.values(threads)
+    .filter(({ asked, archived, ...thread }) => asked?.by === lead && asked.stopped === "user" && !asked.restarting && !archived && stoppedAt(thread))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** What a stop interrupted: a command speaks for itself (`npm test`), any other step needs its verb ("Read" `shop.ts`). */
+export function duringOf(halt: Halt): { verb: string | null; words: string; code: boolean } | null {
+  if (!halt.during) return null;
+  const { verb, detail, code } = stepLabel(halt.during);
+  if (!code || !detail) return { verb: null, words: halt.during, code: false };
+  return { verb: verb === "Ran" ? null : verb, words: detail, code: true };
+}
+
+/**
+ * The message whose turn was stopped, for a fork cut before it: the last one you wrote, though the
+ * turn may have been resumed since. None where the turn began on something nobody wrote.
+ */
+export function stoppedMessage(turns: Pick<Turn, "user">[]): UserItem | null {
+  for (let at = turns.length - 1; at >= 0; at--) {
+    const { user } = turns[at];
+    if (user && isResume(user)) continue;
+    return user && user.by !== "team" && user.by !== "loop" ? user : null;
+  }
+  return null;
 }
 
 /** What a thread that was at work says once Ruddy opens again (`store.rs` `CLOSED`). */

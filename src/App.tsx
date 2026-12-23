@@ -14,7 +14,7 @@ import type { CommitTo } from "./components/ReviewPanel";
 import type { RowAction } from "./components/RowMenu";
 import { NEW_FILES_AT_ONCE } from "./lib/diff";
 import { spanCounts, spanPicked, spanShown } from "./lib/gallery";
-import { toTurns } from "./lib/turns";
+import { pausedBy, stoppedAt, toTurns } from "./lib/turns";
 import { ReportCard } from "./components/RunStrip";
 import { ContextCard, ContextRing, autoWindowOf } from "./components/ContextMeter";
 import type { ReportAsked } from "./components/RunStrip";
@@ -240,6 +240,8 @@ export default function App() {
   const forkWhenOpen = useRef<string | null>(null);
   /** Threads stopped from the column: their turn ending is the user's doing, not news. */
   const stoppedHere = useRef(new Set<string>());
+  /** When Stop was last pressed on each thread, in ms. */
+  const stopPressed = useRef(new Map<string, number>());
   /** The Status or Usage card over the composer. It is the view's own: no thread keeps it. */
   const [card, setCard] = useState<ReportAsked | null>(null);
 
@@ -471,7 +473,7 @@ export default function App() {
       api.onMenu((menuChoice.current = (id) => {
         const open = threadIdRef.current;
         const status = open ? summariesRef.current[open]?.status : undefined;
-        if (id === "stop" && open && (status === "working" || status === "waiting")) api.stop(open).catch(fail);
+        if (id === "stop" && open && (status === "working" || status === "waiting")) actions.current.askStop(open).catch(fail);
         if (id === "settings") setSettingsOpen(true);
         if (id === "sidebar") toggleSidebar();
         // View › Side Chat (⌘;): the open thread's side chat.
@@ -482,6 +484,7 @@ export default function App() {
         const summary = open ? summariesRef.current[open] : undefined;
         if (!open || !summary) return;
         const act = (action: RowAction) => void actions.current.rowAction(action, [open]);
+        if (id === "resume-thread") act(pausedBy(summariesRef.current, open).length > 0 ? "resume-all" : "resume");
         if (id === "rename-thread") actions.current.renameOpen(open);
         if (id === "pin-thread") act(summary.pinned ? "unpin" : "pin");
         if (id === "unread-thread") act(summary.unread ? "read" : "unread");
@@ -1031,8 +1034,19 @@ export default function App() {
         case "stop":
           for (const t of list) {
             stoppedHere.current.add(t.id);
-            await api.stop(t.id);
+            await askStop(t.id);
           }
+          break;
+        case "resume":
+        case "resume-all":
+        case "resume-manager":
+          await resume(one.id, action);
+          break;
+        case "summary":
+          // Its agent lost the session: it goes on in a new one, told what came before.
+          setUndo({ text: "Writing a summary" });
+          await api.threadResetSession(one.id, true);
+          await resume(one.id, "resume");
           break;
         case "rename":
           renameOpen(one.id);
@@ -1149,8 +1163,8 @@ export default function App() {
   }
 
   // The menu's and the keyboard's handlers are set up once: they reach these as they are now.
-  const actions = useRef({ newThread, startFork, rowAction, renameOpen, toggleSide });
-  actions.current = { newThread, startFork, rowAction, renameOpen, toggleSide };
+  const actions = useRef({ newThread, startFork, rowAction, renameOpen, toggleSide, askStop });
+  actions.current = { newThread, startFork, rowAction, renameOpen, toggleSide, askStop };
 
   // Fork, from the column, on a thread that was not on screen: once it is open, the fork is started.
   useEffect(() => {
@@ -1172,6 +1186,9 @@ export default function App() {
         unread: !!inMenu.unread,
         archived: !!inMenu.archived,
         busy: inMenu.status === "working" || inMenu.status === "waiting",
+        stopping: !!inMenu.stopping,
+        stopped: !!stoppedAt(inMenu) && !inMenu.sessionLost,
+        paused: pausedBy(summaries, inMenu.id).length > 0,
         session: !!inMenu.session,
         terminal: !!inMenu.terminal,
       }
@@ -1230,7 +1247,35 @@ export default function App() {
   function stop(id: string) {
     // Stopped from the card of the thread that asked for it, its ending is the user's doing too.
     if (id !== threadIdRef.current) stoppedHere.current.add(id);
-    api.stop(id).catch(fail);
+    askStop(id).catch(fail);
+  }
+
+  /**
+   * Stop asks the agent to end its turn, and pressed again ends it at once. A double click, or the
+   * keys held down, is one press.
+   */
+  async function askStop(id: string) {
+    const before = stopPressed.current.get(id) ?? 0;
+    const now = Date.now();
+    stopPressed.current.set(id, now);
+    if (now - before > 400) await api.stop(id);
+  }
+
+  /**
+   * Lets a thread that was stopped go on. The one on screen goes on with what its box has picked,
+   * as a message sent there would; any other as it was. Says so itself when it cannot.
+   */
+  async function resume(id: string, how: "resume" | "resume-all" | "resume-manager") {
+    const here = id === threadId && !draft && elsewhere?.threadId !== id;
+    setError(null);
+    if (id === threadId) setSaid(null);
+    try {
+      await api.threadDo(id, how, here ? outgoing : null);
+      if (here) keepSent(id);
+      if (summariesRef.current[id]?.archived) await api.archiveThreads([id], false);
+    } catch (err) {
+      fail(err);
+    }
   }
 
   async function addProject() {
@@ -1913,6 +1958,7 @@ export default function App() {
         onReply={draft ? sendFork : reply}
         onAnswer={answer}
         onStop={stop}
+        onResume={resume}
         onFork={(messageId) => void startFork(messageId)}
         onOpenThread={(id) => visit({ projectId: project.id, threadId: id })}
         threads={summaries}

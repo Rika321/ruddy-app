@@ -715,9 +715,9 @@ fn codex_works_towards_a_goal_turn_after_turn_and_answers_on_the_side() {
     assert_eq!((state_of(&plain), counted()), (Some(GoalState::Paused), at_stop.clone()));
 
     // Carried on from the strip, it works again; cleared, it is gone and the work ends.
-    crate::thread_do(app.clone(), id.clone(), "goal-resume".into()).unwrap();
+    crate::thread_do(app.clone(), id.clone(), "goal-resume".into(), None).unwrap();
     until(&app, &id, "it carries on", |thread| state_of(thread) == Some(GoalState::Active) && counted().lines().count() > at_stop.lines().count());
-    crate::thread_do(app.clone(), id.clone(), "goal-clear".into()).unwrap();
+    crate::thread_do(app.clone(), id.clone(), "goal-clear".into(), None).unwrap();
     let cleared = settled(&app, &id);
     gone(&id);
     assert_eq!(cleared.status, Status::Idle, "{cleared:#?}");
@@ -850,67 +850,6 @@ fn a_codex_side_chat_follow_up_knows_the_answers_before_it() {
     let again = second.exchanges[1].answer.clone().unwrap_or_else(|| panic!("{second:?}")).to_lowercase();
     assert!(again.contains(&fruit), "{fruit} then {again}");
     assert_eq!(current(&app, &id).items.len(), before, "nothing joined the thread");
-    archive(&app);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-/// As Claude Code's test of the same name: asked to use "my browser", Codex works in the user's
-/// own Chrome, through Claude Code's server for it. It opens a page and tabs in the user's Chrome,
-/// so it runs only when asked:
-///
-///     RUDDY_CHROME_TEST=1 cargo test -- --ignored codex_uses_the_users_own_chrome
-///
-/// Needs Node 20 or later and Chrome, Claude Code signed in to claude.ai, and the Claude extension in Chrome.
-#[test]
-#[ignore = "runs the real Codex CLI in the user's own Chrome"]
-fn codex_uses_the_users_own_chrome_when_asked_for_it() {
-    if !crate::chrome::tests_allowed() {
-        return;
-    }
-    let (app, root) = app_with_a_project();
-    let state = app.state::<AppState>();
-    let dir = root.join("browser");
-    state.browser.settle(&dir, browser::prepare(&dir));
-    assert!(state.browser.status().ready, "{:?}", state.browser.status());
-    let sent = dispatch(&app, "p", "Use my browser to open https://example.com and tell me the page's title.", Choice::New, on_codex("auto"), Vec::new())
-        .unwrap();
-
-    // Steps in the user's Chrome are allowed once each, and offer no "always"; anything else is refused.
-    let mut asked = Vec::new();
-    let mut thread = settled(&app, &sent.thread_id);
-    while thread.status == Status::Waiting {
-        let (id, title, tool, can_always) = thread
-            .items
-            .iter()
-            .find_map(|item| match item {
-                Item::Approval { id, title, tool, can_always, state: ApprovalState::Pending, .. } => {
-                    Some((id.clone(), title.clone(), tool.clone(), *can_always))
-                }
-                _ => None,
-            })
-            .expect("a waiting thread has a pending approval");
-        let chromes = tool.starts_with("mcp__claude-in-chrome__");
-        assert!(!(chromes && can_always), "{thread:#?}");
-        asked.push((tool, title));
-        runner::answer(&app, &sent.thread_id, &id, if chromes { runner::Answer::Once } else { runner::Answer::Deny }).unwrap();
-        thread = settled(&app, &sent.thread_id);
-    }
-    println!("asked: {asked:#?}");
-    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
-    assert!(asked.iter().any(|(tool, title)| tool == "mcp__claude-in-chrome__navigate" && title == "Codex wants to open a page in your Chrome"), "{asked:#?}");
-    let steps: Vec<(String, String)> = thread
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Tool { name, summary, .. } => Some((name.clone(), summary.clone())),
-            _ => None,
-        })
-        .collect();
-    println!("steps: {steps:#?}");
-    assert!(steps.iter().any(|(name, summary)| name == "mcp__claude-in-chrome__navigate" && summary == "Opened example.com in your Chrome"), "{steps:#?}");
-    assert!(!steps.iter().any(|(name, _)| name.starts_with("mcp__ruddy-browser__")), "{steps:#?}");
-    assert!(last_reply(&thread).contains("example domain"), "{thread:#?}");
-    gone(&sent.thread_id);
     archive(&app);
     let _ = std::fs::remove_dir_all(root);
 }

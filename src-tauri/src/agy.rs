@@ -28,12 +28,12 @@
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{
     now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Marks, Page, Ran, RunOptions, Status, Thread, Todo, TodoState,
-    Tokens, ToolState,
+    Tokens, ToolState, STOPPED,
 };
 use crate::report::{McpServer, McpState};
 use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, details, find, outputs, pane, pictures, update_thread, AppState, Choice, How};
+use crate::{attach, browser, details, find, outputs, pane, pictures, update_thread, AppState, Choice, How};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -870,8 +870,6 @@ pub struct Run {
     denied: bool,
     /// The browser the run was given, if one was ready when it started.
     browser: Option<browser::ForAcp>,
-    /// The user's own Chrome, through Claude Code's server for it (`chrome.rs`).
-    chrome: Option<Value>,
     /// The address the run's browser is on, as the thread shows it. `None` until a step opens one.
     browser_at: Option<String>,
     /// The steps that are opening an address, each with where the browser was before.
@@ -1011,6 +1009,10 @@ struct Planned {
 /// never while asking for the thread itself.
 static PLANS: LazyLock<Mutex<HashMap<String, Planned>>> = LazyLock::new(Default::default);
 
+/// Runs whose place another run of the thread took while their turn was still under way. Each is
+/// listened to until Antigravity says that the turn is over, by its own number.
+static LEAVING: LazyLock<Mutex<HashMap<u64, Run>>> = LazyLock::new(Default::default);
+
 /// A plan Antigravity wrote in this turn, for the user to approve once the turn is over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PlanMade {
@@ -1048,7 +1050,6 @@ impl Run {
             unnamed_thought: None,
             denied: false,
             browser: None,
-            chrome: None,
             browser_at: None,
             opening_pages: HashMap::new(),
             stopped: false,
@@ -1096,7 +1097,7 @@ impl Run {
     fn open(&mut self) {
         // The browser is the session's for as long as this process lasts, so a session that is
         // carried on is given it again.
-        let servers: Vec<Value> = self.browser.iter().map(|given| given.server.clone()).chain(self.chrome.clone()).collect();
+        let servers: Vec<Value> = self.browser.iter().map(|given| given.server.clone()).collect();
         let mut params = json!({ "cwd": self.cwd, "mcpServers": servers });
         let method = match &self.opening {
             Opening::New => "session/new",
@@ -1343,6 +1344,11 @@ impl Run {
         self.input = None;
     }
 
+    /// Whether its process is still there.
+    fn running(&mut self) -> bool {
+        self.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+    }
+
     fn kill(&mut self) {
         self.closing = true;
         self.input = None;
@@ -1416,11 +1422,21 @@ impl Run {
                 effects.extend(self.ready(&now));
                 effects
             }
-            (Asked::Session, Some(error)) => self.fail(match &self.opening {
-                Opening::New => format!("Antigravity could not start: {}", why(&error)),
-                Opening::Resume(_) => format!("Antigravity could not carry on this conversation: {}", why(&error)),
-                Opening::Fork(_) => format!("Antigravity could not copy the conversation: {}", why(&error)),
-            }),
+            (Asked::Session, Some(error)) => {
+                // Signed in again it may carry the session on. Whatever else it says of a session it
+                // was asked to open, it would say again: the thread can go on in a new one.
+                let lost = matches!(self.opening, Opening::Resume(_)) && !signed_out(&error);
+                let mut effects = Vec::new();
+                if lost {
+                    effects.push(change(true, |thread| thread.marks.session_lost = true));
+                }
+                effects.extend(self.fail(match &self.opening {
+                    Opening::New => format!("Antigravity could not start: {}", why(&error)),
+                    Opening::Resume(_) => format!("Antigravity could not carry on this conversation: {}", why(&error)),
+                    Opening::Fork(_) => format!("Antigravity could not copy the conversation: {}", why(&error)),
+                }));
+                effects
+            }
             (Asked::Set(_), None) => {
                 let now = state(&result["configOptions"]);
                 let model = now.model.clone();
@@ -1771,9 +1787,8 @@ impl Run {
         // Ruddy's own command, which a thread it leads reaches its team with: let through unasked.
         let team = tool == "run_command" && input["CommandLine"].as_str().is_some_and(|command| crate::team::own_call(command).is_some());
         // So is every step in Ruddy's own browser, which is signed in to nothing, in any mode
-        // (the user's call, 2026-12-15). In the user's Chrome only the steps that look go unasked.
-        let looks = browser::is_ours(&tool) || chrome::step(&tool).is_some_and(|step| chrome::only_looks(step, &input));
-        if team || looks {
+        // (the user's call, 2026-12-15).
+        if team || browser::is_ours(&tool) {
             if let Some(allow) = option("allow_once").or_else(|| option("allow_always")) {
                 let outcome = json!({ "outcome": "selected", "optionId": allow });
                 let _ = self.send(&json!({ "jsonrpc": "2.0", "id": request, "result": { "outcome": outcome } }));
@@ -2115,10 +2130,9 @@ fn step(tool: &str, input: &Value, call: &Value, cwd: &str, at: Option<&str>) ->
         "generate_image" => ("Write", "Made a picture".to_string(), None),
         other => {
             // A browser's steps say what they did, as they do for the other agents.
-            let summary = match (chrome::step(other), browser::action(other)) {
-                (Some(step), _) => chrome::summary(step, input),
-                (None, Some(action)) => browser::summary(action, input, at),
-                _ => match other.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+            let summary = match browser::action(other) {
+                Some(action) => browser::summary(action, input, at),
+                None => match other.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
                     Some((server, tool)) => format!("Used {tool} from {server}"),
                     // A tool Ruddy has no words for goes by its kind, with the title Antigravity gave it.
                     None => {
@@ -2170,10 +2184,9 @@ fn wanted(tool: &str, input: &Value, call: &Value, cwd: &str) -> Wanted {
         }
         _ => match tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
             Some((server, name)) => {
-                let detail = match (chrome::step(tool), browser::action(tool)) {
-                    (Some(step), _) => chrome::summary(step, input),
-                    (None, Some(action)) => browser::summary(action, input, None),
-                    _ => first_line(&input.to_string(), 300).to_string(),
+                let detail = match browser::action(tool) {
+                    Some(action) => browser::summary(action, input, None),
+                    None => first_line(&input.to_string(), 300).to_string(),
                 };
                 (format!("use {name} from {server}"), detail, tool.to_string())
             }
@@ -2192,13 +2205,17 @@ fn why(error: &str) -> String {
     let said = said.strip_prefix("Internal error: ").unwrap_or(said);
     let said = said.strip_prefix("Invalid params: ").unwrap_or(said);
     let said: String = said.chars().take(600).collect();
-    let lower = said.to_ascii_lowercase();
-    let signed_out = ["not signed in", "not logged in", "unauthenticated", "sign in", "login required", "authentication required"];
-    if signed_out.iter().any(|words| lower.contains(words)) {
+    if signed_out(&said) {
         format!("Antigravity is not signed in. Sign in under Settings › Antigravity, then try again. It said: {said}")
     } else {
         said
     }
+}
+
+/// Whether an error says that no one is signed in.
+fn signed_out(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    ["not signed in", "not logged in", "unauthenticated", "sign in", "login required", "authentication required"].iter().any(|words| lower.contains(words))
 }
 
 /// What an error Antigravity answered with says, with the reason it gives in `data` if any.
@@ -2279,6 +2296,7 @@ pub fn set_plan_aside(thread: &mut Thread) {
 /// to go ahead. Otherwise nothing is said to it: the thread is ready for what the user wants changed.
 fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned, answer: Answer) {
     let approved = !matches!(answer, Answer::Deny);
+    let between = crate::runner::Between::new(thread_id);
     update_thread(app, thread_id, true, |thread| {
         settle_approval(thread, &planned.approval, if approved { ApprovalState::Allowed } else { ApprovalState::Denied });
         thread.status = if approved { Status::Working } else { Status::Idle };
@@ -2293,6 +2311,7 @@ fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned
             thread.notice(err);
         });
     }
+    between.over(app);
 }
 
 /// The run that carries an approved plan out: the plan's session, told to go ahead, in Ask
@@ -2361,22 +2380,21 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
     let before = {
         let mut runs = RUNS.lock().unwrap();
         run.browser = app.state::<AppState>().browser.for_acp(&args.thread_id);
-        run.chrome = chrome::for_acp();
-        runs.insert(args.thread_id.clone(), run)
+        let before = runs.insert(args.thread_id.clone(), run);
+        // Listed as leaving before this list is let go, so that what it says is read all along.
+        before.map(|before| {
+            let serial = before.serial;
+            LEAVING.lock().unwrap().insert(serial, before);
+            serial
+        })
     };
     let app = app.clone();
     let (thread_id, cwd) = (args.thread_id, args.cwd);
     thread::spawn(move || {
-        if let Some(mut before) = before {
-            before.close();
-            let patience = Instant::now() + GOES_WITHIN;
-            while Instant::now() < patience && before.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None))) {
-                thread::sleep(Duration::from_millis(50));
-            }
-            before.kill();
-            if let Some(child) = before.child.as_mut() {
-                let _ = child.wait();
-            }
+        // Two processes on one session would each write it without the other's words: the one
+        // before is gone, to the last, by the time this run's asks for the session.
+        if let Some(before) = before {
+            see_out(before, GOES_WITHIN);
         }
         let mine = |run: &&mut Run| run.serial == serial;
         let begun = (|| {
@@ -2484,9 +2502,43 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
     Ok(())
 }
 
+/// Lets a run go whose place was taken, and returns once its process has gone. A turn of it that
+/// is still under way is given up first, and its input stays open until Antigravity says so:
+/// closed before that, Antigravity would leave without writing down where the turn ended.
+fn see_out(serial: u64, patience: Duration) {
+    let until = Instant::now() + patience;
+    let wait_while = |on: &dyn Fn(&mut Run) -> bool| {
+        while Instant::now() < until && LEAVING.lock().unwrap().get_mut(&serial).is_some_and(on) {
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    if LEAVING.lock().unwrap().get_mut(&serial).is_some_and(Run::cancel) {
+        wait_while(&|run| run.prompting && run.running());
+    }
+    if let Some(run) = LEAVING.lock().unwrap().get_mut(&serial) {
+        run.close();
+    }
+    wait_while(&Run::running);
+    let Some(mut run) = LEAVING.lock().unwrap().remove(&serial) else { return };
+    run.kill();
+    if let Some(child) = run.child.as_mut() {
+        let _ = child.wait();
+    }
+}
+
 /// Ends the thread's run, if it has one on Antigravity. Antigravity is asked to stop the
-/// turn, which also ends the command it is on; the reader records the outcome.
-pub fn stop(thread_id: &str) {
+/// turn, which also ends the command it is on; the reader records the outcome. Its input stays
+/// open until it has answered (`turn_ended` closes it), or for `GOES_WITHIN`.
+/// A plan that waits has no run to end: it is left unanswered.
+pub fn stop<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
+    if let Some(planned) = take_plan(thread_id, None) {
+        update_thread(app, thread_id, true, |thread| {
+            settle_approval(thread, &planned.approval, ApprovalState::Expired);
+            thread.status = Status::Idle;
+            thread.notice(STOPPED);
+            thread.last_active_at = now_ms();
+        });
+    }
     let mut runs = RUNS.lock().unwrap();
     let Some(run) = runs.get_mut(thread_id) else { return };
     let again = run.stopped;
@@ -2540,8 +2592,16 @@ fn read_messages<R: Runtime>(app: AppHandle<R>, thread_id: String, serial: u64, 
         // The run is held only while the message is read. The thread is changed after,
         // because sending a message holds the thread first and the run second.
         let effects = match RUNS.lock().unwrap().get_mut(&thread_id).filter(|run| run.serial == serial) {
-            Some(run) => run.on_message(&message),
-            None => break,
+            Some(run) => Some(run.on_message(&message)),
+            None => None,
+        };
+        let Some(effects) = effects else {
+            // Another run took its place: the thread is that one's, and this one is only heard out.
+            match LEAVING.lock().unwrap().get_mut(&serial) {
+                Some(run) => drop(run.on_message(&message)),
+                None => break,
+            }
+            continue;
         };
         for effect in effects {
             carry_out(&app, &thread_id, serial, &cwd, effect);
@@ -2586,7 +2646,7 @@ fn ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str
             tidy(thread);
             if stopped {
                 thread.status = Status::Idle;
-                thread.notice("Stopped.");
+                thread.notice(STOPPED);
             } else {
                 thread.status = Status::Failed;
                 thread.notice(if errors.is_empty() { "Antigravity stopped before it replied.".to_string() } else { errors });
@@ -2726,7 +2786,7 @@ fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd:
             _ if went_well => thread.status = Status::Idle,
             _ => {
                 thread.status = Status::Idle;
-                thread.notice("Stopped.");
+                thread.notice(STOPPED);
             }
         }
         let waiting = thread.settle_follow_ups(went_well);

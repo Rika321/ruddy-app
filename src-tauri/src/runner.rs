@@ -41,15 +41,15 @@
 //! Harness (`dsh.rs`) or on Pi (`pi.rs`). What starts, answers and stops a run
 //! here hands such a thread over, so callers need not tell them apart.
 
-use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Todo, TodoState, Tokens, ToolState};
+use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Todo, TodoState, Tokens, ToolState, STOPPED};
 use crate::store::expire_approvals;
-use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, outputs, pane, pi, pictures, sent_files, update_thread, AppState};
+use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, outputs, pane, pi, pictures, retention, sent_files, update_thread, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, LazyLock, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
@@ -68,7 +68,10 @@ pub struct Run {
     child: Child,
     stdin: Option<ChildStdin>,
     pending: HashMap<String, Pending>,
+    /// Stop was pressed: Claude Code was asked to give its turn up, and is ended once it has.
     stopped: bool,
+    /// The id Ruddy gave the session, when the run began a new one.
+    new_session: Option<String>,
     /// Messages written to the agent that it has not started on yet: the id
     /// Claude Code reports each under, and the id of its item in the thread.
     unread: HashMap<String, String>,
@@ -350,8 +353,9 @@ fn is_entry_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 64 && value.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-/// The command line for one turn. `fallback_model` is used when no model was picked.
-fn cli_args(args: &StartArgs, fallback_model: Option<String>) -> Result<Vec<String>, String> {
+/// The command line for one turn. `fallback_model` is used when no model was picked, and
+/// `new_session` is the id a session that begins here is given.
+fn cli_args(args: &StartArgs, fallback_model: Option<String>, new_session: Option<&str>) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = [
         "-p",
         "--input-format",
@@ -412,6 +416,10 @@ fn cli_args(args: &StartArgs, fallback_model: Option<String>) -> Result<Vec<Stri
                 out.extend(["--resume-session-at".into(), point.clone()]);
             }
         }
+    } else if let Some(session) = new_session {
+        // Claude Code takes it with stream-json input and names the session by it, in `init` too.
+        // So the session is known before Claude Code has said a word, and Stop loses nothing.
+        out.extend(["--session-id".into(), session.to_string()]);
     }
     Ok(out)
 }
@@ -438,11 +446,17 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
     let bin = agents::find_bin("claude").ok_or("Claude Code is not installed.")?;
     // RUDDY_MODEL sets the model for runs that did not pick one, e.g. a cheaper one while testing.
     let fallback_model = std::env::var("RUDDY_MODEL").ok().filter(|m| !m.is_empty());
+    let new_session = args.resume.is_none().then(new_id);
+    // A browser of the run's own, when one is ready (`browser.rs`), and the user's own Chrome where
+    // it has Claude's extension (`chrome.rs`). Settings can turn off either.
+    let browsers = {
+        let own = &app.state::<AppState>().browser;
+        chrome::flags(own.flags(&args.thread_id), chrome::given(own.chrome_on()))
+    };
     let mut cmd = crate::sys::command(bin);
     cmd.current_dir(&args.cwd)
-        .args(cli_args(&args, fallback_model)?)
-        // A browser of the run's own, when one is ready (`browser.rs`), and the user's own Chrome (`chrome.rs`).
-        .args(chrome::flags(app.state::<AppState>().browser.flags(&args.thread_id)))
+        .args(cli_args(&args, fallback_model, new_session.as_deref())?)
+        .args(browsers)
         .env("PATH", agents::child_path())
         // Claude Code leaves its Artifact tool off for scripted runs unless told otherwise,
         // and would open each published page in the browser itself. Ruddy shows them.
@@ -514,6 +528,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
             stdin: Some(stdin),
             pending: HashMap::new(),
             stopped: false,
+            new_session: new_session.clone(),
             unread,
             reports_reads: false,
             cuts: HashSet::new(),
@@ -545,7 +560,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
     // old one is ended.
     if let Some(mut before) = before {
         before.stopped = true;
-        let _ = before.child.kill();
+        end_run(&mut before);
         thread::spawn(move || {
             let _ = before.child.wait();
             crate::strays::ended(before.child.id());
@@ -557,6 +572,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         let _ = stderr.read_to_string(&mut text);
         text
     });
+    if let Some(session) = new_session {
+        update_thread(app, &args.thread_id, true, |thread| thread.session_id = Some(session));
+    }
     goal_asked(app, &args.thread_id, &args.messages, &args.options);
     let app = app.clone();
     thread::spawn(move || read_events(app, args.thread_id, args.cwd, pid, stdout, errors));
@@ -624,7 +642,8 @@ fn user_line(message: &Message, at_once: bool) -> (String, Value) {
 /// still there, waiting on what it left in the background. Model, mode, thinking level and speed
 /// picked since are changed in it first. False if it cannot take them: a new process is started.
 fn hand_to_waiting<R: Runtime>(app: &AppHandle<R>, args: &StartArgs) -> bool {
-    if args.fork {
+    // A thread that goes on in a new session leaves the one that process has.
+    if args.fork || args.resume.is_none() {
         return false;
     }
     let state = app.state::<AppState>();
@@ -729,6 +748,7 @@ pub(crate) fn stand_in_run<R: Runtime>(app: &AppHandle<R>, thread_id: &str, mut 
             stdin,
             pending: HashMap::new(),
             stopped: false,
+            new_session: None,
             unread: HashMap::new(),
             reports_reads: false,
             cuts: HashSet::new(),
@@ -864,6 +884,7 @@ fn read_events<R: Runtime>(
     }
 
     // The process has closed its output: the turn is over, one way or another.
+    let between = Between::new(&thread_id);
     let run = {
         let mut runs = state.runs.lock().unwrap();
         if runs.get(&thread_id).is_some_and(|run| run.child.id() != pid) { None } else { Some(runs.remove(&thread_id)) }
@@ -873,11 +894,14 @@ fn read_events<R: Runtime>(
         let _ = errors.join();
         return;
     };
-    let (stopped, options, recount) = run.map_or((false, RunOptions::default(), None), |mut run| {
+    let (stopped, options, recount, new_session) = run.map_or((false, RunOptions::default(), None, None), |mut run| {
         let _ = run.child.wait();
         crate::strays::ended(run.child.id());
-        (run.stopped, run.options, run.recount.then_some(run.compacted_from))
+        (run.stopped, run.options, run.recount.then_some(run.compacted_from), run.new_session)
     });
+    // Ended before Claude Code wrote a word of the new session down, the session never was: there
+    // is nothing to carry on by its id.
+    let never_was = new_session.filter(|session| (stopped || !finished) && context::claude_record(session).is_none());
     let errors = errors.join().unwrap_or_default();
     let errors: String = errors.trim().chars().take(600).collect();
     // The run's browser went with it. What it wrote for the agent can go too.
@@ -889,6 +913,11 @@ fn read_events<R: Runtime>(
     // Follow-ups that never reached the agent, and the session they continue.
     let mut next = None;
     update_thread(&app, &thread_id, true, |thread| {
+        // Pressed while the end was being written down.
+        let stopped = stopped || between.stopped();
+        if never_was.is_some() && thread.session_id == never_was {
+            thread.session_id = None;
+        }
         expire_approvals(thread);
         for item in &mut thread.items {
             if let Item::Tool { state, .. } = item {
@@ -901,7 +930,7 @@ fn read_events<R: Runtime>(
         thread.compacting = None;
         if stopped {
             thread.status = Status::Idle;
-            thread.notice("Stopped.");
+            thread.notice(STOPPED);
         } else if !finished {
             thread.status = Status::Failed;
             thread.notice(if errors.is_empty() {
@@ -918,14 +947,29 @@ fn read_events<R: Runtime>(
         goal_settled(thread, Some(goal_seen.unwrap_or_default()), end);
         // A message sent just as the run was ending never reached the agent.
         // After a turn that went well it starts the next one; otherwise it is
-        // kept, marked as not sent.
-        let waiting = thread.settle_follow_ups(thread.status == Status::Idle && !stopped);
+        // kept, marked as not sent. What waited as Stop was pressed was put aside then (`stop`),
+        // so a message found here after a stop was sent since, and says how to go on.
+        let waiting = thread.settle_follow_ups(thread.status == Status::Idle);
         if !waiting.is_empty() {
+            if stopped {
+                thread.stop_over();
+                thread.goes_on();
+                let now = now_ms();
+                if let Some(lead) = thread.team.as_mut() {
+                    lead.held = false;
+                }
+                if let Some(asked) = thread.asked.as_mut() {
+                    (asked.since, asked.stopped) = (now, None);
+                }
+            }
             thread.status = Status::Working;
             next = Some((waiting, thread.session_id.clone()));
         }
         thread.last_active_at = now_ms();
     });
+
+    // Held on to only while the next turn is being started.
+    let between = next.is_some().then(|| between);
 
     // Compacted, and no reply has counted it since: Claude Code says how full it is now.
     if let Some(before) = recount {
@@ -956,6 +1000,10 @@ fn read_events<R: Runtime>(
                 thread.notice(err);
                 thread.settle_follow_ups(false);
             });
+        }
+        // Pressed while the next turn was being started.
+        if let Some(between) = between {
+            between.over(&app);
         }
     }
 }
@@ -1198,9 +1246,11 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 let commands = running_commands(app, thread_id);
                 // A command left in the background has not ended: its own card follows it, not this one.
                 let left_running = event["tool_use_result"]["backgroundTaskId"].is_string();
+                // A command Stop cut off returns what Claude Code tells the agent of it, which it never printed.
+                let stopped = app_state.runs.lock().unwrap().get(thread_id).is_some_and(|run| run.stopped);
                 let ran: Vec<_> = results
                     .iter()
-                    .filter(|(result, _)| commands.contains(result.step) && !left_running)
+                    .filter(|(result, _)| commands.contains(result.step) && !left_running && !(stopped && result.failed))
                     .map(|(result, _)| {
                         let printed = printed(event, result);
                         let kept = outputs::keep(&app_state.outputs, thread_id, result.step, &printed.output);
@@ -1402,7 +1452,10 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 }
                 // The turn under way is given up for a message that was sent to be taken at once.
                 run.gave_way |= cancelled && !run.cuts.is_empty();
-                if started {
+                if started && run.stopped {
+                    // The turn it begins is not carried out: the message stays one never read.
+                    None
+                } else if started {
                     let cut = run.cuts.remove(uuid) && std::mem::take(&mut run.gave_way);
                     // A step was left running in the background so that it could be read.
                     let left = run.hurried.remove(uuid) && std::mem::take(&mut run.stepped_aside);
@@ -1445,23 +1498,31 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 .map(|run| (run.last_entry.clone(), run.said_model.clone(), !run.cuts.is_empty(), run.options.speed.as_deref() == Some("fast")))
                 .unwrap_or_default();
             let fast_off = fast_off.filter(|_| fast_asked);
+            let stopped = app.state::<AppState>().runs.lock().unwrap().get(thread_id).is_some_and(|run| run.stopped);
             // The turn was given up for a message sent to be taken at once, which Claude Code takes
             // up next (its result comes first). Whatever this result says, the thread is still at
-            // work and the agent's input stays open.
-            let failed = failed && !giving_way;
+            // work and the agent's input stays open. Not once Stop was pressed: no message is
+            // taken up any more.
+            let giving_way = giving_way && !stopped;
+            // A turn Stop gave up ends in an error by Claude Code's word, and in "Stopped." by Ruddy's.
+            // It is no place to cut a fork after: the step it was on has no answer in the record.
+            let cut_off = failed && stopped;
+            let failed = failed && !giving_way && !stopped;
+            // The session it was to carry on is not there any more.
+            let lost = failed && (event["startup_failure_reason"] == "resume_target_not_found" || message.as_deref().is_some_and(retention::session_is_gone));
             // The window of the model the turn ran on.
             let window = context::claude_window(event, said_model.as_deref());
             // Where the goal stands, which only the session's record says. A turn given up for a
             // message leaves the goal at work: Claude Code goes on with it after the message.
-            let stopped = app.state::<AppState>().runs.lock().unwrap().get(thread_id).is_some_and(|run| run.stopped);
             let goal_seen = if giving_way { None } else { goal_seen(app, thread_id, session, !failed && !stopped) };
             let wrote = event["usage"]["output_tokens"].as_u64().unwrap_or(0);
             update_thread(app, thread_id, true, |thread| {
                 // Whatever it compacted is done or given up by its turn's end.
                 thread.compacting = None;
-                if let Some(session) = session {
+                if let Some(session) = session.filter(|_| !lost) {
                     thread.session_id = Some(session.to_string());
                 }
+                thread.marks.session_lost |= lost;
                 if let Some(window) = window {
                     context::claude_window_known(thread, window, false);
                 }
@@ -1473,7 +1534,7 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
                 if failed {
                     thread.status = Status::Failed;
                     thread.notice(message.unwrap_or_else(|| "Claude Code reported an error.".to_string()));
-                } else if ended_at.is_some() {
+                } else if ended_at.is_some() && !cut_off {
                     // A turn that ended well is one a later fork can be cut after.
                     thread.leaf = ended_at;
                 }
@@ -1493,16 +1554,21 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, even
             let mut kept = false;
             if let Some(run) = state.runs.lock().unwrap().get_mut(thread_id) {
                 // Where it compacts now, asked before its input closes: it answers before it goes.
-                if !failed {
+                if !failed && !stopped {
                     let _ = write_line(run, &request(&format!("{MARK}{}", new_id()), &json!({ "subtype": "get_context_usage" })));
                 }
                 // What it left running in the background keeps the process there: a message sent
                 // meanwhile goes to it, and is taken at once.
-                let waits = !failed && !run.background.is_empty();
+                let waits = !failed && !stopped && !run.background.is_empty();
                 // So does the phone, which reaches the thread only while the process is there.
-                kept = !failed && run.phone && crate::phone::claude_on();
-                if !giving_way && !waits && !kept && (failed || !run.reports_reads || run.unread.is_empty()) {
+                kept = !failed && !stopped && run.phone && crate::phone::claude_on();
+                if !giving_way && !waits && !kept && (failed || stopped || !run.reports_reads || run.unread.is_empty()) {
                     run.stdin = None;
+                }
+                // Left to itself Claude Code would go on with the messages it was handed, and would
+                // wait on what runs in the background. What it did is in its record by now.
+                if stopped && !(run.unread.is_empty() && run.background.is_empty()) {
+                    end_run(run);
                 }
                 run.between_turns = true;
                 if kept && !waits {
@@ -2820,17 +2886,134 @@ pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approva
     Ok(())
 }
 
-/// Ends the thread's run, if it has one. The reader thread records the outcome.
+/// How long Claude Code is given to end its turn once it is asked to, as the other agents are.
+const GOES_WITHIN: Duration = Duration::from_secs(4);
+
+/// Threads that are at work while no list has their run: it is being started, or how it ended is
+/// being written down. Counted, as one can happen within the other. The mark says that Stop was
+/// pressed meanwhile.
+static BETWEEN: LazyLock<Mutex<HashMap<String, (usize, bool)>>> = LazyLock::new(Default::default);
+
+/// Holds a thread's place in `BETWEEN` until it is let go.
+pub(crate) struct Between(String);
+
+impl Between {
+    pub(crate) fn new(thread_id: &str) -> Self {
+        BETWEEN.lock().unwrap().entry(thread_id.to_string()).or_default().0 += 1;
+        Self(thread_id.to_string())
+    }
+
+    /// Whether Stop was pressed meanwhile. Asked once: whoever asks sees to it.
+    fn stopped(&self) -> bool {
+        BETWEEN.lock().unwrap().get_mut(&self.0).is_some_and(|(_, stopped)| std::mem::take(stopped))
+    }
+
+    /// The run is started. If Stop was pressed meanwhile it is ended again.
+    pub(crate) fn over<R: Runtime>(self, app: &AppHandle<R>) {
+        if self.stopped() {
+            stop_run(app, &self.0);
+        }
+    }
+}
+
+impl Drop for Between {
+    fn drop(&mut self) {
+        let mut between = BETWEEN.lock().unwrap();
+        if let Some((count, _)) = between.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 {
+                between.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Whether something is behind the thread, with any agent: a run, or one that is about to be.
+pub(crate) fn lives<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> bool {
+    BETWEEN.lock().unwrap().contains_key(thread_id) || listed(app, thread_id)
+}
+
+fn listed<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> bool {
+    codex::has_run(thread_id)
+        || agy::has_run(thread_id)
+        || dsh::has_run(thread_id)
+        || pi::has_run(thread_id)
+        || app.state::<AppState>().runs.lock().unwrap().contains_key(thread_id)
+}
+
+/// Ends the thread's run, if it has one. The agent is asked to end its turn first, so that what
+/// it did is in its record and its commands end with it. Asked again before it has, or not gone
+/// after a while, its process is ended. The reader thread records the outcome.
 pub fn stop<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
+    update_thread(app, thread_id, false, |thread| {
+        thread.stop_asked();
+        // What Claude Code has not read by now is not sent. A message sent while it ends its
+        // turn starts the next one (`read_events`).
+        if thread.agent == "claude" && thread.marks.stopping.is_some() {
+            thread.settle_follow_ups(false);
+        }
+    });
+    stop_run(app, thread_id);
+    // With nothing there to end, no reader says that the turn is over.
+    crate::settle_left(app, thread_id);
+}
+
+fn stop_run<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
+    // One that no list has yet is ended by whoever starts it (`Between::over`).
+    if !listed(app, thread_id) {
+        if let Some((_, stopped)) = BETWEEN.lock().unwrap().get_mut(thread_id) {
+            *stopped = true;
+        }
+    }
     codex::stop(app, thread_id);
-    agy::stop(thread_id);
+    agy::stop(app, thread_id);
     dsh::stop(thread_id);
     pi::stop(thread_id);
     let state = app.state::<AppState>();
-    if let Some(run) = state.runs.lock().unwrap().get_mut(thread_id) {
-        run.stopped = true;
+    let mut runs = state.runs.lock().unwrap();
+    let Some(run) = runs.get_mut(thread_id) else { return };
+    // A second time, or with no turn under way to give up.
+    let now = run.stopped || run.between_turns;
+    run.stopped = true;
+    if now || !interrupt(run) {
         end_run(run);
+        return;
     }
+    gone_within(app, thread_id, run.child.id(), GOES_WITHIN);
+}
+
+/// Asks Claude Code to give its turn up, as Esc does in its own window. It ends the command it is
+/// on, writes down where it was, and says that the turn is over. With its input closed it is sent
+/// the signal of Ctrl-C, which does the same. False if it cannot be asked.
+fn interrupt(run: &mut Run) -> bool {
+    // Messages it was handed and has not begun on would start a turn of their own after this
+    // one. It says that it has begun on the turn's first, and that one is given up with the turn.
+    let handed: Vec<String> = if run.reports_reads { run.unread.keys().cloned().collect() } else { Vec::new() };
+    let mut ask = |asked: Value| write_line(run, &request(&format!("{MARK}{}", new_id()), &asked)).is_ok();
+    for message in handed {
+        ask(json!({ "subtype": "cancel_async_message", "message_uuid": message }));
+    }
+    if ask(json!({ "subtype": "interrupt" })) {
+        return true;
+    }
+    #[cfg(unix)]
+    if let Ok(pid) = libc::pid_t::try_from(run.child.id()) {
+        // SAFETY: a signal to a child of ours that has not been waited for, so its id is still its own.
+        return unsafe { libc::kill(pid, libc::SIGINT) } == 0;
+    }
+    false
+}
+
+/// Ends a process that has not gone by itself a while after it was asked to.
+fn gone_within<R: Runtime>(app: &AppHandle<R>, thread_id: &str, pid: u32, patience: Duration) {
+    let app = app.clone();
+    let thread_id = thread_id.to_string();
+    thread::spawn(move || {
+        thread::sleep(patience);
+        if let Some(run) = app.state::<AppState>().runs.lock().unwrap().get_mut(&thread_id).filter(|run| run.child.id() == pid) {
+            end_run(run);
+        }
+    });
 }
 
 pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
@@ -2839,20 +3022,26 @@ pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
     dsh::stop_all();
     pi::stop_all();
     let state = app.state::<AppState>();
-    for run in state.runs.lock().unwrap().values_mut() {
-        run.stopped = true;
-        end_run(run);
+    let mut runs = state.runs.lock().unwrap();
+    if runs.is_empty() {
+        return;
     }
+    // Listed once for all of them, while each is still there to be found under.
+    let below = crate::strays::Below::of(&runs.values().map(|run| run.child.id()).collect::<Vec<_>>());
+    for run in runs.values_mut() {
+        run.stopped = true;
+        let _ = run.child.kill();
+    }
+    below.end();
 }
 
-/// Ends Claude Code, and what it left running in the background: those commands lead process
-/// groups of their own, and would live on without it.
+/// Ends Claude Code at once, and all it had started: the command it is on and those it left in
+/// the background lead process groups of their own, and would live on without it. Only what
+/// stands under its process is ended, never one that merely looks alike.
 fn end_run(run: &mut Run) {
-    let below = (!run.background.is_empty()).then(|| crate::strays::Below::of(&[run.child.id()]));
+    let below = crate::strays::Below::of(&[run.child.id()]);
     let _ = run.child.kill();
-    if let Some(below) = below {
-        below.end();
-    }
+    below.end();
 }
 
 /// Stops one thing the agent left running in the background. Claude Code says when it has, and
@@ -3127,6 +3316,25 @@ mod tests {
 
     fn notices(thread: &Thread) -> Vec<String> {
         thread.items.iter().filter_map(|item| if let Item::Notice { text, .. } = item { Some(text.clone()) } else { None }).collect()
+    }
+
+    /// With its input closed Claude Code cannot be asked, and is sent the signal of Ctrl-C.
+    #[cfg(unix)]
+    #[test]
+    fn stop_interrupts_a_run_whose_input_is_closed() {
+        use std::os::unix::process::ExitStatusExt;
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        let child = crate::sys::command("/bin/sleep").arg("30").stdin(Stdio::null()).spawn().unwrap();
+        stand_in_run(&app, "t", child, RunOptions::default());
+        stop(&app, "t");
+        let state = app.state::<AppState>();
+        let mut run = state.runs.lock().unwrap().remove("t").unwrap();
+        assert!(run.stopped);
+        assert_eq!(run.child.wait().unwrap().signal(), Some(libc::SIGINT));
+        let thread = crate::e2e::current(&app, "t");
+        assert!(thread.status == Status::Working && thread.marks.stopping.is_some(), "its reader says when it is over: {thread:#?}");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// A step Anthropic's servers run (`server_tool_use`), or an MCP server the model reaches
@@ -3675,14 +3883,14 @@ mod tests {
         let at = "5c61abbe-0d4e-4f0a-9d53-2f0c3e8a7b11";
         let mut args = turn(RunOptions::default());
         args.fork_at = Some(at.into());
-        let out = cli_args(&args, None).unwrap();
+        let out = cli_args(&args, None, None).unwrap();
         assert_eq!(out[out.len() - 5..], ["--resume", "abc", "--fork-session", "--resume-session-at", at]);
         // Only a fork is cut, and only at something that reads as an entry's id.
         args.fork = false;
-        assert_eq!(cli_args(&args, None).unwrap().last().map(String::as_str), Some("abc"));
+        assert_eq!(cli_args(&args, None, None).unwrap().last().map(String::as_str), Some("abc"));
         args.fork = true;
         args.fork_at = Some("--model".into());
-        assert!(cli_args(&args, None).is_err());
+        assert!(cli_args(&args, None, None).is_err());
     }
 
     #[test]
@@ -3712,6 +3920,7 @@ mod tests {
                 ruddy: false,
             }),
             Some("haiku".into()),
+            None,
         )
         .unwrap();
         assert_eq!(args[7], "--forward-subagent-text");
@@ -3737,13 +3946,13 @@ mod tests {
     #[test]
     fn standard_speed_adds_nothing_but_thinking_summaries() {
         let standard = RunOptions { speed: Some("standard".into()), ..Default::default() };
-        let args = cli_args(&turn(standard), None).unwrap();
+        let args = cli_args(&turn(standard), None, None).unwrap();
         assert_eq!(args.iter().filter(|a| *a == "--settings").count(), 1);
         let at = args.iter().position(|a| a == "--settings").unwrap();
         let settings: Value = serde_json::from_str(&args[at + 1]).unwrap();
         assert_eq!(settings, json!({ "showThinkingSummaries": true }));
         // Fast output joins the same settings, passed once.
-        let fast = cli_args(&turn(RunOptions { speed: Some("fast".into()), ..Default::default() }), None).unwrap();
+        let fast = cli_args(&turn(RunOptions { speed: Some("fast".into()), ..Default::default() }), None, None).unwrap();
         assert_eq!(fast.iter().filter(|a| *a == "--settings").count(), 1);
         let at = fast.iter().position(|a| a == "--settings").unwrap();
         let settings: Value = serde_json::from_str(&fast[at + 1]).unwrap();
@@ -3752,16 +3961,16 @@ mod tests {
 
     #[test]
     fn nothing_picked_leaves_the_agent_on_its_own_settings() {
-        let args = cli_args(&turn(RunOptions::default()), None).unwrap();
+        let args = cli_args(&turn(RunOptions::default()), None, None).unwrap();
         assert!(!args.iter().any(|a| a == "--model" || a == "--effort" || a == "--permission-mode"));
         // The fallback only fills in for a model that was not picked.
-        let args = cli_args(&turn(RunOptions::default()), Some("haiku".into())).unwrap();
+        let args = cli_args(&turn(RunOptions::default()), Some("haiku".into()), None).unwrap();
         assert!(args.windows(2).any(|pair| pair == ["--model", "haiku"]));
     }
 
     #[test]
     fn values_that_are_not_options_are_refused() {
-        let with = |options| cli_args(&turn(options), None);
+        let with = |options| cli_args(&turn(options), None, None);
         assert!(with(RunOptions { model: Some("--resume".into()), ..Default::default() }).is_err());
         assert!(with(RunOptions { model: Some("a b".into()), ..Default::default() }).is_err());
         assert!(with(RunOptions { effort: Some("extreme".into()), ..Default::default() }).is_err());
@@ -4197,7 +4406,7 @@ mod goal_tests {
         assert!(!SAID_ONCE.lock().unwrap().contains_key(&session));
         with_goal(&app, GoalState::Paused, Status::Idle);
         // By way of the command the window sends, for a Claude thread.
-        crate::thread_do(app.clone(), "t".into(), "goal-clear".into()).unwrap();
+        crate::thread_do(app.clone(), "t".into(), "goal-clear".into(), None).unwrap();
         assert_eq!(goal_of(&app), None);
         assert!(SAID_ONCE.lock().unwrap().contains_key(&session));
 

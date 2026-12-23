@@ -18,6 +18,8 @@ fn main() {
             "agent_options",
             "agy_usage",
             "browser_status",
+            "browser_switches",
+            "browser_switch",
             "open_browsers",
             "close_browser",
             "close_browsers_after",

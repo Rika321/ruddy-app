@@ -276,6 +276,24 @@ fn busy(thread: &Thread) -> bool {
     matches!(thread.status, Status::Working | Status::Waiting)
 }
 
+/// The threads a thread asked for that the user stopped, with their names: what its Resume all
+/// takes along. Not one it stopped itself, nor one put away.
+pub fn paused(threads: &[Thread], lead: &str) -> Vec<(String, String)> {
+    let stopped = |thread: &&Thread| {
+        let by_user = thread.asked.as_ref().is_some_and(|asked| asked.stopped.as_deref() == Some("user"));
+        by_user && !thread.marks.archived && !restarting(thread) && thread.halted().is_some()
+    };
+    asked_by_ref(threads, lead).filter(stopped).filter_map(|t| Some((t.id.clone(), t.asked.as_ref()?.name.clone()))).collect()
+}
+
+/// The first brief of an asked thread as its agent was given it, for one stopped before it had read it.
+pub fn brief_again(threads: &[Thread], thread: &Thread, text: &str) -> String {
+    let Some(asked) = thread.asked.as_ref().filter(|asked| asked.brief == text) else { return text.to_string() };
+    let Some(lead) = threads.iter().find(|t| t.id == asked.by) else { return text.to_string() };
+    let team = lead.team.as_ref().and_then(|lead| lead.now.clone()).unwrap_or_default();
+    brief_for(&team, &thread.agent, text, &lead.title)
+}
+
 /// Whether an asked thread was stopped to start again on other options, and has not yet.
 fn restarting(thread: &Thread) -> bool {
     thread.asked.as_ref().is_some_and(|asked| asked.restart.is_some())
@@ -716,7 +734,7 @@ fn cut_off(thread: &Thread) -> bool {
 fn report(thread: &Thread) -> String {
     let Some(asked) = &thread.asked else { return String::new() };
     let (said, steps) = last_turn(thread);
-    let stopped = matches!(thread.items.last(), Some(Item::Notice { text, .. }) if text == "Stopped.");
+    let stopped = thread.halted().is_some();
     let closed = cut_off(thread);
     let how = match thread.status {
         Status::Failed => "failed",
@@ -763,7 +781,12 @@ fn state_line(thread: &Thread) -> String {
         Status::Idle if cut_off(thread) => {
             format!("cut off{} when Ruddy was closed", asked.took.map(|ms| format!(" after {}", span(ms))).unwrap_or_default())
         }
-        Status::Idle => format!("done{}{}", asked.took.map(|ms| format!(" in {}", span(ms))).unwrap_or_default(), left_running(thread)),
+        Status::Idle => {
+            // Its turn is over, but its work may not be: the user can let it go on.
+            let stopped = asked.stopped.as_deref() == Some("user") && thread.halted().is_some();
+            let stopped = if stopped { " (stopped by the user)" } else { "" };
+            format!("done{}{stopped}{}", asked.took.map(|ms| format!(" in {}", span(ms))).unwrap_or_default(), left_running(thread))
+        }
     };
     format!("{} · {} · {state}", asked.name, name_of(&thread.agent))
 }
@@ -2755,7 +2778,7 @@ mod tests {
     // otherwise replies "pineapple". The team instructions include "wait". Let the lead post
     // that step before adding more items to its thread.
 
-    use crate::e2e::{current, settled};
+    use crate::e2e::{current, last_reply, settled};
     use tauri::test::MockRuntime;
 
     /// The starter team, where the user said Ruddy is not to answer for it.
@@ -2965,6 +2988,84 @@ mod tests {
         crate::runner::stop(&app, &lead_id);
         settled(&app, &lead_id);
         assert_eq!(tick(&app), 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Resume all takes along the agents the user's stop paused, and no other. Resume in the
+    /// leading thread alone leaves them where they are, and each can go on by itself.
+    #[cfg(unix)]
+    #[test]
+    fn resume_all_takes_the_stopped_agents_along_and_resume_leaves_them() {
+        let lead_id = new_id();
+        let (app, root, pass) = app_with_lead_id(&lead_id);
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        update_thread(&app, &lead_id, true, |lead| lead.agent = "codex".into());
+        let on_codex = || RunOptions { agent: Some("codex".into()), ..Default::default() };
+        crate::dispatch_as(&app, "p", "Please wait for them.", Choice::Resume { thread_id: lead_id.clone() }, on_codex(), Vec::new(), How::default()).unwrap();
+        let mut ids = Vec::new();
+        for name in ["art", "code", "done"] {
+            run(&["spawn", "--agent", "codex", "--name", name, if name == "done" { "Reply." } else { "Please wait." }]).unwrap();
+            ids.push(asked_last_by(&app, &lead_id));
+        }
+        let on_a_step = |id: &str| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !current(&app, id).items.iter().any(|item| matches!(item, Item::Tool { state: crate::model::ToolState::Running, .. })) {
+                assert!(Instant::now() < deadline, "{:#?}", current(&app, id));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let (art, code, done) = (ids[0].clone(), ids[1].clone(), ids[2].clone());
+        for id in [&lead_id, &art, &code] {
+            on_a_step(id);
+        }
+        settled(&app, &done);
+        let paused = || {
+            let state = app.state::<AppState>();
+            let store = state.store.lock().unwrap();
+            super::paused(&store.data.threads, &lead_id).into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+        };
+        let stop_all = || {
+            crate::stop(app.clone(), lead_id.clone());
+            for id in [&lead_id, &art, &code] {
+                let thread = settled(&app, id);
+                assert!(thread.halted().is_some_and(|halt| halt.during.as_deref() == Some("Ran sleep 30")), "{thread:#?}");
+            }
+        };
+        let resume = |id: &str, action: &str| crate::thread_do(app.clone(), id.to_string(), action.into(), None);
+        assert!(paused().is_empty());
+        stop_all();
+        assert_eq!(paused(), ["art", "code"], "the one that was done is not");
+        assert_eq!(run(&["list"]).unwrap().matches("(stopped by the user)").count(), 2);
+
+        // The leading thread alone: at work again, its hold lifted, its agents where they were.
+        // (The stand-in waits on a step in every turn of its, for the word is in what it is told.)
+        let resumed = |id: &str| current(&app, id).items.iter().filter(|item| crate::model::is_resume(item)).count();
+        let counts = || [&lead_id, &art, &code, &done].map(|id| resumed(id));
+        resume(&lead_id, "resume-manager").unwrap();
+        let lead = current(&app, &lead_id);
+        assert!(lead.status == Status::Working && lead.halted().is_none() && !lead.team.unwrap().held);
+        assert_eq!((paused(), counts()), (vec!["art".to_string(), "code".to_string()], [1, 0, 0, 0]));
+        assert_eq!(current(&app, &art).status, Status::Idle);
+
+        // One of them by itself, on what it had run on.
+        resume(&art, "resume").unwrap();
+        assert_eq!((paused(), counts()), (vec!["code".to_string()], [1, 1, 0, 0]));
+        let back = settled(&app, &art);
+        assert!(back.halted().is_none() && back.asked.as_ref().unwrap().stopped.is_none(), "{back:#?}");
+        assert!(last_reply(&back).contains("pineapple"), "{back:#?}");
+
+        // All together. The one that has gone on and finished since is not started again.
+        crate::stop(app.clone(), lead_id.clone());
+        assert!(settled(&app, &lead_id).halted().is_some());
+        resume(&lead_id, "resume-all").unwrap();
+        // Pressed twice, nothing goes on twice.
+        resume(&lead_id, "resume-all").unwrap();
+        assert_eq!((paused(), counts()), (Vec::new(), [2, 1, 1, 0]));
+        assert_eq!(current(&app, &lead_id).status, Status::Working);
+        let code = settled(&app, &code);
+        assert!(code.status == Status::Idle && code.halted().is_none(), "{code:#?}");
+        crate::stop(app.clone(), lead_id.clone());
+        settled(&app, &lead_id);
         let _ = std::fs::remove_dir_all(root);
     }
 

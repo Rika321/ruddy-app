@@ -492,13 +492,24 @@ fn a_branch_asks_codex_for_a_copy_and_carries_on_in_it() {
 
 // ---- What Codex really sent to a run with a browser ----
 
-/// What Codex sent in one of the recorded runs that were given a browser.
+/// What Codex sent in one of the recorded runs that were given a browser. When they were
+/// recorded Ruddy asked for the user's settings second, which it no longer does for a browser:
+/// that answer is left out, and the ones after it answer the request before.
 fn recorded_browser(run: &str) -> Vec<Value> {
     include_str!("recorded-0.171.0-browser.jsonl")
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .filter(|line| line["run"] == run)
         .map(|line| line["msg"].clone())
+        .filter_map(|mut message| {
+            let answers = if message["method"].is_null() { message["id"].as_u64() } else { None };
+            match answers {
+                Some(2) => return None,
+                Some(id) if id > 2 => message["id"] = json!(id - 1),
+                _ => {}
+            }
+            Some(message)
+        })
         .collect()
 }
 
@@ -506,7 +517,6 @@ fn recorded_browser(run: &str) -> Vec<Value> {
 fn a_browser(allowed: bool) -> browser::ForCodex {
     browser::ForCodex {
         server: json!({ "command": "/opt/node/bin/node", "args": ["cli.js", "--headless"] }),
-        note: "About the browser.".into(),
         allowed,
     }
 }
@@ -555,14 +565,13 @@ fn a_recorded_browser_turn_asks_before_it_acts_and_reads_as_claude_codes_does() 
     assert!(can_always && label.is_none() && note.is_none());
     assert_eq!(steps(&thread), ["browser_navigate Running: Opened 127.0.0.1:61320"]);
 
-    // What Ruddy said to get there. The user's settings are read before the thread is asked
-    // for, and the thread is given the browser and told about it.
+    // What Ruddy said to get there. The thread is given the browser with not a word about it: the
+    // browser's own tools say what Codex has to know, and the user's instructions stay theirs.
     let said: Vec<String> = wire.lines().iter().map(|line| line["method"].as_str().unwrap_or("answer").to_string()).collect();
-    assert_eq!(said, ["initialize", "initialized", "config/read", "thread/start", "turn/start"]);
-    assert_eq!(wire.asked("config/read")["params"], json!({ "cwd": "/work/project", "includeLayers": false }));
+    assert_eq!(said, ["initialize", "initialized", "thread/start", "turn/start"]);
     let asked = wire.asked("thread/start");
     assert_eq!(asked["params"]["config"], json!({ "mcp_servers.ruddy-browser": a_browser(false).server }));
-    assert_eq!(asked["params"]["developerInstructions"], "About the browser.");
+    assert!(asked["params"]["developerInstructions"].is_null(), "{asked}");
     assert_eq!((&asked["params"]["approvalPolicy"], &asked["params"]["sandbox"]), (&json!("on-request"), &json!("workspace-write")));
 
     assert_eq!(run.answer(&approval, Answer::Once), Ok(false));
@@ -826,29 +835,21 @@ fn always_for_the_runs_browser_is_ruddys_to_keep_and_other_servers_tools_ask_too
 }
 
 #[test]
-fn the_browsers_note_follows_the_users_own_instructions_and_goes_with_a_thread_carried_on() {
-    // The user's Codex settings may hold standing instructions. A note sent with the thread
-    // takes their place, so theirs are sent first, in the same note.
-    let wire = Wire::default();
-    let mut run = a_run_with_a_browser(&wire, Opening::Resume(RECORDED_THREAD.into()), RunOptions::default(), false);
+fn the_browser_goes_with_a_thread_carried_on_and_says_nothing_to_codex() {
+    // A thread carried on in a new process has a new browser, so it is given one again, and so is
+    // a branch. The browser alone is no reason to read the user's instructions, or to send any.
     let mut thread = a_thread();
-    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
-    assert_eq!(wire.last()["method"], "config/read");
-    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "config": { "developer_instructions": " Answer in French.\n" } } }));
-    let asked = wire.asked("thread/resume");
-    assert_eq!(asked["params"]["developerInstructions"], "Answer in French.\n\nAbout the browser.");
-    // A thread carried on in a new process has a new browser, so it is given one again.
-    assert_eq!(asked["params"]["config"]["mcp_servers.ruddy-browser"], a_browser(false).server);
-    assert_eq!((&asked["params"]["threadId"], &asked["params"]["excludeTurns"]), (&json!(RECORDED_THREAD), &json!(true)));
-
-    // A branch is given one too. If the settings cannot be read, the thread starts all the same.
-    let wire = Wire::default();
-    let mut run = a_run_with_a_browser(&wire, Opening::Fork(RECORDED_THREAD.into(), None), RunOptions::default(), true);
-    play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
-    play(&mut run, &mut thread, &json!({ "id": 2, "error": { "code": -32600, "message": "no settings" } }));
-    let asked = wire.asked("thread/fork");
-    assert_eq!(asked["params"]["developerInstructions"], "About the browser.");
-    assert_eq!(asked["params"]["config"]["mcp_servers.ruddy-browser"], a_browser(true).server);
+    let fork = Opening::Fork(RECORDED_THREAD.into(), None);
+    for (opening, method, allowed) in [(Opening::Resume(RECORDED_THREAD.into()), "thread/resume", false), (fork, "thread/fork", true)] {
+        let wire = Wire::default();
+        let mut run = a_run_with_a_browser(&wire, opening, RunOptions::default(), allowed);
+        play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+        assert!(!wire.lines().iter().any(|line| line["method"] == "config/read"));
+        let asked = wire.asked(method);
+        assert!(asked["params"]["developerInstructions"].is_null(), "{asked}");
+        assert_eq!(asked["params"]["config"], json!({ "mcp_servers.ruddy-browser": a_browser(allowed).server }));
+        assert_eq!((&asked["params"]["threadId"], &asked["params"]["excludeTurns"]), (&json!(RECORDED_THREAD), &json!(true)));
+    }
 
     // A run with no browser reads no settings, and sends neither.
     let wire = Wire::default();
@@ -862,45 +863,40 @@ fn the_browsers_note_follows_the_users_own_instructions_and_goes_with_a_thread_c
 #[test]
 fn a_codex_that_will_not_take_the_browser_still_runs_and_the_thread_says_so() {
     let hello = json!({ "id": 1, "result": {} });
-    let settings = json!({ "id": 2, "result": { "config": {} } });
 
     // As Codex 0.171.0 answered when the browser's settings had a value it did not know.
     let wire = Wire::default();
     let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
     let mut thread = a_thread();
     play(&mut run, &mut thread, &hello);
-    play(&mut run, &mut thread, &settings);
-    let refused = json!({ "id": 3, "error": { "code": -32600, "message":
+    let refused = json!({ "id": 2, "error": { "code": -32600, "message":
         "failed to load configuration: unknown variant `sometimes`, expected one of `auto`, `prompt`, `writes`, `approve`\nin `mcp_servers.ruddy-browser.default_tools_approval_mode`\n" } });
     assert_eq!(play(&mut run, &mut thread, &refused), None);
-    // The thread is asked for again, with no browser and no word of one.
+    // The thread is asked for again, with no browser.
     let asked: Vec<Value> = wire.lines().into_iter().filter(|line| line["method"] == "thread/start").collect();
     assert_eq!(asked.len(), 2, "{asked:#?}");
-    assert!(asked[0]["params"]["config"].is_object() && asked[0]["params"]["developerInstructions"].is_string());
-    assert!(asked[1]["params"]["config"].is_null() && asked[1]["params"]["developerInstructions"].is_null());
+    assert!(asked[0]["params"]["config"].is_object() && asked[1]["params"]["config"].is_null());
     assert_eq!(
         told(&thread),
         ["note Codex would not take the browser’s settings, so this run goes without it. failed to load configuration: \
           unknown variant `sometimes`, expected one of `auto`, `prompt`, `writes`, `approve`"]
     );
-    play(&mut run, &mut thread, &json!({ "id": 4, "result": { "thread": { "id": "main" } } }));
+    play(&mut run, &mut thread, &json!({ "id": 3, "result": { "thread": { "id": "main" } } }));
     assert_eq!(wire.asked("turn/start")["params"]["threadId"], "main");
     // Refused a second time, the run ends.
     let wire = Wire::default();
     let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
     play(&mut run, &mut thread, &hello);
-    play(&mut run, &mut thread, &settings);
     play(&mut run, &mut thread, &refused);
     let mut again = refused.clone();
-    again["id"] = json!(4);
+    again["id"] = json!(3);
     assert!(matches!(play(&mut run, &mut thread, &again), Some(Outcome::Failed(why)) if why.starts_with("Codex could not start: failed to load")));
 
     // Refused for a reason that has nothing to do with settings, the run ends at once, as it did.
     let wire = Wire::default();
     let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
     play(&mut run, &mut thread, &hello);
-    play(&mut run, &mut thread, &settings);
-    let no_model = json!({ "id": 3, "error": { "code": -32600, "message": "model not found" } });
+    let no_model = json!({ "id": 2, "error": { "code": -32600, "message": "model not found" } });
     assert_eq!(play(&mut run, &mut thread, &no_model), Some(Outcome::Failed("Codex could not start: model not found".into())));
 
     // The thread may start and the browser's server not: as Codex 0.171.0 said it, twice, when
@@ -909,8 +905,7 @@ fn a_codex_that_will_not_take_the_browser_still_runs_and_the_thread_says_so() {
     let mut run = a_run_with_a_browser(&wire, Opening::New, RunOptions::default(), false);
     let mut thread = a_thread();
     play(&mut run, &mut thread, &hello);
-    play(&mut run, &mut thread, &settings);
-    play(&mut run, &mut thread, &json!({ "id": 3, "result": { "thread": { "id": "main" } } }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "thread": { "id": "main" } } }));
     let status = |name: &str, status: &str, error: Value| {
         json!({ "method": "mcpServer/startupStatus/updated", "params": {
             "threadId": "main", "name": name, "environmentId": null, "status": status, "error": error, "failureReason": null } })
@@ -1000,24 +995,23 @@ fn a_run_with_computer_use(wire: &Wire, opening: Opening, browser: Option<browse
     run
 }
 
-const CHROME_AS_AN_APP: &str = "`cua.getApp(\"com.google.Chrome\")`";
-
 #[test]
 fn a_codex_that_can_use_the_mac_is_told_so_with_no_browser_to_give_it() {
     let hello = json!({ "id": 1, "result": {} });
     let wire = Wire::default();
     let mut run = a_run_with_computer_use(&wire, Opening::New, None);
     let mut thread = a_thread();
-    assert!(run.browser.is_none() && run.chrome.is_none());
+    assert!(run.browser.is_none());
     play(&mut run, &mut thread, &hello);
     // The user's own instructions are read first, as they are for a browser, and stay ahead.
     assert_eq!(wire.last()["method"], "config/read");
-    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "config": { "developer_instructions": "Answer in French." } } }));
+    assert_eq!(wire.last()["params"], json!({ "cwd": "/work/project", "includeLayers": false }));
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "config": { "developer_instructions": " Answer in French.\n" } } }));
     let asked = wire.asked("thread/start");
     let told = asked["params"]["developerInstructions"].as_str().unwrap();
     assert_eq!(told, format!("Answer in French.\n\n{}", apps::codex_note(false)));
-    assert!(told.contains(CHROME_AS_AN_APP) && !told.contains("ruddy-browser") && !told.contains("claude-in-chrome"), "{told}");
-    // It is Codex's own plugin, so no server is given for it, nor Claude's extension beside it.
+    assert!(!told.contains("ruddy-browser"), "{told}");
+    // It is Codex's own plugin, so no server is given for it.
     assert!(asked["params"]["config"].is_null(), "{asked}");
 
     // A thread carried on, or copied, is told again.
@@ -1034,7 +1028,7 @@ fn a_codex_that_can_use_the_mac_is_told_so_with_no_browser_to_give_it() {
 }
 
 #[test]
-fn a_codex_that_can_use_the_mac_gets_the_hidden_browser_and_not_claudes_extension() {
+fn a_codex_that_can_use_the_mac_gets_the_hidden_browser_too_and_one_line_on_both() {
     let hello = json!({ "id": 1, "result": {} });
     let settings = json!({ "id": 2, "result": { "config": {} } });
     let state = crate::browser::Browser::default();
@@ -1050,11 +1044,7 @@ fn a_codex_that_can_use_the_mac_gets_the_hidden_browser_and_not_claudes_extensio
     play(&mut run, &mut thread, &settings);
     let asked = wire.asked("thread/start");
     assert_eq!(asked["params"]["config"], json!({ "mcp_servers.ruddy-browser": given.server }));
-    // The notes as they are really sent: the hidden browser's, then the computer's.
-    let told = asked["params"]["developerInstructions"].as_str().unwrap();
-    assert_eq!(told, format!("{}\n\n{}", given.note, apps::codex_note(true)));
-    assert!(told.contains("the `ruddy-browser` tools") && told.contains(CHROME_AS_AN_APP), "{told}");
-    assert!(!told.contains("claude-in-chrome") && !told.contains("not computer use"), "{told}");
+    assert_eq!(asked["params"]["developerInstructions"], apps::codex_note(true));
 
     // Codex refuses the browser's settings: asked again without it, and told only of the computer.
     let refused = |id: u64| json!({ "id": id, "error": { "code": -32600, "message": "failed to load configuration" } });
@@ -1074,6 +1064,44 @@ fn a_codex_that_can_use_the_mac_gets_the_hidden_browser_and_not_claudes_extensio
     play(&mut run, &mut thread, &settings);
     assert!(matches!(play(&mut run, &mut thread, &refused(3)), Some(Outcome::Failed(_))));
     wire.asked("thread/start");
+}
+
+#[test]
+fn a_users_own_instructions_are_never_replaced_unread() {
+    // What Ruddy sends takes the place of the user's own instructions to Codex. When those could
+    // not be read it says nothing, and the thread starts on theirs.
+    let answers = [
+        json!({ "id": 2, "error": { "code": -32600, "message": "no settings" } }),
+        json!({ "id": 2, "result": {} }),
+        json!({ "id": 2, "result": { "config": null } }),
+        json!({ "id": 2, "result": { "config": { "developer_instructions": ["Answer in French."] } } }),
+    ];
+    for answer in &answers {
+        for (opening, method) in [
+            (Opening::New, "thread/start"),
+            (Opening::Resume(RECORDED_THREAD.into()), "thread/resume"),
+            (Opening::Fork(RECORDED_THREAD.into(), None), "thread/fork"),
+        ] {
+            let wire = Wire::default();
+            let mut run = a_run_with_computer_use(&wire, opening, Some(a_browser(true)));
+            let mut thread = a_thread();
+            play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+            assert_eq!(play(&mut run, &mut thread, answer), None);
+            let asked = wire.asked(method);
+            assert!(asked["params"].get("developerInstructions").is_none(), "{answer}: {asked}");
+            // The browser comes all the same.
+            assert_eq!(asked["params"]["config"]["mcp_servers.ruddy-browser"], a_browser(true).server);
+        }
+    }
+    // Read, and with none of their own in it: only Ruddy's line is sent.
+    for config in [json!({}), json!({ "developer_instructions": null }), json!({ "developer_instructions": "  " })] {
+        let wire = Wire::default();
+        let mut run = a_run_with_computer_use(&wire, Opening::New, None);
+        let mut thread = a_thread();
+        play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+        play(&mut run, &mut thread, &json!({ "id": 2, "result": { "config": config } }));
+        assert_eq!(wire.asked("thread/start")["params"]["developerInstructions"], apps::codex_note(false));
+    }
 }
 
 #[test]
@@ -1135,35 +1163,6 @@ fn a_step_on_the_computer_is_called_what_codex_titled_it() {
             "add Ok: Used mcp__notes__add".into(),
         ]
     );
-}
-
-#[test]
-fn a_chrome_permission_timeout_explains_where_to_approve() {
-    let wire = Wire::default();
-    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
-    let mut thread = a_thread();
-    let mut item = json!({
-        "type": "mcpToolCall", "id": "chrome-1", "server": "claude-in-chrome", "tool": "browser_batch",
-        "arguments": { "actions": [{ "name": "navigate" }, { "name": "read_page" }] }, "status": "inProgress"
-    });
-    let event = |method: &str, item: &Value| {
-        json!({ "method": method, "params": { "threadId": "x", "turnId": "t", "item": item } })
-    };
-    play(&mut run, &mut thread, &event("item/started", &item));
-    assert_eq!(steps(&thread), ["browser_batch Running: Took 2 steps in your Chrome"]);
-
-    let timeout = "No response to the Claude in Chrome permission prompt before it timed out, so the action was not run.";
-    item["status"] = json!("failed");
-    item["result"] = json!({ "isError": true, "content": [{ "type": "text", "text": timeout }] });
-    play(&mut run, &mut thread, &event("item/completed", &item));
-    let failed = "browser_batch Error: Chrome approval timed out. Choose Allow in Chrome when you retry.";
-    assert_eq!(steps(&thread), [failed]);
-
-    item["id"] = json!("chrome-2");
-    item["result"] = Value::Null;
-    item["error"] = json!({ "message": format!("MCP error: {timeout}") });
-    play(&mut run, &mut thread, &event("item/completed", &item));
-    assert_eq!(steps(&thread), [failed, failed]);
 }
 
 #[test]
@@ -2902,6 +2901,23 @@ fn a_plan_not_approved_is_carried_out_in_read_only_once_its_change_is_allowed() 
     }
 }
 
+/// Codex no longer has the thread it was to carry on: the thread can go on in a new session.
+/// Anything else it says of one leaves the session as it is, and so does a new thread's failure.
+#[test]
+fn a_thread_codex_no_longer_has_is_marked_so() {
+    let gone = "no rollout found for thread id th-1";
+    for (opening, said, lost) in [(Opening::Resume("th-1".into()), gone, true), (Opening::Resume("th-1".into()), "model not found", false), (Opening::New, gone, false)] {
+        let wire = Wire::default();
+        let mut run = a_run(&wire, opening.clone(), RunOptions::default(), "msg-1");
+        let mut thread = a_thread();
+        play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
+        let asked = wire.lines().pop().unwrap();
+        let outcome = play(&mut run, &mut thread, &json!({ "id": asked["id"], "error": { "code": -32600, "message": said } }));
+        assert!(matches!(outcome, Some(Outcome::Failed(why)) if why.contains(said)));
+        assert_eq!(thread.marks.session_lost, lost, "{said}");
+    }
+}
+
 /// A run of a new thread that has said hello and been given its thread, `th-1`.
 fn opened(run: &mut Run, wire: &Wire, thread: &mut Thread) {
     play(run, thread, &json!({ "id": 1, "result": {} }));
@@ -3092,17 +3108,17 @@ fn a_loop_sends_its_message_again_when_its_time_has_come() {
     crate::stop(app.clone(), id.clone());
     assert_eq!(current(&app, &id).repeat.unwrap().held.as_deref(), Some("stopped"));
     assert_eq!(crate::loops::tick(&app, later * 2), 0);
-    crate::thread_do(app.clone(), id.clone(), "loop-resume".into()).unwrap();
+    crate::thread_do(app.clone(), id.clone(), "loop-resume".into(), None).unwrap();
     let carried = current(&app, &id).repeat.unwrap();
     assert!(carried.held.is_none() && carried.next_at > now_ms());
-    crate::thread_do(app.clone(), id.clone(), "loop-now".into()).unwrap();
+    crate::thread_do(app.clone(), id.clone(), "loop-now".into(), None).unwrap();
     assert_eq!(crate::loops::tick(&app, now_ms()), 1);
     let third = settled(&app, &id);
     gone(&id);
     assert_eq!(sent(&third).len(), 3);
-    crate::thread_do(app.clone(), id.clone(), "loop-stop".into()).unwrap();
+    crate::thread_do(app.clone(), id.clone(), "loop-stop".into(), None).unwrap();
     assert!(current(&app, &id).repeat.is_none());
-    assert!(crate::thread_do(app.clone(), id.clone(), "loop-now".into()).is_err());
+    assert!(crate::thread_do(app.clone(), id.clone(), "loop-now".into(), None).is_err());
 
     // A loop started while the agent is at work does not join that turn: its message waits and starts the next.
     let busy = dispatch(&app, "p", "Hello.", Choice::New, on_codex(), Vec::new()).unwrap().thread_id;
@@ -3175,16 +3191,15 @@ fn a_point_picked_to_compact_at_goes_with_the_thread_and_nothing_else_with_it() 
     let asked = wire.asked("thread/resume");
     assert_eq!(asked["params"]["config"]["model_auto_compact_token_limit"], 150_000);
     assert!(asked["params"].get("developerInstructions").is_none(), "{asked}");
-    // Copied: the same, with the browser and its note beside it.
+    // Copied: the same, with the browser beside it.
     let wire = Wire::default();
     let mut run = a_run_with_a_browser(&wire, Opening::Fork(RECORDED_THREAD.into(), None), RunOptions::default(), true);
     run.saved_compact = Some(400_000);
     play(&mut run, &mut thread, &json!({ "id": 1, "result": {} }));
-    play(&mut run, &mut thread, &json!({ "id": 2, "error": { "code": -32600, "message": "no settings" } }));
     let asked = wire.asked("thread/fork");
     assert_eq!(asked["params"]["config"]["model_auto_compact_token_limit"], 400_000);
     assert_eq!(asked["params"]["config"]["mcp_servers.ruddy-browser"], a_browser(true).server);
-    assert_eq!(asked["params"]["developerInstructions"], "About the browser.");
+    assert!(asked["params"].get("developerInstructions").is_none(), "{asked}");
     // None picked: no config at all.
     let wire = Wire::default();
     let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
@@ -3958,7 +3973,7 @@ fn with_items(app: &AppHandle<MockRuntime>, items: Vec<Item>) -> String {
 fn undo_takes_back_the_turn_the_message_was_in() {
     let (app, root) = app_with_an_undoing_stand_in("t2 b\nt1 a\n");
     let id = with_items(&app, vec![asked_in("a", Some("t1"), None), replied("r1"), asked_in("b", Some("t2"), Some("t1")), replied("r2")]);
-    crate::thread_do(app.clone(), id.clone(), "undo".into()).unwrap();
+    crate::thread_do(app.clone(), id.clone(), "undo".into(), None).unwrap();
     assert_eq!(asked_of(&root, "thread/revert"), [json!({ "threadId": "th-1", "beforeTurnId": "t2" })]);
     assert!(asked_of(&root, "thread/turns/list").is_empty(), "the saved id is enough");
     let thread = current(&app, &id);
@@ -4014,7 +4029,7 @@ fn undo_is_refused_at_work_on_other_agents_and_when_codex_does_not_do_it() {
     }
     assert!(!root.join("asked").exists(), "Codex is not asked");
     let claude = by_hand(&app, "claude", Some("s"));
-    assert_eq!(crate::thread_do(app.clone(), claude, "undo".into()), Err("Only a Codex thread can undo its last turn.".into()));
+    assert_eq!(crate::thread_do(app.clone(), claude, "undo".into(), None), Err("Only a Codex thread can undo its last turn.".into()));
 
     // Not the turn Ruddy knows: nothing is guessed at, and the thread stays whole.
     crate::update_thread(&app, &id, false, |thread| {

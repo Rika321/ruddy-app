@@ -814,9 +814,23 @@ pub fn storage_clean<R: Runtime>(app: AppHandle<R>, options: CleanOptions) -> Cl
 
 // --- A new session for a thread whose agent no longer has its old one ---
 
-/// Whether the thread's agent has lost its session: Claude Code clears its old records.
+/// Whether the thread's agent has lost its session: Claude Code clears its old records. A new
+/// session has its id before its record, so a thread at work is not asked about.
 pub fn session_expired(thread: &Thread, record_exists: impl Fn(&str) -> bool) -> bool {
-    thread.agent == "claude" && thread.session_id.as_deref().is_some_and(|session| !record_exists(session))
+    thread.agent == "claude" && !busy(thread) && thread.session_id.as_deref().is_some_and(|session| !record_exists(session))
+}
+
+/// Whether an agent that would not carry a session on says that it no longer has it, or can never
+/// open it here again. Trying once more would end the same way: the thread goes on in a new
+/// session (`reset_session`). Anything else it says (a limit, a sign-in, a session open
+/// elsewhere) leaves the session as it is.
+pub fn session_is_gone(said: &str) -> bool {
+    let said = said.to_lowercase();
+    // Claude Code, Codex, Antigravity and Pi, as each worded it when asked for a session it never had.
+    ["no conversation found with session id", "no rollout found", "failed to read session", "no session found matching"].iter().any(|words| said.contains(words))
+        // DeepSeek Harness.
+        || said.contains("session cwd does not match")
+        || (said.contains("session") && said.contains("not found"))
 }
 
 /// The most a summary of earlier turns says, and the most of it one message takes.
@@ -843,7 +857,7 @@ pub fn summary_of(thread: &Thread) -> String {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::User { .. } if crate::model::is_change(item) => None,
+            Item::User { .. } if crate::model::is_change(item) || crate::model::is_resume(item) => None,
             Item::User { text, by, .. } if !text.trim().is_empty() => {
                 let who = match by.as_deref() {
                     Some("team") => "Reports from the swarm",
@@ -884,8 +898,9 @@ pub fn summary_of(thread: &Thread) -> String {
     format!("{head}{}{tail}", body.join("\n\n"))
 }
 
-/// Starts the thread on a new session of its agent: the old one is let go, and its next message
-/// starts a new one. `with_summary` gives the agent what was said before with that message.
+/// Starts the thread on a new session of its agent, whichever that is: the old one is let go, and
+/// its next message starts a new one. `with_summary` gives the agent what was said before with
+/// that message.
 pub fn reset_session<R: Runtime>(app: &AppHandle<R>, thread_id: &str, with_summary: bool) -> Result<(), String> {
     let state = app.state::<AppState>();
     {
@@ -904,6 +919,9 @@ pub fn reset_session<R: Runtime>(app: &AppHandle<R>, thread_id: &str, with_summa
     update_thread(app, thread_id, true, |thread| {
         thread.session_id = None;
         thread.leaf = None;
+        // The turn that failed for want of the session is behind it.
+        thread.marks.session_lost = false;
+        thread.status = Status::Idle;
         // The new session's context starts empty.
         if let Some(tokens) = thread.tokens.as_mut() {
             tokens.context = 0;
@@ -1608,7 +1626,7 @@ mod tests {
         t.items.push(user("u0", "Build the   landing page"));
         for n in 0..40 {
             t.items.push(Item::Text { id: format!("a{n}"), at: 0, text: format!("reply {n} {}", "word ".repeat(60)) });
-            t.items.push(Item::Notice { id: format!("n{n}"), at: 0, text: "not in the summary".into() });
+            t.items.push(Item::Notice { id: format!("n{n}"), at: 0, text: "not in the summary".into(), halt: None });
         }
         t.items.push(Item::Text { id: "last".into(), at: 0, text: "the very last reply".into() });
         let summary = summary_of(&t);
@@ -1623,6 +1641,54 @@ mod tests {
         assert_eq!(summary_of(&empty), "");
         let long = clip(&"x".repeat(2000), ENTRY_MAX);
         assert_eq!(long.chars().count(), ENTRY_MAX + 1);
+    }
+
+    /// The words are each agent's own, from a session it was asked for and did not have.
+    #[test]
+    fn an_agent_that_lost_the_session_is_told_apart_from_one_that_cannot_run_now() {
+        for lost in [
+            "No conversation found with session ID: 7f1c0d5e-0000-4000-8000-000000000000",
+            "no rollout found for thread id 0199f0a1-0000-7000-8000-000000000000",
+            "Failed to read session gone; retry, or load it with session/load",
+            "session \"c-3\" not found",
+            "session cwd does not match",
+            "No session found matching 'gone'",
+        ] {
+            assert!(session_is_gone(lost), "{lost}");
+        }
+        for not in ["You've hit your usage limit.", "model not found", "Internal error: user is not signed in", "session s1 is archived. Run `codex unarchive s1` first.", ""] {
+            assert!(!session_is_gone(not), "{not}");
+        }
+    }
+
+    /// Whichever agent lost its session, the thread goes on in a new one, with a summary or without.
+    #[test]
+    fn a_lost_session_is_let_go_with_every_agent() {
+        for agent in ["claude", "codex", crate::agy::ID, crate::dsh::ID, crate::pi::ID] {
+            let mut t = thread("t", 0);
+            t.agent = agent.into();
+            t.status = Status::Failed;
+            t.marks.session_lost = true;
+            t.leaf = Some("leaf-1".into());
+            t.items.push(Item::Text { id: "r".into(), at: 0, text: "I made the page.".into() });
+            t.notice("It could not carry on this conversation.");
+            let (app, root) = app_with(vec![t]);
+            let expired = || crate::thread_session_expired(app.state::<AppState>(), "t".into());
+            assert!(expired(), "{agent}");
+
+            // Not while a turn is under way.
+            update_thread(&app, "t", false, |thread| thread.status = Status::Working);
+            assert!(reset_session(&app, "t", true).is_err(), "{agent}");
+            update_thread(&app, "t", false, |thread| thread.status = Status::Failed);
+
+            reset_session(&app, "t", true).unwrap();
+            let t = find(&app, "t").unwrap();
+            assert!(!expired(), "{agent}");
+            assert_eq!((t.status, t.session_id.clone(), t.leaf.clone(), t.marks.session_lost), (Status::Idle, None, None, false), "{agent}");
+            let kept = app.state::<AppState>().store.lock().unwrap().data.fresh_starts.get("t").cloned().unwrap();
+            assert!(kept.contains("User: hello t") && kept.contains("You: I made the page.") && !kept.contains("could not carry on"), "{agent}: {kept}");
+            let _ = fs::remove_dir_all(root);
+        }
     }
 
     #[test]

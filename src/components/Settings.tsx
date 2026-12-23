@@ -13,7 +13,7 @@ import type { Theme } from "../lib/theme";
 import { resetWords } from "../lib/report";
 import { SETTINGS_PAGES, onFindSetting } from "../lib/settingsPages";
 import type { SettingsPage } from "../lib/settingsPages";
-import type { AgentOptions, AgentStatus, AgyQuota, CliUpdate, Team } from "../lib/types";
+import type { AgentOptions, AgentStatus, AgyQuota, BrowserSwitches, CliUpdate, Team } from "../lib/types";
 import {
   canRunCliUpdate,
   cancelCliUpdate,
@@ -139,8 +139,50 @@ function Dots() {
   );
 }
 
-function Switch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange(): void }) {
-  return <button type="button" role="switch" className="set-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onChange} />;
+/** The two switches of the Browser page, and whether the last try to turn one was refused. */
+function useBrowserSwitches() {
+  const [now, setNow] = useState<BrowserSwitches | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // A press is newer than whatever was asked before it.
+  const presses = useRef(0);
+  useEffect(() => {
+    let live = true;
+    const check = () => {
+      const asked = presses.current;
+      void api.browserSwitches().then((next) => live && asked === presses.current && setNow(next));
+    };
+    check();
+    // The extension is added in Chrome, so it is looked for again when the user comes back from there.
+    window.addEventListener("focus", check);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", check);
+    };
+  }, []);
+  const set = (which: "hidden" | "chrome", on: boolean) => {
+    const press = ++presses.current;
+    setError(null);
+    setNow((was) => was && { ...was, [which]: on });
+    api.browserSwitch(which, on).then(
+      (next) => press === presses.current && setNow(next),
+      (why) => {
+        if (press !== presses.current) return;
+        setError(String(why));
+        setNow((was) => was && { ...was, [which]: !on });
+      },
+    );
+  };
+  return { now, error, set };
+}
+
+/** How Claude's extension stands, where it keeps Claude Code from the user's Chrome. */
+const EXTENSION = {
+  missing: { words: "Extension not found", tip: "Add Claude in Chrome from claude.ai/chrome. Until then Claude Code runs without your Chrome." },
+  unknown: { words: "Could not check extension", tip: "macOS did not let Ruddy look for Claude in Chrome, so Claude Code runs without your Chrome." },
+};
+
+function Switch({ on, label, disabled, tip, onChange }: { on: boolean; label: string; disabled?: boolean; tip?: string; onChange(): void }) {
+  return <button type="button" role="switch" className="set-switch" aria-checked={on} aria-label={label} title={tip} disabled={disabled} onClick={onChange} />;
 }
 
 /** A row under an open agent: what it is about on the left, what you can do on the right. */
@@ -1215,6 +1257,8 @@ export function Settings({
   const cliUpdates = useCliUpdates();
   const browser = useBrowserStatus();
   const browsers = useBrowsers();
+  const switches = useBrowserSwitches();
+  const extension = switches.now && switches.now.extension !== "found" ? EXTENSION[switches.now.extension] : null;
   const [open, setOpen] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   // The page of Pi's providers takes Settings' place while it is open, and is put away with Settings.
@@ -1398,15 +1442,56 @@ export function Settings({
                     </div>
                     {browsers && (browser?.ready || browsers.open.length > 0) && <BrowsersSum browsers={browsers} />}
                   </div>
-                  {browser && (
+                  {browser && switches.now?.hidden !== false && (
                     <span className="set-pill" title={browser.detail ?? undefined}>
                       <span className={browser.ready ? "dot good" : "dot off"} aria-hidden="true" />
                       {browser.ready ? "Ready" : (browser.hint ?? "Not ready")}
                     </span>
                   )}
+                  {switches.now && (
+                    <Switch
+                      on={switches.now.hidden}
+                      label="Browser for agents"
+                      disabled={switches.now.hiddenHeld}
+                      tip={switches.now.hiddenHeld ? "Turned off with RUDDY_BROWSER=off" : undefined}
+                      onChange={() => switches.set("hidden", !switches.now?.hidden)}
+                    />
+                  )}
                 </div>
                 {browsers && (browser?.ready || browsers.open.length > 0) && <BrowsersSettings browsers={browsers} />}
               </div>
+              {switches.now && (
+                <div className="set-box">
+                  <div className="set-row">
+                    <span className="set-logo" aria-hidden="true">
+                      <AgentLogo agent="claude" size={20} />
+                    </span>
+                    <div className="set-names">
+                      <div className="set-name" title="For pages that need your sign-in, through the Claude in Chrome extension">
+                        <h3>Claude Code uses my Chrome</h3>
+                      </div>
+                    </div>
+                    {extension && (
+                      <span className="set-pill" title={extension.tip}>
+                        <span className="dot off" aria-hidden="true" />
+                        {extension.words}
+                      </span>
+                    )}
+                    <Switch
+                      on={switches.now.chrome}
+                      label="Claude Code uses my Chrome"
+                      disabled={switches.now.chromeHeld}
+                      tip={switches.now.chromeHeld ? "Turned off with RUDDY_CHROME=off" : undefined}
+                      onChange={() => switches.set("chrome", !switches.now?.chrome)}
+                    />
+                  </div>
+                  {switches.error && (
+                    <div className="set-row slim hb-error" role="alert">
+                      {switches.error}
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
 

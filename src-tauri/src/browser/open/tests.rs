@@ -1,4 +1,5 @@
 use super::*;
+use crate::browser::SETTINGS;
 use crate::browser::{prepare, stand_in};
 use std::process::{Child, Command, Stdio};
 

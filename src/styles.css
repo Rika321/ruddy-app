@@ -2015,8 +2015,11 @@ button.title-btn[aria-expanded="true"] {
   overflow-wrap: normal;
 }
 
+/* Columns share the lane by how much each has to say. A long cell keeps room for a few words, a
+   short one (Markdown.tsx) stays on one line; past that, the table scrolls in its own box. */
 .md th,
 .md td {
+  min-width: 6.5em;
   max-width: 24rem;
   padding: 7px 12px;
   border-bottom: 1px solid var(--line-soft);
@@ -2025,14 +2028,28 @@ button.title-btn[aria-expanded="true"] {
   vertical-align: top;
 }
 
+.md th.short,
+.md td.short {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* A long name or path breaks where it must: with break-word its whole length would be the
+   column's least width, which crushed the other columns and pushed the table out of the lane. */
+.md .md-table :is(code, a) {
+  overflow-wrap: anywhere;
+}
+
 .md th:first-child,
 .md td:first-child {
   padding-left: 0;
 }
 
+/* Chromium lets a broken code chip's end stick out by its padding: room for it, or a table that
+   fits would scroll by a hair. */
 .md th:last-child,
 .md td:last-child {
-  padding-right: 0;
+  padding-right: 4px;
 }
 
 .md thead th {

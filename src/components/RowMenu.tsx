@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { stoppedAt } from "../lib/turns";
 import type { ThreadSummary } from "../lib/types";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -9,6 +10,10 @@ import "../rowmenu.css";
 /** What the menu on a thread in the column can do. */
 export type RowAction =
   | "stop"
+  | "resume"
+  | "resume-all"
+  | "resume-manager"
+  | "summary"
   | "rename"
   | "pin"
   | "unpin"
@@ -33,6 +38,11 @@ interface Entry<A extends string = RowAction> {
 export type Line<A extends string = RowAction> = Entry<A> | "sep";
 
 const STOP: Entry = { action: "stop", label: "Stop", icon: "stop" };
+const FORCE: Entry = { action: "stop", label: "Force stop", icon: "stop", danger: true };
+const RESUME: Entry = { action: "resume", label: "Resume", icon: "play" };
+const RESUME_ALL: Entry = { action: "resume-all", label: "Resume all", icon: "play" };
+const RESUME_MANAGER: Entry = { action: "resume-manager", label: "Resume manager only", icon: "play" };
+const SUMMARY: Entry = { action: "summary", label: "Continue with a summary", icon: "wand" };
 const RENAME: Entry = { action: "rename", label: "Rename", icon: "pencil" };
 const PIN: Entry = { action: "pin", label: "Pin", icon: "pin" };
 const UNPIN: Entry = { action: "unpin", label: "Unpin", icon: "unpin" };
@@ -48,13 +58,21 @@ const DELETE: Entry = { action: "delete", label: "Delete…", icon: "remove", da
 
 const busy = (thread: ThreadSummary) => thread.status === "working" || thread.status === "waiting";
 
+/** What a thread's state calls for, first in its menu: to stop it, to force that, or to go on from it. */
+function turnLines(thread: ThreadSummary, paused: boolean): Line[] {
+  if (busy(thread)) return [thread.stopping ? FORCE : STOP];
+  if (thread.sessionLost) return [SUMMARY];
+  if (!stoppedAt(thread)) return [];
+  return paused ? [RESUME_ALL, RESUME_MANAGER] : [RESUME];
+}
+
 /**
  * The menu for one thread, or for several picked with ⌘- or ⇧-click (candidate C of the
  * right-click mocks, after Apple's guidelines): three groups at most, the most used first,
  * and what cannot be done left out rather than greyed. Its keys are in the menu bar's
- * Thread menu, not here.
+ * Thread menu, not here. `paused`: agents it asked were stopped with it, which Resume all takes along.
  */
-export function rowMenuLines(threads: ThreadSummary[]): Line[] {
+export function rowMenuLines(threads: ThreadSummary[], paused = false): Line[] {
   if (threads.length > 1) {
     return [
       threads.every((t) => t.pinned) ? UNPIN : PIN,
@@ -65,7 +83,7 @@ export function rowMenuLines(threads: ThreadSummary[]): Line[] {
     ];
   }
   const [thread] = threads;
-  const first: Line[] = busy(thread) ? [STOP] : [];
+  const first = turnLines(thread, paused);
   first.push(RENAME, thread.pinned ? UNPIN : PIN, FORK);
   // A thread at work is in front of you anyway; marking it unread would not hold.
   if (!busy(thread)) first.push(thread.unread ? READ : UNREAD);

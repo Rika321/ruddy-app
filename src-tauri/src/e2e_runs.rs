@@ -327,6 +327,55 @@ while IFS= read -r line; do
 done
 "#;
 
+/// Keeps its sessions as Claude Code does (a record for each, by its id, once it has begun) and is
+/// on a command until it is asked to give its turn up, which ends the command, as Claude Code
+/// 2.1.356 does. What it was started with and told is written down in its folder. Words in the
+/// first message change that: "silent" never says a word and keeps no record, "deaf" does not
+/// listen, "slow" takes a second to give up. Carried on, or told "answer", it answers.
+const STOPPABLE: &str = r#"#!/bin/sh
+printf '%s\n' "$*" >> args.txt
+sid=; resumed=; before=
+for word in "$@"; do
+  case "$before" in --session-id) sid=$word ;; --resume) sid=$word; resumed=yes ;; esac
+  before=$word
+done
+record="$CLAUDE_CONFIG_DIR/projects/p/$sid.jsonl"
+if [ -n "$resumed" ] && [ ! -f "$record" ]; then
+  echo '{"type":"result","subtype":"error_during_execution","session_id":"'"$sid"'","is_error":true,"errors":["No conversation found with session ID: '"$sid"'"],"startup_failure_reason":"resume_target_not_found","uuid":"r0"}'
+  exit 1
+fi
+IFS= read -r first
+printf '%s\n' "$first" >> told.jsonl
+if [ "$(wc -l < args.txt)" -eq 1 ]; then case "$first" in *silent*) IFS= read -r asked; exit 1 ;; esac; fi
+mkdir -p "$CLAUDE_CONFIG_DIR/projects/p" && touch "$record"
+uuid=$(printf '%s' "$first" | sed -n 's/.*"uuid":"\([^"]*\)".*/\1/p')
+echo '{"type":"system","subtype":"init","session_id":"'"$sid"'","model":"stand-in"}'
+echo '{"type":"command_lifecycle","command_uuid":"'"$uuid"'","state":"started"}'
+result() { echo '{"type":"result","subtype":"'"$1"'","is_error":'"$2"',"result":"'"$3"'","session_id":"'"$sid"'"}'; }
+case "$resumed$first" in yes*|*answer*)
+  echo '{"type":"assistant","message":{"id":"m'$$'","role":"assistant","model":"stand-in","content":[{"type":"text","text":"heard"}]},"parent_tool_use_id":null,"session_id":"'"$sid"'","uuid":"m'$$'"}'
+  result success false heard
+  cat >/dev/null
+  exit 0 ;;
+esac
+# The command it is on, in a process group of its own, as Claude Code starts its commands.
+for_long=$(printf '%s' "$first" | sed -n 's/.*sleep \([0-9]*\).*/\1/p')
+python3 -I -c 'import os, sys; os.setpgrp(); os.execvp("sleep", ["sleep", sys.argv[1]])' "$for_long" &
+command=$!
+echo '{"type":"assistant","message":{"id":"s1","role":"assistant","model":"stand-in","content":[{"type":"tool_use","id":"toolu_s1","name":"Bash","input":{"command":"npm test"}}]},"parent_tool_use_id":null,"session_id":"'"$sid"'","uuid":"s1"}'
+while IFS= read -r line; do
+  case "$line" in *'"subtype":"interrupt"'*) ;; *) continue ;; esac
+  case "$first" in *deaf*) continue ;; *slow*) sleep 1 ;; esac
+  asked=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+  kill "$command"
+  echo '{"type":"control_response","response":{"subtype":"success","request_id":"'"$asked"'","response":{"still_queued":[]}}}'
+  echo '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_s1","is_error":true,"content":"The user does not want to proceed with this tool use."}]},"parent_tool_use_id":null,"session_id":"'"$sid"'","uuid":"a1"}'
+  result error_during_execution true ""
+  cat >/dev/null
+  exit 1
+done
+"#;
+
 const GOES_AT_ONCE: &str = "#!/bin/sh\necho 'No message found with message.uuid of: e66b5f89' >&2\nexit 1\n";
 
 /// Runs `case` in a test process of its own, with `script` as Claude Code.
@@ -341,6 +390,8 @@ fn with_stand_in(case: &str, script: &str) {
         .args(["e2e_runs::case", "--exact", "--ignored", "--nocapture"])
         .env(CASE, case)
         .env("PATH", path)
+        // Where the stand-in keeps its records, and Ruddy looks for them: never the user's own.
+        .env("CLAUDE_CONFIG_DIR", dir.join("claude-home"))
         .env_remove("RUDDY_MODEL")
         .output()
         .unwrap();
@@ -370,6 +421,12 @@ fn case() {
         "compact-now" => compacts_now(&app),
         "compacting" => waits_out_its_compacting(&app),
         "fork-told" => a_fork_is_told_it_is_one(&app, &root),
+        "stop-asks" => stop_asks_and_resume_goes_on(&app, &root),
+        "stop-twice" => stop_pressed_twice(&app),
+        "stop-deaf" => stop_not_heard(&app),
+        "stop-early" => stopped_before_a_word(&app, &root),
+        "stop-then-say" => told_while_it_stops(&app, &root),
+        "session-lost" => a_session_that_is_gone(&app, &root),
         other => panic!("no case {other}"),
     }
     let _ = std::fs::remove_dir_all(root);
@@ -639,7 +696,7 @@ fn stopped_on_its_card<R: Runtime>(app: &AppHandle<R>) {
     let thread = wait_for(app, &first.thread_id, over_but_left_running);
     let pid = runner::run_pid(app, &first.thread_id).expect("the run");
     let Some(Item::Background { task, .. }) = thread.items.last() else { panic!("a card: {thread:#?}") };
-    crate::thread_do(app.clone(), first.thread_id.clone(), format!("background-stop:{task}")).unwrap();
+    crate::thread_do(app.clone(), first.thread_id.clone(), format!("background-stop:{task}"), None).unwrap();
     let thread = wait_for(app, &first.thread_id, |thread| background(thread)[0].2 == BackgroundState::Stopped);
     assert_eq!(thread.status, Status::Idle, "{thread:#?}");
     // Nothing runs any more, and nothing more is said: the process goes.
@@ -862,4 +919,190 @@ fn a_second_run_of_a_thread_ends_the_first_and_keeps_the_thread() {
 #[test]
 fn claude_codes_own_words_say_why_it_went_before_the_prompt() {
     with_stand_in("goes", GOES_AT_ONCE);
+}
+
+fn is_running(thread: &Thread) -> bool {
+    thread.items.iter().any(|item| matches!(item, Item::Tool { state: ToolState::Running, .. }))
+}
+
+/// Has the stand-in on a command that sleeps for `seconds`, which no other test's does.
+fn on_a_command<R: Runtime>(app: &AppHandle<R>, how: &str, seconds: u32) -> (String, String) {
+    let first = dispatch(app, "p", &format!("Run it, {how}: sleep {seconds}"), Choice::New, RunOptions::default(), Vec::new()).unwrap();
+    wait_for(app, &first.thread_id, is_running);
+    let command = format!("sleep {seconds}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !running(&format!("^{command}")) {
+        assert!(Instant::now() < deadline, "the command never started");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    (first.thread_id, command)
+}
+
+fn ends(command: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while running(&format!("^{command}")) {
+        assert!(Instant::now() < deadline, "the command it was on still runs");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn started_with(root: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(root.join("project").join("args.txt")).unwrap_or_default().lines().map(str::to_string).collect()
+}
+
+fn resume_it<R: Runtime>(app: &AppHandle<R>, id: &str) -> Thread {
+    crate::thread_do(app.clone(), id.to_string(), "resume".into(), None).unwrap();
+    assert_eq!(current(app, id).status, Status::Working);
+    settled(app, id)
+}
+
+fn notices(thread: &Thread) -> Vec<&str> {
+    thread.items.iter().filter_map(|item| match item { Item::Notice { text, .. } => Some(text.as_str()), _ => None }).collect()
+}
+
+fn stop_asks_and_resume_goes_on<R: Runtime>(app: &AppHandle<R>, root: &std::path::Path) {
+    let (id, command) = on_a_command(app, "please", 3481);
+    let session = current(app, &id).session_id.expect("a session from the start");
+    assert!(started_with(root)[0].contains(&format!("--session-id {session}")), "{:?}", started_with(root));
+    let pressed = Instant::now();
+    crate::stop(app.clone(), id.clone());
+    // Until it has ended its turn the thread says that it is being stopped.
+    assert!(current(app, &id).marks.stopping.is_some_and(|stopping| stopping.step.is_some() && !stopping.forced));
+    let thread = settled(app, &id);
+    assert!(pressed.elapsed() < Duration::from_secs(3), "it was asked, and not waited out: {:?}", pressed.elapsed());
+    let halt = thread.halted().expect("a stop to go on from");
+    assert_eq!((halt.during.as_deref(), halt.forced), (Some("Ran npm test"), false), "{thread:#?}");
+    assert_eq!(notices(&thread), [crate::model::STOPPED], "and no error: {thread:#?}");
+    assert!(thread.items.iter().any(|item| matches!(item, Item::Tool { state: ToolState::Error, .. })), "{thread:#?}");
+    assert_eq!((thread.session_id.as_deref(), thread.leaf.as_deref()), (Some(session.as_str()), None));
+    ends(&command);
+
+    // It goes on in the session it has, without a word of the user's.
+    let thread = resume_it(app, &id);
+    assert_eq!((thread.status, last_reply(&thread).as_str(), thread.halted()), (Status::Idle, "heard", None), "{thread:#?}");
+    let started = started_with(root);
+    assert!(started[1].contains(&format!("--resume {session}")) && !started[1].contains("--session-id"), "{started:?}");
+    let told = told_in(&root.join("project"));
+    assert!(told[1].contains("The step you were on did not finish: Ran npm test") && told[1].contains("Go on where you left off."), "{told:?}");
+    assert_eq!(thread.items.iter().filter(|item| crate::model::is_resume(item)).count(), 1);
+    assert!(thread.items.iter().any(|item| matches!(item, Item::Notice { halt: Some(halt), .. } if halt.resumed)), "{thread:#?}");
+}
+
+fn stop_pressed_twice<R: Runtime>(app: &AppHandle<R>) {
+    let (id, command) = on_a_command(app, "deaf", 3482);
+    crate::stop(app.clone(), id.clone());
+    std::thread::sleep(Duration::from_millis(600));
+    let thread = current(app, &id);
+    assert!(thread.status == Status::Working && thread.marks.stopping.is_some(), "it is given a moment: {thread:#?}");
+    let pressed = Instant::now();
+    crate::stop(app.clone(), id.clone());
+    let thread = settled(app, &id);
+    assert!(pressed.elapsed() < Duration::from_secs(2), "{:?}", pressed.elapsed());
+    assert!(thread.halted().is_some_and(|halt| halt.forced), "{thread:#?}");
+    // The command it was on goes too, though the process that led it had no time to see to it.
+    ends(&command);
+}
+
+fn stop_not_heard<R: Runtime>(app: &AppHandle<R>) {
+    let (id, command) = on_a_command(app, "deaf", 3483);
+    let pressed = Instant::now();
+    crate::stop(app.clone(), id.clone());
+    let thread = settled(app, &id);
+    let took = pressed.elapsed();
+    assert!(took > Duration::from_secs(3) && took < Duration::from_secs(8), "{took:?}");
+    assert!(thread.halted().is_some_and(|halt| !halt.forced), "{thread:#?}");
+    ends(&command);
+}
+
+fn stopped_before_a_word<R: Runtime>(app: &AppHandle<R>, root: &std::path::Path) {
+    let first = dispatch(app, "p", "Be silent, then answer.", Choice::New, RunOptions::default(), Vec::new()).unwrap();
+    let id = first.thread_id;
+    // It has not said a word, and the thread has its session's id.
+    let named = current(app, &id).session_id.expect("a session from the start");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while told_in(&root.join("project")).is_empty() {
+        assert!(Instant::now() < deadline, "it never read the message");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    crate::stop(app.clone(), id.clone());
+    let thread = settled(app, &id);
+    assert!(thread.halted().is_some(), "{thread:#?}");
+    // It kept no record: there is no such session to carry on, and none is asked for.
+    assert_eq!(thread.session_id, None);
+    let thread = resume_it(app, &id);
+    assert_eq!(last_reply(&thread), "heard", "{thread:#?}");
+    let started = started_with(root);
+    let now = thread.session_id.clone().expect("the new session");
+    assert!(now != named && started[1].contains(&format!("--session-id {now}")) && !started[1].contains("--resume"), "{started:?}");
+    // It may never have had the message, which goes again as it was.
+    let told = told_in(&root.join("project"));
+    assert!(told[1].contains("Be silent, then answer.") && !told[1].contains("Go on where"), "{told:?}");
+}
+
+fn told_while_it_stops<R: Runtime>(app: &AppHandle<R>, root: &std::path::Path) {
+    let (id, command) = on_a_command(app, "slow", 3484);
+    let to = || Choice::Resume { thread_id: id.clone() };
+    dispatch_as(app, "p", "Then do that.", to(), RunOptions::default(), Vec::new(), How { queue: true, ..Default::default() }).unwrap();
+    crate::stop(app.clone(), id.clone());
+    dispatch(app, "p", "Use the other one.", to(), RunOptions::default(), Vec::new()).unwrap();
+    // What waited when Stop was pressed is put aside. What was said since is how to go on.
+    let thread = wait_for(app, &id, |thread| thread.status == Status::Idle && said("heard")(thread));
+    let of = |words: &str| thread.items.iter().find_map(|item| match item { Item::User { text, follow_up, .. } if text == words => Some(*follow_up), _ => None }).unwrap();
+    assert_eq!((of("Then do that."), of("Use the other one.")), (Some(FollowUp::NotSent), None), "{thread:#?}");
+    let told = told_in(&root.join("project"));
+    assert!(told.len() == 2 && told[1].contains("Use the other one."), "{told:?}");
+    assert!(started_with(root)[1].contains("--resume"), "{:?}", started_with(root));
+    assert!(thread.items.iter().any(|item| matches!(item, Item::Notice { halt: Some(halt), .. } if halt.resumed)), "{thread:#?}");
+    ends(&command);
+}
+
+fn a_session_that_is_gone<R: Runtime>(app: &AppHandle<R>, root: &std::path::Path) {
+    use tauri::Manager;
+    let first = dispatch(app, "p", "Please answer.", Choice::New, RunOptions::default(), Vec::new()).unwrap();
+    let id = first.thread_id;
+    let before = settled(app, &id).session_id.expect("a session");
+    // Its record is cleared, as Claude Code does after a while.
+    std::fs::remove_file(crate::context::claude_record(&before).expect("its record")).unwrap();
+    dispatch(app, "p", "And then?", Choice::Resume { thread_id: id.clone() }, RunOptions::default(), Vec::new()).unwrap();
+    let thread = settled(app, &id);
+    assert!(thread.status == Status::Failed && thread.marks.session_lost, "{thread:#?}");
+    assert!(crate::thread_session_expired(app.state::<crate::AppState>(), id.clone()));
+    // With a summary, it goes on with what it was asked last, in a session of its own.
+    crate::thread_reset_session(app.clone(), id.clone(), true).unwrap();
+    let thread = resume_it(app, &id);
+    assert_eq!((thread.status, last_reply(&thread).as_str(), thread.marks.session_lost), (Status::Idle, "heard", false), "{thread:#?}");
+    assert!(thread.session_id.as_ref().is_some_and(|now| *now != before));
+    let told = told_in(&root.join("project"));
+    let last = told.last().unwrap();
+    assert!(last.contains("Please answer.") && last.contains("And then?"), "{told:?}");
+}
+
+#[test]
+fn stop_asks_claude_code_to_end_its_turn_and_resume_goes_on_from_there() {
+    with_stand_in("stop-asks", STOPPABLE);
+}
+
+#[test]
+fn stop_pressed_again_ends_claude_code_and_the_command_it_is_on_at_once() {
+    with_stand_in("stop-twice", STOPPABLE);
+}
+
+#[test]
+fn a_stop_claude_code_does_not_hear_ends_it_after_a_moment() {
+    with_stand_in("stop-deaf", STOPPABLE);
+}
+
+#[test]
+fn a_thread_stopped_before_claude_code_said_a_word_sends_its_message_again() {
+    with_stand_in("stop-early", STOPPABLE);
+}
+
+#[test]
+fn a_message_sent_while_claude_code_stops_starts_its_next_turn() {
+    with_stand_in("stop-then-say", STOPPABLE);
+}
+
+#[test]
+fn a_session_claude_code_no_longer_has_goes_on_from_a_summary() {
+    with_stand_in("session-lost", STOPPABLE);
 }

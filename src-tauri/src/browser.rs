@@ -16,10 +16,12 @@
 //!
 //! A small script of Ruddy's starts the server (`browser/keeper.cjs`). With it Ruddy knows which
 //! browsers are open, closes those nobody uses, and lets the user close one (`browser/open.rs`).
+//! It also has the server's own tools say what an agent has to know of files, so no agent's
+//! prompt says anything of the browser. Settings can turn the browser off (`browser_switch`).
 //! Checked against @playwright/mcp 0.0.86, Claude Code 2.1.326 and Codex 0.171.0.
 
 use crate::sys::RealPath;
-use crate::agents;
+use crate::{agents, chrome};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs::{self, File};
@@ -50,6 +52,13 @@ const KEEPER_FILE: &str = "keeper.cjs";
 /// itself: the projects, listed under the agent they were allowed for. Claude Code keeps its
 /// own, in the project's settings.
 const ALLOWED: &str = "allowed.json";
+/// The file, in the browser's folder, that keeps what Settings › Browser has: the two switches
+/// here, and the time an unused browser stays open (`open.rs`).
+const SETTINGS: &str = "settings.json";
+/// The switches in it, both on unless turned off: whether agents get this browser, and whether
+/// Claude Code uses the user's own Chrome (`chrome.rs`).
+const HIDDEN: &str = "hidden";
+const CHROME: &str = "chrome";
 
 /// Steps that only look at the page the agent has open. They never ask first.
 /// Opening a page, or acting on one, still asks in the modes that ask.
@@ -89,6 +98,10 @@ impl Status {
             hint: None,
             detail: Some("Agents can open pages and take screenshots. Each run gets a hidden browser of its own.".into()),
         }
+    }
+
+    fn off() -> Self {
+        Status::waiting("off", "Turned off in Settings.")
     }
 }
 
@@ -137,8 +150,6 @@ struct Inner {
 pub struct ForCodex {
     /// The server, as Codex's settings describe one: the value of `mcp_servers.<SERVER>`.
     pub server: Value,
-    /// What Codex is told about its browser.
-    pub note: String,
     /// Nothing the browser does asks first.
     pub allowed: bool,
 }
@@ -166,12 +177,19 @@ impl Browser {
         self.inner.lock().unwrap().status.clone()
     }
 
-    /// Records how getting the browser ready went. `dir` is the browser's folder in the app data.
-    pub fn settle(&self, dir: &Path, found: Result<Launch, Status>) {
+    /// Where the browser's folder is, and with it what the user set in Settings.
+    fn know(&self, dir: &Path) {
         let mut inner = self.inner.lock().unwrap();
         inner.dir = dir.to_path_buf();
         inner.out = dir.join("out");
-        match found {
+    }
+
+    /// Records how getting the browser ready went. `dir` is the browser's folder in the app data.
+    /// One that was turned off meanwhile stays off.
+    pub fn settle(&self, dir: &Path, found: Result<Launch, Status>) {
+        self.know(dir);
+        let mut inner = self.inner.lock().unwrap();
+        match found.and_then(|launch| if switched_on(dir, HIDDEN) { Ok(launch) } else { Err(Status::off()) }) {
             Ok(launch) => {
                 inner.launch = Some(launch);
                 inner.status = Status::ready();
@@ -181,6 +199,34 @@ impl Browser {
                 inner.status = status;
             }
         }
+    }
+
+    /// Whether the user has Claude Code use their own Chrome. `chrome::given` has the rest.
+    pub fn chrome_on(&self) -> bool {
+        switched_on(&self.inner.lock().unwrap().dir, CHROME)
+    }
+
+    /// Keeps one thing Settings has, beside the others. One at a time, so none is lost.
+    fn keep(&self, key: &str, value: Value) -> Result<(), String> {
+        let inner = self.inner.lock().unwrap();
+        if inner.dir.as_os_str().is_empty() {
+            return Err("The browser’s folder is not known yet.".into());
+        }
+        let file = inner.dir.join(SETTINGS);
+        let write = || -> std::io::Result<()> {
+            fs::create_dir_all(&inner.dir)?;
+            let mut all = match fs::read_to_string(&file) {
+                Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+                Err(err) => return Err(err),
+            };
+            all.insert(key.to_string(), value);
+            // Written beside the file and moved into place, so it is never left half written.
+            let part = inner.dir.join(format!("{SETTINGS}.part"));
+            fs::write(&part, Value::Object(all).to_string())?;
+            fs::rename(&part, &file)
+        };
+        write().map_err(|err| format!("Could not keep that: {err}"))
     }
 
     /// The flags that give the agent a browser for one run, if the browser is ready.
@@ -204,7 +250,7 @@ impl Browser {
         // The server starts inside this folder, so the folder is there before Codex starts it.
         let _ = fs::create_dir_all(&out);
         let allowed = !asks || allowed_in(&inner.dir, "codex").iter().any(|kept| kept == project);
-        Some(ForCodex { server: codex_server(launch, &out, allowed), note: codex_note(&out), allowed })
+        Some(ForCodex { server: codex_server(launch, &out, allowed), allowed })
     }
 
     /// What gives a run its browser on an agent that takes servers with each session, if the
@@ -312,24 +358,116 @@ fn run_folder(out: &Path, thread_id: &str) -> Option<PathBuf> {
 /// Gets the browser ready in the background and tells the window how it went.
 /// `dir` is the browser's folder in the app data.
 pub fn start<R: Runtime>(app: &AppHandle<R>, dir: PathBuf) {
+    // Known at once: a run may start before the browser is ready, and goes by the switches too.
+    app.state::<crate::AppState>().browser.know(&dir);
     let app = app.clone();
     thread::spawn(move || {
-        let state = app.state::<crate::AppState>();
-        let report = |found: Result<Launch, Status>| {
-            state.browser.settle(&dir, found);
-            let _ = app.emit("ruddy:browser", state.browser.status());
-        };
-        if std::env::var("RUDDY_BROWSER").is_ok_and(|value| value.eq_ignore_ascii_case("off")) {
-            report(Err(Status::waiting("off", "Turned off with RUDDY_BROWSER=off.")));
+        if held_off() {
+            report(&app, &dir, Err(Status::waiting("off", "Turned off with RUDDY_BROWSER=off.")));
             return;
         }
         // No run is alive yet, so anything an earlier run's browser left behind can go.
         let _ = fs::remove_dir_all(dir.join("out"));
         let _ = fs::remove_dir_all(dir.join(open::CTL));
-        report(Err(Status::waiting("getting ready", "Fetching the browser’s tools. This happens once.")));
         open::watch(app.clone());
-        report(prepare(&dir));
+        get_ready(&app, &dir);
     });
+}
+
+/// Whether `RUDDY_BROWSER=off` keeps the browser off, whatever Settings says.
+fn held_off() -> bool {
+    std::env::var("RUDDY_BROWSER").is_ok_and(|value| value.eq_ignore_ascii_case("off"))
+}
+
+fn report<R: Runtime>(app: &AppHandle<R>, dir: &Path, found: Result<Launch, Status>) {
+    let state = app.state::<crate::AppState>();
+    state.browser.settle(dir, found);
+    let _ = app.emit("ruddy:browser", state.browser.status());
+}
+
+/// Gets the browser ready where Settings has it on: turned off, nothing is looked for or fetched.
+fn get_ready<R: Runtime>(app: &AppHandle<R>, dir: &Path) {
+    // Turned off and on again while it is fetched, it is still fetched once.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|gone| gone.into_inner());
+    if !switched_on(dir, HIDDEN) {
+        return report(app, dir, Err(Status::off()));
+    }
+    if app.state::<crate::AppState>().browser.status().ready {
+        return;
+    }
+    report(app, dir, Err(Status::waiting("getting ready", "Fetching the browser’s tools. This happens once.")));
+    report(app, dir, prepare(dir));
+}
+
+/// What `SETTINGS` in `dir` has under `key`. Null where nothing was set.
+fn setting(dir: &Path, key: &str) -> Value {
+    if dir.as_os_str().is_empty() {
+        return Value::Null;
+    }
+    let all: Value = fs::read_to_string(dir.join(SETTINGS)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    all[key].clone()
+}
+
+/// Whether a switch is on: it is, unless the user turned it off.
+fn switched_on(dir: &Path, switch: &str) -> bool {
+    setting(dir, switch) != Value::Bool(false)
+}
+
+/// The two switches of Settings › Browser, as the window shows them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Switches {
+    /// Agents get the hidden browser.
+    pub hidden: bool,
+    /// `RUDDY_BROWSER=off` keeps it off.
+    pub hidden_held: bool,
+    /// Claude Code uses the user's own Chrome.
+    pub chrome: bool,
+    /// `RUDDY_CHROME=off` keeps it off.
+    pub chrome_held: bool,
+    /// Whether Claude's extension, which that takes, is in a browser of the user's.
+    pub extension: chrome::Extension,
+}
+
+impl Browser {
+    fn switches(&self) -> Switches {
+        let dir = self.inner.lock().unwrap().dir.clone();
+        let (hidden_held, chrome_held) = (held_off(), !chrome::on());
+        Switches {
+            hidden: !hidden_held && switched_on(&dir, HIDDEN),
+            hidden_held,
+            chrome: !chrome_held && switched_on(&dir, CHROME),
+            chrome_held,
+            extension: chrome::extension(),
+        }
+    }
+}
+
+/// How the two switches are set, and whether Claude's extension is there.
+#[tauri::command(async)]
+pub fn browser_switches(state: tauri::State<crate::AppState>) -> Switches {
+    state.browser.switches()
+}
+
+/// Turns one of them on or off, for the runs that start from now on.
+#[tauri::command(async)]
+pub fn browser_switch<R: Runtime>(app: AppHandle<R>, which: String, on: bool) -> Result<Switches, String> {
+    let state = app.state::<crate::AppState>();
+    if which != HIDDEN && which != CHROME {
+        return Err("Ruddy has no such switch.".into());
+    }
+    state.browser.keep(&which, json!(on))?;
+    if which == HIDDEN && !held_off() {
+        let dir = state.browser.inner.lock().unwrap().dir.clone();
+        if on {
+            let app = app.clone();
+            thread::spawn(move || get_ready(&app, &dir));
+        } else {
+            report(&app, &dir, Err(Status::off()));
+        }
+    }
+    Ok(state.browser.switches())
 }
 
 /// Finds what the browser needs, and fetches its server the first time.
@@ -534,25 +672,7 @@ fn flags(launch: &Launch, out: &Path) -> Vec<String> {
         // The server answers some steps with a file, such as the page's outline. The agent may read those.
         "--add-dir".into(),
         text(out),
-        "--append-system-prompt".into(),
-        note(out),
     ]
-}
-
-/// What the agent is told about its browser, because the server's own words leave it out:
-/// that the picture only comes back for a screenshot without a file name, and where a file
-/// it does name can go. Without this an agent often asks for its screenshot in the project
-/// or in its own scratch folder first, which the server refuses, and then takes it again.
-fn note(out: &Path) -> String {
-    format!(
-        "About the browser tools (mcp__{SERVER}__*): they drive a browser of this turn's own. A screenshot is \
-         handed back to you as a picture when you leave out `filename`, so leave it out unless the user asked \
-         for the screenshot as a file. The browser can save and read files only in {out}: a relative `filename` \
-         lands there, and a path anywhere else, the project and your scratchpad included, is refused. That \
-         folder is deleted when the turn ends. To keep a file the browser saved, copy it into the project; to \
-         give a page a file, copy the file there first.",
-        out = out.display()
-    )
 }
 
 /// The server as Codex's settings describe one, for one run's thread. Codex has a setting for
@@ -568,29 +688,6 @@ fn codex_server(launch: &Launch, out: &Path, allowed: bool) -> Value {
     let looks: serde_json::Map<String, Value> =
         LOOKS.iter().map(|step| (format!("browser_{step}"), json!({ "approval_mode": "approve" }))).collect();
     json!({ "command": command, "args": args, "default_tools_approval_mode": "prompt", "tools": looks })
-}
-
-/// What Codex is told about its browser. The first sentences are there because Codex may
-/// have a browser of its own to reach for: with OpenAI's computer-use plugin installed,
-/// GPT-6-Luna went to that one in five runs of six when nothing was said, found it missing
-/// outside Codex's own app, and gave up. Only that plugin's browser tabs are ruled out: told
-/// "not computer use", GPT-6.3-Astra also refused to work the Mac's own apps when the user
-/// asked it to. The rest is what Claude Code is told (`note`).
-fn codex_note(out: &Path) -> String {
-    format!(
-        "This thread has a browser of its own: the `{SERVER}` tools (`browser_navigate`, `browser_click`, \
-         `browser_take_screenshot` and the rest). Use them for any ordinary page that is to be opened, acted on or \
-         captured and needs no sign-in of the user's: this browser is hidden, starts empty with each run, and never \
-         touches the user's own browser. Do not use the browser-tab functions of `cua_repl` (`cua.listBrowsers`, \
-         `cua.createBrowserTab`) for a page: they work only inside the Codex app and fail here. This does not rule \
-         out macOS computer use: when the user asks for it, control the Mac's apps, a browser included, with \
-         `cua.getApp`. A screenshot is handed back to you as a picture when you leave out `filename`, \
-         so leave it out unless the user asked for the screenshot as a file. The browser can save and read files \
-         only in {out}: a relative `filename` lands there, and a path anywhere else, the project included, is \
-         refused. That folder is deleted when the run ends. To keep a file the browser saved, copy it into the \
-         project; to give a page a file, copy the file there first.",
-        out = out.display()
-    )
 }
 
 /// A browser that is ready without Node or Chrome, for tests that never start it.
@@ -932,11 +1029,8 @@ mod tests {
         assert_eq!(given[2], "--allowedTools");
         assert!(given[3].split(',').any(|tool| tool == "mcp__ruddy-browser__browser_take_screenshot"));
         assert!(!given[3].contains("navigate") && !given[3].contains("click") && !given[3].contains("evaluate"));
-        assert_eq!(given[4..6], ["--add-dir", "/data/browser/out/thread-1"]);
-        // The agent is told where the browser's files go, so it does not ask for one in the project.
-        assert_eq!(given[6], "--append-system-prompt");
-        assert!(given[7].contains("only in /data/browser/out/thread-1:") && given[7].contains("mcp__ruddy-browser__*"), "{}", given[7]);
-        assert_eq!(given.len(), 8);
+        // Nothing is added to the agent's prompt: the browser's own tools say what it has to know.
+        assert_eq!(given[4..], ["--add-dir", "/data/browser/out/thread-1"]);
     }
 
     #[test]
@@ -962,26 +1056,52 @@ mod tests {
         assert_eq!(allowed["default_tools_approval_mode"], "approve");
         assert!(allowed["tools"].is_null());
         assert_eq!(allowed["args"], asking["args"]);
-
-        let note = codex_note(out);
-        assert!(note.contains("the `ruddy-browser` tools") && note.contains("any ordinary page"), "{note}");
-        assert!(note.contains("only in /data/browser/out/thread-1:"), "{note}");
     }
 
     #[test]
-    fn codex_is_kept_from_the_browser_tabs_it_lacks_but_not_from_computer_use() {
-        let out = Path::new("/data/browser/out/thread-1");
-        let told = codex_note(out);
-        assert!(told.contains("Do not use the browser-tab functions of `cua_repl` (`cua.listBrowsers`, `cua.createBrowserTab`)"), "{told}");
-        assert!(told.contains("work only inside the Codex app"), "{told}");
-        // Said this broadly, it kept Codex from the Mac's apps even when the user asked for them.
-        assert!(!told.contains("not computer use"), "{told}");
-        assert!(told.contains("does not rule out macOS computer use: when the user asks for it"), "{told}");
-        assert!(told.contains("`cua.getApp`"), "{told}");
-        // Claude Code has no such tools, and is told nothing of them.
-        let claude = note(out);
-        assert!(claude.starts_with("About the browser tools (mcp__ruddy-browser__*)"), "{claude}");
-        assert!(!claude.contains("cua") && !claude.contains("computer use"), "{claude}");
+    fn the_browser_can_be_turned_off_for_every_agent() {
+        let dir = std::env::temp_dir().join(format!("ruddy-browser-{}", crate::model::new_id()));
+        let browser = Browser::default();
+        // Both are on until turned off, also before the folder is known, where nothing can be kept.
+        assert!(browser.chrome_on() && browser.keep(CHROME, json!(false)).is_err());
+        browser.settle(&dir, Ok(stand_in()));
+        assert!(browser.status().ready && browser.chrome_on());
+        let given = |browser: &Browser| {
+            [
+                !browser.flags("t").is_empty(),
+                browser.for_codex("t", "/work", true).is_some(),
+                browser.for_acp("t").is_some(),
+                browser.for_pi("t", "/work", true).is_some(),
+            ]
+        };
+        assert_eq!(given(&browser), [true; 4]);
+
+        browser.keep(HIDDEN, json!(false)).unwrap();
+        // Off, it stays off when a fetch that was under way ends well, and once Ruddy starts again.
+        browser.settle(&dir, Ok(stand_in()));
+        assert_eq!(browser.status(), Status::off());
+        assert_eq!(given(&browser), [false; 4]);
+        let again = Browser::default();
+        again.settle(&dir, Ok(stand_in()));
+        assert_eq!(given(&again), [false; 4]);
+        assert!(again.chrome_on(), "the other switch is its own");
+
+        // Each thing Settings keeps leaves the others as they were.
+        again.close_after(3600).unwrap();
+        again.keep(CHROME, json!(false)).unwrap();
+        again.keep(HIDDEN, json!(true)).unwrap();
+        let kept: Value = serde_json::from_str(&fs::read_to_string(dir.join(SETTINGS)).unwrap()).unwrap();
+        assert_eq!(kept, json!({ "closeAfter": 3600, "hidden": true, "chrome": false }));
+        again.settle(&dir, Ok(stand_in()));
+        assert_eq!(given(&again), [true; 4]);
+        assert!(!again.chrome_on());
+
+        // Only a plain "no" turns one off.
+        for text in ["", "not json", "[]", "{}", r#"{"hidden":null,"chrome":"off"}"#] {
+            fs::write(dir.join(SETTINGS), text).unwrap();
+            assert!(switched_on(&dir, HIDDEN) && switched_on(&dir, CHROME), "{text}");
+        }
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -996,7 +1116,6 @@ mod tests {
         let given = browser.for_codex("thread-1", "/work/app", true).unwrap();
         assert!(!given.allowed);
         assert_eq!(given.server["default_tools_approval_mode"], "prompt");
-        assert!(given.note.contains(&*dir.join("out").join("thread-1").to_string_lossy()));
         // The server starts inside the run's folder, so the folder is there.
         assert!(dir.join("out").join("thread-1").is_dir());
         // A mode that never asks needs no answer kept.

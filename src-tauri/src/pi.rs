@@ -34,7 +34,7 @@ use crate::model::{now_ms, new_id, ApprovalState, Attachment, AttachmentKind, It
 use crate::report::{McpServer, McpState};
 use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, context, details, outputs, pane, pictures, update_thread, AppState};
+use crate::{attach, browser, context, details, outputs, pane, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -1802,9 +1802,6 @@ fn unified(diff: &str) -> String {
 }
 
 fn known_as(tool: &str) -> String {
-    if let Some(chromes) = chrome::from_pi(tool) {
-        return chromes;
-    }
     let pis = format!("mcp__{}__", browser::SERVER.replace('-', "_"));
     match tool.strip_prefix(&pis) {
         Some(rest) => format!("mcp__{}__{rest}", browser::SERVER),
@@ -1871,11 +1868,10 @@ fn step(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Step {
         "codemode" => ("Bash", "Ran a script of its own".to_string(), None),
         other => {
             // A browser's steps say what they did, as they do for the other agents.
-            let summary = match (chrome::step(other), browser::action(other)) {
-                (Some(step), _) => chrome::summary(step, input),
-                (None, Some(action)) => browser::summary(action, input, at),
-                (None, None) if other.to_ascii_lowercase().contains("screenshot") => "Took a screenshot".to_string(),
-                (None, None) => format!("Used {other}"),
+            let summary = match browser::action(other) {
+                Some(action) => browser::summary(action, input, at),
+                None if other.to_ascii_lowercase().contains("screenshot") => "Took a screenshot".to_string(),
+                None => format!("Used {other}"),
             };
             return Step { name: other.to_string(), summary, page: None };
         }
@@ -1909,16 +1905,12 @@ fn wanted(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Wanted {
             (if outside { "change a file outside this project" } else { "change a file" }.to_string(), file, "Edit".to_string())
         }
         "codemode" => ("run a script of its own".to_string(), first_line(&input.to_string(), 300), "Bash".to_string()),
-        other => match (chrome::step(other), browser::action(other)) {
-            (Some(step), _) => {
-                let (wants, detail) = chrome::approval(step, input);
-                (wants, detail, other.to_string())
-            }
-            (None, Some(action)) => {
+        other => match browser::action(other) {
+            Some(action) => {
                 let (wants, detail) = browser::approval(action, input, at);
                 (wants, detail, other.to_string())
             }
-            (None, None) => (format!("use {other}"), if input.is_null() { String::new() } else { first_line(&input.to_string(), 300) }, other.to_string()),
+            None => (format!("use {other}"), if input.is_null() { String::new() } else { first_line(&input.to_string(), 300) }, other.to_string()),
         },
     };
     Wanted { title: format!("Pi wants to {wants}"), detail: detail.trim().to_string(), tool: stands_for }
@@ -2033,7 +2025,8 @@ fn start_with<R: Runtime>(app: &AppHandle<R>, args: StartArgs, launch: Launch) -
     // which this run uses too, while it is listed.
     let (before, given) = {
         let mut runs = RUNS.lock().unwrap();
-        let given = app.state::<AppState>().browser.for_pi(&args.thread_id, &args.cwd, mode == "ask");
+        // A read-only run has Pi's reading tools alone (`READS`), so it could not use one.
+        let given = (mode != "read").then(|| app.state::<AppState>().browser.for_pi(&args.thread_id, &args.cwd, mode == "ask")).flatten();
         run.browser_free = given.as_ref().is_some_and(|given| given.allowed);
         (runs.insert(args.thread_id.clone(), run), given)
     };
@@ -2050,19 +2043,9 @@ fn start_with<R: Runtime>(app: &AppHandle<R>, args: StartArgs, launch: Launch) -
             }
         });
     }
-    let mut free: Vec<String> = Vec::new();
     if let Some(given) = &given {
         command.env("RUDDY_GATE_BROWSER", json!({ "name": browser::SERVER, "config": given.server }).to_string());
-        free.extend(given.free.iter().cloned());
-    }
-    // The user's own Chrome, through Claude Code's server for it (`chrome.rs`). A read-only run
-    // could do nothing with it: the gate refuses every step of a server there.
-    if let Some(chromes) = (mode != "read").then(|| chrome::for_pi(given.is_some())).flatten() {
-        command.env("RUDDY_GATE_CHROME", json!({ "name": chrome::SERVER, "config": chromes.server }).to_string());
-        free.extend(chromes.free);
-    }
-    if !free.is_empty() {
-        command.env("RUDDY_GATE_FREE", free.join(","));
+        command.env("RUDDY_GATE_FREE", given.free.join(","));
     }
 
     let mine = |run: &&mut Run| run.serial == serial;
@@ -2282,10 +2265,11 @@ fn ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str
                 thread.notice("Stopped.");
             } else {
                 thread.status = Status::Failed;
+                thread.marks.session_lost = crate::retention::session_is_gone(&errors);
                 thread.notice(if errors.is_empty() {
                     "Pi stopped before it replied.".to_string()
-                } else if errors.contains("No session found matching") {
-                    "Pi no longer has this conversation, so it cannot be carried on. Start a new thread.".to_string()
+                } else if thread.marks.session_lost {
+                    "Pi no longer has this conversation, so it cannot be carried on.".to_string()
                 } else {
                     errors
                 });

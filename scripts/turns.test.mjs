@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { liveChecklist, partsOf, toTurns } from "../src/lib/turns.ts";
+import { duringOf, haltOf, isResume, liveChecklist, partsOf, pausedBy, stoppedAt, stoppedMessage, toTurns } from "../src/lib/turns.ts";
 
 const prompt = { kind: "user", id: "prompt", at: 1, text: "Keep checking" };
 const step = { kind: "tool", id: "check", at: 2, name: "Bash", summary: "Ran the check", state: "ok" };
@@ -117,4 +117,90 @@ test("a finished turn's last words leave its work for the reply", () => {
   const [turn] = toTurns({ id: "chat", agent: "claude", createdAt: 1, lastActiveAt: 3, status: "idle", items: [prompt, step, said] });
   assert.deepEqual(turn.work, [step]);
   assert.deepEqual(turn.closing, [said]);
+});
+
+const halt = { step: "check", during: "Ran npm test", ms: 12_000 };
+const stopNotice = { kind: "notice", id: "stop", at: 5, text: "Stopped.", halt };
+const idle = (items) => ({ status: "idle", items });
+
+test("a thread stands at a stop until it goes on", () => {
+  assert.deepEqual(haltOf(idle([prompt, step, stopNotice])), halt);
+  assert.equal(haltOf({ status: "working", items: [prompt, step, stopNotice] }), null);
+  assert.equal(haltOf({ status: "failed", items: [prompt, stopNotice] }), null);
+  assert.equal(haltOf(idle([prompt, stopNotice, followUp])), null);
+  assert.equal(haltOf(idle([prompt, step, update])), null);
+  assert.equal(haltOf(idle([])), null);
+});
+
+test("a message that was never sent does not carry a stopped thread on", () => {
+  const unsent = { ...followUp, followUp: "notSent" };
+  assert.deepEqual(haltOf(idle([prompt, step, stopNotice, unsent])), halt);
+});
+
+test("a stop from before Ruddy kept what it cut off can still be resumed", () => {
+  const { halt: _halt, ...old } = stopNotice;
+  assert.deepEqual(haltOf(idle([prompt, old])), { ms: 0 });
+  assert.deepEqual(stoppedAt({ status: "idle", preview: "Stopped." }), { ms: 0 });
+  // The agent's own words are not a stop.
+  assert.equal(haltOf(idle([prompt, { ...update, text: "Stopped." }])), null);
+});
+
+test("a thread's summary says what it was stopped on, and nothing while it works", () => {
+  assert.deepEqual(stoppedAt({ status: "idle", preview: "Stopped.", stopped: halt }), halt);
+  assert.equal(stoppedAt({ status: "working", preview: "Stopped.", stopped: halt }), null);
+  assert.equal(stoppedAt({ status: "idle", preview: "All done", stopped: null }), null);
+});
+
+test("only the agents your own stop paused are taken along by Resume all", () => {
+  const worker = (id, createdAt, asked = {}, rest = {}) => ({
+    id,
+    createdAt,
+    status: "idle",
+    preview: "Stopped.",
+    stopped: halt,
+    asked: { by: "lead", name: id, brief: "", since: 0, stopped: "user", ...asked },
+    ...rest,
+  });
+  const list = [
+    worker("late", 9),
+    worker("early", 2),
+    worker("of-another", 3, { by: "other" }),
+    worker("by-its-manager", 4, { stopped: "ruddy" }),
+    worker("starting-again", 5, { restarting: true }),
+    worker("put-away", 6, {}, { archived: true }),
+    worker("at-work", 7, {}, { status: "working" }),
+    worker("went-on", 8, {}, { preview: "All done", stopped: null }),
+    { id: "lead", createdAt: 1, status: "idle", preview: "Stopped.", stopped: halt },
+  ];
+  const threads = Object.fromEntries(list.map((one) => [one.id, one]));
+  assert.deepEqual(pausedBy(threads, "lead").map((one) => one.id), ["early", "late"]);
+  assert.deepEqual(pausedBy(threads, "nobody"), []);
+});
+
+test("a stop names a command by itself, and any other step in its own words", () => {
+  assert.deepEqual(duringOf(halt), { verb: null, words: "npm test", code: true });
+  assert.deepEqual(duringOf({ during: "Read src/shop.ts", ms: 0 }), { verb: "Read", words: "src/shop.ts", code: true });
+  assert.deepEqual(duringOf({ during: "Searched the web for ducks", ms: 0 }), { verb: null, words: "Searched the web for ducks", code: false });
+  assert.deepEqual(duringOf({ during: "Compacted the conversation", ms: 0 }), { verb: null, words: "Compacted the conversation", code: false });
+  assert.equal(duringOf({ ms: 0 }), null);
+});
+
+test("a resume starts a turn of its own, and a fork from before the stop is cut at your message", () => {
+  const resumed = { kind: "user", id: "resume", at: 6, text: "Continue", by: "resume" };
+  assert.equal(isResume(resumed), true);
+  assert.equal(isResume(prompt), false);
+  const turns = running([prompt, step, stopNotice, resumed, { ...step, id: "again", at: 7 }]);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[1].user.id, "resume");
+  // The turn that was stopped keeps its end; the live one is the resume's.
+  assert.equal(turns[0].live, false);
+  assert.equal(turns[1].live, true);
+  assert.equal(stoppedMessage(turns).id, "prompt");
+});
+
+test("a turn nobody wrote has no message to fork before", () => {
+  assert.equal(stoppedMessage([{ user: prompt }, { user: { ...followUp, by: "team" } }]), null);
+  assert.equal(stoppedMessage([{ user: prompt }, { user: { ...followUp, by: "loop" } }]), null);
+  assert.equal(stoppedMessage([{ user: null }]), null);
+  assert.equal(stoppedMessage([]), null);
 });

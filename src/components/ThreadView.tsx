@@ -16,7 +16,7 @@ import "../storage.css";
 import "../quote.css";
 import type { PictureAccess } from "../lib/pictures";
 import { BeforeRedraw, FollowContext, useFollow } from "../lib/follow";
-import { isChange, isUnread, isWaiting, liveChecklist, toTurns } from "../lib/turns";
+import { haltOf, isChange, isResume, isUnread, isWaiting, liveChecklist, pausedBy, stoppedMessage, toTurns } from "../lib/turns";
 import type { UserItem } from "../lib/turns";
 import { readBox, type Command } from "../lib/commands";
 import type { Answer, Attachment, How, Project, Thread, ThreadSummary } from "../lib/types";
@@ -30,7 +30,7 @@ import type { TeamAccess } from "./TeamCards";
 import { askingReply, ReplyAnswers } from "./ReplyAnswers";
 import { Icon } from "./Icon";
 import { OpenedWith } from "./Said";
-import { StepLine, TurnView, UserMessage } from "./Turn";
+import { Checkpoint, StepLine, TurnView, UserMessage } from "./Turn";
 import { TurnNav } from "./TurnNav";
 import { WaitingTray } from "./WaitingTray";
 import { kindAt, kindMatching, readKinds } from "../lib/assemble";
@@ -63,6 +63,8 @@ interface Props {
   onDo?(action: string): void;
   onAnswer(approvalId: string, answer: Answer): void;
   onStop(threadId: string): void;
+  /** Lets a thread go on where it was stopped: this one, or one it asked. */
+  onResume?(threadId: string, how: "resume" | "resume-all" | "resume-manager"): Promise<void>;
   /** Starts a fork cut before the message with this id. */
   onFork?(messageId: string): void;
   onOpenThread?(threadId: string): void;
@@ -221,6 +223,60 @@ function QuoteChip({ box, list, railed, onQuote }: { box: RefObject<HTMLDivEleme
   );
 }
 
+/**
+ * The agent no longer has this thread's session: Ruddy has the chat, and it goes on in a new one,
+ * with a summary or without. Over the box while that is only known, and at the thread's end once
+ * the agent would not go on with it (`refused`, with what it said).
+ */
+function SessionCard({ agent, refused, resetting, trouble, onReset }: { agent: string; refused: string | null; resetting: "fresh" | "summary" | null; trouble: string | null; onReset(withSummary: boolean): void }) {
+  const name = AGENT_NAMES[agent] ?? agent;
+  // Claude Code clears its old sessions, and says nothing of it.
+  const cleared = refused === null && agent === "claude";
+  return (
+    <div className="sto-expired" role="status">
+      <span className="sto-tile" aria-hidden="true">
+        <Icon name={resetting === "summary" ? "wand" : "clock"} />
+      </span>
+      {resetting === "summary" ? (
+        <div className="sto-words">
+          <b>
+            Writing a summary{" "}
+            <span className="set-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          </b>
+          <span>From Ruddy’s copy of the chat</span>
+        </div>
+      ) : (
+        <div className="sto-words">
+          <b>{refused !== null ? `${name} could not resume this session` : `${name} no longer has this session`}</b>
+          <span
+            title={
+              cleared
+                ? "Claude Code removes sessions older than 30 days (cleanupPeriodDays in its settings). Ruddy keeps its own copy of the chat."
+                : `${refused ? `${refused}\n` : ""}Ruddy keeps its own copy of the chat.`
+            }
+          >
+            {trouble ?? (cleared ? "It clears sessions after 30 days" : "Ruddy still has the chat")}
+          </span>
+        </div>
+      )}
+      {resetting !== "summary" && (
+        <div className="sto-acts">
+          <button type="button" className="set-btn quiet" disabled={resetting !== null} onClick={() => onReset(false)}>
+            Start fresh
+          </button>
+          <button type="button" className="set-btn primary" disabled={resetting !== null} onClick={() => onReset(true)}>
+            Continue with a summary
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const NO_THREADS: Record<string, ThreadSummary> = {};
 
 const NO_WORDS: ReadonlySet<string> = new Set();
@@ -247,7 +303,7 @@ export function ThreadView(props: Props) {
   const sent = useMemo(() => {
     for (let at = thread.items.length - 1; at >= 0; at--) {
       const item = thread.items[at];
-      if (item.kind === "user" && !isWaiting(item) && !isChange(item) && item.by !== "loop" && item.by !== "team") return item.id;
+      if (item.kind === "user" && !isWaiting(item) && !isChange(item) && !isResume(item) && item.by !== "loop" && item.by !== "team") return item.id;
     }
     return null;
   }, [thread.items]);
@@ -260,7 +316,7 @@ export function ThreadView(props: Props) {
   // Your messages, for the rail beside the thread: the same list until one of them changes, so a reply
   // that streams in does not draw it again.
   const listed = useRef<NavTurn[]>([]);
-  const said = navTurns(turns);
+  const said = navTurns(turns.filter(({ user }) => !user || !isResume(user)));
   if (!sameNav(listed.current, said)) listed.current = said;
   const nav = listed.current;
   /** Where its list goes when it is pinned. */
@@ -384,27 +440,48 @@ export function ThreadView(props: Props) {
   const shownId = useRef(thread.id);
   shownId.current = thread.id;
 
-  async function resetSession(withSummary: boolean) {
+  /** Resolves to whether the thread has let its session go. */
+  async function resetSession(withSummary: boolean): Promise<boolean> {
     const at = thread.id;
+    let done = false;
     setResetting(withSummary ? "summary" : "fresh");
     setResetTrouble(null);
     try {
       await api.threadResetSession(at, withSummary);
+      done = true;
       if (shownId.current === at) setExpired(false);
     } catch (err) {
       if (shownId.current === at) setResetTrouble(String(err));
     }
     if (shownId.current === at) setResetting(null);
+    return done;
   }
 
   /** A message sent while the note shows goes on in a new session, from a summary. */
   async function send(text: string, attachments: Attachment[], inFork: boolean, how?: How): Promise<boolean> {
-    const fresh = expired && !inFork && !draft;
+    const fresh = (expired || Boolean(thread.sessionLost)) && !inFork && !draft;
     const sentOk = await props.onReply(text, attachments, inFork, fresh ? { ...how, freshSession: true } : how);
     if (sentOk && fresh) setExpired(false);
     return sentOk;
   }
-  const agentWord = AGENT_NAMES[thread.agent] ?? thread.agent;
+
+  // Where a stop left the thread: its last turn ends on the way on from there, and the box's round
+  // button is that while nothing is written. One whose session its agent will not go on with goes
+  // on in a new one instead, and says so in the same place.
+  const halt = draft ? null : haltOf(thread);
+  const lost = !draft && !busy && (Boolean(thread.sessionLost) || (expired && halt !== null));
+  const pausedHere = useMemo(() => (props.threads ? pausedBy(props.threads, thread.id).map((one) => one.asked?.name ?? one.title) : []), [props.threads, thread.id]);
+  const onResume = props.onResume;
+  const canResume = halt !== null && !lost && !props.elsewhere && onResume !== undefined;
+
+  /** What the lost session's card does. With a summary, the agent goes on with it at once. */
+  async function goOnWithout(withSummary: boolean) {
+    const at = thread.id;
+    if (!(await resetSession(withSummary))) return;
+    if (withSummary) await onResume?.(at, "resume");
+    // Fresh, it waits for your words.
+    else if (shownId.current === at) window.dispatchEvent(new Event("ruddy:focus-box"));
+  }
 
   // The pictures the steps returned, oldest first, and the one that is opened over the window.
   const shots = useMemo(() => threadShots(thread), [thread]);
@@ -451,9 +528,10 @@ export function ThreadView(props: Props) {
       modelLabel: (agent, model) => modelLabel?.(agent, model) ?? null,
       open: (id) => onOpenThread?.(id),
       stop: onStop,
+      resume: (id, how) => void onResume?.(id, how ?? "resume"),
       answer: (id, approvalId, answer) => onAnswerIn?.(id, approvalId, answer),
     };
-  }, [draft, thread.id, thread.items, summaries, modelLabel, onAnswerIn, onOpenThread, onStop]);
+  }, [draft, thread.id, thread.items, summaries, modelLabel, onAnswerIn, onOpenThread, onStop, onResume]);
   /** Ruddy leads this thread: it may have asked other agents, which the tray over the box counts. */
   const led = !draft && Boolean(thread.team || summaries[thread.id]?.ruddy);
   // The live line's phrases follow the thread's kind of work: the one picked for it, or for the
@@ -472,6 +550,26 @@ export function ThreadView(props: Props) {
   // Of a thread Ruddy asked for: the request that is with Ruddy now, as its card says too.
   const own = summaries[thread.id];
   const withRuddy = own && own.status === "waiting" && own.wants?.with === "ruddy" ? own.wants.id : null;
+
+  // A fork from before the stop is cut before the message whose turn was stopped, where one can be.
+  const cutOff = halt && forkable && props.onFork && thread.sessionId ? stoppedMessage(turns) : null;
+  const beforeStop = cutOff?.after && cutOff.id !== firstMessage ? cutOff.id : null;
+  // What the agent said as it would not go on: the card stands where that was.
+  const last = thread.items[thread.items.length - 1];
+  const refusal = thread.status === "failed" && last?.kind === "notice" ? last.text : null;
+  const sessionCard = (
+    <SessionCard agent={thread.agent} refused={thread.sessionLost ? (refusal ?? "") : null} resetting={resetting} trouble={resetTrouble} onReset={(withSummary) => void (lost ? goOnWithout(withSummary) : resetSession(withSummary))} />
+  );
+  const ending = lost ? (
+    sessionCard
+  ) : halt && onResume ? (
+    <Checkpoint
+      halt={halt}
+      paused={led ? pausedHere : null}
+      onFork={beforeStop ? () => props.onFork?.(beforeStop) : undefined}
+      onResume={(how) => onResume(thread.id, how)}
+    />
+  ) : undefined;
 
   return (
     <PictureAccessContext.Provider value={pictures}>
@@ -501,7 +599,9 @@ export function ThreadView(props: Props) {
                     turn={turn}
                     project={project}
                     // The turn the agent is on may go on past a message it read: the newest part is where it works.
-                    working={!draft && turn.live && index === turns.length - 1 && thread.status === "working"}
+                    working={!draft && turn.live && index === turns.length - 1 && (thread.status === "working" || Boolean(thread.stopping))}
+                    stopping={!draft && Boolean(thread.stopping)}
+                    ending={index === turns.length - 1 ? ending : undefined}
                     failed={!draft && thread.status === "failed" && index === turns.length - 1}
                     compacting={draft ? null : thread.compacting}
                     musingKind={musingKind}
@@ -575,49 +675,7 @@ export function ThreadView(props: Props) {
           )}
           {plan && <PlanOverBox item={plan} onAnswer={props.onAnswer} />}
           {checklist && <ChecklistOverBox steps={checklist.steps} />}
-          {expired && !draft && (
-            <div className="sto-expired" role="status">
-              <span className="sto-tile" aria-hidden="true">
-                <Icon name={resetting === "summary" ? "wand" : "clock"} />
-              </span>
-              {resetting === "summary" ? (
-                <div className="sto-words">
-                  <b>
-                    Writing a summary{" "}
-                    <span className="set-dots" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  </b>
-                  <span>From Ruddy’s copy of the chat</span>
-                </div>
-              ) : (
-                <div className="sto-words">
-                  <b>{agentWord} no longer has this session</b>
-                  <span
-                    title={
-                      thread.agent === "claude"
-                        ? "Claude Code removes sessions older than 30 days (cleanupPeriodDays in its settings). Ruddy keeps its own copy of the chat."
-                        : "Ruddy keeps its own copy of the chat."
-                    }
-                  >
-                    {resetTrouble ?? (thread.agent === "claude" ? "It clears sessions after 30 days" : "Ruddy still has the chat")}
-                  </span>
-                </div>
-              )}
-              {resetting !== "summary" && (
-                <div className="sto-acts">
-                  <button type="button" className="set-btn quiet" disabled={resetting !== null} onClick={() => void resetSession(false)}>
-                    Start fresh
-                  </button>
-                  <button type="button" className="set-btn primary" disabled={resetting !== null} onClick={() => void resetSession(true)}>
-                    Continue with a summary
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+          {expired && !lost && !draft && sessionCard}
           <Composer
             // Each thread has its own box, with what was typed in it and not sent.
             key={draft ? "fork" : thread.id}
@@ -631,11 +689,13 @@ export function ThreadView(props: Props) {
                     ? "Answer above, or add a follow-up"
                     : thread.status === "working"
                       ? "Add a follow-up for the agent"
-                      : led || props.teamSetup?.leads
-                        ? "Reply to Ruddy"
-                        : thread.asked
-                          ? `Reply to ${thread.asked.name}`
-                          : "Reply in this thread"
+                      : canResume
+                        ? "Resume, or say what to change"
+                        : led || props.teamSetup?.leads
+                          ? "Reply to Ruddy"
+                          : thread.asked
+                            ? `Reply to ${thread.asked.name}`
+                            : "Reply in this thread"
             }
             initialText={draft?.text}
             initialAttachments={draft?.attachments}
@@ -645,6 +705,8 @@ export function ThreadView(props: Props) {
             projectPath={project.path}
             onSend={send}
             onStop={busy ? () => props.onStop(thread.id) : undefined}
+            stopping={Boolean(thread.stopping)}
+            resume={canResume ? { all: led && pausedHere.length > 0, run: () => onResume(thread.id, led && pausedHere.length > 0 ? "resume-all" : "resume") } : null}
             midTurn={busy && !props.elsewhere ? { now: takesNow, agent: AGENT_NAMES[thread.agent] ?? thread.agent } : undefined}
             edit={editing}
             onEditEnd={() => setEditing(null)}

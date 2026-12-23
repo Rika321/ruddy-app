@@ -21,6 +21,7 @@ import type {
   AppData,
   Attachment,
   BrowserStatus,
+  BrowserSwitches,
   CommandOption,
   OpenBrowsers,
   CodexComputerUseStatus,
@@ -138,6 +139,10 @@ export interface Api {
   /** The browser each run is given: ready or not, and what is missing. Null if the app cannot say. */
   browserStatus(): Promise<BrowserStatus | null>;
   onBrowser(handler: (status: BrowserStatus) => void): () => void;
+  /** Whether agents get the browser, and Claude Code the user's own Chrome. Null if the app cannot say. */
+  browserSwitches(): Promise<BrowserSwitches | null>;
+  /** Turns one of the two on or off, for the runs that start from now on. */
+  browserSwitch(which: "hidden" | "chrome", on: boolean): Promise<BrowserSwitches>;
   /** The hidden browsers that are open now, and after how long an unused one closes. Null if the app cannot say. */
   openBrowsers(): Promise<OpenBrowsers | null>;
   /** Closes one: now, or after the step it is taking. The agent's next step opens it again. */
@@ -191,8 +196,12 @@ export interface Api {
   /** Starts a new thread in the project with the message. */
   send(projectId: string, text: string, options: RunOptions, attachments?: Attachment[], how?: import("./types").How): Promise<Sent>;
   reply(threadId: string, text: string, options: RunOptions, attachments?: Attachment[], how?: import("./types").How): Promise<Sent>;
-  /** What the strip over the composer does to a thread's loop or goal: `loop-stop`, `goal-resume` and the like. */
-  threadDo(threadId: string, action: string): Promise<void>;
+  /**
+   * What the strip over the composer does to a thread's loop or goal: `loop-stop`, `goal-resume` and
+   * the like. And Resume, for a thread that was stopped: `resume`, or in one Ruddy leads `resume-all`
+   * (its stopped agents too) and `resume-manager` (not them), on `options` where some are picked.
+   */
+  threadDo(threadId: string, action: string, options?: RunOptions | null): Promise<void>;
   /**
    * Asks the thread's agent a question in its side chat, with the chat's earlier questions and
    * answers. Nothing joins the thread, and its work goes on. Resolves at once with the question
@@ -443,6 +452,8 @@ const tauriApi: Api = {
   onProjectCommands: (handler) => subscribe("ruddy:commands", handler),
   browserStatus: () => invoke<BrowserStatus>("browser_status").catch(() => null),
   onBrowser: (handler) => subscribe("ruddy:browser", handler),
+  browserSwitches: () => invoke<BrowserSwitches>("browser_switches").catch(() => null),
+  browserSwitch: (which, on) => invoke<BrowserSwitches>("browser_switch", { which, on }),
   openBrowsers: () => invoke<OpenBrowsers>("open_browsers").catch(() => null),
   closeBrowser: (id) => invoke("close_browser", { id }),
   closeBrowsersAfter: (seconds) => invoke("close_browsers_after", { seconds }),
@@ -488,7 +499,7 @@ const tauriApi: Api = {
     invoke("send", { projectId, text, options, attachments: attachments ?? [], how: how ?? null }),
   reply: (threadId, text, options, attachments, how) =>
     invoke("reply", { threadId, text, options, attachments: attachments ?? [], how: how ?? null }),
-  threadDo: (threadId, action) => invoke("thread_do", { threadId, action }),
+  threadDo: (threadId, action, options) => invoke("thread_do", { threadId, action, options: options ?? null }),
   sideAsk: (threadId, question) => invoke("side_ask", { threadId, question }),
   sideChats: () => invoke("side_chats"),
   sideClear: (threadId) => invoke("side_clear", { threadId }),

@@ -33,7 +33,7 @@ use crate::model::{
 use crate::report::{McpServer, McpState};
 use crate::runner::{first_line, is_model_name, relative, show_checklist, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{agents, apps, attach, browser, chrome, details, outputs, pane, phone, pictures, update_thread, AppState};
+use crate::{agents, apps, attach, browser, details, outputs, pane, phone, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -556,16 +556,13 @@ pub struct Run {
     changes: HashMap<String, String>,
     /// The browser the run was given, if one was ready when it started.
     browser: Option<browser::ForCodex>,
-    /// The user's own Chrome, through Claude Code's server for it (`chrome.rs`).
-    chrome: Option<chrome::ForCodex>,
-    /// The thread has said that the user's Chrome could not be reached.
-    chrome_failed: bool,
-    /// Codex can use this Mac's apps itself, the user's Chrome among them (`apps.rs`). It is told
-    /// so, and is not given `chrome`.
+    /// Codex can use this Mac's apps itself, the user's Chrome among them (`apps.rs`), and is told so.
     codex_cua: bool,
     /// The thread has said that Codex's computer use did not start.
     codex_cua_failed: bool,
-    /// The user's own standing instructions to Codex, which the browser's note is sent after.
+    /// The user's own standing instructions to Codex, which Ruddy's are sent after: empty when
+    /// they have none, and `None` until they are read. What Ruddy sends takes their place, so
+    /// where they could not be read it sends nothing.
     own_instructions: Option<String>,
     /// The address the run's browser is on, as the thread shows it. `None` until a step opens one.
     browser_at: Option<String>,
@@ -733,8 +730,6 @@ impl Run {
             begins: Vec::new(),
             changes: HashMap::new(),
             browser: None,
-            chrome: None,
-            chrome_failed: false,
             codex_cua: false,
             codex_cua_failed: false,
             own_instructions: None,
@@ -969,23 +964,12 @@ impl Run {
         if let Some(tier) = self.settings.tier {
             params["serviceTier"] = json!(tier);
         }
-        // The browsers are the thread's for as long as this process lasts, so a thread that is
-        // carried on is given them again, and told about them again.
+        // The browser is the thread's for as long as this process lasts, so a thread that is
+        // carried on is given it again.
         let mut config = serde_json::Map::new();
-        let mut notes: Vec<String> = self.own_instructions.iter().cloned().collect();
         if let Some(given) = &self.browser {
             config.insert(format!("mcp_servers.{}", browser::SERVER), given.server.clone());
-            notes.push(given.note.clone());
         }
-        if let Some(given) = &self.chrome {
-            config.insert(format!("mcp_servers.{}", chrome::SERVER), given.server.clone());
-            notes.push(given.note.clone());
-        }
-        // Codex's computer use is its own plugin's: there is nothing to give, only to say.
-        if self.codex_cua {
-            notes.push(apps::codex_note(self.browser.is_some()));
-        }
-        let given = self.browser.is_some() || self.chrome.is_some() || self.codex_cua;
         // Where the user had Codex compact, from the Context card. Codex takes it per thread.
         if let Some(limit) = self.saved_compact {
             config.insert("model_auto_compact_token_limit".into(), json!(limit));
@@ -993,10 +977,12 @@ impl Run {
         if !config.is_empty() {
             params["config"] = Value::Object(config);
         }
-        // The instructions take the place of the user's own, which are in them: sent only with
-        // something of Ruddy's to say, never on their own or empty.
-        if given && !notes.is_empty() {
-            params["developerInstructions"] = json!(notes.join("\n\n"));
+        // Codex's computer use is its own plugin's: there is nothing to give, only to say. The
+        // instructions take the place of the user's own, so those go ahead in them, and nothing
+        // is sent where they could not be read.
+        if let Some(own) = self.own_instructions.as_deref().filter(|_| self.codex_cua) {
+            let note = apps::codex_note(self.browser.is_some());
+            params["developerInstructions"] = json!(if own.is_empty() { note.to_string() } else { format!("{own}\n\n{note}") });
         }
         let method = match &self.opening {
             Opening::New => "thread/start",
@@ -1148,6 +1134,12 @@ impl Run {
         }
     }
 
+    /// Marks the thread when Codex no longer has the one it was to carry on.
+    fn session_lost(&self, error: &str) -> Vec<Effect> {
+        let lost = matches!(self.opening, Opening::Resume(_)) && crate::retention::session_is_gone(error);
+        lost.then(|| change(true, |thread| thread.marks.session_lost = true)).into_iter().collect()
+    }
+
     /// The run cannot go on: say why in the thread, and end.
     fn fail(&mut self, why: String) -> Vec<Effect> {
         self.close();
@@ -1180,19 +1172,22 @@ impl Run {
         match (asked, error) {
             (Asked::Hello, None) => {
                 let _ = self.send(&json!({ "method": "initialized" }));
-                // What Codex is told about the browser goes in the place of the user's own
+                // What Codex is told about the Mac's apps goes in the place of the user's own
                 // standing instructions to it, so those are read first and sent along.
-                if self.browser.is_some() || self.chrome.is_some() || self.codex_cua {
+                if self.codex_cua {
                     self.ask("config/read", json!({ "cwd": self.cwd, "includeLayers": false }), Asked::Settings);
                 } else {
                     self.open();
                 }
                 Vec::new()
             }
-            // Without the settings the thread starts all the same.
-            (Asked::Settings, _) => {
-                let own = result["config"]["developer_instructions"].as_str().map(str::trim).filter(|own| !own.is_empty());
-                self.own_instructions = own.map(str::to_string);
+            // Without the settings the thread starts all the same, on the user's own instructions.
+            (Asked::Settings, error) => {
+                self.own_instructions = match (&result["config"], &result["config"]["developer_instructions"]) {
+                    _ if error.is_some() => None,
+                    (Value::Object(_), Value::Null) => Some(String::new()),
+                    (_, own) => own.as_str().map(|own| own.trim().to_string()),
+                };
                 self.open();
                 Vec::new()
             }
@@ -1331,28 +1326,30 @@ impl Run {
             // Codex refuses the whole thread over a setting it cannot read, and a later Codex may
             // read the browser's differently. The thread is then asked for once more, without the
             // browser, and says so.
-            (Asked::Thread, Some(error)) if (self.browser.is_some() || self.chrome.is_some()) && error.to_lowercase().contains("config") => {
-                let said = match (self.browser.is_some(), self.chrome.is_some()) {
-                    (true, true) => "Codex would not take the settings for its browser and your Chrome, so this run goes without them.",
-                    (true, false) => "Codex would not take the browser’s settings, so this run goes without it.",
-                    _ => "Codex would not take the settings for your Chrome, so this run goes without it.",
-                };
+            (Asked::Thread, Some(error)) if self.browser.is_some() && error.to_lowercase().contains("config") => {
                 self.give(None);
-                self.chrome = None;
                 self.open();
                 let why = first_line(&error, 240);
-                vec![change(true, move |thread| thread.notice(format!("{said} {why}")))]
+                vec![change(true, move |thread| {
+                    thread.notice(format!("Codex would not take the browser’s settings, so this run goes without it. {why}"));
+                })]
             }
-            (Asked::Thread, Some(error)) => self.fail(match self.opening {
-                Opening::New => format!("Codex could not start: {error}"),
-                _ => format!("Codex could not carry on this conversation: {error}"),
-            }),
+            (Asked::Thread, Some(error)) => {
+                let mut effects = self.session_lost(&error);
+                effects.extend(self.fail(match self.opening {
+                    Opening::New => format!("Codex could not start: {error}"),
+                    _ => format!("Codex could not carry on this conversation: {error}"),
+                }));
+                effects
+            }
             (Asked::Unarchive, None) => {
                 self.open();
                 Vec::new()
             }
             (Asked::Unarchive, Some(error)) => {
-                self.fail(format!("Codex could not carry on this conversation: {error}"))
+                let mut effects = self.session_lost(&error);
+                effects.extend(self.fail(format!("Codex could not carry on this conversation: {error}")));
+                effects
             }
             (Asked::Turn(messages), None) => {
                 // `turn/started` may have said so already.
@@ -1472,7 +1469,7 @@ impl Run {
                     });
                     match kept {
                         Some(text) => *text = said,
-                        None => thread.items.push(Item::Notice { id, at: now_ms(), text: said }),
+                        None => thread.items.push(Item::Notice { id, at: now_ms(), text: said, halt: None }),
                     }
                     thread.last_active_at = now_ms();
                 })]
@@ -1550,18 +1547,8 @@ impl Run {
                 None => Vec::new(),
             },
             "thread/compacted" => vec![compacted()],
-            // The agent was told it has a browser. If the browser's server could not start, it has
+            // If the server of Codex's computer use, or the browser's, could not start, the run has
             // none, and the thread says so. Codex tries a server more than once.
-            "mcpServer/startupStatus/updated" if params["name"] == chrome::SERVER => {
-                if params["status"] != "failed" || self.chrome.is_none() || self.chrome_failed {
-                    return Vec::new();
-                }
-                self.chrome_failed = true;
-                let why = first_line(params["error"].as_str().unwrap_or_default(), 240);
-                vec![change(true, move |thread| {
-                    thread.notice(format!("Your Chrome could not be reached, so this run goes without it. {why}").trim_end().to_string());
-                })]
-            }
             "mcpServer/startupStatus/updated" if params["name"] == "cua_repl" => {
                 if params["status"] != "failed" || !self.codex_cua || self.codex_cua_failed {
                     return Vec::new();
@@ -1847,7 +1834,6 @@ impl Run {
                     .then(|| step_detail(item, &self.cwd))
                     .flatten()
                     .map(|(detail, marks)| Effect::Detail { step: id.clone(), detail, marks });
-                let chrome_timed_out = chrome::step(&step.name).is_some() && chrome::approval_timed_out(item);
                 let mut effects = vec![change(false, move |thread| {
                     // A step Codex reports only once it is over still gets its row.
                     if !has_step(thread, &step.id) {
@@ -1855,12 +1841,9 @@ impl Run {
                         return;
                     }
                     for item in &mut thread.items {
-                        if let Item::Tool { id, state: was, summary, .. } = item {
+                        if let Item::Tool { id, state: was, .. } = item {
                             if *id == step.id {
                                 *was = state;
-                                if chrome_timed_out {
-                                    summary.clone_from(&step.summary);
-                                }
                             }
                         }
                     }
@@ -1920,10 +1903,8 @@ impl Run {
                 // Codex titles its steps on the computer, which are scripts, by what they are for.
                 let title = item["arguments"]["title"].as_str().map(str::trim).filter(|title| !title.is_empty() && apps::is_computer(text("server")));
                 // A browser's steps say what they did, as they do for Claude Code.
-                let summary = match (chrome::step(&name), browser::action(&name)) {
-                    _ if title.is_some() => first_line(title.unwrap_or_default(), 140),
-                    (Some(_), _) if chrome::approval_timed_out(item) => "Chrome approval timed out. Choose Allow in Chrome when you retry.".into(),
-                    (Some(step), _) => chrome::summary(step, &item["arguments"]),
+                let summary = match (title, browser::action(&name)) {
+                    (Some(title), _) => first_line(title, 140),
                     (None, Some(action)) => browser::summary(action, &item["arguments"], self.browser_at.as_deref()),
                     (None, None) => other_tool(&name),
                 };
@@ -2080,17 +2061,12 @@ impl Run {
                     return Vec::new();
                 }
                 let input = &meta["tool_params"];
-                let (title, detail) = match (chrome::step(&name), browser::action(&name)) {
-                    // The user's own Chrome has no "always" here: each step that asks is asked about.
-                    (Some(step), _) => {
-                        let (wants, detail) = chrome::approval(step, input);
-                        (format!("Codex wants to {wants}"), detail)
-                    }
-                    (None, Some(action)) => {
+                let (title, detail) = match browser::action(&name) {
+                    Some(action) => {
                         let (wants, detail) = browser::approval(action, input, self.browser_at.as_deref());
                         (format!("Codex wants to {wants}"), detail)
                     }
-                    (None, None) => (format!("Codex wants to use {name}"), String::new()),
+                    None => (format!("Codex wants to use {name}"), String::new()),
                 };
                 let detail = match (detail.is_empty(), input.is_null()) {
                     (false, _) => detail,
@@ -2563,6 +2539,7 @@ pub fn set_plan_aside(thread: &mut Thread) {
 /// ready for what the user wants changed.
 fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned, answer: Answer) {
     let approved = !matches!(answer, Answer::Deny);
+    let between = crate::runner::Between::new(thread_id);
     update_thread(app, thread_id, true, |thread| {
         settle_approval(thread, &planned.approval, if approved { ApprovalState::Allowed } else { ApprovalState::Denied });
         thread.status = if approved { Status::Working } else { Status::Idle };
@@ -2588,6 +2565,7 @@ fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned
             thread.notice(err);
         });
     }
+    between.over(app);
 }
 
 /// How a command Codex ran ended: all it printed, its code, how long it took.
@@ -3098,11 +3076,7 @@ fn start_as<R: Runtime>(
         // not have asked there whatever the browser's settings said. They say so all the same.
         let asks = run.settings.policy != "never";
         run.give(app.state::<AppState>().browser.for_codex(&args.thread_id, &args.cwd, asks));
-        // Where Codex can use the Mac's apps itself, the user's Chrome is one of them. Claude's
-        // extension for it is given only where Codex cannot.
-        let codex_cua = apps::codex_computer_use().ready;
-        run.codex_cua = codex_cua;
-        run.chrome = if codex_cua { None } else { chrome::for_codex(asks, run.browser.is_some()) };
+        run.codex_cua = apps::codex_computer_use().ready;
         run.hello();
         runs.insert(args.thread_id.clone(), run)
     };

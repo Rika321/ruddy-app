@@ -57,7 +57,7 @@ use crate::model::{
 };
 use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
 use crate::store::expire_approvals;
-use crate::{attach, browser, chrome, context, details, outputs, pane, pictures, update_thread, AppState};
+use crate::{attach, browser, context, details, outputs, pane, pictures, update_thread, AppState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -1170,8 +1170,6 @@ pub struct Run {
     unnamed_thought: Option<String>,
     /// The browser the run was given, if one was ready when it started.
     browser: Option<browser::ForAcp>,
-    /// The user's own Chrome, through Claude Code's server for it (`chrome.rs`), in every mode.
-    chrome: Option<Value>,
     /// The address the run's browser is on, as the thread shows it. `None` until a step opens one.
     browser_at: Option<String>,
     /// The steps that are opening an address, each with where the browser was before.
@@ -1247,7 +1245,6 @@ impl Run {
             thoughts: HashMap::new(),
             unnamed_thought: None,
             browser: None,
-            chrome: None,
             browser_at: None,
             opening_pages: HashMap::new(),
             stopped: false,
@@ -1657,7 +1654,7 @@ impl Run {
     fn open(&mut self) {
         // The browser is the session's for as long as this process lasts, so a session that is
         // carried on is given it again.
-        let servers: Vec<Value> = self.browser.iter().map(|given| given.server.clone()).chain(self.chrome.clone()).collect();
+        let servers: Vec<Value> = self.browser.iter().map(|given| given.server.clone()).collect();
         let mut params = json!({ "cwd": self.cwd, "mcpServers": servers });
         let method = match &self.opening {
             Opening::New => "session/new",
@@ -1834,11 +1831,17 @@ impl Run {
                 effects.extend(self.ready(&now));
                 effects
             }
-            (Asked::Session, Some(error)) => self.fail(match &self.opening {
-                Opening::New => format!("DeepSeek Harness could not start: {}", why(&error)),
-                Opening::Resume(session) => held(&error, &self.cwd, session, self.child.as_ref().map(Child::id))
-                    .unwrap_or_else(|| format!("DeepSeek Harness could not carry on this conversation: {}", why(&error))),
-            }),
+            (Asked::Session, Some(error)) => {
+                // One that is open elsewhere is not lost: `held` says who has it.
+                let lost = matches!(self.opening, Opening::Resume(_)) && !error.contains(HELD) && crate::retention::session_is_gone(&error);
+                let mut effects: Vec<Effect> = lost.then(|| change(true, |thread| thread.marks.session_lost = true)).into_iter().collect();
+                effects.extend(self.fail(match &self.opening {
+                    Opening::New => format!("DeepSeek Harness could not start: {}", why(&error)),
+                    Opening::Resume(session) => held(&error, &self.cwd, session, self.child.as_ref().map(Child::id))
+                        .unwrap_or_else(|| format!("DeepSeek Harness could not carry on this conversation: {}", why(&error))),
+                }));
+                effects
+            }
             (Asked::Set(_), None) => {
                 let now = state(&result["configOptions"]);
                 let model = now.route.as_ref().map(Route::value);
@@ -2698,6 +2701,13 @@ fn step_detail(tool: &str, input: &Value, update: &Value, texts: &[&str], failed
     }
 }
 
+/// Whether a run is given Ruddy's browser. The harness takes servers with a session only on the
+/// interface a turn usually runs on (`acp`), and cannot ask before a server's step, so a
+/// read-only run, where each change is to be asked for, goes without.
+fn takes_a_browser(acp: bool, mode: &str) -> bool {
+    acp && mode != "read-only"
+}
+
 /// A tool of the harness as a step in the thread, worded as Claude Code's steps are.
 /// `at` is the address the run's browser is on.
 fn step(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Step {
@@ -2732,11 +2742,10 @@ fn step(tool: &str, input: &Value, cwd: &str, at: Option<&str>) -> Step {
         "job_kill" => ("Bash", "Stopped a command it left running".to_string(), None),
         other => {
             // A browser's steps say what they did, as they do for the other agents.
-            let summary = match (chrome::step(other), browser::action(other)) {
-                (Some(step), _) => chrome::summary(step, input),
-                (None, Some(action)) => browser::summary(action, input, at),
-                (None, None) if other.to_ascii_lowercase().contains("screenshot") => "Took a screenshot".to_string(),
-                (None, None) => format!("Used {other}"),
+            let summary = match browser::action(other) {
+                Some(action) => browser::summary(action, input, at),
+                None if other.to_ascii_lowercase().contains("screenshot") => "Took a screenshot".to_string(),
+                None => format!("Used {other}"),
             };
             return Step { name: other.to_string(), summary, page: None };
         }
@@ -2932,12 +2941,8 @@ fn start_with<R: Runtime>(app: &AppHandle<R>, args: StartArgs, launch: Launch, w
     // which this run uses too, while it is listed.
     let before = {
         let mut runs = RUNS.lock().unwrap();
-        // The harness takes servers with a session only on the interface a turn usually runs on.
-        if acp {
+        if takes_a_browser(acp, mode) {
             run.browser = app.state::<AppState>().browser.for_acp(&args.thread_id);
-            // The harness cannot ask before a server's step, so its steps in the user's own Chrome
-            // are never asked about, in any mode: the user's choice.
-            run.chrome = chrome::for_acp();
         }
         runs.insert(args.thread_id.clone(), run)
     };

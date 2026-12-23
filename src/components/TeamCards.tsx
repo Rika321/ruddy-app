@@ -7,7 +7,7 @@ import type { PictureAccess, Shot } from "../lib/pictures";
 import { needsYou, withRuddy } from "../lib/team";
 import { SCOPE_LABEL, chipSaid, readNote, readWhole } from "../lib/teamNote";
 import type { NoteGroup, WholeNote } from "../lib/teamNote";
-import { clock, elapsed, stepLabel, wasClosed, wasStopped } from "../lib/turns";
+import { clock, elapsed, stepLabel, stoppedAt, wasClosed } from "../lib/turns";
 import type { AskedItem, ToolItem, UserItem } from "../lib/turns";
 import type { Answer, Answered, Picture, TeamShown, ThreadSummary, Wants } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
@@ -18,6 +18,7 @@ import type { IconName } from "./Icon";
 import { Logo } from "./Logo";
 import { PictureViewer } from "./Pictures";
 import "../teamcards.css";
+import "../stopresume.css";
 
 /**
  * What a thread Ruddy leads needs of the threads it asked: each one's summary as it is now,
@@ -38,6 +39,8 @@ export interface TeamAccess {
   modelLabel(agent: string, model: string): string | null;
   open(threadId: string): void;
   stop(threadId: string): void;
+  /** Lets one that was stopped go on: by itself, unless `how` takes along the agents it asked. */
+  resume(threadId: string, how?: "resume" | "resume-manager"): void;
   answer(threadId: string, approvalId: string, answer: Answer): void;
 }
 
@@ -47,11 +50,13 @@ export const TeamContext = createContext<TeamAccess | null>(null);
 export type AskedState = "working" | "waiting" | "done" | "stopped" | "closed" | "failed";
 
 export function askedState(thread: ThreadSummary): AskedState {
+  // Being stopped, it waits on nobody any more.
+  if (thread.stopping) return "working";
   if (thread.status === "working" || thread.status === "waiting" || thread.status === "failed") return thread.status;
   // Its step was stopped to start again on the options the user moved it to: it is still at work.
   if (thread.asked?.restarting) return "working";
   if (wasClosed(thread)) return "closed";
-  return wasStopped(thread) ? "stopped" : "done";
+  return stoppedAt(thread) ? "stopped" : "done";
 }
 
 /** The threads a thread asked, in the order it asked them. */
@@ -82,6 +87,52 @@ function Since({ at }: { at: number }) {
     return () => window.clearInterval(tick);
   }, []);
   return <>{elapsed(now - at)}</>;
+}
+
+/** How long a thread has been at it, or that it is being stopped. */
+function AtIt({ thread, spoken }: { thread: ThreadSummary; spoken?: boolean }) {
+  return (
+    <span className="team-state">
+      <Dots />
+      {thread.stopping ? (
+        "Stopping"
+      ) : thread.since ? (
+        <>
+          {spoken && <span className="sr-only">Working </span>}
+          <Since at={thread.since} />
+        </>
+      ) : (
+        "Working"
+      )}
+    </span>
+  );
+}
+
+/** Stop, for a thread at work. Pressed once, it asks; the next press ends it at once. */
+function StopIt({ thread, name }: { thread: ThreadSummary; name: string }) {
+  const team = useContext(TeamContext);
+  const word = thread.stopping ? "Force stop" : "Stop";
+  return (
+    <button type="button" className="team-stop" aria-label={`${word} ${name}`} title={word} onClick={() => team?.stop(thread.id)}>
+      <Icon name="stop" small />
+    </button>
+  );
+}
+
+/** Resume, for a thread that was stopped: beside Open, which stays the way to say more. */
+function ResumeIt({ thread, name, how }: { thread: ThreadSummary; name: string; how?: "resume-manager" }) {
+  const team = useContext(TeamContext);
+  return (
+    <button type="button" className="sr-icon" aria-label={`Resume ${name}`} title="Resume" onClick={() => team?.resume(thread.id, how)}>
+      <Icon name="play" small />
+    </button>
+  );
+}
+
+/** What a stopped thread was on, for the tooltip of its state. */
+function stoppedOn(thread: ThreadSummary): string | undefined {
+  const during = stoppedAt(thread)?.during;
+  return during && `During ${during}`;
 }
 
 /** The icon a step goes by, from how its line begins: the summary is all a card knows of it. */
@@ -322,26 +373,18 @@ export function AskedCard({ item }: { item: AskedItem }) {
           </span>
         )}
         {state === "working" && thread.asked?.restarting && thread.status === "idle" && <span className="team-state">Restarting</span>}
-        {state === "working" && thread.status !== "idle" && (
-          <span className="team-state">
-            <Dots />
-            {thread.since ? (
-              <>
-                <span className="sr-only">Working </span>
-                <Since at={thread.since} />
-              </>
-            ) : (
-              "Working"
-            )}
-          </span>
-        )}
+        {state === "working" && thread.status !== "idle" && <AtIt thread={thread} spoken />}
         {state === "done" && (
           <span className="team-state">
             <Icon name="check" small />
             Done{thread.took ? ` · ${elapsed(thread.took)}` : ""}
           </span>
         )}
-        {state === "stopped" && <span className="team-state">Stopped</span>}
+        {state === "stopped" && (
+          <span className="team-state" title={stoppedOn(thread)}>
+            Stopped
+          </span>
+        )}
         {state === "closed" && (
           <span className="team-state" title="Ruddy was closed while it worked">
             Cut off
@@ -354,11 +397,8 @@ export function AskedCard({ item }: { item: AskedItem }) {
           </span>
         )}
         {state === "waiting" && (withRuddy(thread) ? <WithRuddy /> : <span className="team-badge">Needs you</span>)}
-        {state === "working" && mine && (
-          <button type="button" className="team-stop" aria-label={`Stop ${name}`} title="Stop" onClick={() => team.stop(thread.id)}>
-            <Icon name="stop" small />
-          </button>
-        )}
+        {state === "working" && mine && <StopIt thread={thread} name={name} />}
+        {state === "stopped" && mine && <ResumeIt thread={thread} name={name} />}
         <button type="button" className="team-open" aria-label={`Open ${name}`} onClick={() => team.open(thread.id)}>
           Open
           <Icon name="right" small />
@@ -412,7 +452,7 @@ function LiveRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
   const name = thread.asked?.name ?? thread.title;
   /** Only the thread that asked stops it and answers it. */
   const mine = thread.asked?.by === team?.owner;
-  const asks = needsYou(thread);
+  const asks = needsYou(thread) && !thread.stopping;
   const brief = thread.asked?.brief ?? "";
   return (
     <div className="team-row-box">
@@ -421,7 +461,7 @@ function LiveRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
         <strong title={name}>{name}</strong>
         {asks ? (
           <span className="team-badge">Needs you</span>
-        ) : withRuddy(thread) ? (
+        ) : withRuddy(thread) && !thread.stopping ? (
           <WithRuddy />
         ) : thread.now ? (
           <Now summary={thread.now} />
@@ -431,23 +471,8 @@ function LiveRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
           </span>
         )}
         <span className="grow" />
-        {!asks && (
-          <span className="team-state">
-            {thread.status === "idle" ? (
-              "Restarting"
-            ) : (
-              <>
-                <Dots />
-                {thread.since ? <Since at={thread.since} /> : "Working"}
-              </>
-            )}
-          </span>
-        )}
-        {mine && (
-          <button type="button" className="team-stop" aria-label={`Stop ${name}`} title="Stop" onClick={() => team?.stop(thread.id)}>
-            <Icon name="stop" small />
-          </button>
-        )}
+        {!asks && (thread.status === "idle" ? <span className="team-state">Restarting</span> : <AtIt thread={thread} />)}
+        {mine && <StopIt thread={thread} name={name} />}
         <button type="button" className="team-open" aria-label={`Open ${name}`} onClick={onOpen}>
           <span className="word">Open</span>
           <Icon name="right" small />
@@ -458,13 +483,36 @@ function LiveRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
   );
 }
 
-/** An agent whose turn is over, as one quiet line that opens its thread. */
+/** An agent whose turn is over, as one quiet line that opens its thread. One that was stopped has Resume too. */
 function OverRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) {
+  const team = useContext(TeamContext);
   const state = askedState(thread);
   const over = OVER.find((one) => one.state === state);
   const name = thread.asked?.name ?? thread.title;
   const brief = thread.asked?.brief ?? "";
   const shots = thread.shots?.length ?? 0;
+  if (state === "stopped" && thread.asked?.by === team?.owner) {
+    return (
+      <div className="team-row-box">
+        <div className="team-row">
+          <AgentLogo agent={thread.agent} size={16} />
+          <strong title={name}>{name}</strong>
+          <span className="txt" title={brief}>
+            {firstLineOf(brief)}
+          </span>
+          <span className="grow" />
+          <span className="team-state" title={stoppedOn(thread)}>
+            Stopped
+          </span>
+          <ResumeIt thread={thread} name={name} />
+          <button type="button" className="team-open" aria-label={`Open ${name}`} onClick={onOpen}>
+            <span className="word">Open</span>
+            <Icon name="right" small />
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <button type="button" className="team-row over" title={brief || undefined} onClick={onOpen}>
       <AgentLogo agent={thread.agent} size={16} />
@@ -479,6 +527,36 @@ function OverRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
       )}
       <Icon name="right" small />
     </button>
+  );
+}
+
+/** The thread itself, at the head of the list: Stop and Resume here are its own, not its agents'. */
+function ManagerRow({ thread }: { thread: ThreadSummary }) {
+  const state = askedState(thread);
+  return (
+    <div className="team-row-box">
+      <div className="team-row">
+        <Logo cell={1} />
+        <strong>Manager</strong>
+        {state === "working" && thread.now ? (
+          <Now summary={thread.now} />
+        ) : (
+          <span className="txt" title={thread.title}>
+            {thread.title}
+          </span>
+        )}
+        <span className="grow" />
+        {state === "working" || state === "waiting" ? (
+          <AtIt thread={thread} />
+        ) : (
+          <span className={state === "failed" ? "team-state bad" : "team-state"} title={stoppedOn(thread)}>
+            {state === "done" && <Icon name="check" small />}
+            {OVER.find((one) => one.state === state)?.label}
+          </span>
+        )}
+        {state === "stopped" && <ResumeIt thread={thread} name="the manager" how="resume-manager" />}
+      </div>
+    </div>
   );
 }
 
@@ -543,11 +621,16 @@ function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
 
   if (!working && dismissed === stands) return null;
 
-  const asking = busy.filter(needsYou);
-  const held = busy.filter(withRuddy).length;
+  // One being stopped waits on nobody any more.
+  const asking = busy.filter((thread) => needsYou(thread) && !thread.stopping);
+  const held = busy.filter((thread) => withRuddy(thread) && !thread.stopping).length;
   const stoppable = busy.filter((thread) => thread.asked?.by === team.owner);
   const over = OVER.map((kind) => ({ ...kind, threads: asked.filter((thread) => askedState(thread) === kind.state) })).filter((kind) => kind.threads.length > 0);
-  const finished = asked.length - busy.length;
+  const stopped = asked.filter((thread) => askedState(thread) === "stopped").length;
+  const finished = asked.length - busy.length - stopped;
+  const manager = team.owner === null ? undefined : team.threads[team.owner];
+  /** All of them have been asked to end their turns: pressed again, Stop forces it. */
+  const forces = stoppable.length > 0 && stoppable.every((thread) => thread.stopping);
   const openThread = (id: string) => {
     setOpen(false);
     team.open(id);
@@ -609,10 +692,10 @@ function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
           <button
             type="button"
             className="run-act tap"
-            title={stoppable.length === 1 ? "Stops the agent that is at work or waiting" : `Stops the ${stoppable.length} agents that are at work or waiting`}
+            title={forces ? "Ends them at once" : stoppable.length === 1 ? "Stops the agent that is at work or waiting" : `Stops the ${stoppable.length} agents that are at work or waiting`}
             onClick={() => stoppable.forEach((thread) => team.stop(thread.id))}
           >
-            {stoppable.length === 1 ? "Stop" : `Stop ${stoppable.length}`}
+            {forces ? "Force stop" : stoppable.length === 1 ? "Stop" : `Stop ${stoppable.length}`}
           </button>
         )}
         {!working && (
@@ -634,17 +717,23 @@ function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
         // Beside the strip, not in it: the strip is read out as it changes, and the times here change each second.
         <div className="team-pop" id={listId} ref={list} role="dialog" aria-label="Agents">
           <div className="team-pop-head">
-            <span>{[working && `${busy.length} active`, finished > 0 && `${finished} finished`].filter(Boolean).join(" · ")}</span>
+            <span>{[working && `${busy.length} active`, stopped > 0 && `${stopped} stopped`, finished > 0 && `${finished} finished`].filter(Boolean).join(" · ")}</span>
             <span className="grow" />
             <button type="button" className="team-x" aria-label="Close" title="Close (Esc)" onClick={close}>
               <Icon name="close" small />
             </button>
           </div>
           <div className="team-pop-list">
-            {[...asking, ...busy.filter((thread) => !needsYou(thread))].map((thread) => (
+            {manager && (
+              <>
+                <ManagerRow thread={manager} />
+                <div className="cut" />
+              </>
+            )}
+            {[...asking, ...busy.filter((thread) => !asking.includes(thread))].map((thread) => (
               <LiveRow key={thread.id} thread={thread} onOpen={() => openThread(thread.id)} />
             ))}
-            {working && finished > 0 && <div className="cut" />}
+            {working && asked.length > busy.length && <div className="cut" />}
             {over.flatMap((kind) => kind.threads).map((thread) => (
               <OverRow key={thread.id} thread={thread} onOpen={() => openThread(thread.id)} />
             ))}

@@ -1,22 +1,18 @@
 // Ruddy's gate for Pi, loaded with `pi -e`. It asks Ruddy before a step that changes
-// something, refuses such steps in a read-only run, and gives the run Ruddy's browser and the
-// user's own Chrome.
+// something, refuses such steps in a read-only run, and gives the run Ruddy's browser.
 const MARK = "ruddy-gate:";
 const READS = new Set(["read", "grep", "find", "ls", "tool_search", "list_mcp_resources", "read_mcp_resource"]);
 
 export default function (pi: any) {
 	const mode = process.env.RUDDY_GATE_MODE ?? "off";
 	const free = (process.env.RUDDY_GATE_FREE ?? "").split(",").filter(Boolean);
-	for (const [given, what] of [
-		[process.env.RUDDY_GATE_BROWSER, "the browser"],
-		[process.env.RUDDY_GATE_CHROME, "the user's Chrome"],
-	]) {
-		if (!given) continue;
+	const browser = process.env.RUDDY_GATE_BROWSER;
+	if (browser) {
 		try {
-			const { name, config } = JSON.parse(given);
+			const { name, config } = JSON.parse(browser);
 			pi.registerMcpServer(name, config);
 		} catch (error) {
-			console.error(`ruddy-gate: ${what} was not added: ${error}`);
+			console.error(`ruddy-gate: the browser was not added: ${error}`);
 		}
 	}
 	if (mode !== "ask" && mode !== "read") return;

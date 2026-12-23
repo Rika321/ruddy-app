@@ -956,7 +956,7 @@ fn left_in_the_background<R: Runtime>(app: &AppHandle<R>, secs: u32) -> (String,
 fn a_command_left_in_the_background_stops_from_its_card() {
     let (app, root) = app_with_a_project();
     let (thread_id, task) = left_in_the_background(&app, 47);
-    crate::thread_do(app.clone(), thread_id.clone(), format!("background-stop:{task}")).unwrap();
+    crate::thread_do(app.clone(), thread_id.clone(), format!("background-stop:{task}"), None).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let thread = current(&app, &thread_id);

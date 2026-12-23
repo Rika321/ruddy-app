@@ -8,6 +8,8 @@
 //   form on its page holds what the agent typed;
 // - a browser closed this way comes back with the agent's next step: the same pages, window size
 //   and sign-ins. The step's answer tells the agent so;
+// - the server's list of tools says which files the browser may touch and when a picture comes
+//   back, which its own words leave out or have wrong here. So no agent's prompt has to;
 // - Chrome carries a switch of Ruddy's, which Chrome does not know and leaves alone. One left
 //   behind by a server that was killed is found by it (`strays.rs`).
 //
@@ -255,6 +257,32 @@ async function look() {
 }
 setInterval(look, LOOK).unref();
 
+// ---- What the agent is told of the tools
+
+/** Said after what a tool says of itself. */
+const TOLD = {
+  browser_take_screenshot:
+    `You get the picture back only without \`filename\`: leave it out unless the user asked for a file. A file can only be saved in ${out}, which is deleted after the run: copy one that is to be kept into the project.`,
+  browser_file_upload: `Only files in ${out} can be uploaded: copy a file there first.`,
+  browser_drop: `Only files in ${out} can be dropped: copy a file there first.`,
+};
+
+/** The server's list of its tools, with what holds here in place of what does not. */
+function described(message) {
+  const tools = message.result?.tools;
+  if (!Array.isArray(tools)) return;
+  for (const tool of tools) {
+    if (Object.hasOwn(TOLD, tool?.name)) tool.description = `${(tool.description ?? "").replace(/[^.]$/, "$&.")} ${TOLD[tool.name]}`.trim();
+    const file = tool?.inputSchema?.properties?.filename;
+    if (typeof file?.description !== "string") continue;
+    file.description =
+      tool.name === "browser_take_screenshot"
+        ? "File name to save the screenshot to, in place of getting the picture back."
+        : // The server's workspace is the run's own folder. An agent takes it for the project.
+          file.description.replace("the workspace root", "the browser's own folder, not the project");
+  }
+}
+
 // ---- The agent's steps, on their way to the server and back
 
 const agent = process.stdin;
@@ -279,9 +307,14 @@ function parsed(line) {
   }
 }
 
+/** The agent's requests for the list of tools, by their ids, until each is answered. */
+const lists = new Set();
+
 async function pass(line) {
   const message = parsed(line);
-  if (message?.method === "tools/call") {
+  if (message?.method === "tools/list") {
+    lists.add(message.id);
+  } else if (message?.method === "tools/call") {
     // One that is closing closes first: the step then opens it again.
     while (closing) await closing;
     const step = String(message.params?.name ?? "").replace(/^browser_/, "");
@@ -293,6 +326,7 @@ async function pass(line) {
     tell();
   } else if (message?.method === "notifications/cancelled") {
     // A step given up gets no answer.
+    lists.delete(message.params?.requestId);
     ended(message.params?.requestId);
   }
   server.write(`${line}\n`);
@@ -307,8 +341,13 @@ function ended(id) {
 
 /** An answer of the server's, as the agent gets it. */
 function answer(line) {
-  if (steps.size === 0) return line;
+  if (steps.size === 0 && lists.size === 0) return line;
   const message = parsed(line);
+  // The server has requests of its own, whose ids may be the same as the agent's.
+  if (message && !message.method && lists.delete(message.id)) {
+    described(message);
+    return JSON.stringify(message);
+  }
   if (!message || !steps.has(message.id)) return line;
   const content = message.result?.content;
   const said = Array.isArray(content) ? content.map((part) => part.text ?? "").join("\n") : "";

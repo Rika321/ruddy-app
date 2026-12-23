@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test:pane": "node --test scripts/pane.test.mjs scripts/gallery.test.mjs",
+    "test:markdown": "node --test scripts/markdown.test.mjs",
+    "test:keeper": "node --test scripts/keeper.test.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {

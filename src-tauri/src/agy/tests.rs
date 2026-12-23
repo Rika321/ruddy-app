@@ -48,9 +48,12 @@ impl Wire {
     }
 }
 
-/// No test here runs `agy` in a project folder: the real one is found on the PATH.
-pub(super) fn bin_for(_cwd: &str) -> Option<PathBuf> {
-    None
+/// The stand-ins some tests run in place of `agy`, by the project folder they run in. Elsewhere
+/// the real one is found on the PATH.
+static STAND_INS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
+
+pub(super) fn bin_for(cwd: &str) -> Option<PathBuf> {
+    STAND_INS.lock().unwrap().get(cwd).cloned()
 }
 
 /// Notes go to a folder of the tests' own, not the user's temporary folder.
@@ -1181,6 +1184,153 @@ fn a_session_that_cannot_be_carried_on_says_why() {
         other => panic!("{other:?}"),
     }
     assert!(why("Internal error: user is not signed in").contains("Sign in under Settings › Antigravity"));
+    assert!(thread.marks.session_lost, "it can go on in a new one");
+
+    // Signed out, the session is still there for when the user is back.
+    let mut run = a_run(&Wire::default(), Opening::Resume("kept".into()), on("gemini-4-neon", "high", "default"));
+    let mut thread = a_thread();
+    apply(&mut thread, run.on_message(&hello));
+    let out = json!({ "jsonrpc": "2.0", "id": 2, "error": { "code": -32603, "message": "Internal error: user is not signed in" } });
+    assert!(matches!(apply(&mut thread, run.on_message(&out)), Some(Outcome::Failed(_))));
+    assert!(!thread.marks.session_lost);
+}
+
+/// Stands in for `agy acp`: a turn goes on until it is cancelled, and Antigravity takes a moment
+/// to say that it has. What it is asked and when it goes is written down beside it, in order.
+#[cfg(unix)]
+const TAKES_ITS_TIME: &str = r#"#!/bin/sh
+log="$0.log"
+note() { echo "$$ $1" >> "$log"; }
+id_of() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9]*\).*/\1/p'; }
+note begun
+prompt=
+while IFS= read -r line; do
+  id=$(id_of "$line")
+  case "$line" in
+    *'"initialize"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1}}" ;;
+    *'"session/new"'*) note new; echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"s1\",\"configOptions\":[]}}" ;;
+    *'"session/resume"'*) note resume; echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":[]}}" ;;
+    *'"session/prompt"'*)
+      note prompt; prompt=$id
+      echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r'$$'","content":{"type":"text","text":"On it."}}}}' ;;
+    *'"session/cancel"'*)
+      note cancel
+      [ -f "$0.deaf" ] && continue
+      sleep 0.7
+      note answered
+      echo "{\"jsonrpc\":\"2.0\",\"id\":$prompt,\"result\":{\"stopReason\":\"cancelled\"}}" ;;
+    *) [ -n "$id" ] && echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":[]}}" ;;
+  esac
+done
+note closed
+sleep 0.5
+note gone
+"#;
+
+#[cfg(unix)]
+fn app_with_a_stand_in() -> (tauri::AppHandle<tauri::test::MockRuntime>, PathBuf, PathBuf) {
+    use crate::sys::RealPath;
+    use std::os::unix::fs::PermissionsExt;
+    let (app, root) = app_with_a_project();
+    let script = root.join("agy-stand-in.sh");
+    std::fs::write(&script, TAKES_ITS_TIME).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let folder = root.join("project").real_path().unwrap();
+    STAND_INS.lock().unwrap().insert(folder.to_string_lossy().into_owned(), script.clone());
+    (app, root, script)
+}
+
+/// What the stand-in wrote down, each process by the order it came in: "1 begun", "2 resume".
+#[cfg(unix)]
+fn noted(script: &Path) -> Vec<String> {
+    let said = std::fs::read_to_string(format!("{}.log", script.display())).unwrap_or_default();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut lines = Vec::new();
+    for (pid, what) in said.lines().filter_map(|line| line.split_once(' ')) {
+        if !seen.contains(&pid) {
+            seen.push(pid);
+        }
+        lines.push(format!("{} {what}", seen.iter().position(|one| *one == pid).unwrap() + 1));
+    }
+    lines
+}
+
+#[cfg(unix)]
+fn until(what: &str, test: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !test() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Stop gives the turn up and hears Antigravity out: its input is closed only once it has said
+/// that the turn is over. Resume at once waits until that process has gone, to the last, before
+/// another asks for the same session.
+#[cfg(unix)]
+#[test]
+fn stop_hears_a_turn_out_and_resume_waits_for_its_process_to_go() {
+    let (app, root, script) = app_with_a_stand_in();
+    let options = || on("gemini-4-carbon", "low", "default");
+    let sent = dispatch(&app, "p", "Build it.", Choice::New, options(), Vec::new()).unwrap();
+    let id = sent.thread_id;
+    until("the reply", || !replies(&current(&app, &id)).is_empty());
+
+    crate::stop(app.clone(), id.clone());
+    let stopping = current(&app, &id);
+    assert_eq!((stopping.status, stopping.marks.stopping.is_some()), (Status::Working, true), "{stopping:#?}");
+    let stopped = settled(&app, &id);
+    assert!(stopped.halted().is_some_and(|halt| !halt.forced), "{stopped:#?}");
+    assert_eq!(stopped.session_id.as_deref(), Some("s1"));
+    assert_eq!(noted(&script)[..5], ["1 begun", "1 new", "1 prompt", "1 cancel", "1 answered"], "not closed before it had answered");
+
+    // The process is still on its way out. Pressed twice, it goes on once.
+    crate::thread_do(app.clone(), id.clone(), "resume".into(), None).unwrap();
+    crate::thread_do(app.clone(), id.clone(), "resume".into(), None).unwrap();
+    until("the next turn", || noted(&script).contains(&"2 prompt".to_string()));
+    assert_eq!(noted(&script)[5..], ["1 closed", "1 gone", "2 begun", "2 resume", "2 prompt"]);
+    let on = current(&app, &id);
+    assert_eq!((on.status, on.halted()), (Status::Working, None), "{on:#?}");
+    assert_eq!(on.items.iter().filter(|item| crate::model::is_resume(item)).count(), 1);
+    assert_eq!(on.marks.ran.as_ref().and_then(|ran| ran.model.as_deref()), Some("gemini-4-carbon"), "on what the last turn ran on");
+
+    // One that does not answer is ended at once when Stop is pressed again.
+    std::fs::write(format!("{}.deaf", script.display()), "").unwrap();
+    crate::stop(app.clone(), id.clone());
+    until("the cancel", || noted(&script).last().is_some_and(|line| line == "2 cancel"));
+    let pressed = Instant::now();
+    crate::stop(app.clone(), id.clone());
+    let forced = settled(&app, &id);
+    assert!(pressed.elapsed() < Duration::from_secs(3), "{:?}", pressed.elapsed());
+    assert!(forced.halted().is_some_and(|halt| halt.forced), "{forced:#?}");
+    until("its run is let go", || !has_run(&id));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A plan that waits has no run to end. Stop leaves it unanswered, and the thread is no longer
+/// waiting on it.
+#[test]
+fn stop_puts_a_waiting_plan_away() {
+    let (app, root) = app_with_a_project();
+    let mut run = a_ready_run(&Wire::default());
+    run.plan = Some(PlanMade { title: "Antigravity has a plan".into(), text: "1. Do it".into() });
+    let mut thread = a_thread();
+    thread.session_id = Some("s1".into());
+    thread.items.push(serde_json::from_value(json!({ "kind": "user", "id": "m1", "at": 0, "text": "Plan it" })).unwrap());
+    thread.status = Status::Idle;
+    leave_plan(&mut thread, &mut run, true);
+    let id = thread.id.clone();
+    assert!(plan_waits(&id) && thread.status == Status::Waiting);
+    app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+
+    crate::stop(app.clone(), id.clone());
+    let thread = current(&app, &id);
+    assert!(!plan_waits(&id));
+    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+    assert!(thread.halted().is_some(), "{thread:#?}");
+    assert!(thread.items.iter().any(|item| matches!(item, Item::Approval { plan: true, state: ApprovalState::Expired, .. })), "{thread:#?}");
+    assert_eq!(notices(&thread), [STOPPED], "said once");
+    let _ = std::fs::remove_dir_all(root);
 }
 
 /// A step Antigravity tells of, as it starts (`tool_call`) or as it ends (`tool_call_update`).
@@ -1571,7 +1721,7 @@ fn a_manager_s_own_swarm_command_is_let_through_unasked() {
 }
 
 #[test]
-fn ruddy_s_browser_and_a_look_in_chrome_ask_nothing() {
+fn ruddy_s_browser_asks_nothing_and_another_servers_does() {
     let wire = Wire::default();
     let mut run = a_ready_run(&wire);
     let mut thread = a_thread();
@@ -1598,14 +1748,9 @@ fn ruddy_s_browser_and_a_look_in_chrome_ask_nothing() {
         apply(&mut thread, run.on_message(&asks(id, browser, tool, arguments)));
         assert_eq!(wire.last(), allowed(id), "{tool}");
     }
-    // In the user's Chrome, a screenshot and reading a page go unasked.
-    apply(&mut thread, run.on_message(&asks(20, chrome::SERVER, "computer", json!({ "action": "screenshot" }))));
-    assert_eq!(wire.last(), allowed(20));
-    apply(&mut thread, run.on_message(&asks(21, chrome::SERVER, "get_page_text", json!({ "tabId": 1 }))));
-    assert_eq!(wire.last(), allowed(21));
     assert!(waiting(&thread).is_none(), "{thread:#?}");
-    // A click there acts with the user's sign-ins, so it is asked for; so is another server's step.
-    apply(&mut thread, run.on_message(&asks(22, chrome::SERVER, "computer", json!({ "action": "left_click", "coordinate": [10, 20] }))));
+    // Another server's step is asked for, a look in the user's own Chrome included.
+    apply(&mut thread, run.on_message(&asks(22, "claude-in-chrome", "computer", json!({ "action": "screenshot" }))));
     assert!(waiting(&thread).is_some());
     apply(&mut thread, run.on_message(&asks(23, "ruddy-browser-two", "browser_take_screenshot", json!({}))));
     assert_eq!(thread.items.iter().filter(|item| matches!(item, Item::Approval { .. })).count(), 2);

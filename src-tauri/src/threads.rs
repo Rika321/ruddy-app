@@ -4,7 +4,7 @@
 //! their own. The menu bar's Thread menu offers all of it for the open thread, as Apple
 //! asks of every command in a context menu; `thread_menu` keeps its items current.
 
-use crate::model::{Item, Status, Thread};
+use crate::model::{Item, RunOptions, Status, Stopping, Thread};
 use crate::{agents, attach, loops, pi, pictures, runner, update_threads, AppState};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -44,6 +44,17 @@ pub struct Marks {
     /// The chat, pictures and attachments stay.
     #[serde(default, skip_serializing_if = "is_off")]
     pub logs_cleaned: bool,
+    /// Stop was pressed and its turn is not over yet. Never read back from disk: a run that is
+    /// gone is not stopping.
+    #[serde(default, skip_serializing_if = "Option::is_none", skip_deserializing)]
+    pub stopping: Option<Stopping>,
+    /// Its agent no longer has the session it was asked to carry on. The thread can go on in a
+    /// new one, from a summary (`retention::reset_session`).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub session_lost: bool,
+    /// What its last turn was started with: Resume goes on with the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<RunOptions>,
 }
 
 fn is_off(on: &bool) -> bool {
@@ -326,6 +337,7 @@ pub fn submenu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
         .item(&item("export-thread", "Export…")?)
         .separator()
         .item(&item("stop", "Stop the Agent")?)
+        .item(&item("resume-thread", "Resume")?)
         .separator()
         .item(&item("archive-thread", "Archive Thread")?)
         .item(&item("delete-thread", "Delete Thread…")?)
@@ -352,6 +364,12 @@ pub struct Open {
     pub unread: bool,
     pub archived: bool,
     pub busy: bool,
+    /// Stop was pressed, and its agent is still ending its turn.
+    pub stopping: bool,
+    /// It stands at a stop, for Resume to go on from.
+    pub stopped: bool,
+    /// The user's stop paused agents it leads, which Resume takes along.
+    pub paused: bool,
     pub session: bool,
     pub terminal: bool,
 }
@@ -368,7 +386,8 @@ fn entries(open: Option<&Open>) -> Vec<(&'static str, bool, Option<&'static str>
         ("terminal-thread", o(|o| o.terminal && !o.busy), None),
         ("copy-session", o(|o| o.session), None),
         ("export-thread", on, None),
-        ("stop", o(|o| o.busy), None),
+        ("stop", o(|o| o.busy), Some(if o(|o| o.stopping) { "Force Stop" } else { "Stop the Agent" })),
+        ("resume-thread", o(|o| o.stopped && !o.busy), Some(if o(|o| o.paused) { "Resume All" } else { "Resume" })),
         ("archive-thread", on, Some(if o(|o| o.archived) { "Unarchive Thread" } else { "Archive Thread" })),
         ("delete-thread", on, None),
     ]
@@ -465,6 +484,19 @@ mod tests {
         assert!(!find("copy-session").1, "no session yet");
         assert_eq!(find("unread-thread").2, Some("Mark as Read"));
         assert_eq!(find("archive-thread").2, Some("Unarchive Thread"));
+    }
+
+    #[test]
+    fn the_thread_menu_stops_forces_and_resumes() {
+        let of = |open: Open, id: &str| entries(Some(&open)).into_iter().find(|(i, ..)| *i == id).map(|(_, on, name)| (on, name.unwrap())).unwrap();
+        let working = || Open { busy: true, ..Default::default() };
+        assert_eq!(of(working(), "stop"), (true, "Stop the Agent"));
+        assert_eq!(of(working(), "resume-thread"), (false, "Resume"));
+        assert_eq!(of(Open { stopping: true, ..working() }, "stop"), (true, "Force Stop"));
+        let stopped = || Open { stopped: true, ..Default::default() };
+        assert_eq!(of(stopped(), "stop"), (false, "Stop the Agent"));
+        assert_eq!(of(stopped(), "resume-thread"), (true, "Resume"));
+        assert_eq!(of(Open { paused: true, ..stopped() }, "resume-thread"), (true, "Resume All"));
     }
 
     /// A thread of messages only, built as the saved file has it, so no field is left to list.

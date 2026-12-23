@@ -704,6 +704,28 @@ fn stop_answers_what_waits_takes_back_what_pi_holds_and_aborts() {
     assert_eq!(the_record_ends_at(&mut run, &wire, &mut thread, "leaf-1"), Some(Outcome::Interrupted));
 }
 
+/// Pi goes at once when it is asked for a session it does not have. The thread says so in plain
+/// words, and can go on in a new one. Any other end leaves the session as it is.
+#[test]
+fn a_session_pi_no_longer_has_is_marked_so() {
+    for (said, lost) in [("No session found matching 'gone'", true), ("Model not found: x", false)] {
+        let (app, root) = crate::e2e::app_with_a_project();
+        let mut thread = a_thread();
+        thread.id = crate::model::new_id();
+        thread.session_id = Some("gone".into());
+        let id = thread.id.clone();
+        app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+        let run = a_run(&Wire::default(), Opening::Resume("gone".into()), on(None));
+        let serial = run.serial;
+        RUNS.lock().unwrap().insert(id.clone(), run);
+        ended(&app, &id, serial, "/work/project", said.into());
+        let thread = crate::e2e::current(&app, &id);
+        assert_eq!((thread.status, thread.marks.session_lost), (Status::Failed, lost), "{thread:#?}");
+        assert_eq!(notices(&thread).last().unwrap().contains("no longer has this conversation"), lost, "{thread:#?}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 #[test]
 fn a_model_that_does_not_answer_ends_the_turn_with_its_words() {
     let (wire, mut thread) = (Wire::default(), a_thread());
@@ -1102,9 +1124,6 @@ fn answer_as_a_model(stream: TcpStream) -> std::io::Result<()> {
             }),
             _ => None,
         }
-    } else if let Some(address) = after("CHROME ") {
-        let results: Vec<String> = messages[turn..].iter().filter(from("tool")).map(&said).collect();
-        crate::chrome::stand_in_step(&tools, &results, &address)
     } else {
         None
     };
@@ -1810,34 +1829,6 @@ fn real_pi_opens_a_page_in_the_browser_ruddy_gives_the_run() {
     assert_eq!(thread.status, Status::Idle, "{thread:#?}");
     assert_eq!(approvals(&thread).len(), 1);
     assert_eq!(steps(&thread).len(), 4);
-    gone(&id);
-}
-
-/// Opens a page in the user's own Chrome and closes the tabs it opened there, so it runs only
-/// when asked: `RUDDY_CHROME_TEST=1 cargo test -- --ignored real_pi_works_in`. Needs Claude Code,
-/// signed in to claude.ai, and the Claude extension in Chrome.
-#[test]
-#[ignore = "runs the real Pi, on a stand-in model, in the user's own Chrome"]
-fn real_pi_works_in_the_users_own_chrome() {
-    if !crate::chrome::tests_allowed() {
-        return;
-    }
-    let (app, _project, _tidy) = app_with_pi();
-    // In Ask first, looking at its tabs goes unasked, and opening a page there asks, with no
-    // Always: it is the user's own Chrome.
-    let id = send(&app, "CHROME https://example.com", Choice::New, None);
-    let thread = waiting(&app, &id);
-    assert_eq!(thread.status, Status::Waiting, "{thread:#?}");
-    let Some(Item::Approval { title, detail, can_always, .. }) = thread.items.iter().find(|item| matches!(item, Item::Approval { .. })) else { panic!("{thread:#?}") };
-    assert_eq!((title.as_str(), detail.as_str(), *can_always), ("Pi wants to open a page in your Chrome", "https://example.com", false));
-    crate::runner::answer(&app, &id, &pending(&thread), Answer::Once).unwrap();
-    // Looking at its tabs and closing them never asks.
-    let thread = settled(&app, &id);
-    assert_eq!(thread.status, Status::Idle, "{thread:#?}");
-    let steps = steps(&thread);
-    assert_eq!(steps[..2], ["mcp__claude-in-chrome__tabs_context_mcp: Looked at the tabs in your Chrome [Ok]", "mcp__claude-in-chrome__navigate: Opened example.com in your Chrome [Ok]"], "{thread:#?}");
-    assert!(steps.len() >= 3 && steps[2..].iter().all(|step| step == "mcp__claude-in-chrome__tabs_close_mcp: Closed a tab in your Chrome [Ok]"), "{steps:#?}");
-    assert_eq!(approvals(&thread).len(), 1);
     gone(&id);
 }
 

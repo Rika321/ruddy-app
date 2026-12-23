@@ -71,13 +71,10 @@ impl CodexComputerUse {
 }
 
 /// Whether Codex can use this computer's apps now. Where it can, a Codex run works the user's
-/// Chrome as one of them and is not given Claude's extension for it (`chrome.rs`).
-/// `RUDDY_CODEX_CUA=off` turns it off, and so does `RUDDY_CHROME_TEST=1`, whose tests are of
-/// that extension.
+/// Chrome as one of them. `RUDDY_CODEX_CUA=off` turns it off.
 #[cfg(target_os = "macos")]
 pub fn codex_computer_use() -> CodexComputerUse {
-    let set = |name: &str| std::env::var(name).ok();
-    if cua_turned_off(set("RUDDY_CODEX_CUA").as_deref(), set("RUDDY_CHROME_TEST").as_deref()) {
+    if cua_turned_off(std::env::var("RUDDY_CODEX_CUA").ok().as_deref()) {
         return CodexComputerUse::new(false, "Off", "Turned off for this run of Ruddy.");
     }
     let codex_home = std::env::var_os("CODEX_HOME")
@@ -96,14 +93,14 @@ pub fn codex_computer_use() -> CodexComputerUse {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn cua_turned_off(codex_cua: Option<&str>, chrome_test: Option<&str>) -> bool {
-    codex_cua.is_some_and(|value| value.trim().eq_ignore_ascii_case("off")) || chrome_test == Some("1")
+fn cua_turned_off(codex_cua: Option<&str>) -> bool {
+    codex_cua.is_some_and(|value| value.trim().eq_ignore_ascii_case("off"))
 }
 
 /// As `codex_computer_use`, from Codex's own folder and where ChatGPT.app would be. Ready means
 /// that everything a run would need is there: the plugin is on, the program of its `cua_repl`
-/// server exists, and so does the service that program works the apps through. A run that is told
-/// it is ready gets no other way to the user's Chrome, so anything in doubt is not ready.
+/// server exists, and so does the service that program works the apps through. Anything in doubt
+/// is not ready: a run is only told of what it has.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn detect_codex_computer_use(codex_home: &Path, chatgpt_app: &Path) -> CodexComputerUse {
     let enabled = fs::read_to_string(codex_home.join("config.toml")).is_ok_and(|config| plugin_enabled(&config, CUA_PLUGIN));
@@ -237,26 +234,17 @@ fn dotted(key: &str) -> Option<Vec<String>> {
     }
 }
 
-/// What Codex is told where it can use the Mac's apps. The user's Chrome is one of them, so a run
-/// told this is given no other way there. `hidden` says it has Ruddy's own browser too. The same
-/// plugin's browser tabs are ruled out by name: they need Codex's own app.
-pub fn codex_note(hidden: bool) -> String {
-    let ordinary = if hidden {
-        format!(
-            " For an ordinary page that needs no sign-in, use the `{}` tools instead: that browser stays hidden and \
-             never takes the focus from the user's windows.",
-            crate::browser::SERVER
-        )
+/// What Codex is told where it can use the Mac's apps, in one line: the user's Chrome is one of
+/// them, and the same plugin's browser tabs, which need Codex's own app, are not to be tried.
+/// `hidden` says the run has Ruddy's own browser too.
+pub fn codex_note(hidden: bool) -> &'static str {
+    if hidden {
+        "cua_repl works Mac apps here (cua.getApp), but its browser and tab functions fail. Use ruddy-browser for pages, \
+         and cua.getApp(\"com.google.Chrome\") for the user signed-in Chrome."
     } else {
-        String::new()
-    };
-    format!(
-        "You have macOS Computer Use through `cua_repl`: `cua.getApp` controls the apps on this Mac. When the user asks \
-         for their own browser or their Chrome, or when a page needs their sign-in, use \
-         `cua.getApp(\"com.google.Chrome\")`: it is the user's own Chrome, signed in to their accounts. Ruddy handles \
-         the approval for each app.{ordinary} Never use the browser-tab functions of `cua_repl` (`cua.listBrowsers`, \
-         `cua.createBrowserTab`, `cua.listTabs`, `cua.getTab`): they work only inside the Codex app and fail here."
-    )
+        "cua_repl works Mac apps here (cua.getApp), including cua.getApp(\"com.google.Chrome\"), but its browser and tab \
+         functions fail."
+    }
 }
 
 /// Whether Codex can use this computer's apps, for Settings.
@@ -659,27 +647,22 @@ mod tests {
     }
 
     #[test]
-    fn computer_use_can_be_turned_off_and_is_for_the_tests_in_the_users_chrome() {
-        assert!(!cua_turned_off(None, None));
-        assert!(cua_turned_off(Some("off"), None) && cua_turned_off(Some("OFF"), None));
-        assert!(!cua_turned_off(Some("on"), None) && !cua_turned_off(Some(""), None));
-        assert!(cua_turned_off(None, Some("1")) && !cua_turned_off(None, Some("0")));
+    fn computer_use_can_be_turned_off() {
+        assert!(cua_turned_off(Some("off")) && cua_turned_off(Some(" OFF ")));
+        assert!(!cua_turned_off(None) && !cua_turned_off(Some("on")) && !cua_turned_off(Some("")));
     }
 
     #[test]
-    fn codex_is_told_which_browser_is_which() {
-        for hidden in [true, false] {
-            let note = codex_note(hidden);
-            assert!(note.contains("macOS Computer Use through `cua_repl`: `cua.getApp`"), "{note}");
-            assert!(note.contains("asks for their own browser or their Chrome, or when a page needs their sign-in, use `cua.getApp(\"com.google.Chrome\")`"), "{note}");
-            assert!(note.contains("Ruddy handles the approval for each app"), "{note}");
-            assert!(note.contains("Never use the browser-tab functions of `cua_repl` (`cua.listBrowsers`, `cua.createBrowserTab`, `cua.listTabs`, `cua.getTab`)"), "{note}");
-            assert!(note.contains("work only inside the Codex app and fail here"), "{note}");
-            // The hidden browser is spoken of only where there is one, and Claude's extension never.
-            assert_eq!(note.contains("use the `ruddy-browser` tools instead: that browser stays hidden"), hidden, "{note}");
-            assert_eq!(note.contains("ruddy-browser"), hidden, "{note}");
-            assert!(!note.contains("claude-in-chrome") && !note.contains("  "), "{note}");
-        }
+    fn codex_is_told_of_the_mac_in_one_line() {
+        assert_eq!(
+            codex_note(true),
+            "cua_repl works Mac apps here (cua.getApp), but its browser and tab functions fail. Use ruddy-browser for pages, and cua.getApp(\"com.google.Chrome\") for the user signed-in Chrome."
+        );
+        assert_eq!(
+            codex_note(false),
+            "cua_repl works Mac apps here (cua.getApp), including cua.getApp(\"com.google.Chrome\"), but its browser and tab functions fail."
+        );
+        assert!(!codex_note(false).contains(crate::browser::SERVER));
     }
 
     #[test]

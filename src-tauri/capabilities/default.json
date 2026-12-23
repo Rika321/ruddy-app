@@ -23,6 +23,8 @@
     "allow-agent-options",
     "allow-agy-usage",
     "allow-browser-status",
+    "allow-browser-switches",
+    "allow-browser-switch",
     "allow-open-browsers",
     "allow-close-browser",
     "allow-close-browsers-after",

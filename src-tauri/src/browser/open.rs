@@ -16,7 +16,7 @@
 //! - With the time set to Never, Ruddy closes none by itself: not after a turn, and not one whose
 //!   thread was deleted. It stays until the user closes it, or the agent's process ends.
 
-use super::{address, cut, is_ours, Browser};
+use super::{address, cut, is_ours, setting, Browser};
 use crate::model::{now_ms, ApprovalState, BackgroundState, Item, Status, Thread};
 use crate::{strays, AppState};
 use serde::{Deserialize, Serialize};
@@ -31,8 +31,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// The folder, in the browser's, where the servers and Ruddy leave each other word.
 pub(super) const CTL: &str = "ctl";
-/// The file, in the browser's folder, that keeps the time set in Settings.
-const SETTINGS: &str = "settings.json";
+/// What the time set in Settings is kept under, in the browser's settings (`super::SETTINGS`).
+const CLOSE_AFTER: &str = "closeAfter";
 /// Set as the time, it has no browser closed by itself.
 const NEVER: u64 = 0;
 /// The times Settings offers, in seconds.
@@ -244,8 +244,7 @@ fn ask(ctl: &Path, id: &str, why: Why) -> std::io::Result<()> {
 
 /// The time kept in the browser's folder, or the usual one.
 fn kept(dir: &Path) -> u64 {
-    let read = || serde_json::from_str::<serde_json::Value>(&fs::read_to_string(dir.join(SETTINGS)).ok()?).ok()?["closeAfter"].as_u64();
-    read().filter(|seconds| TIMES.contains(seconds)).unwrap_or(USUAL)
+    setting(dir, CLOSE_AFTER).as_u64().filter(|seconds| TIMES.contains(seconds)).unwrap_or(USUAL)
 }
 
 impl Browser {
@@ -283,11 +282,7 @@ impl Browser {
         if !TIMES.contains(&seconds) {
             return Err("Ruddy does not know that time.".into());
         }
-        let dir = self.dir().ok_or("The browser’s folder is not known yet.")?;
-        let part = dir.join(format!("{SETTINGS}.part"));
-        fs::write(&part, json!({ "closeAfter": seconds }).to_string())
-            .and_then(|_| fs::rename(&part, dir.join(SETTINGS)))
-            .map_err(|err| format!("Could not keep that: {err}"))?;
+        self.keep(CLOSE_AFTER, json!(seconds))?;
         self.open.wake.notify_all();
         Ok(())
     }

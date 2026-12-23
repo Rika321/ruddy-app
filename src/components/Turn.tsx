@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
 import { openOutside } from "../lib/links";
 import { publishedIn, sameTarget, showPage, sourceOf, targetOfPage, useShowing } from "../lib/pages";
@@ -6,13 +6,14 @@ import type { PreviewTarget } from "../lib/pages";
 import { addsToPick } from "../lib/platform";
 import { previewKind } from "../lib/preview";
 import { shotsOf } from "../lib/pictures";
-import { answerStep, browserStep, clock, elapsed, groupClosing, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
+import { answerStep, browserStep, clock, duringOf, elapsed, groupClosing, isResume, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
 import type { ApprovalItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
-import type { Answer, AttachmentRef, Item, Project, ThreadSummary } from "../lib/types";
+import type { Answer, AttachmentRef, Halt, Item, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
 import "../notes.css";
 import "../quote.css";
+import "../stopresume.css";
 import { LOADING_ICONS, LOADING_VIEWBOX } from "../lib/loadingIcons";
 import { StepOutputContext, ending, hasCard, took } from "../lib/outputs";
 import { StepDetailContext } from "../lib/details";
@@ -71,6 +72,10 @@ interface Props {
   planOverBox?: boolean;
   /** The turn's checklist is over the box while the turn is under way. */
   checklistOverBox?: boolean;
+  /** Stop was pressed, and the agent is ending the turn. */
+  stopping?: boolean;
+  /** What the thread's last turn ends on in place of its last notice: the way on from there. */
+  ending?: ReactNode;
 }
 
 const OUTCOMES = {
@@ -917,7 +922,84 @@ function Notice({ item, bad }: { item: NoticeItem; bad?: boolean }) {
   return (
     <div className={bad ? "notice bad" : "notice"}>
       {bad ? <Icon name="alert" small /> : <span className="dot off" aria-hidden="true" />}
-      <p>{item.text}</p>
+      <p title={item.halt?.during}>
+        {item.halt ? (
+          <>
+            {stopWord(item.halt)}
+            <During halt={item.halt} />
+            {item.halt.ms > 0 && ` · ${elapsed(item.halt.ms)}`}
+            {item.halt.resumed && " · resumed"}
+          </>
+        ) : (
+          item.text
+        )}
+      </p>
+    </div>
+  );
+}
+
+const stopWord = (halt: Halt) => (halt.forced ? "Force-stopped" : "Stopped");
+
+/** The step a stop cut off: " during `npm test`", or after a dot as the step's own line has it. */
+function During({ halt }: { halt: Halt }) {
+  const step = duringOf(halt);
+  if (!step) return null;
+  const words = step.code ? <code>{step.words}</code> : step.words;
+  return step.code && !step.verb ? (
+    <> during {words}</>
+  ) : (
+    <>
+      {" · "}
+      {step.verb && `${step.verb} `}
+      {words}
+    </>
+  );
+}
+
+/**
+ * The end of a stopped turn, as a checkpoint to go on from (design B of mockups/stop-resume): what
+ * was cut off, and Resume. In a thread Ruddy leads it says how many of its agents were stopped
+ * with it: they go on with it, or stay where they are.
+ */
+export function Checkpoint({ halt, paused, onFork, onResume }: { halt: Halt; paused: string[] | null; onFork?(): void; onResume(how: "resume" | "resume-all" | "resume-manager"): Promise<void> }) {
+  // Until the thread says that it is at work, a second press would ask twice.
+  const [asked, setAsked] = useState(false);
+  const go = (how: "resume" | "resume-all" | "resume-manager") => {
+    setAsked(true);
+    void onResume(how).finally(() => setAsked(false));
+  };
+  const some = paused !== null && paused.length > 0;
+  return (
+    <div className="sr-check" role="status">
+      <span className="flag" aria-hidden="true" />
+      <span className="words" title={some ? paused.join(", ") : halt.during}>
+        <b>{stopWord(halt)}</b>
+        {paused ? (
+          some && ` · ${paused.length} ${paused.length === 1 ? "worker" : "workers"} paused`
+        ) : (
+          <>
+            <During halt={halt} />
+            {halt.ms > 0 && <span className="t"> · {elapsed(halt.ms)}</span>}
+          </>
+        )}
+      </span>
+      <span className="sr-acts">
+        {onFork && (
+          <button type="button" className="sr-quiet" title="A new thread from just before this turn. This one stays as it is." onClick={onFork}>
+            <Icon name="fork" small />
+            Fork before stop
+          </button>
+        )}
+        {some && (
+          <button type="button" className="run-act sr-plain tap" title="The workers stay paused" disabled={asked} onClick={() => go("resume-manager")}>
+            Manager only
+          </button>
+        )}
+        <button type="button" className="run-act sr-go tap" disabled={asked} onClick={() => go(some ? "resume-all" : "resume")}>
+          <Icon name="play" small />
+          {some ? "Resume all" : "Resume"}
+        </button>
+      </span>
     </div>
   );
 }
@@ -948,12 +1030,15 @@ function Working({
   compacting,
   musingKind,
   musingThread,
+  now: said,
 }: {
   since: number;
   work: readonly Item[];
   compacting?: number | null;
   musingKind?: MusingKind;
   musingThread?: string;
+  /** What is happening that is not the agent's work: it says that, and does not count. */
+  now?: string | null;
 }) {
   const [now, setNow] = useState(Date.now);
 
@@ -967,6 +1052,16 @@ function Working({
   // the turn's start all the while.
   const wanted = musingKindForWork(work, musingKind ?? "craft");
   const musing = liveMusing(musingThread ?? "", since, wanted, now);
+  if (said) {
+    return (
+      <div className="working" aria-live="polite">
+        <span className="musing-icon">
+          <LoadingIcon name="gear" />
+        </span>
+        <span className="shine">{said}</span>
+      </div>
+    );
+  }
   return (
     // The count is not read out each second; the reply is announced when it lands.
     // Keyed by the phrase: only a new phrase settles in, not each tick of the count.
@@ -996,6 +1091,8 @@ function LoadingIcon({ name }: { name: string }) {
 export function TurnView(props: Props) {
   const { turn, project, working } = props;
   const parts = partsOf(turn.work);
+  /** Begun by Resume, not by a message. */
+  const resumed = turn.user !== null && isResume(turn.user);
   const lastNote = parts.map((part) => part.kind).lastIndexOf("note");
   const closing = groupClosing(turn.closing);
   const replyIndex = closing.findIndex((row) => row.kind === "text");
@@ -1006,7 +1103,7 @@ export function TurnView(props: Props) {
 
   return (
     <section className={turn.live ? "turn live" : "turn"}>
-      {turn.user && <UserMessage item={turn.user} forks={props.forks} onFork={props.onFork} onOpenFork={props.onOpenFork} />}
+      {turn.user && !isResume(turn.user) && <UserMessage item={turn.user} forks={props.forks} onFork={props.onFork} onOpenFork={props.onOpenFork} />}
 
       {/* The turn's work stays where it was when the turn ends, stops or fails: its notes whole, its steps compact. */}
       {parts.length > 0 && (
@@ -1066,11 +1163,21 @@ export function TurnView(props: Props) {
 
       <DocCards work={turn.plan ? [...turn.work, turn.plan] : turn.work} />
 
-      {turn.tail.map((item, index) => (
-        <Notice key={item.id} item={item} bad={props.failed && index === turn.tail.length - 1} />
-      ))}
+      {turn.tail.map((item, index) => {
+        const last = index === turn.tail.length - 1;
+        return last && props.ending ? <Fragment key={item.id}>{props.ending}</Fragment> : <Notice key={item.id} item={item} bad={props.failed && last} />;
+      })}
 
-      {working && <Working since={turn.since} compacting={props.compacting} musingKind={props.musingKind} musingThread={props.musingThread} work={turn.work} />}
+      {working && (
+        <Working
+          since={turn.since}
+          compacting={props.compacting}
+          musingKind={props.musingKind}
+          musingThread={props.musingThread}
+          work={turn.work}
+          now={props.stopping ? "Stopping cleanly" : resumed && turn.work.length === 0 ? "Picking up where it stopped" : null}
+        />
+      )}
     </section>
   );
 }

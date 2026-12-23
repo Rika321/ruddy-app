@@ -146,6 +146,8 @@ fn update_thread_if<R: Runtime>(
         };
         let was_busy = busy(thread);
         change(thread);
+        // A turn that was being stopped is over: its notice says what was cut off.
+        thread.stop_over();
         // A thread Ruddy asked for owes a report once its turn is over (`team.rs`).
         team::after(thread, was_busy);
         let thread = thread.clone();
@@ -176,6 +178,7 @@ pub fn update_threads<R: Runtime>(app: &AppHandle<R>, ids: &[String], mut change
             };
             let was_busy = busy(thread);
             change(thread);
+            thread.stop_over();
             team::after(thread, was_busy);
             touched.push((was_busy, thread.clone()));
         }
@@ -357,7 +360,7 @@ fn dispatch_as<R: Runtime>(
     let words = if text.is_empty() { pasted.unwrap_or(names.as_str()) } else { text };
     let state = app.state::<AppState>();
 
-    let (thread_id, start, event) = {
+    let (thread_id, start, event, between) = {
         let mut store = state.store.lock().unwrap();
         let project = store
             .data
@@ -395,6 +398,11 @@ fn dispatch_as<R: Runtime>(
         // which reads it at its next step. A thread that waits on a plan of
         // Codex's or Antigravity's has no run: there the message starts the next turn.
         let follow_up = carry_on && target.as_ref().is_some_and(|t| busy(t) && !plan_waits(&t.id));
+        // Resume, pressed twice or in two places at once: the thread goes on already.
+        let resumes = how.by.as_deref() == Some(model::RESUME);
+        if let Some(target) = target.as_ref().filter(|_| resumes && follow_up) {
+            return Ok(Sent { thread_id: target.id.clone() });
+        }
         // A message that takes a waiting one's place needs that one to be waiting still.
         if let Some(old) = how.replaces.as_deref() {
             if !(carry_on && target.as_ref().is_some_and(|t| t.waits(old))) {
@@ -483,7 +491,8 @@ fn dispatch_as<R: Runtime>(
         let usual = team::usual_for(&store.data, in_project.as_deref());
         // Reports kept while the user had this thread stopped go to its agent with the user's
         // next message in it. A command goes as typed, and leaves them for the one after.
-        let from_user = !follow_up && how.by.is_none() && !team::is_command(how.told.as_deref().unwrap_or(text));
+        // Resume is the user's too.
+        let from_user = !follow_up && (how.by.is_none() || resumes) && !team::is_command(how.told.as_deref().unwrap_or(text));
         let held_reports = if from_user { team::kept_reports(&mut store.data.threads, &thread_id) } else { None };
         // Handing those reports over changed the workers that owed them: they are saved with it.
         let mut to_save = vec![thread_id.clone()];
@@ -504,6 +513,10 @@ fn dispatch_as<R: Runtime>(
             .find(|t| t.id == thread_id)
             .expect("the thread was just looked up or created");
         let message_id = new_id();
+        if !follow_up {
+            thread.goes_on();
+            thread.marks.ran = Some(options.clone());
+        }
         // A thread on DeepSeek Harness from before Ruddy noted where its turns end: the
         // harness's own record says where the last one did.
         if !follow_up && thread.agent == dsh::ID && thread.leaf.is_none() {
@@ -589,6 +602,10 @@ fn dispatch_as<R: Runtime>(
                 asked.since = now;
                 asked.stopped = None;
                 asked.restart = None;
+                // What it did until it was stopped goes into the report at its end.
+                if resumes {
+                    asked.owes = false;
+                }
             }
             // Ruddy picked for a thread that had no team: it leads from this message on.
             if options.ruddy && thread.team.is_none() && thread.asked.is_none() {
@@ -618,6 +635,11 @@ fn dispatch_as<R: Runtime>(
                 if from_user {
                     lead.held = false;
                 }
+                // The team stays the one the stopped turn had, and the user may have picked
+                // another model since: the turns a report starts run on that too.
+                if resumes {
+                    lead.options = options.clone();
+                }
             }
         }
         thread.last_active_at = now;
@@ -633,6 +655,8 @@ fn dispatch_as<R: Runtime>(
             text: told.unwrap_or_else(|| text.to_string()),
             attachments,
         };
+        // From here on the thread is at work, and its run is listed only once it has started.
+        let between = (!follow_up).then(|| runner::Between::new(&thread_id));
         let start = if follow_up {
             // Handed over while the store is still locked: a run that is just
             // ending either takes it now, or finds it waiting when it settles
@@ -661,7 +685,7 @@ fn dispatch_as<R: Runtime>(
             summary: summarize(&thread, &store.data.threads),
             thread,
         };
-        (thread_id, start, event)
+        (thread_id, start, event, between)
     };
 
     let wakes = event.thread.team.is_some() || event.thread.asked.is_some();
@@ -677,6 +701,10 @@ fn dispatch_as<R: Runtime>(
                 thread.notice(err);
             });
         }
+    }
+    // Stop was pressed while the run was being started.
+    if let Some(between) = between {
+        between.over(app);
     }
     Ok(Sent { thread_id })
 }
@@ -1174,6 +1202,8 @@ fn answer_questions<R: Runtime>(app: AppHandle<R>, thread_id: String, approval_i
     Ok(())
 }
 
+/// The Stop button, ⌘. and the menus. Pressed once, the agent is asked to end its turn, which
+/// keeps its session as it stands; pressed again while it does, it is ended at once.
 #[tauri::command]
 fn stop<R: Runtime>(app: AppHandle<R>, thread_id: String) {
     // First, so that nothing its agents report starts its next turn: the user's next message does.
@@ -1185,12 +1215,144 @@ fn stop<R: Runtime>(app: AppHandle<R>, thread_id: String) {
     update_thread(&app, &thread_id, true, |thread| loops::hold(thread, loops::STOPPED));
 }
 
+/// A thread at work with no run behind it and no plan that waits is at work for good: its messages
+/// would go to a run that never reads them. Stop settles it as any stopped turn is settled.
+pub(crate) fn settle_left<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
+    if runner::lives(app, thread_id) || plan_waits(thread_id) {
+        return;
+    }
+    update_thread(app, thread_id, true, |thread| {
+        if !busy(thread) {
+            return;
+        }
+        store::expire_approvals(thread);
+        for item in &mut thread.items {
+            if let Item::Tool { state: state @ model::ToolState::Running, .. } = item {
+                *state = model::ToolState::Error;
+            }
+        }
+        let now = now_ms();
+        thread.background_gone(now);
+        thread.compacting = None;
+        if let Some(goal) = thread.goal.as_mut().filter(|goal| goal.state == model::GoalState::Active) {
+            goal.state = model::GoalState::Paused;
+            goal.note = Some(model::STOPPED.into());
+        }
+        thread.status = Status::Idle;
+        thread.notice(model::STOPPED);
+        thread.settle_follow_ups(false);
+        thread.last_active_at = now;
+    });
+}
+
+/// What a stopped thread is told as it goes on. `along` says how its own agents stand, in a
+/// thread Ruddy leads.
+fn going_on(thread: &Thread, along: &str) -> String {
+    let during = thread.halted().and_then(|halt| halt.during).map(|step| format!(" The step you were on did not finish: {step}")).unwrap_or_default();
+    format!("[From Ruddy: the user stopped you, and now lets you go on.{during}{along}]\nGo on where you left off.")
+}
+
+/// Lets a stopped thread go on, without a message of the user's: its agent is told so, in the
+/// session it has. `options` are the ones picked in the window, where it shows the thread; else
+/// the turn runs on what the last one ran on. `along` goes into what it is told (`going_on`).
+fn resume<R: Runtime>(app: &AppHandle<R>, thread_id: &str, options: Option<RunOptions>, along: &str) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let (project, options, told, with) = {
+        let mut store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|t| t.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
+        // Pressed twice: it goes on already.
+        if busy(&thread) {
+            return Ok(());
+        }
+        let theirs = |item: &Item| matches!(item, Item::User { follow_up: None, .. }) && !model::is_resume(item) && !model::is_change(item);
+        let last = thread.items.iter().rposition(theirs).ok_or("There is nothing to go on with here yet.")?;
+        let Item::User { id, text, by, steered, .. } = &thread.items[last] else { unreachable!("the place of a message") };
+        let answered = thread.items[last + 1..].iter().any(|item| !matches!(item, Item::User { .. } | Item::Notice { .. } | Item::Woke { .. }));
+        // It was read in the middle of a turn that had begun with another message.
+        let joined = *steered || last.checked_sub(1).is_some_and(|before| mid_turn(&thread.items[before]));
+        let options = options.filter(|picked| picked.agent.as_deref().is_none_or(|agent| agent == thread.agent)).unwrap_or_else(|| last_options(&thread));
+        let summary = |upto: usize| retention::summary_of(&Thread { items: thread.items[..upto].to_vec(), ..thread.clone() });
+        // With its session gone, the agent is told what was said, as in any new session.
+        let gone = thread.session_id.is_none();
+        let (said_before, told, with) = if answered || joined {
+            let mut told = going_on(&thread, along);
+            if !answered {
+                told += &format!("\n\nThe user’s last message, which you may not have read:\n{text}");
+            }
+            ((gone && !store.data.fresh_starts.contains_key(thread_id)).then(|| summary(thread.items.len())), told, (!answered).then(|| id.clone()))
+        } else {
+            // Stopped before the agent did anything about the message: it may never have had it.
+            // It goes again, whole.
+            let told = match by.as_deref() {
+                Some("ruddy") => team::brief_again(&store.data.threads, &thread, text),
+                _ => text.clone(),
+            };
+            (gone.then(|| summary(last)), told, Some(id.clone()))
+        };
+        match said_before {
+            Some(said) if said.is_empty() => drop(store.data.fresh_starts.remove(thread_id)),
+            Some(said) => drop(store.data.fresh_starts.insert(thread_id.to_string(), said)),
+            None => {}
+        }
+        (thread.project_id.clone(), options, told, with)
+    };
+    let attachments = with.and_then(|message| attach::load(&state.attachments, &message)).unwrap_or_default();
+    let how = How { by: Some(model::RESUME.into()), told: Some(told), ..Default::default() };
+    dispatch_as(app, &project, "Resume", Choice::Resume { thread_id: thread_id.to_string() }, options, attachments, how).map(|_| ())
+}
+
+/// Whether an agent was in the middle of a turn at this item, when it read the message after it.
+fn mid_turn(before: &Item) -> bool {
+    match before {
+        Item::Tool { .. } | Item::Checklist { .. } | Item::Thought { .. } | Item::Approval { plan: false, .. } => true,
+        Item::Notice { text, .. } => text == runner::CUT_SHORT || text == runner::LEFT_RUNNING,
+        _ => false,
+    }
+}
+
+/// What the thread's last turn ran on. One from before Ruddy kept it stays on its model.
+fn last_options(thread: &Thread) -> RunOptions {
+    let asked = thread.asked.as_ref().map(|asked| &asked.options);
+    let led = thread.team.as_ref().map(|lead| &lead.options);
+    let known = thread.marks.ran.as_ref().or(asked).or(led).cloned();
+    known.unwrap_or_else(|| RunOptions { agent: Some(thread.agent.clone()), model: thread.model.clone(), ..Default::default() })
+}
+
+/// Resume in a thread Ruddy leads. With `workers`, the agents the user's stop paused go on
+/// first, so that the thread that asked for them finds them at work. Without, they stay
+/// stopped, and it is told so. In any other thread it is Resume.
+fn resume_led<R: Runtime>(app: &AppHandle<R>, thread_id: &str, options: Option<RunOptions>, workers: bool) -> Result<(), String> {
+    let paused = team::paused(&app.state::<AppState>().store.lock().unwrap().data.threads, thread_id);
+    let mut on = Vec::new();
+    let mut off = Vec::new();
+    let mut failed = Vec::new();
+    for (id, name) in paused {
+        match workers.then(|| resume(app, &id, None, "")) {
+            Some(Ok(())) => on.push(name),
+            Some(Err(err)) => {
+                failed.push(format!("{name} did not go on: {err}"));
+                off.push(name);
+            }
+            None => off.push(name),
+        }
+    }
+    let mut along = String::new();
+    if !on.is_empty() {
+        along += &format!(" So do the agents that were stopped with you: {}.", on.join(", "));
+    }
+    if !off.is_empty() {
+        along += &format!(" These agents stay stopped until the user lets them go on: {}.", off.join(", "));
+    }
+    resume(app, thread_id, options, &along)?;
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
+}
+
 /// Whether the thread's agent no longer has its session: Claude Code clears old records, and
-/// `--resume` of one that is gone fails.
+/// `--resume` of one that is gone fails. Any agent may have said so itself.
 #[tauri::command(async)]
 fn thread_session_expired(state: tauri::State<AppState>, thread_id: String) -> bool {
     let thread = state.store.lock().unwrap().data.threads.iter().find(|t| t.id == thread_id).cloned();
-    thread.is_some_and(|thread| retention::session_expired(&thread, |session| context::claude_record(session).is_some()))
+    thread.is_some_and(|thread| thread.marks.session_lost || retention::session_expired(&thread, |session| context::claude_record(session).is_some()))
 }
 
 /// Starts the thread on a new session of its agent; `with_summary` tells the agent what was
@@ -1232,10 +1394,14 @@ fn agent_of<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> Option<String> {
     app.state::<AppState>().store.lock().unwrap().data.threads.iter().find(|thread| thread.id == thread_id).map(|thread| thread.agent.clone())
 }
 
-/// What the strip over the composer does to the thread's loop or goal, and `/undo` to its last turn.
+/// What the strip over the composer does to the thread's loop or goal, `/undo` to its last turn,
+/// and Resume to a thread that was stopped: `resume`, and in one Ruddy leads `resume-all` (its
+/// stopped agents too) and `resume-manager` (not them). `options` are Resume's, as picked in the window.
 #[tauri::command(async)]
-fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String) -> Result<(), String> {
+fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String, options: Option<RunOptions>) -> Result<(), String> {
     match action.as_str() {
+        "resume" | "resume-manager" => resume_led(&app, &thread_id, options, false),
+        "resume-all" => resume_led(&app, &thread_id, options, true),
         "loop-stop" | "loop-now" | "loop-resume" => {
             let mut done = Err("That thread is no longer there.".to_string());
             update_thread(&app, &thread_id, true, |thread| done = loops::act(thread, &action, now_ms()));
@@ -1709,6 +1875,8 @@ pub fn run() {
             agent_options,
             agy::agy_usage,
             browser_status,
+            browser::browser_switches,
+            browser::browser_switch,
             browser::open::open_browsers,
             browser::open::close_browser,
             browser::open::close_browsers_after,
@@ -1932,6 +2100,87 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// At work, or waiting for an answer, with nothing behind it (a run that went without a word,
+    /// a plan that was lost): its messages would go to a run that never reads them. Stop frees it.
+    #[test]
+    fn stop_settles_a_thread_that_was_left_at_work() {
+        use tauri::Manager;
+        for left in [Status::Working, Status::Waiting] {
+            let (app, root) = a_thread_at_work();
+            super::update_thread(&app, "t", false, |thread| {
+                thread.status = left;
+                let more = serde_json::json!([
+                    { "kind": "tool", "id": "step", "at": 1, "name": "Bash", "summary": "Ran npm test", "state": "running" },
+                    { "kind": "approval", "id": "ask", "at": 2, "tool": "Bash", "title": "Run a command", "detail": "ls", "canAlways": false, "state": "pending" },
+                ]);
+                thread.items.extend(serde_json::from_value::<Vec<Item>>(more).unwrap());
+            });
+            super::stop(app.clone(), "t".into());
+            let thread = super::e2e::current(&app, "t");
+            assert_eq!(thread.status, Status::Idle, "{thread:#?}");
+            assert_eq!(thread.halted().and_then(|halt| halt.during).as_deref(), Some("Ran npm test"), "{thread:#?}");
+            assert!(thread.marks.stopping.is_none());
+            assert!(thread.items.iter().any(|item| matches!(item, Item::Tool { state: super::model::ToolState::Error, .. })), "{thread:#?}");
+            assert!(thread.items.iter().any(|item| matches!(item, Item::Approval { state: super::model::ApprovalState::Expired, .. })), "{thread:#?}");
+            assert_eq!(waiting(&app).iter().map(|(_, follow_up)| *follow_up).collect::<Vec<_>>(), [None, Some(FollowUp::NotSent), Some(FollowUp::NotSent)]);
+            // Once is enough: pressed again, nothing is added.
+            let said = thread.items.len();
+            super::stop(app.clone(), "t".into());
+            assert_eq!(super::e2e::current(&app, "t").items.len(), said);
+            // And it is that on disk.
+            app.state::<super::AppState>().store.lock().unwrap().save();
+            assert_eq!(super::Store::load(root.join("state.json")).data.threads[0].status, Status::Idle);
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+
+    /// A run that is only being started, or whose end is being written down, is in no list. The
+    /// thread is at work all the same, and Stop is seen to by whoever holds its place.
+    #[test]
+    fn stop_leaves_a_thread_whose_run_is_about_to_be_listed() {
+        let (app, root) = a_thread_at_work();
+        let between = super::runner::Between::new("t");
+        super::runner::stop(&app, "t");
+        let thread = super::e2e::current(&app, "t");
+        assert_eq!((thread.status, thread.marks.stopping.is_some()), (Status::Working, true), "{thread:#?}");
+        drop(between);
+        super::runner::stop(&app, "t");
+        assert!(super::e2e::current(&app, "t").halted().is_some());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn what_a_stopped_thread_is_told_and_runs_on() {
+        let (app, root) = a_thread_at_work();
+        let mut thread = super::e2e::current(&app, "t");
+        thread.items.truncate(1);
+        thread.status = Status::Idle;
+        thread.notice(super::model::STOPPED);
+        assert_eq!(super::going_on(&thread, ""), "[From Ruddy: the user stopped you, and now lets you go on.]\nGo on where you left off.");
+        if let Some(Item::Notice { halt, .. }) = thread.items.last_mut() {
+            *halt = Some(super::model::Halt { during: Some("Ran npm test".into()), ..Default::default() });
+        }
+        assert_eq!(
+            super::going_on(&thread, " So do they."),
+            "[From Ruddy: the user stopped you, and now lets you go on. The step you were on did not finish: Ran npm test So do they.]\nGo on where you left off."
+        );
+        // One from before Ruddy kept what a turn ran on stays on its model, in its agent's own mode.
+        thread.model = Some("opus".into());
+        let old = super::last_options(&thread);
+        assert_eq!((old.agent.as_deref(), old.model.as_deref(), old.mode), (Some("claude"), Some("opus"), None));
+        thread.marks.ran = Some(RunOptions { model: Some("sonnet".into()), mode: Some("plan".into()), ..Default::default() });
+        assert_eq!(super::last_options(&thread).mode.as_deref(), Some("plan"));
+
+        // With nothing said in it there is nothing to go on with, and what is not there says so.
+        super::update_thread(&app, "t", false, |thread| {
+            thread.items.clear();
+            thread.status = Status::Idle;
+        });
+        assert!(super::thread_do(app.clone(), "t".into(), "resume".into(), None).is_err());
+        assert!(super::thread_do(app.clone(), "nope".into(), "resume".into(), None).is_err());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

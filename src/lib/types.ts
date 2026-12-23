@@ -143,7 +143,7 @@ export type Item =
        * Who sent it, when that was not you: `loop` for a message the thread's loop sent again,
        * `ruddy` for the brief Ruddy wrote an agent it asked, `team` for the reports of agents that
        * finished (`about` names their threads), `change` for a change of the team made while Ruddy
-       * worked, which tells it so.
+       * worked, which tells it so, `resume` for Resume, which shows no message.
        */
       by?: string;
       /** With `by: "phone"`: the device it came from, as Ruddy names it ("iPhone"). */
@@ -200,7 +200,8 @@ export type Item =
       ask?: Ask;
       state: ApprovalState;
     }
-  | { kind: "notice"; id: string; at: number; text: string }
+  /** `halt`: what a stop cut off, on the "Stopped." a turn ended on. */
+  | { kind: "notice"; id: string; at: number; text: string; halt?: Halt }
   /** Ruddy asked another agent for a part of the work here: `thread` is that agent's own thread. */
   | { kind: "asked"; id: string; at: number; thread: string; name: string; agent: string }
   /**
@@ -222,6 +223,25 @@ export type Item =
   | { kind: "woke"; id: string; at: number }
   /** The steps the agent set out for its work, as it last ticked them off: one a turn (Antigravity's). */
   | { kind: "checklist"; id: string; at: number; steps: Todo[] };
+
+/** What a stop cut off: the thread is a checkpoint to go on from there (model.rs). */
+export interface Halt {
+  /** The step the agent was on, by its id, and as the thread words it. Neither when it was on none. */
+  step?: string;
+  during?: string;
+  /** How long that step had run, or without one the turn. 0 for a stop from before Ruddy kept it. */
+  ms: number;
+  /** Stop was pressed twice: the agent was ended at once. */
+  forced?: boolean;
+  /** The thread went on from here since. */
+  resumed?: boolean;
+}
+
+/** Stop was pressed, and the agent is ending its turn. Pressed again, it is ended at once. */
+export interface Stopping {
+  step?: string;
+  forced?: boolean;
+}
 
 export interface ThreadSummary {
   id: string;
@@ -267,6 +287,11 @@ export interface ThreadSummary {
   background?: number;
   /** Its last message came from the phone. */
   phone?: boolean;
+  /** The stop it stands at, for Resume to go on from. */
+  stopped?: Halt | null;
+  stopping?: Stopping | null;
+  /** Its agent no longer has the session: it can go on in a new one. */
+  sessionLost?: boolean;
   /** When it was archived, in ms. */
   archivedAt?: number | null;
   /** Its command output and step details were removed to save space; the chat stays. */
@@ -287,6 +312,8 @@ export interface Asked {
   options?: RunOptions | null;
   /** Its step was stopped to start again on other options: it is at work, not done. */
   restarting?: boolean;
+  /** Who stopped its last turn, if anyone did: `user`, or `ruddy` for the thread that asked. */
+  stopped?: string | null;
   /** In the thread itself: the requests Ruddy answered, by id. */
   ruddy?: string[];
   /** In the thread itself: the request Ruddy was last told of, and the one it left alone. */
@@ -365,6 +392,11 @@ export interface OpenThreadMenu {
   unread: boolean;
   archived: boolean;
   busy: boolean;
+  /** Stop was pressed: the next press forces it. */
+  stopping: boolean;
+  /** Resume can carry it on, with the agents it leads that were stopped too (`paused`). */
+  stopped: boolean;
+  paused: boolean;
   session: boolean;
   terminal: boolean;
 }
@@ -404,6 +436,9 @@ export interface Thread {
   asked?: Asked | null;
   /** Apps on the computer its agent may use without asking, allowed for this thread. */
   apps?: ComputerApp[];
+  stopping?: Stopping | null;
+  /** Its agent no longer has the session: it can go on in a new one. */
+  sessionLost?: boolean;
   /** When it was archived, in ms. */
   archivedAt?: number | null;
   /** Its command output and step details were removed to save space; the chat stays. */
@@ -776,6 +811,20 @@ export interface BrowserStatus {
   hint: string | null;
   /** The longer reason, for a tooltip. */
   detail: string | null;
+}
+
+/** The two switches of Settings › Browser (browser.rs), and what stands behind them. */
+export interface BrowserSwitches {
+  /** Agents get the hidden browser. */
+  hidden: boolean;
+  /** RUDDY_BROWSER=off keeps it off. */
+  hiddenHeld: boolean;
+  /** Claude Code uses the user's own Chrome, where that has Claude's extension. */
+  chrome: boolean;
+  /** RUDDY_CHROME=off keeps it off. */
+  chromeHeld: boolean;
+  /** Whether Claude's extension is in a browser of the user's. Unknown where the system does not let Ruddy look. */
+  extension: "found" | "missing" | "unknown";
 }
 
 /** A hidden browser that is open now (browser/open.rs). */

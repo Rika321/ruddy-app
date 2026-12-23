@@ -1492,6 +1492,7 @@ fn a_conversation_is_shortened_by_the_harnesss_own_command() {
         play(&mut run, &mut thread, &gone),
         Some(Outcome::Failed("DeepSeek Harness could not carry on this conversation: session \"c-3\" not found".into()))
     );
+    assert!(thread.marks.session_lost, "it can go on in a new one");
 
     // A goal that is carried on where the harness has none: Ruddy has none either.
     let wire = Wire::default();
@@ -1685,7 +1686,7 @@ fn a_fork_is_cut_where_the_record_says_and_a_copy_no_harness_opened_is_taken_awa
         let mut store = state.store.lock().unwrap();
         let parent = store.data.threads.iter_mut().find(|t| t.id == parent_id).unwrap();
         let cut_off = Item::User { id: "m3".into(), at: 2, text: "m3".into(), attachments: Vec::new(), follow_up: None, steered: false, after: Some("16".into()) , turn_id: None, lead: None, by: None, device: None, about: Vec::new(), team_note: Vec::new(), team_shown: Vec::new() };
-        parent.items.extend([cut_off, Item::Notice { id: "n".into(), at: 2, text: "Stopped.".into() }]);
+        parent.items.extend([cut_off, Item::Notice { id: "n".into(), at: 2, text: "Stopped.".into(), halt: None }]);
     }
     let short = fork(None).unwrap();
     gone(&short);
@@ -1917,8 +1918,6 @@ fn answer_as_a_model(stream: TcpStream) -> std::io::Result<()> {
             1 => browser("take_screenshot").map(|tool| (tool, json!({}))),
             _ => None,
         }
-    } else if let Some(address) = after("CHROME ") {
-        crate::chrome::stand_in_step(&tools, &results, &address)
     } else {
         None
     };
@@ -2394,6 +2393,15 @@ fn real_harness_puts_a_thread_carried_on_into_the_mode_that_was_picked() {
     gone(&id);
 }
 
+#[test]
+fn a_run_that_should_ask_before_each_change_gets_no_browser() {
+    // The harness cannot ask before a server's step, so Read only goes without; its other
+    // interface, where a plan is made, takes no servers.
+    assert!(takes_a_browser(true, "workspace-write") && takes_a_browser(true, "danger-full-access"));
+    assert!(!takes_a_browser(true, "read-only"));
+    assert!(!takes_a_browser(false, "read-only") && !takes_a_browser(false, "workspace-write"));
+}
+
 /// Needs Node 20 or later and Chrome, and fetches the browser's tools from npm into a
 /// folder of the test's own the first time.
 #[test]
@@ -2429,31 +2437,6 @@ fn real_harness_opens_a_page_in_the_browser_ruddy_gives_the_run() {
     assert_eq!(shots, [0, 1], "{thread:#?}");
     assert_eq!(crate::e2e::left_in(&project), Vec::<String>::new());
     gone(&id);
-}
-
-/// Opens a page in the user's own Chrome and closes the tabs it opened there, once in each mode
-/// a turn on the usual interface runs in, so it runs only when asked:
-/// `RUDDY_CHROME_TEST=1 cargo test -- --ignored real_harness_works_in`. Needs Claude Code,
-/// signed in to claude.ai, and the Claude extension in Chrome.
-#[test]
-#[ignore = "runs the real DeepSeek Harness, on a stand-in model, in the user's own Chrome"]
-fn real_harness_works_in_the_users_own_chrome_in_every_mode() {
-    if !crate::chrome::tests_allowed() {
-        return;
-    }
-    let (app, _project, _outside, _tidy) = app_with_the_harness();
-    // The harness cannot ask before a server's step, so it is given the user's Chrome in every
-    // mode and nothing it does there is asked about, in a mode that asks too.
-    for mode in [None, Some("read-only"), Some("danger-full-access")] {
-        let id = send(&app, "CHROME https://example.com", Choice::New, mode);
-        let thread = settled(&app, &id);
-        assert_eq!(thread.status, Status::Idle, "{mode:?}: {thread:#?}");
-        let steps = steps(&thread);
-        assert_eq!(steps[..2], ["mcp__claude-in-chrome__tabs_context_mcp: Looked at the tabs in your Chrome [Ok]", "mcp__claude-in-chrome__navigate: Opened example.com in your Chrome [Ok]"], "{mode:?}: {thread:#?}");
-        assert!(steps.len() >= 3 && steps[2..].iter().all(|step| step == "mcp__claude-in-chrome__tabs_close_mcp: Closed a tab in your Chrome [Ok]"), "{mode:?}: {steps:#?}");
-        assert!(!thread.items.iter().any(|item| matches!(item, Item::Approval { .. })), "{mode:?}: {thread:#?}");
-        gone(&id);
-    }
 }
 
 // ---- The real harness: its own commands, on its other interface ----
