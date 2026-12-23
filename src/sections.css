@@ -459,6 +459,7 @@
 }
 
 .side-folder {
+  flex: none;
   width: 19px;
   height: 19px;
   fill: var(--sq);

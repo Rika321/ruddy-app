@@ -596,9 +596,9 @@ function Status({ agents, off, onOpen }: { agents: AgentStatus[] | null; off: st
 }
 
 /** A project's folder, in a soft colour picked from its name (mockups/sidebar/round3, the plain folder). */
-function Folder({ tint }: { tint: number }) {
+export function ProjectFolder({ name }: { name: string }) {
   return (
-    <svg className={`side-folder c${tint}`} viewBox="0 0 24 24" aria-hidden="true">
+    <svg className={`side-folder c${hash(name) % TINTS}`} viewBox="0 0 24 24" aria-hidden="true">
       <path d="M2.4 8.6c0-3.3 1.5-4.8 4.8-4.8H9c1.6 0 2.3.7 3.2 1.9l.8 1h3.8c3.3 0 4.8 1.6 4.8 4.8v3.9c0 3.3-1.6 4.9-4.9 4.9H7.3c-3.3 0-4.9-1.6-4.9-4.9Z" />
     </svg>
   );
@@ -804,7 +804,7 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
           title={project.name}
         >
           <span className="side-lead" aria-hidden="true">
-            <Folder tint={hash(project.name) % TINTS} />
+            <ProjectFolder name={project.name} />
             {!empty && <Caret />}
           </span>
           <span className="name">{projectLabel(project.name)}</span>

@@ -7,10 +7,10 @@ import { closePiProviders, usePi } from "../lib/pi";
 import type { ComputerApp, Project, Status } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
 import { AppTile } from "./AppTile";
-import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { PickerFloat } from "./PickerFloat";
+import { ProjectFolder } from "./Sidebar";
 import { Broom } from "./StorageSettings";
 import "../teamcards.css";
 import "../storage.css";
@@ -354,7 +354,7 @@ export function CardHead({ project, thread, sidebarOpen, settings, paneButton, .
     <header className="card-head" data-tauri-drag-region="deep">
       {project && !sidebarOpen && (
         <span className="head-project" title={project.path}>
-          <Avatar seed={project.name} size={24} />
+          <ProjectFolder name={project.name} />
           {!thread && <span className="name">{project.name}</span>}
         </span>
       )}

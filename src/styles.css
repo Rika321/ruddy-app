@@ -501,10 +501,6 @@ p {
   white-space: nowrap;
 }
 
-.head-project .avatar {
-  border-radius: 7px;
-}
-
 /* Top bar C: one row. The title opens the thread's menu (CardHead.tsx), led by the agent's mark
    with the thread's state as a dot on it. The title gives way first, ending in an ellipsis. */
 .card-head .head-name {
@@ -1188,48 +1184,6 @@ button.title-btn[aria-expanded="true"] {
 
 .side-more:hover {
   color: var(--text);
-}
-
-.avatar {
-  display: block;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  overflow: hidden;
-  border-radius: 10px;
-}
-
-.avatar.round {
-  border-radius: 50%;
-}
-
-.avatar svg {
-  display: block;
-  shape-rendering: crispEdges;
-}
-
-.avatar .k {
-  fill: var(--ink);
-}
-
-.avatar .e {
-  fill: var(--eye);
-}
-
-.avatar .t0 {
-  fill: var(--tile-a);
-}
-
-.avatar .t1 {
-  fill: var(--tile-b);
-}
-
-.avatar .t2 {
-  fill: var(--tile-c);
-}
-
-.avatar .t3 {
-  fill: var(--tile-d);
 }
 
 /* The column's foot: the agent in one line, then Settings (where the rest is), then light or dark. */
