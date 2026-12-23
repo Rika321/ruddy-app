@@ -382,7 +382,7 @@ pub enum Item {
         /// What the "always" answer does, when that needs saying. Words between backticks are code.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         always_note: Option<String>,
-        /// What saying yes does, when the request itself does not say. Words between backticks are code.
+        /// What saying yes does, or why the agent asks, when the request itself does not say. Words between backticks are code.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
         /// The app on the computer it asks to use, by name. Yes lets the thread use it, or every thread.

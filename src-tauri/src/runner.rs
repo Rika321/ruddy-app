@@ -2324,6 +2324,7 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, ev
         Some(ask) => ("Claude Code asks".to_string(), ask.questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n")),
         None => (title, detail),
     };
+    let note = approval_note(&tool, request);
     let item = Item::Approval {
         id: request_id.clone(),
         at: now_ms(),
@@ -2334,7 +2335,7 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, ev
         plan,
         always_label: None,
         always_note: None,
-        note: None,
+        note,
         app: None,
         ask: ask.clone(),
         state: ApprovalState::Pending,
@@ -2775,6 +2776,15 @@ fn approval_detail(tool: &str, input: &Value, cwd: &str) -> String {
     } else {
         detail
     }
+}
+
+/// Why Claude Code asks, in its own words. Its safety check asks even with full access, and says why
+/// only here. A plan and questions are always put to the user: there is no reason to show.
+fn approval_note(tool: &str, request: &Value) -> Option<String> {
+    if matches!(tool, "ExitPlanMode" | "AskUserQuestion") {
+        return None;
+    }
+    request["decision_reason"].as_str().map(str::trim).filter(|reason| !reason.is_empty()).map(str::to_string)
 }
 
 #[cfg(test)]
@@ -3439,6 +3449,34 @@ mod tests {
         let input = json!({ "plan": "1. Write notes.txt\n2. Read it back\n", "planFilePath": "/x/plan.md" });
         assert_eq!(approval_title("ExitPlanMode"), "Claude Code has a plan");
         assert_eq!(approval_detail("ExitPlanMode", &input, "/work"), "1. Write notes.txt\n2. Read it back");
+    }
+
+    #[test]
+    fn an_approval_says_why_it_was_asked() {
+        let asked = |reason: Value| json!({ "subtype": "can_use_tool", "decision_reason": reason, "decision_reason_type": "safetyCheck" });
+        assert_eq!(approval_note("Bash", &asked(json!(" Uses a zsh flag\n"))).as_deref(), Some("Uses a zsh flag"));
+        assert_eq!(approval_note("Bash", &asked(json!(" \n"))), None);
+        assert_eq!(approval_note("Bash", &asked(Value::Null)), None);
+        assert_eq!(approval_note("Bash", &json!({ "subtype": "can_use_tool" })), None);
+        // A plan's note says what a yes does, and questions have none.
+        assert_eq!(approval_note("ExitPlanMode", &asked(json!("Asks"))), None);
+        assert_eq!(approval_note("AskUserQuestion", &asked(json!("Asks"))), None);
+    }
+
+    /// With full access Claude Code still asks when its safety check stops a step, and offers no rule to keep.
+    #[test]
+    fn a_safety_checks_reason_is_on_the_card() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        handle_event(&app, "t", "/work", &json!({ "type": "control_request", "request_id": "r-1", "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "echo ${(P)name}" },
+            "permission_suggestions": [], "decision_reason": "Uses a zsh flag", "decision_reason_type": "safetyCheck",
+        } }));
+        let thread = crate::e2e::current(&app, "t");
+        assert!(matches!(&thread.items[..], [Item::Approval { detail, note: Some(note), can_always: false, state: ApprovalState::Pending, .. }]
+            if detail == "echo ${(P)name}" && note == "Uses a zsh flag"), "{:?}", thread.items);
+        assert_eq!(thread.status, Status::Waiting);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
