@@ -1088,8 +1088,7 @@ fn voice_typing() -> Result<(), String> {
     dictation::voice_typing()
 }
 
-/// Everything Settings › Voice shows. Off the window's thread, as is all that touches a key: the
-/// Keychain may ask the user first.
+/// Everything Settings › Voice shows. Off the window's thread: the login shell is asked for keys too.
 #[tauri::command(async)]
 fn voice_view() -> voice::View {
     voice::view()

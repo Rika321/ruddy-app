@@ -16,8 +16,6 @@ import { VoiceLogo } from "./VoiceLogo";
 const SYSTEM = "system";
 const CUSTOM = "custom";
 const SYSTEM_NAME = isMac ? "Apple On-Device" : "Windows Voice Typing";
-/** Where the keys are kept. */
-const STORE = isMac ? "Keychain" : "Credential Manager";
 const PICTURE = [0.1, 0.3, 0.7, 0.5, 0.9, 0.6, 0.3, 0.8, 1, 0.5, 0.4, 0.7, 0.3, 0.15];
 
 type FieldName = "key" | "url" | "model";
@@ -711,7 +709,7 @@ export function VoiceSettings() {
             {saveButton(id)}
             {key && cancelButton}
           </div>
-          {hint(`Kept in ${STORE} on ${THIS_COMPUTER}.`)}
+          {hint(`Saved in Ruddy on ${THIS_COMPUTER}.`)}
         </form>
       );
     }
@@ -735,7 +733,7 @@ export function VoiceSettings() {
       >
         {key ? (
           <>
-            <code>••••{key.tail}</code> in {STORE}
+            <code>••••{key.tail}</code> saved on {THIS_COMPUTER}
           </>
         ) : (
           "None"
@@ -818,7 +816,7 @@ export function VoiceSettings() {
           <Detail title="API key">
             {custom.hasKey ? (
               <>
-                <code>••••{custom.tail}</code> in {STORE}
+                <code>••••{custom.tail}</code> saved on {THIS_COMPUTER}
               </>
             ) : (
               "None"
@@ -838,7 +836,7 @@ export function VoiceSettings() {
           <div className="set-cmd-field">{field("key", custom?.hasKey ? `••••${custom.tail ?? ""}` : "Optional", true)}</div>
         </div>
         <div className="vo-end">
-          {hint(`The key is kept in ${STORE} on ${THIS_COMPUTER}.`)}
+          {hint(`The key is saved in Ruddy on ${THIS_COMPUTER}.`)}
           {custom && cancelButton}
           {saveButton(CUSTOM)}
         </div>

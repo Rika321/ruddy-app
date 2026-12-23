@@ -36,8 +36,6 @@ uuid = { version = "1", features = ["v4"] }
 # Dictation through a cloud provider, or a server of the user's own (src/dictation.rs, src/voice.rs):
 # the microphone on macOS and Windows,
 cpal = "0.18"
-# the API keys, in the Keychain or Credential Manager,
-keyring = "4"
 # and the requests. reqwest and rustls are the updater's, with its choice of ring.
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }

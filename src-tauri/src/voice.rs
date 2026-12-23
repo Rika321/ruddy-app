@@ -4,7 +4,7 @@
 //! what was picked, keeps the keys, and sends the recording.
 //!
 //! What was picked is in `voice.json` in Ruddy's data folder, and says only *that* a key is saved.
-//! The key itself is in the macOS Keychain or the Windows Credential Manager, or in the user's
+//! The key itself is in `voice-keys.json` beside it, which only the user can read, or in the user's
 //! environment. It goes out in a request header and nowhere else: not in an address, a log, a
 //! message or a command line.
 
@@ -123,7 +123,7 @@ struct Config {
     active: Option<String>,
     /// The model picked for each provider. One not here, or no longer offered, is the first.
     models: BTreeMap<String, String>,
-    /// Whose key is in the Keychain or the Credential Manager.
+    /// Whose key is in `voice-keys.json`.
     saved: BTreeSet<String>,
     custom: Option<Custom>,
 }
@@ -205,72 +205,108 @@ fn write(file: &Path, config: &Config) -> Result<(), String> {
 // The keys
 // ---------------------------------------------------------------------------
 
-/// The macOS Keychain or the Windows Credential Manager. macOS may ask the user first, so none of
-/// this runs on the window's thread.
-#[cfg(not(test))]
+/// `voice-keys.json`, beside `voice.json`: each provider's id and its key, in a file only the user
+/// can read. Not the system's own store: macOS asks for a password there each time Ruddy changes.
 mod secrets {
-    use keyring::{Entry, Error};
+    use super::{BTreeMap, Mutex, MutexGuard, Path, PathBuf, FILE};
+    use std::fs;
+    use std::io::{self, ErrorKind, Write};
 
-    const STORE: &str = if cfg!(windows) { "Credential Manager" } else { "Keychain" };
+    pub type Keys = BTreeMap<String, String>;
 
-    /// A Ruddy with a data folder of its own keeps keys of its own too.
-    fn entry(id: &str) -> Result<Entry, String> {
-        let service = match std::env::var("RUDDY_HOME") {
-            Ok(home) if !home.is_empty() => format!("Ruddy voice ({home})"),
-            _ => "Ruddy voice".to_string(),
+    /// What is in the file, once it has been read.
+    static KEPT: Mutex<Option<Keys>> = Mutex::new(None);
+
+    pub fn get(id: &str) -> Result<Option<String>, String> {
+        let mut kept = locked();
+        if kept.is_none() {
+            *kept = Some(load()?);
+        }
+        Ok(kept.as_ref().and_then(|keys| keys.get(id).cloned()))
+    }
+
+    pub fn set(id: &str, key: &str) -> Result<(), String> {
+        change(|keys| {
+            keys.insert(id.into(), key.into());
+        })
+    }
+
+    pub fn forget(id: &str) -> Result<(), String> {
+        change(|keys| {
+            keys.remove(id);
+        })
+    }
+
+    /// Changes the keys and writes them down. If they cannot be written, nothing changes.
+    fn change(edit: impl FnOnce(&mut Keys)) -> Result<(), String> {
+        let mut kept = locked();
+        let mut next = match &*kept {
+            Some(keys) => keys.clone(),
+            None => load()?,
         };
-        Entry::new(&service, id).map_err(said)
-    }
-
-    /// Never the error's own details: one of them carries the bytes it could not read.
-    fn said(err: Error) -> String {
-        match err {
-            Error::NoStorageAccess(_) => format!("Ruddy was not let into {STORE}."),
-            Error::BadEncoding(_) => format!("The key in {STORE} can’t be read."),
-            _ => format!("{STORE} did not answer."),
-        }
-    }
-
-    pub fn get(id: &str) -> Result<Option<String>, String> {
-        match entry(id)?.get_password() {
-            Ok(key) => Ok(Some(key)),
-            Err(Error::NoEntry) => Ok(None),
-            Err(err) => Err(said(err)),
-        }
-    }
-
-    pub fn set(id: &str, key: &str) -> Result<(), String> {
-        entry(id)?.set_password(key).map_err(said)
-    }
-
-    pub fn forget(id: &str) -> Result<(), String> {
-        match entry(id)?.delete_credential() {
-            Ok(()) | Err(Error::NoEntry) => Ok(()),
-            Err(err) => Err(said(err)),
-        }
-    }
-}
-
-/// Tests keep theirs in memory: never in the Keychain of whoever runs them.
-#[cfg(test)]
-mod secrets {
-    use std::collections::BTreeMap;
-    use std::sync::Mutex;
-
-    static KEPT: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
-
-    pub fn get(id: &str) -> Result<Option<String>, String> {
-        Ok(KEPT.lock().unwrap().get(id).cloned())
-    }
-
-    pub fn set(id: &str, key: &str) -> Result<(), String> {
-        KEPT.lock().unwrap().insert(id.into(), key.into());
+        edit(&mut next);
+        write(&file()?, &next).map_err(|err| format!("Ruddy could not save its keys: {err}."))?;
+        *kept = Some(next);
         Ok(())
     }
 
-    pub fn forget(id: &str) -> Result<(), String> {
-        KEPT.lock().unwrap().remove(id);
-        Ok(())
+    fn locked() -> MutexGuard<'static, Option<Keys>> {
+        KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn file() -> Result<PathBuf, String> {
+        FILE.get().map(|file| file.with_file_name("voice-keys.json")).ok_or_else(|| "Ruddy has nowhere to keep keys yet.".into())
+    }
+
+    fn load() -> Result<Keys, String> {
+        read(&file()?).map_err(|err| format!("Ruddy could not read its keys: {err}."))
+    }
+
+    /// A file that is missing, empty or not one of Ruddy's holds no keys. One that is there and
+    /// can't be opened is an error, so that the keys in it are not written over.
+    pub fn read(file: &Path) -> io::Result<Keys> {
+        match fs::read(file) {
+            // What the parser says is left out: it may quote a key.
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Keys::new()),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Writes the file in one step: a new one, then renamed over the old. With no keys left there is no file.
+    pub fn write(file: &Path, keys: &Keys) -> io::Result<()> {
+        let fresh = file.with_extension("json.new");
+        // One left by a Ruddy that was cut short: made anew, so that it is the user's alone from the start.
+        gone(&fresh)?;
+        if keys.is_empty() {
+            return gone(file);
+        }
+        fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+        let written = fill(&fresh, &serde_json::to_vec_pretty(keys)?).and_then(|()| fs::rename(&fresh, file));
+        if written.is_err() {
+            let _ = fs::remove_file(&fresh);
+        }
+        written
+    }
+
+    fn fill(fresh: &Path, bytes: &[u8]) -> io::Result<()> {
+        let mut open = fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+        let mut out = open.open(fresh)?;
+        // On Windows the user's own folder already keeps other users out.
+        #[cfg(unix)]
+        out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+        out.write_all(bytes)?;
+        out.sync_all()
+    }
+
+    fn gone(file: &Path) -> io::Result<()> {
+        match fs::remove_file(file) {
+            Err(err) if err.kind() != ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -355,7 +391,7 @@ pub fn view() -> View {
             model: config.model_of(provider),
             key: match saved(provider.id) {
                 Some(Ok(Some(key))) => Some(KeyView::Saved { tail: tail(&key) }),
-                // There, though Ruddy was not let in to read it.
+                // There, though the file can't be read.
                 Some(Err(_)) => Some(KeyView::Saved { tail: None }),
                 _ => crate::find::env_key(provider.env).map(|_| KeyView::Env),
             },
@@ -437,7 +473,7 @@ pub async fn save_key(id: &str, typed: &str) -> Result<(), Refusal> {
     let key = clean_key(typed).ok_or_else(|| Refusal::new("key", "That is not an API key. Not saved."))?;
     let engine = engine_of(provider, &config(), key.clone());
     check(&engine).await.map_err(|problem| Refusal::new("key", problem.not_saved(&engine)))?;
-    keep(id, Some(key), |config| config.pick(id)).await
+    keep(id, Some(key), |config| config.pick(id))
 }
 
 /// The same for a server of the user's own. Nothing typed for the key keeps the one it had.
@@ -455,7 +491,7 @@ pub async fn save_custom(url: &str, model: &str, typed: &str) -> Result<(), Refu
     let key = match &fresh {
         Some(key) => Some(key.clone()),
         None if had.custom.is_some() && had.saved.contains(CUSTOM) => {
-            off_thread(|| secrets::get(CUSTOM)).await.map_err(|why| Refusal::new("key", why))?
+            secrets::get(CUSTOM).map_err(|why| Refusal::new("key", why))?
         }
         None => None,
     };
@@ -465,15 +501,13 @@ pub async fn save_custom(url: &str, model: &str, typed: &str) -> Result<(), Refu
         config.custom = Some(Custom { url: base, model });
         config.pick(CUSTOM);
     })
-    .await
 }
 
 /// The key first, then what was picked: `voice.json` never says a key is saved that is not.
-async fn keep(id: &str, key: Option<String>, edit: impl FnOnce(&mut Config)) -> Result<(), Refusal> {
+fn keep(id: &str, key: Option<String>, edit: impl FnOnce(&mut Config)) -> Result<(), Refusal> {
     let saved = key.is_some();
     if let Some(key) = key {
-        let id = id.to_string();
-        off_thread(move || secrets::set(&id, &key)).await.map_err(|why| Refusal::new("key", format!("{why} Not saved.")))?;
+        secrets::set(id, &key).map_err(|why| Refusal::new("key", why))?;
     }
     change(|config| {
         edit(config);
@@ -482,11 +516,6 @@ async fn keep(id: &str, key: Option<String>, edit: impl FnOnce(&mut Config)) -> 
         }
     })
     .map_err(|why| Refusal::new("key", why))
-}
-
-/// The Keychain may wait for the user: not on a thread that other requests need.
-async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work).await.unwrap_or_else(|_| Err("Ruddy could not reach the saved keys.".into()))
 }
 
 /// Forgets a saved key, or the user's own server.
@@ -564,7 +593,7 @@ fn key_for(provider: &Provider, config: &Config) -> Result<Option<String>, Probl
     Ok(crate::find::env_key(provider.env).as_deref().and_then(clean_key))
 }
 
-/// Who listens now, with its key. Not on the window's thread: the Keychain and the shell may take a while.
+/// Who listens now, with its key. Not on the window's thread: the shell may take a while.
 pub fn engine() -> Result<Engine, Problem> {
     let config = config();
     match (provider(config.active()), &config.custom) {
@@ -943,6 +972,61 @@ mod tests {
     }
 
     #[test]
+    fn keys_are_read_back_and_a_bad_file_holds_none() {
+        let dir = folder();
+        let file = dir.join("deep/voice-keys.json");
+        assert!(secrets::read(&file).unwrap().is_empty(), "there is none yet");
+        let keys = secrets::Keys::from([("groq".to_string(), KEY.to_string()), (CUSTOM.to_string(), "other".to_string())]);
+        secrets::write(&file, &keys).unwrap();
+        assert_eq!(secrets::read(&file).unwrap(), keys);
+
+        for bad in ["", "{", "[]", "null", r#"{"groq":1}"#] {
+            fs::write(&file, bad).unwrap();
+            assert!(secrets::read(&file).unwrap().is_empty(), "{bad:?}");
+        }
+        fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert!(secrets::read(&file).unwrap().is_empty());
+        secrets::write(&file, &keys).unwrap();
+        assert_eq!(secrets::read(&file).unwrap(), keys, "a bad file is written over");
+
+        // The last key takes the file with it, and nothing half-written stays.
+        fs::write(file.with_extension("json.new"), KEY).unwrap();
+        secrets::write(&file, &secrets::Keys::new()).unwrap();
+        assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 0);
+        secrets::write(&file, &secrets::Keys::new()).unwrap();
+
+        // Something there that can't be read as a file is not taken for no keys.
+        fs::create_dir(&file).unwrap();
+        assert!(secrets::read(&file).is_err());
+        assert!(secrets::write(&file, &keys).is_err());
+        assert!(!file.with_extension("json.new").exists(), "no key is left behind when it can't be saved");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_user_can_read_the_keys() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder();
+        let file = dir.join("voice-keys.json");
+        let fresh = file.with_extension("json.new");
+        let keys = secrets::Keys::from([("groq".to_string(), KEY.to_string())]);
+        let mode = || fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        secrets::write(&file, &keys).unwrap();
+        assert_eq!(mode(), 0o600);
+
+        // Also over a file, and past a half-written one, that others could read.
+        for open in [&file, &fresh] {
+            fs::write(open, "{}").unwrap();
+            fs::set_permissions(open, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        secrets::write(&file, &keys).unwrap();
+        assert_eq!(mode(), 0o600);
+        assert!(!fresh.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn forgetting_the_one_in_use_goes_back_to_the_system() {
         let mut config = Config { custom: Some(Custom { url: "http://localhost/v1".into(), model: "whisper-1".into() }), ..Config::default() };
         config.saved = BTreeSet::from(["groq".to_string(), CUSTOM.to_string()]);
@@ -1092,11 +1176,14 @@ mod tests {
         let dir = folder();
         settle(&dir);
         let on_disk = || fs::read_to_string(dir.join("voice.json")).unwrap();
+        let keys_file = dir.join("voice-keys.json");
+        let keys = || secrets::read(&keys_file).unwrap();
 
         let (base, _asked) = server("401 Unauthorized", "");
         let refusal = wait(save_custom(&base, "whisper-1", KEY)).unwrap_err();
         assert_eq!(refusal.field, "key");
         assert!(!in_cloud() && secrets::get(CUSTOM).unwrap().is_none(), "a refused key is not saved");
+        assert!(!keys_file.exists());
         assert_eq!(wait(save_custom(&base, " ", KEY)).unwrap_err().field, "model");
         assert_eq!(wait(save_custom("nowhere", "whisper-1", KEY)).unwrap_err().field, "url");
 
@@ -1105,6 +1192,7 @@ mod tests {
         assert!(in_cloud());
         assert_eq!(active().name, host(&base));
         assert!(!on_disk().contains(KEY) && !on_disk().contains("WXYZ"), "{}", on_disk());
+        assert_eq!(keys(), secrets::Keys::from([(CUSTOM.to_string(), KEY.to_string())]));
         let shown = view().custom.unwrap();
         assert_eq!((shown.url.as_str(), shown.model.as_str(), shown.tail.as_deref()), (base.as_str(), "whisper-1", Some("WXYZ")));
 
@@ -1119,7 +1207,15 @@ mod tests {
         pick(SYSTEM).unwrap();
         assert!(!in_cloud());
         pick(CUSTOM).unwrap();
+
+        // Each is removed alone; the last one takes the file with it.
+        keep("groq", Some("gsk-another-key-1234".into()), |_| {}).unwrap();
+        assert_eq!(keys().len(), 2);
+        remove("groq").unwrap();
+        assert_eq!(keys(), secrets::Keys::from([(CUSTOM.to_string(), KEY.to_string())]));
+        assert!(!on_disk().contains("groq") && !on_disk().contains(KEY), "{}", on_disk());
         remove(CUSTOM).unwrap();
+        assert!(!keys_file.exists());
         assert!(!in_cloud() && view().custom.is_none() && secrets::get(CUSTOM).unwrap().is_none());
         assert!(pick(CUSTOM).is_err());
         let _ = fs::remove_dir_all(dir);
