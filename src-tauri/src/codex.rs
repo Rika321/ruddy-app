@@ -560,6 +560,11 @@ pub struct Run {
     chrome: Option<chrome::ForCodex>,
     /// The thread has said that the user's Chrome could not be reached.
     chrome_failed: bool,
+    /// Codex can use this Mac's apps itself, the user's Chrome among them (`apps.rs`). It is told
+    /// so, and is not given `chrome`.
+    codex_cua: bool,
+    /// The thread has said that Codex's computer use did not start.
+    codex_cua_failed: bool,
     /// The user's own standing instructions to Codex, which the browser's note is sent after.
     own_instructions: Option<String>,
     /// The address the run's browser is on, as the thread shows it. `None` until a step opens one.
@@ -730,6 +735,8 @@ impl Run {
             browser: None,
             chrome: None,
             chrome_failed: false,
+            codex_cua: false,
+            codex_cua_failed: false,
             own_instructions: None,
             browser_at: None,
             opening_pages: HashMap::new(),
@@ -974,7 +981,11 @@ impl Run {
             config.insert(format!("mcp_servers.{}", chrome::SERVER), given.server.clone());
             notes.push(given.note.clone());
         }
-        let given = self.browser.is_some() || self.chrome.is_some();
+        // Codex's computer use is its own plugin's: there is nothing to give, only to say.
+        if self.codex_cua {
+            notes.push(apps::codex_note(self.browser.is_some()));
+        }
+        let given = self.browser.is_some() || self.chrome.is_some() || self.codex_cua;
         // Where the user had Codex compact, from the Context card. Codex takes it per thread.
         if let Some(limit) = self.saved_compact {
             config.insert("model_auto_compact_token_limit".into(), json!(limit));
@@ -1171,7 +1182,7 @@ impl Run {
                 let _ = self.send(&json!({ "method": "initialized" }));
                 // What Codex is told about the browser goes in the place of the user's own
                 // standing instructions to it, so those are read first and sent along.
-                if self.browser.is_some() || self.chrome.is_some() {
+                if self.browser.is_some() || self.chrome.is_some() || self.codex_cua {
                     self.ask("config/read", json!({ "cwd": self.cwd, "includeLayers": false }), Asked::Settings);
                 } else {
                     self.open();
@@ -1551,6 +1562,16 @@ impl Run {
                     thread.notice(format!("Your Chrome could not be reached, so this run goes without it. {why}").trim_end().to_string());
                 })]
             }
+            "mcpServer/startupStatus/updated" if params["name"] == "cua_repl" => {
+                if params["status"] != "failed" || !self.codex_cua || self.codex_cua_failed {
+                    return Vec::new();
+                }
+                self.codex_cua_failed = true;
+                let why = first_line(params["error"].as_str().unwrap_or_default(), 240);
+                vec![change(true, move |thread| {
+                    thread.notice(format!("Codex computer use did not start, so this run cannot control Mac apps. {why}").trim_end().to_string());
+                })]
+            }
             "mcpServer/startupStatus/updated" => {
                 let failed = params["name"] == browser::SERVER && params["status"] == "failed";
                 if !failed || self.browser.is_none() || self.browser_failed {
@@ -1896,8 +1917,11 @@ impl Run {
             }
             "mcpToolCall" => {
                 let name = tool_name(item);
+                // Codex titles its steps on the computer, which are scripts, by what they are for.
+                let title = item["arguments"]["title"].as_str().map(str::trim).filter(|title| !title.is_empty() && apps::is_computer(text("server")));
                 // A browser's steps say what they did, as they do for Claude Code.
                 let summary = match (chrome::step(&name), browser::action(&name)) {
+                    _ if title.is_some() => first_line(title.unwrap_or_default(), 140),
                     (Some(_), _) if chrome::approval_timed_out(item) => "Chrome approval timed out. Choose Allow in Chrome when you retry.".into(),
                     (Some(step), _) => chrome::summary(step, &item["arguments"]),
                     (None, Some(action)) => browser::summary(action, &item["arguments"], self.browser_at.as_deref()),
@@ -3074,7 +3098,11 @@ fn start_as<R: Runtime>(
         // not have asked there whatever the browser's settings said. They say so all the same.
         let asks = run.settings.policy != "never";
         run.give(app.state::<AppState>().browser.for_codex(&args.thread_id, &args.cwd, asks));
-        run.chrome = chrome::for_codex(asks, run.browser.is_some());
+        // Where Codex can use the Mac's apps itself, the user's Chrome is one of them. Claude's
+        // extension for it is given only where Codex cannot.
+        let codex_cua = apps::codex_computer_use().ready;
+        run.codex_cua = codex_cua;
+        run.chrome = if codex_cua { None } else { chrome::for_codex(asks, run.browser.is_some()) };
         run.hello();
         runs.insert(args.thread_id.clone(), run)
     };

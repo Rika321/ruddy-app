@@ -989,6 +989,154 @@ fn browser_steps_say_where_the_browser_is_and_a_page_that_never_opened_is_not_it
     assert_eq!(run.step(&looked).map(|step| step.summary), Some("Looked at its screenshot".to_string()));
 }
 
+/// A run whose Codex can use the Mac's apps itself, and has said hello.
+fn a_run_with_computer_use(wire: &Wire, opening: Opening, browser: Option<browser::ForCodex>) -> Run {
+    let options = RunOptions::default();
+    let settings = Settings::from(&options, None).unwrap();
+    let mut run = Run::new(None, Box::new(wire.clone()), "/work/project", settings, opening, turn("msg-1", "…"), options);
+    run.give(browser);
+    run.codex_cua = true;
+    run.hello();
+    run
+}
+
+const CHROME_AS_AN_APP: &str = "`cua.getApp(\"com.google.Chrome\")`";
+
+#[test]
+fn a_codex_that_can_use_the_mac_is_told_so_with_no_browser_to_give_it() {
+    let hello = json!({ "id": 1, "result": {} });
+    let wire = Wire::default();
+    let mut run = a_run_with_computer_use(&wire, Opening::New, None);
+    let mut thread = a_thread();
+    assert!(run.browser.is_none() && run.chrome.is_none());
+    play(&mut run, &mut thread, &hello);
+    // The user's own instructions are read first, as they are for a browser, and stay ahead.
+    assert_eq!(wire.last()["method"], "config/read");
+    play(&mut run, &mut thread, &json!({ "id": 2, "result": { "config": { "developer_instructions": "Answer in French." } } }));
+    let asked = wire.asked("thread/start");
+    let told = asked["params"]["developerInstructions"].as_str().unwrap();
+    assert_eq!(told, format!("Answer in French.\n\n{}", apps::codex_note(false)));
+    assert!(told.contains(CHROME_AS_AN_APP) && !told.contains("ruddy-browser") && !told.contains("claude-in-chrome"), "{told}");
+    // It is Codex's own plugin, so no server is given for it, nor Claude's extension beside it.
+    assert!(asked["params"]["config"].is_null(), "{asked}");
+
+    // A thread carried on, or copied, is told again.
+    for (opening, method) in [
+        (Opening::Resume(RECORDED_THREAD.into()), "thread/resume"),
+        (Opening::Fork(RECORDED_THREAD.into(), None), "thread/fork"),
+    ] {
+        let wire = Wire::default();
+        let mut run = a_run_with_computer_use(&wire, opening, None);
+        play(&mut run, &mut thread, &hello);
+        play(&mut run, &mut thread, &json!({ "id": 2, "result": { "config": {} } }));
+        assert_eq!(wire.asked(method)["params"]["developerInstructions"], apps::codex_note(false));
+    }
+}
+
+#[test]
+fn a_codex_that_can_use_the_mac_gets_the_hidden_browser_and_not_claudes_extension() {
+    let hello = json!({ "id": 1, "result": {} });
+    let settings = json!({ "id": 2, "result": { "config": {} } });
+    let state = crate::browser::Browser::default();
+    let dir = std::env::temp_dir().join(format!("ruddy-cua-run-{}", new_id()));
+    state.settle(&dir, Ok(browser::stand_in()));
+    let given = state.for_codex("thread-1", "/work/project", true).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let wire = Wire::default();
+    let mut run = a_run_with_computer_use(&wire, Opening::New, Some(given.clone()));
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &hello);
+    play(&mut run, &mut thread, &settings);
+    let asked = wire.asked("thread/start");
+    assert_eq!(asked["params"]["config"], json!({ "mcp_servers.ruddy-browser": given.server }));
+    // The notes as they are really sent: the hidden browser's, then the computer's.
+    let told = asked["params"]["developerInstructions"].as_str().unwrap();
+    assert_eq!(told, format!("{}\n\n{}", given.note, apps::codex_note(true)));
+    assert!(told.contains("the `ruddy-browser` tools") && told.contains(CHROME_AS_AN_APP), "{told}");
+    assert!(!told.contains("claude-in-chrome") && !told.contains("not computer use"), "{told}");
+
+    // Codex refuses the browser's settings: asked again without it, and told only of the computer.
+    let refused = |id: u64| json!({ "id": id, "error": { "code": -32600, "message": "failed to load configuration" } });
+    assert_eq!(play(&mut run, &mut thread, &refused(3)), None);
+    let asked: Vec<Value> = wire.lines().into_iter().filter(|line| line["method"] == "thread/start").collect();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert!(asked[1]["params"]["config"].is_null());
+    assert_eq!(asked[1]["params"]["developerInstructions"], apps::codex_note(false));
+    // There is nothing more to leave out, so a second refusal ends the run and is not asked again.
+    assert!(matches!(play(&mut run, &mut thread, &refused(4)), Some(Outcome::Failed(_))));
+    assert_eq!(wire.lines().iter().filter(|line| line["method"] == "thread/start").count(), 2);
+
+    // With no browser to begin with, the first refusal ends it.
+    let wire = Wire::default();
+    let mut run = a_run_with_computer_use(&wire, Opening::New, None);
+    play(&mut run, &mut thread, &hello);
+    play(&mut run, &mut thread, &settings);
+    assert!(matches!(play(&mut run, &mut thread, &refused(3)), Some(Outcome::Failed(_))));
+    wire.asked("thread/start");
+}
+
+#[test]
+fn computer_use_that_does_not_start_is_said_once() {
+    let status = |status: &str, error: Value| {
+        json!({ "method": "mcpServer/startupStatus/updated", "params": {
+            "threadId": "main", "name": "cua_repl", "environmentId": null, "status": status, "error": error, "failureReason": null } })
+    };
+    let why = "MCP client for `cua_repl` failed to start: No such file or directory (os error 2)";
+    let mut run = a_run_with_computer_use(&Wire::default(), Opening::New, None);
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &status("starting", Value::Null));
+    play(&mut run, &mut thread, &status("ready", Value::Null));
+    assert!(thread.items.is_empty(), "{thread:#?}");
+    play(&mut run, &mut thread, &status("failed", json!(why)));
+    play(&mut run, &mut thread, &status("starting", Value::Null));
+    play(&mut run, &mut thread, &status("failed", json!(why)));
+    assert_eq!(told(&thread), [format!("note Codex computer use did not start, so this run cannot control Mac apps. {why}")]);
+
+    // Codex may give no reason.
+    let mut run = a_run_with_computer_use(&Wire::default(), Opening::New, None);
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &status("failed", Value::Null));
+    assert_eq!(told(&thread), ["note Codex computer use did not start, so this run cannot control Mac apps."]);
+
+    // A run that was not told of it says nothing: the server is the user's own to see to.
+    let mut run = a_run(&Wire::default(), Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    play(&mut run, &mut thread, &status("failed", json!(why)));
+    assert!(thread.items.is_empty());
+}
+
+#[test]
+fn a_step_on_the_computer_is_called_what_codex_titled_it() {
+    let mut run = a_run(&Wire::default(), Opening::New, RunOptions::default(), "m");
+    let mut thread = a_thread();
+    let step = |id: &str, server: &str, tool: &str, arguments: Value, method: &str| {
+        let status = if method == "item/started" { "inProgress" } else { "completed" };
+        json!({ "method": method, "params": { "threadId": "x", "turnId": "t", "item": {
+            "type": "mcpToolCall", "id": id, "server": server, "tool": tool, "status": status, "arguments": arguments } } })
+    };
+    let script = json!({ "code": "await cua.getApp('com.google.Chrome')", "title": " Opening the orders page in Chrome\nand more " });
+    play(&mut run, &mut thread, &step("c1", "cua_repl", "js", script.clone(), "item/started"));
+    assert_eq!(steps(&thread), ["js Running: Opening the orders page in Chrome"]);
+    play(&mut run, &mut thread, &step("c1", "cua_repl", "js", script, "item/completed"));
+    // A long title is cut. With none, or an empty one, the step is named as any tool's is.
+    play(&mut run, &mut thread, &step("c2", "cua_repl", "js", json!({ "title": "x".repeat(200) }), "item/completed"));
+    play(&mut run, &mut thread, &step("c3", "cua_repl", "js", json!({ "title": "  " }), "item/completed"));
+    play(&mut run, &mut thread, &step("c4", "cua_repl", "js_reset", json!({}), "item/completed"));
+    // A title given to another server's tool is only one of its arguments.
+    play(&mut run, &mut thread, &step("c5", "notes", "add", json!({ "title": "Groceries" }), "item/completed"));
+    assert_eq!(
+        steps(&thread),
+        [
+            "js Ok: Opening the orders page in Chrome".to_string(),
+            format!("js Ok: {}", first_line(&"x".repeat(200), 140)),
+            "js Ok: Used mcp__cua_repl__js".into(),
+            "js_reset Ok: Used mcp__cua_repl__js_reset".into(),
+            "add Ok: Used mcp__notes__add".into(),
+        ]
+    );
+}
+
 #[test]
 fn a_chrome_permission_timeout_explains_where_to_approve() {
     let wire = Wire::default();

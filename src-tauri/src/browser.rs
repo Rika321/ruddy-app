@@ -573,13 +573,18 @@ fn codex_server(launch: &Launch, out: &Path, allowed: bool) -> Value {
 /// What Codex is told about its browser. The first sentences are there because Codex may
 /// have a browser of its own to reach for: with OpenAI's computer-use plugin installed,
 /// GPT-6-Luna went to that one in five runs of six when nothing was said, found it missing
-/// outside Codex's own app, and gave up. The rest is what Claude Code is told (`note`).
+/// outside Codex's own app, and gave up. Only that plugin's browser tabs are ruled out: told
+/// "not computer use", GPT-6.3-Astra also refused to work the Mac's own apps when the user
+/// asked it to. The rest is what Claude Code is told (`note`).
 fn codex_note(out: &Path) -> String {
     format!(
         "This thread has a browser of its own: the `{SERVER}` tools (`browser_navigate`, `browser_click`, \
-         `browser_take_screenshot` and the rest). Use them whenever a page is to be opened, acted on or captured, \
-         not computer use: this one is hidden, starts empty with each run, and never touches the user's own \
-         browser. A screenshot is handed back to you as a picture when you leave out `filename`, \
+         `browser_take_screenshot` and the rest). Use them for any ordinary page that is to be opened, acted on or \
+         captured and needs no sign-in of the user's: this browser is hidden, starts empty with each run, and never \
+         touches the user's own browser. Do not use the browser-tab functions of `cua_repl` (`cua.listBrowsers`, \
+         `cua.createBrowserTab`) for a page: they work only inside the Codex app and fail here. This does not rule \
+         out macOS computer use: when the user asks for it, control the Mac's apps, a browser included, with \
+         `cua.getApp`. A screenshot is handed back to you as a picture when you leave out `filename`, \
          so leave it out unless the user asked for the screenshot as a file. The browser can save and read files \
          only in {out}: a relative `filename` lands there, and a path anywhere else, the project included, is \
          refused. That folder is deleted when the run ends. To keep a file the browser saved, copy it into the \
@@ -959,8 +964,24 @@ mod tests {
         assert_eq!(allowed["args"], asking["args"]);
 
         let note = codex_note(out);
-        assert!(note.contains("the `ruddy-browser` tools") && note.contains("not computer use"), "{note}");
+        assert!(note.contains("the `ruddy-browser` tools") && note.contains("any ordinary page"), "{note}");
         assert!(note.contains("only in /data/browser/out/thread-1:"), "{note}");
+    }
+
+    #[test]
+    fn codex_is_kept_from_the_browser_tabs_it_lacks_but_not_from_computer_use() {
+        let out = Path::new("/data/browser/out/thread-1");
+        let told = codex_note(out);
+        assert!(told.contains("Do not use the browser-tab functions of `cua_repl` (`cua.listBrowsers`, `cua.createBrowserTab`)"), "{told}");
+        assert!(told.contains("work only inside the Codex app"), "{told}");
+        // Said this broadly, it kept Codex from the Mac's apps even when the user asked for them.
+        assert!(!told.contains("not computer use"), "{told}");
+        assert!(told.contains("does not rule out macOS computer use: when the user asks for it"), "{told}");
+        assert!(told.contains("`cua.getApp`"), "{told}");
+        // Claude Code has no such tools, and is told nothing of them.
+        let claude = note(out);
+        assert!(claude.starts_with("About the browser tools (mcp__ruddy-browser__*)"), "{claude}");
+        assert!(!claude.contains("cua") && !claude.contains("computer use"), "{claude}");
     }
 
     #[test]

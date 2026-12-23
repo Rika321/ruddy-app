@@ -83,6 +83,7 @@
     "allow-drafts-load",
     "allow-always-apps",
     "allow-forget-app",
+    "allow-codex-computer-use-status",
     "allow-draft-save",
     "allow-draft-clear",
     "allow-take-screenshot",

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import type { ComputerApp } from "./types";
+import type { CodexComputerUseStatus, ComputerApp } from "./types";
 
 /** The apps on the computer every thread may use without asking, kept current as they change. */
 export function useAlwaysApps(): ComputerApp[] {
@@ -15,6 +15,23 @@ export function useAlwaysApps(): ComputerApp[] {
     };
   }, []);
   return apps;
+}
+
+/** Whether Codex can use this Mac's apps itself. Null until the app has said, and if it cannot say. */
+export function useCodexComputerUse(): CodexComputerUseStatus | null {
+  const [status, setStatus] = useState<CodexComputerUseStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    const check = () => void api.codexComputerUseStatus().then((now) => live && setStatus(now));
+    check();
+    // It is turned on in ChatGPT.app, so it is asked again when the user comes back from there.
+    window.addEventListener("focus", check);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", check);
+    };
+  }, []);
+  return status;
 }
 
 /** An app named one way or the other: by what the agent named it, or by its name. */

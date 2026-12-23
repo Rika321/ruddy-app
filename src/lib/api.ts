@@ -23,6 +23,7 @@ import type {
   BrowserStatus,
   CommandOption,
   OpenBrowsers,
+  CodexComputerUseStatus,
   ComputerApp,
   DictationEvent,
   DictationLocale,
@@ -148,6 +149,8 @@ export interface Api {
   /** Stops letting an app be used without asking: in one thread, or (null) in every thread. */
   forgetApp(threadId: string | null, id: string): Promise<void>;
   onAlwaysApps(handler: (apps: ComputerApp[]) => void): () => void;
+  /** Whether Codex can use this Mac's apps itself. Null if the app cannot say. */
+  codexComputerUseStatus(): Promise<CodexComputerUseStatus | null>;
   /** The phone: what is on, how Codex's remote stands, the phones that reach it. */
   phoneStatus(): Promise<PhoneView>;
   /** Turns the phone on or off for an agent: `codex` or `claude`. */
@@ -447,6 +450,7 @@ const tauriApi: Api = {
   alwaysApps: () => invoke<ComputerApp[]>("always_apps").catch(() => []),
   forgetApp: (threadId, id) => invoke("forget_app", { threadId, id }),
   onAlwaysApps: (handler) => subscribe("ruddy:always-apps", handler),
+  codexComputerUseStatus: () => invoke<CodexComputerUseStatus>("codex_computer_use_status").catch(() => null),
   phoneStatus: () => invoke("phone_status"),
   phoneSet: (agent, on) => invoke("phone_set", { agent, on }),
   phoneKeepGoing: (keep) => invoke("phone_keep_going", { keep }),

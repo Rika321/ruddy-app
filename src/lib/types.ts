@@ -416,6 +416,15 @@ export interface ComputerApp {
   name: string;
 }
 
+/** Whether Codex can use this Mac's apps itself, through ChatGPT.app (apps.rs). */
+export interface CodexComputerUseStatus {
+  ready: boolean;
+  /** How it stands, in a few words: "Ready", "Needs ChatGPT.app". */
+  label: string;
+  /** Where it comes from, or what to do for it. */
+  detail: string;
+}
+
 /** A phone that can reach Codex on this Mac. */
 export interface PhoneDevice {
   id: string;

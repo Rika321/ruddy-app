@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { INSTALL, stateOf, stateWords } from "../lib/agents";
 import { api, openExternal } from "../lib/api";
-import { useAlwaysApps } from "../lib/apps";
+import { useAlwaysApps, useCodexComputerUse } from "../lib/apps";
 import { useBrowserStatus } from "../lib/browser";
 import { useBrowsers } from "../lib/browsers";
 import { ago } from "../lib/format";
@@ -84,11 +84,31 @@ function message(error: unknown): string {
 /** The apps on the computer every thread may use without asking. Removing one has its next step ask again. */
 function AlwaysApps() {
   const apps = useAlwaysApps();
+  const computer = useCodexComputerUse();
   return (
     <section className="set-sec" aria-labelledby="set-apps">
       <h2 id="set-apps" title="Apps on the computer every thread may use without asking">
         Allowed apps
       </h2>
+      {computer && (
+        <div className="set-box">
+          <div className="set-row">
+            <span className="set-logo" aria-hidden="true">
+              <AgentLogo agent="codex" size={20} />
+            </span>
+            <div className="set-names">
+              <div className="set-name">
+                <h3>Codex computer use</h3>
+              </div>
+              <span className="set-sub">{computer.detail}</span>
+            </div>
+            <span className="set-pill">
+              <span className={computer.ready ? "dot good" : "dot off"} aria-hidden="true" />
+              {computer.label}
+            </span>
+          </div>
+        </div>
+      )}
       <div className="set-box">
         {apps.length === 0 && <p className="set-apps-none">None yet</p>}
         {apps.map((app) => (

@@ -78,6 +78,7 @@ fn main() {
             "drafts_load",
             "always_apps",
             "forget_app",
+            "codex_computer_use_status",
             "draft_save",
             "draft_clear",
             "take_screenshot",

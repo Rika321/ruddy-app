@@ -2665,6 +2665,7 @@ export const demoApi: Api = {
   onBrowser: () => () => {},
   ...demoBrowsersApi,
   alwaysApps: async () => structuredClone(demoAlwaysApps),
+  codexComputerUseStatus: async () => ({ ready: true, label: "Ready", detail: "via ChatGPT.app" }),
   phoneStatus: async () => structuredClone(demoPhone),
   async phoneSet(agent, on) {
     demoPhone = { ...demoPhone, [agent === "codex" ? "codex" : "claude"]: on };

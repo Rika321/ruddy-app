@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-codex-computer-use-status"
+description = "Enables the codex_computer_use_status command without any pre-configured scope."
+commands.allow = ["codex_computer_use_status"]
+
+[[permission]]
+identifier = "deny-codex-computer-use-status"
+description = "Denies the codex_computer_use_status command without any pre-configured scope."
+commands.deny = ["codex_computer_use_status"]

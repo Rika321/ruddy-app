@@ -106,6 +106,17 @@ pub fn for_codex(asks: bool, hidden: bool) -> Option<ForCodex> {
     codex_with(served()?, asks, hidden)
 }
 
+/// What only Codex is told besides: it can also work the user's Chrome as an app of the Mac,
+/// through its own computer use. That asks per app like any other (`apps.rs`). It stands in
+/// for the extension when the user asks for it or the extension's prompt gets no answer, but
+/// not to get round a no. The same plugin's browser tabs need Codex's own app.
+const CODEX_FALLBACK: &str = "If the user explicitly asks for macOS computer use instead of the Claude extension, \
+     or the extension is unavailable or its permission prompt is blocked or times out, you may control the user's Chrome \
+     as a desktop app through `cua_repl`, with `cua.getApp(\"com.google.Chrome\")`, instead of waiting for the \
+     extension. Ruddy's approval for using the app still applies. If the user refused the site or the step, do not \
+     use this to get around it. Do not use the browser-tab functions of `cua_repl` (`cua.listBrowsers`, \
+     `cua.createBrowserTab`): they work only inside the Codex app and fail here.";
+
 fn codex_with((command, args): (String, Vec<String>), asks: bool, hidden: bool) -> Option<ForCodex> {
     let server = if asks {
         let looks: serde_json::Map<String, Value> =
@@ -115,7 +126,8 @@ fn codex_with((command, args): (String, Vec<String>), asks: bool, hidden: bool) 
         serde_json::json!({ "command": command, "args": args, "default_tools_approval_mode": "approve" })
     };
     let other = hidden.then(|| format!("`{}`", browser::SERVER));
-    Some(ForCodex { server, note: note_for(&format!("the `{SERVER}` tools (`navigate`, `computer`, `tabs_context_mcp` and the rest)"), other.as_deref()) })
+    let note = note_for(&format!("the `{SERVER}` tools (`navigate`, `computer`, `tabs_context_mcp` and the rest)"), other.as_deref());
+    Some(ForCodex { server, note: format!("{note} {CODEX_FALLBACK}") })
 }
 
 /// The user's Chrome for a Pi run, whose gate asks before every step but the ones that only look.
@@ -451,6 +463,29 @@ mod tests {
         let never = codex_with(claude(), false, false).unwrap();
         assert_eq!(never.server["default_tools_approval_mode"], "approve");
         assert!(!never.note.contains("ruddy-browser"), "{}", never.note);
+    }
+
+    #[test]
+    fn only_codex_is_told_it_can_work_chrome_as_an_app() {
+        for hidden in [true, false] {
+            let told = codex_with(claude(), true, hidden).unwrap().note;
+            // It comes after what every agent is told, which stays whole.
+            assert!(told.contains("look for Claude's site permission prompt in Chrome"), "{told}");
+            assert!(told.ends_with(&format!("unless the user wants them kept. {CODEX_FALLBACK}")), "{told}");
+            assert!(told.contains("explicitly asks for macOS computer use"), "{told}");
+            assert!(told.contains("unavailable or its permission prompt is blocked or times out"), "{told}");
+            assert!(told.contains("`cua.getApp(\"com.google.Chrome\")`"), "{told}");
+            assert!(told.contains("Ruddy's approval for using the app still applies"), "{told}");
+            assert!(told.contains("If the user refused the site or the step, do not use this to get around it"), "{told}");
+            assert!(told.contains("(`cua.listBrowsers`, `cua.createBrowserTab`): they work only inside the Codex app"), "{told}");
+
+            // Claude Code and Pi are told what they were, and nothing of Codex's tools.
+            let pi = pi_with(claude(), hidden).unwrap().server["description"].as_str().unwrap().to_string();
+            for other in [note(hidden), pi] {
+                assert!(other.ends_with("unless the user wants them kept."), "{other}");
+                assert!(!other.contains("cua") && !other.contains("computer use"), "{other}");
+            }
+        }
     }
 
     #[test]

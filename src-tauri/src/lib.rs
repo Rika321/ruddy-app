@@ -1768,6 +1768,7 @@ pub fn run() {
             message_attachments,
             apps::always_apps,
             apps::forget_app,
+            apps::codex_computer_use_status,
             drafts::drafts_load,
             drafts::draft_save,
             drafts::draft_clear,
