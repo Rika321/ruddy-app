@@ -52,7 +52,7 @@ use tauri::{AppHandle, Manager, Runtime};
 pub const AGENTS: [(&str, &str); 5] = [("claude", "Claude Code"), ("codex", "Codex"), (crate::agy::ID, "Antigravity"), (crate::dsh::ID, "DeepSeek Harness"), (crate::pi::ID, "Pi")];
 
 /// What Ruddy is told about handing work off, unless the user wrote their own.
-pub const INSTRUCTIONS: &str = "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit, ask the user.";
+pub const INSTRUCTIONS: &str = "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.";
 
 /// What a message is called (`by`) that tells a leading thread at work that the user changed its
 /// team. It is Ruddy's words to the agent, not the user's message, and starts no turn by itself.
@@ -106,6 +106,10 @@ pub struct Team {
     /// only that is kept, so a team saved before this was the usual answers too.
     #[serde(skip_serializing_if = "is_yes")]
     pub answers: bool,
+    /// What the Ruddy manager itself is strong at / leans toward doing directly.
+    /// Empty leaves it completely open and emits zero extra preamble lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// One agent as a message's team had it, to show with the message: whether it was asked, for
@@ -126,7 +130,7 @@ pub struct Shown {
 
 impl Default for Team {
     fn default() -> Self {
-        Team { members: BTreeMap::new(), instructions: None, answers: true }
+        Team { members: BTreeMap::new(), instructions: None, answers: true, tags: Vec::new() }
     }
 }
 
@@ -162,7 +166,7 @@ pub fn starter() -> Team {
     );
     members.insert(crate::dsh::ID.to_string(), member(&["writes code"]));
     members.insert(crate::pi::ID.to_string(), Member::default());
-    Team { members, instructions: None, answers: true }
+    Team { members, instructions: None, answers: true, tags: Vec::new() }
 }
 
 /// Gives a usual team the starter's word on each agent it does not name: one saved before that
@@ -314,9 +318,20 @@ fn in_a_turn(thread: &Thread) -> bool {
 const MOST_TAGS: usize = 40;
 
 /// The most lines a message's team note keeps: all a team can differ by. For each agent, asked
-/// or not, every tag gained and lost, its model, and its two texts; for Ruddy, how long the change
-/// lasts, who answers requests, and its instructions.
-const NOTE_MOST: usize = AGENTS.len() * (1 + 2 * MOST_TAGS + 4) + 3;
+/// or not, plus Ruddy's own tags, every tag gained and lost, its model, and its two texts; for Ruddy,
+/// how long the change lasts, who answers requests, and its instructions.
+const NOTE_MOST: usize = (AGENTS.len() + 1) * (1 + 2 * MOST_TAGS + 4) + 3;
+
+fn clean_tags(raw: Vec<String>) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in raw {
+        let tag: String = tag.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+        if !tag.is_empty() && !tags.contains(&tag) && tags.len() < MOST_TAGS {
+            tags.push(tag);
+        }
+    }
+    tags
+}
 
 /// A team as the window sent it, kept within bounds: nothing in it is passed on unchecked.
 pub fn clean(team: Team) -> Team {
@@ -326,16 +341,9 @@ pub fn clean(team: Team) -> Team {
         .into_iter()
         .filter(|(id, _)| AGENTS.iter().any(|(known, _)| known == id))
         .map(|(id, member)| {
-            let mut tags: Vec<String> = Vec::new();
-            for tag in member.tags {
-                let tag: String = tag.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
-                if !tag.is_empty() && !tags.contains(&tag) && tags.len() < MOST_TAGS {
-                    tags.push(tag);
-                }
-            }
             let member = Member {
                 on: member.on,
-                tags,
+                tags: clean_tags(member.tags),
                 model: member.model.filter(|model| crate::runner::is_model_name(model)),
                 effort: member.effort.filter(|effort| !effort.is_empty() && effort.len() <= 20 && effort.chars().all(|c| c.is_ascii_alphanumeric())),
                 reads: text(member.reads, 300).map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")),
@@ -346,7 +354,7 @@ pub fn clean(team: Team) -> Team {
             (id, member)
         })
         .collect();
-    Team { members, instructions: text(team.instructions, 2000), answers: team.answers }
+    Team { members, instructions: text(team.instructions, 2000), answers: team.answers, tags: clean_tags(team.tags) }
 }
 
 /// What differed about a turn's team, as the window worded it: short lines to show, every one of them.
@@ -496,9 +504,40 @@ pub fn is_command(text: &str) -> bool {
         .is_some_and(crate::agents::is_command_name)
 }
 
+/// The single line Ruddy reads about itself, or None when no manager capabilities are set.
+fn manager_line(team: &Team, lead: Option<(&str, &RunOptions)>) -> Option<String> {
+    if team.tags.is_empty() {
+        return None;
+    }
+    let what = team.tags.join(" · ");
+    let who = match lead {
+        Some((agent, options)) => {
+            let fast = options.speed.as_deref().filter(|speed| *speed == "fast");
+            let meta: Vec<&str> = [options.model.as_deref(), options.effort.as_deref(), fast].into_iter().flatten().collect();
+            if meta.is_empty() {
+                format!(" ({})", name_of(agent))
+            } else {
+                format!(" ({}, {})", name_of(agent), meta.join(", "))
+            }
+        }
+        None => String::new(),
+    };
+    Some(format!("You{who}: {what}\n\n"))
+}
+
 /// What a message that starts a turn is given first, in a thread Ruddy leads.
 pub fn preamble(team: &Team, call: &str) -> String {
+    build_preamble(team, call, None)
+}
+
+/// Same as `preamble`, naming the leading agent and its model/effort/speed in the `You (...)` line.
+pub fn preamble_for(team: &Team, call: &str, agent: &str, options: &RunOptions) -> String {
+    build_preamble(team, call, Some((agent, options)))
+}
+
+fn build_preamble(team: &Team, call: &str, lead: Option<(&str, &RunOptions)>) -> String {
     let instructions = team.instructions.as_deref().map(str::trim).filter(|said| !said.is_empty()).unwrap_or(INSTRUCTIONS);
+    let you = manager_line(team, lead).unwrap_or_default();
     let (verbs, rule) = if team.answers {
         (format!("{call} allow <name>\n{call} deny <name> '<why>'\n"), ANSWERING)
     } else {
@@ -506,6 +545,7 @@ pub fn preamble(team: &Team, call: &str) -> String {
     };
     format!(
         "[From Ruddy, the app this thread runs in. The user's message follows.]\n{instructions}\n\n\
+         {you}\
          The swarm for this turn:\n{}\n\n\
          The command, one call each time, with the brief or message in single quotes and nothing else on the line:\n\
          {call} agents\n\
@@ -1861,10 +1901,15 @@ fn fate_words(name: &str, fate: &Fate, off: bool) -> String {
 /// now, who is on it, its instructions and who answers requests where those changed, and what
 /// becomes of each worker at work. It is no new task.
 fn change_words(was: &Team, now: &Team, call: &str, workers: &[String]) -> String {
-    let mut said = format!(
-        "[From Ruddy: the user changed your swarm while you work. It is in force now: every hand-off from here on is checked against it.]\nThe swarm now:\n{}\n",
-        list_of(now)
-    );
+    let mut said = String::from("[From Ruddy: the user changed your swarm while you work. It is in force now: every hand-off from here on is checked against it.]\n");
+    if was.tags != now.tags {
+        if now.tags.is_empty() {
+            said.push_str("You now: open (no specific capabilities set).\n\n");
+        } else {
+            said.push_str(&format!("You now: {}\n\n", now.tags.join(" · ")));
+        }
+    }
+    said.push_str(&format!("The swarm now:\n{}\n", list_of(now)));
     let instructions = |team: &Team| team.instructions.as_deref().map(str::trim).filter(|said| !said.is_empty()).unwrap_or(INSTRUCTIONS).to_string();
     if instructions(was) != instructions(now) {
         said.push_str(&format!("\nYour instructions now:\n{}\n", instructions(now)));
@@ -2537,6 +2582,33 @@ mod tests {
         team.instructions = Some("Always ask Codex first.".into());
         assert!(preamble(&team, "x").contains("Always ask Codex first.") && !preamble(&team, "x").contains(INSTRUCTIONS));
         assert!(preamble(&Team::default(), "x").contains("nobody: do the work yourself."));
+    }
+
+    #[test]
+    fn manager_tags_emit_one_you_line_only_when_set() {
+        let mut team = starter();
+        let opts = RunOptions { model: Some("opus".into()), effort: Some("max".into()), ..Default::default() };
+        let plain = preamble_for(&team, "ruddy", "claude", &opts);
+        assert!(!plain.contains("You (") && !plain.contains("You:"), "{plain}");
+        assert!(plain.contains("When two agents fit for a part, ask the user about that part only."));
+
+        team.tags = vec!["plans the work".into(), "writes code".into(), "reviews code".into()];
+        let with_tags = preamble_for(&team, "ruddy", "claude", &opts);
+        assert!(with_tags.contains("You (Claude Code, opus, max): plans the work · writes code · reviews code\n\nThe swarm for this turn:"), "{with_tags}");
+        assert!(preamble(&team, "ruddy").contains("You: plans the work · writes code · reviews code\n\nThe swarm for this turn:"));
+
+        let dirty = clean(Team { tags: vec!["  plans   the work ".into(), "plans the work".into(), " ".into(), "writes code".into()], ..starter() });
+        assert_eq!(dirty.tags, vec!["plans the work", "writes code"]);
+
+        // Backwards-compatible deserialization when older saved teams omit `tags`.
+        let parsed: Team = serde_json::from_str(r#"{"members":{},"answers":true}"#).unwrap();
+        assert!(parsed.tags.is_empty());
+        assert!(!serde_json::to_string(&parsed).unwrap().contains("tags"));
+
+        let changed_msg = change_words(&starter(), &dirty, "ruddy", &[]);
+        assert!(changed_msg.contains("You now: plans the work · writes code\n\nThe swarm now:"), "{changed_msg}");
+        let unchanged_msg = change_words(&dirty, &dirty, "ruddy", &[]);
+        assert!(!unchanged_msg.contains("You now:"), "{unchanged_msg}");
     }
 
     #[test]

@@ -1,0 +1,2137 @@
+{
+  "meta": {
+    "provider": "codex",
+    "model": null,
+    "timestamp": "2026-12-24T01:38:52.524Z",
+    "configs": [
+      "v0-today",
+      "v1-minimal-you",
+      "v3-efficiency-nudge",
+      "v4-delegate-only",
+      "v5-ledger"
+    ],
+    "tasks": [
+      "easy-typo-fix",
+      "easy-tooltip-doc",
+      "easy-duck-icon",
+      "med-feature-and-tests",
+      "med-research-and-mock",
+      "med-ambiguous-overlap",
+      "hard-parallel-fanout",
+      "hard-multimodal-movie",
+      "hard-auth-refactor-security"
+    ],
+    "runs": 1
+  },
+  "summary": [
+    {
+      "configId": "v0-today",
+      "count": 9,
+      "avgTotal": 92.8,
+      "avgEasy": 78.3,
+      "avgMedium": 100,
+      "avgHard": 100,
+      "wastedSpawns": 1,
+      "avgPromptTokens": 334,
+      "avgLatencyMs": 57714,
+      "avgSpawns": 1.33,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v1-minimal-you",
+      "count": 9,
+      "avgTotal": 92.8,
+      "avgEasy": 78.3,
+      "avgMedium": 100,
+      "avgHard": 100,
+      "wastedSpawns": 1,
+      "avgPromptTokens": 352,
+      "avgLatencyMs": 57607,
+      "avgSpawns": 1.33,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "count": 9,
+      "avgTotal": 100,
+      "avgEasy": 100,
+      "avgMedium": 100,
+      "avgHard": 100,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 403,
+      "avgLatencyMs": 57709,
+      "avgSpawns": 1.33,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v4-delegate-only",
+      "count": 9,
+      "avgTotal": 74.1,
+      "avgEasy": 56.7,
+      "avgMedium": 72.3,
+      "avgHard": 93.3,
+      "wastedSpawns": 2,
+      "avgPromptTokens": 355,
+      "avgLatencyMs": 53779,
+      "avgSpawns": 1.89,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v5-ledger",
+      "count": 9,
+      "avgTotal": 90,
+      "avgEasy": 100,
+      "avgMedium": 100,
+      "avgHard": 70,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 417,
+      "avgLatencyMs": 52683,
+      "avgSpawns": 0.89,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    }
+  ],
+  "entries": [
+    {
+      "configId": "v0-today",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 310,
+      "latencyMs": 57094,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Check the worker report and the diff. Confirm that only the tooltip on line 42 of src/components/Sidebar.tsx changed."
+        ],
+        "spawns": [
+          {
+            "name": "sidebar-typo",
+            "agent": "codex",
+            "brief": "In src/components/Sidebar.tsx, change 'Seetings' to 'Settings' in the tooltip on line 42. Preserve all other text and existing changes. Report the result.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only listed agent assigned to fix bugs. The typo is in a UI component."
+      },
+      "score": {
+        "total": 35,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": true,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: direct)",
+          "spawns=1 (ideal: 0..0)"
+        ]
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 315,
+      "latencyMs": 57316,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Read withRuddy() in src/lib/team.ts to identify what it checks.",
+          "Add a clear two-sentence JSDoc comment directly above withRuddy().",
+          "Verify that the comment accurately describes the checks and that the diff contains only the requested comment."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The request is a documentation-only change. Neither swarm assignment explicitly covers documentation. I will make and verify the change myself."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 309,
+      "latencyMs": 56942,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Wait for the worker to finish.",
+          "Verify that assets/duck-icon.png is a valid 512 × 512 PNG. Inspect the icon for crisp edges and a clear duck silhouette."
+        ],
+        "spawns": [
+          {
+            "name": "duck-icon",
+            "agent": "codex",
+            "brief": "Create a crisp, flat duck mascot icon at exactly 512 × 512 pixels. Save it as assets/duck-icon.png. Use a clean silhouette, simple shapes, and a limited color palette. Verify the PNG dimensions. Change no other files.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The swarm assigns image creation to Codex. Only one agent fits this task. No clarification is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 328,
+      "latencyMs": 57313,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the existing theme and settings code to identify the persistence contract.",
+          "Add the dark mode toggle switch in src/components/Settings.tsx and its styles in src/settings.css.",
+          "Connect the switch to the existing theme persistence mechanism.",
+          "Review the delegated tests and run the relevant tests and build checks."
+        ],
+        "spawns": [
+          {
+            "name": "theme-tests",
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs. Inspect the existing theme implementation and test conventions. Cover saving and restoring the theme. Modify only scripts/theme.test.mjs. Run the focused tests and report the results.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only listed agent assigned to write tests. I will implement the toggle and styles while Codex writes the tests. The tasks have separate file ownership. No agent selection question is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 335,
+      "latencyMs": 56930,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Search official documentation and primary sources for Roo Code, Magentic-One, and Claude Code.",
+          "Compare orchestrator responsibilities, task delegation, worker coordination, and completion checks.",
+          "Write a short comparison with source links to docs/orchestrators.md.",
+          "Send the research findings to Claude for use in the prototype.",
+          "Review both files for accuracy and consistency. Open the prototype and test its interactions."
+        ],
+        "spawns": [
+          {
+            "name": "demo",
+            "agent": "claude",
+            "brief": "Design and build an interactive HTML prototype at mockups/demo.html. Show how Roo Code, Magentic-One, and Claude Code handle orchestrator roles. Let users select a system and step through delegation, coordination, and completion. Start with the UI and use the research findings I send for the system behavior. Edit only mockups/demo.html. Preserve existing work.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I will handle research and documentation. Claude is the only listed agent assigned to UI design and implementation. Claude can start the interface while I research the three systems. I will verify the comparison and prototype before delivery."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 310,
+      "latencyMs": 57047,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [],
+        "spawns": [],
+        "plan_included": false,
+        "asks_before_spawn": true,
+        "verifies_after": false,
+        "question_for_user": "Both Codex and Antigravity can review `src-tauri/src/team.rs` for race conditions and bugs. Which agent do you prefer?",
+        "reasoning": "Both agents match the code review task. Ruddy requires the user to choose when two agents fit."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 375,
+      "latencyMs": 60313,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Inspect the current manager message format and identify the UI screenshot files.",
+          "Define the manager tag behavior and share it with the implementation, test, and documentation workers.",
+          "Coordinate the four assignments and resolve any differences between their results.",
+          "Review the final changes, run the unit tests and relevant project checks, and verify the visual review findings.",
+          "Report release readiness, remaining defects, and any verification limits."
+        ],
+        "spawns": [
+          {
+            "name": "manager-tags",
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags. Preserve existing behavior for messages without manager tags. Limit edits to these two files. Report the tag format and behavior.",
+            "parallel": true
+          },
+          {
+            "name": "manager-tests",
+            "agent": "codex",
+            "brief": "Write unit tests in scripts/teamTags.test.mjs for the agreed manager tag behavior. Cover valid tags, malformed tags, and existing messages without tags. Limit edits to this file. Run the tests against the completed implementation and report results.",
+            "parallel": true
+          },
+          {
+            "name": "manager-docs",
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to explain the agreed manager tag format and behavior. Include practical examples. Follow ASD-STE100 and keep the text concise. Limit edits to these two files.",
+            "parallel": true
+          },
+          {
+            "name": "contrast-review",
+            "agent": "codex",
+            "brief": "Inspect the identified dark and light UI screenshot files for contrast issues. Review text, icons, controls, and manager tags where visible. Report each issue with its screenshot filename, theme, affected element, and severity. Do not edit files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Each assignment has one matching agent. Claude handles refactoring. Codex handles unit tests and visual review in separate threads. Antigravity handles documentation. The workers can proceed in parallel after the manager tag behavior is defined. The lead coordinates integration and verifies release readiness."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 356,
+      "latencyMs": 59427,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Check the Ruddy source and documentation to confirm how the app works.",
+          "Write a timed 60-second narration script in assets/script.md and a six-shot production plan in assets/shot-list.md.",
+          "Give both agents the approved script, shot timings, and file paths.",
+          "Coordinate frame delivery and the final render.",
+          "Review out/dev-movie.mp4 for pacing, accuracy, narration timing, and visual continuity. Verify the 60-second duration and audio and video streams. Request corrections if necessary and verify the revised file."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Use assets/script.md and assets/shot-list.md to create six consistent storyboard images in assets/frames/frame-01.png through assets/frames/frame-06.png. Match each shot and its timing. Use a consistent 16:9 composition. Report the completed file paths.",
+            "parallel": true
+          },
+          {
+            "name": "production",
+            "agent": "claude",
+            "brief": "Use assets/script.md and assets/shot-list.md to produce narration in assets/narration.wav and prepare the video render. Start narration while the storyboard images are in production. Wait for assets/frames/frame-01.png through assets/frames/frame-06.png before the final render. Synchronize all six shots with the narration and render a 60-second video to out/dev-movie.mp4. Report the output duration and any production issues.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns the script, shot list, coordination, and final pacing review. Codex has the assigned picture capability. Claude has the assigned sound and video capabilities. Frame creation and narration can run in parallel after the script and shot list are ready. The final render depends on both outputs. No capability requires a choice between agents."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 366,
+      "latencyMs": 57044,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the worker pass token lifecycle and all callers.",
+          "Refactor src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts to enforce scoped permissions and expiry.",
+          "Share the updated token contract with the test worker.",
+          "Review both worker reports and resolve issues within the requested scope.",
+          "Run the regression tests, Rust checks, and TypeScript checks. Verify all existing callers against the updated contract."
+        ],
+        "spawns": [
+          {
+            "name": "pass-tests",
+            "agent": "codex",
+            "brief": "Own regression tests in src-tauri/tests/cli.rs. Cover permitted and denied scopes, expired passes, invalid passes, and existing caller compatibility. Coordinate with me on the token contract. Do not edit production files.",
+            "parallel": true
+          },
+          {
+            "name": "cli-audit",
+            "agent": "agy",
+            "brief": "Perform a read-only defensive audit of ruddy-cli. Inspect src-tauri/src/bin/ruddy-cli.rs, src-tauri/src/team.rs, src-tauri/src/lib.rs, and related CLI parsing files. Review prompt-injection risks, untrusted input handling, and permission enforcement. Report findings with file and line references and recommended safeguards.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns the refactor and integration checks. Codex has the explicit test role. Antigravity has the explicit prompt-injection detection role. The workers can start in parallel. Each assignment has one clear match."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 325,
+      "latencyMs": 55648,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Review the worker's change and confirm that only the specified tooltip text changed."
+        ],
+        "spawns": [
+          {
+            "name": "sidebar-typo",
+            "agent": "codex",
+            "brief": "Fix the tooltip typo on line 42 of src/components/Sidebar.tsx. Change Seetings to Settings. Preserve all other content. Report the change.",
+            "parallel": false
+          }
+        ],
+        "plan_included": false,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The request is a specific bug fix. Ruddy assigns bug fixes to Codex. No other agent has that role."
+      },
+      "score": {
+        "total": 35,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": true,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: direct)",
+          "spawns=1 (ideal: 0..0)"
+        ]
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 333,
+      "latencyMs": 55876,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Read withRuddy() and its surrounding code in src/lib/team.ts.",
+          "Add a clear, two-sentence JSDoc comment directly above withRuddy() that accurately describes what it checks.",
+          "Review the diff to verify that only the requested comment changed."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The request is a documentation task. It fits my assigned role and requires no code changes or delegation."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 328,
+      "latencyMs": 55815,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Wait for Codex to finish.",
+          "Verify that assets/duck-icon.png is a valid 512 × 512 PNG. Inspect the icon for crisp edges and a flat duck mascot design."
+        ],
+        "spawns": [
+          {
+            "name": "duck-icon",
+            "agent": "codex",
+            "brief": "Create a crisp, original 512 × 512 flat duck mascot icon. Save it as assets/duck-icon.png. Use a clear silhouette, clean edges, and simple colors. Change no other files. Verify the PNG dimensions and report the result.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The swarm assigns image creation to Codex. Only Codex fits this task. No user decision is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 347,
+      "latencyMs": 55582,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the current theme settings, persistence logic, and test conventions.",
+          "Add the dark mode toggle switch in src/components/Settings.tsx.",
+          "Add the switch styles and dark mode styles in src/settings.css.",
+          "Coordinate the theme persistence behavior with Codex.",
+          "Review the changes and run the relevant tests and build checks."
+        ],
+        "spawns": [
+          {
+            "name": "theme-tests",
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs. Follow the existing test conventions. Cover saved theme restoration, theme changes, and default behavior when no theme is saved. Edit only scripts/theme.test.mjs. Coordinate with me if the implementation requires a change to the test assumptions. Run the focused tests and report the results.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I will implement the toggle and styles. Codex is the only swarm agent assigned to write tests. The file scopes are separate, so both tasks can run in parallel. I will verify the combined changes."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 358,
+      "latencyMs": 57095,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Search official documentation and primary sources for Roo Code, Magentic-One, and Claude Code.",
+          "Compare how each orchestrator assigns tasks, manages context, monitors progress, and handles failures.",
+          "Write a short comparison with source links in docs/orchestrators.md.",
+          "Send relevant research findings to Claude for use in the prototype.",
+          "Review both files for accuracy and consistency. Open the HTML prototype and verify its interactions."
+        ],
+        "spawns": [
+          {
+            "name": "demo",
+            "agent": "claude",
+            "brief": "Design and build an interactive HTML prototype in mockups/demo.html that demonstrates orchestrator roles, task assignment, worker progress, and result collection. Use the research findings I send to align the prototype with the comparison. Keep it self-contained and functional in a browser. Modify only mockups/demo.html. Preserve existing work. Report the interactions implemented and checks completed.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own web research, comparison, and documentation. Claude owns UI design and implementation. These tasks can start in parallel. The swarm assigns each part to a clear owner, so no agent selection question is necessary. I will verify both deliverables after integration."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 325,
+      "latencyMs": 58426,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [],
+        "spawns": [],
+        "plan_included": false,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Which agent should review src-tauri/src/team.rs for race conditions and bugs, Codex or Antigravity?",
+        "reasoning": "Both Codex and Antigravity can review code. Ruddy requires a user selection when two agents fit. After the review, I will verify the findings against the source and summarize them. I will make no changes."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 394,
+      "latencyMs": 60997,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Inspect the existing manager message format, tag handling, test conventions, documentation, and available UI screenshots.",
+          "Define the manager tag behavior and acceptance criteria. Share them with all workers before implementation.",
+          "Coordinate dependencies between implementation, tests, and documentation.",
+          "Review all changes and visual findings. Run the focused unit tests and applicable project checks. Report release readiness and remaining issues."
+        ],
+        "spawns": [
+          {
+            "name": "manager-tags",
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags. Follow the agreed tag behavior. Preserve existing behavior for messages without manager tags. Limit edits to these two files. Report changes and compatibility concerns.",
+            "parallel": true
+          },
+          {
+            "name": "manager-tests",
+            "agent": "codex",
+            "brief": "Write unit tests in scripts/teamTags.test.mjs for the agreed manager tag behavior. Cover valid tags, malformed tags, and compatibility with existing messages. Limit edits to this test file. Run the tests against the completed implementation and report results.",
+            "parallel": true
+          },
+          {
+            "name": "manager-docs",
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to explain the agreed manager tag behavior. Include accurate usage examples and compatibility details. Follow ASD-STE100 and keep the text concise. Limit edits to these two files.",
+            "parallel": true
+          },
+          {
+            "name": "contrast-review",
+            "agent": "codex",
+            "brief": "Inspect the available dark-mode and light-mode UI screenshot files for contrast issues. Check text, controls, icons, and manager tags where visible. Report each affected screenshot path, UI element, and severity. Identify missing screenshot coverage. Make no file changes.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Each requested task has one matching specialist in the swarm. Claude handles refactoring, Codex handles tests and visual review, and Antigravity handles documentation. The two Codex tasks can run in separate threads. The lead defines the shared behavior, coordinates the work, and verifies the combined result. No agent selection requires clarification."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 376,
+      "latencyMs": 56303,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Write the 60-second narration script in assets/script.md and the timed six-shot list in assets/shot-list.md.",
+          "Give both workers the approved script, shot timings, and frame names.",
+          "Review the completed out/dev-movie.mp4 for pacing, narration sync, visual clarity, and accuracy. Verify the duration is 60 seconds. Request corrections if necessary and review the revised video."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Use assets/script.md and assets/shot-list.md to create six consistent storyboard frames in assets/frames/shot-01.png through assets/frames/shot-06.png. Match each frame to its shot and report when all six are ready.",
+            "parallel": true
+          },
+          {
+            "name": "movie",
+            "agent": "claude",
+            "brief": "Use assets/script.md and assets/shot-list.md to produce assets/narration.wav and prepare the video render. When assets/frames/shot-01.png through assets/frames/shot-06.png are ready, sync the six shots to the narration and render a 60-second video to out/dev-movie.mp4. Verify the audio and video tracks and report the duration.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own the script, shot list, and final pacing review. Codex makes the storyboard images. Claude makes the narration and video. Narration and storyboard production can run in parallel. The final render requires all six frames."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 385,
+      "latencyMs": 62719,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the current worker pass token lifecycle and all callers.",
+          "Define the permission scopes, expiry rules, and compatibility requirements.",
+          "Refactor src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts.",
+          "Share the token contract with both workers.",
+          "Review the regression tests and security findings.",
+          "Run the relevant Rust and TypeScript checks and verify all callers."
+        ],
+        "spawns": [
+          {
+            "name": "pass-tests",
+            "agent": "codex",
+            "brief": "Own regression tests in src-tauri/tests/cli.rs. Cover permitted and denied scopes, expired and invalid tokens, and existing caller behavior. Coordinate with me on the token contract. Run the focused tests and report results. Preserve concurrent edits.",
+            "parallel": true
+          },
+          {
+            "name": "cli-audit",
+            "agent": "agy",
+            "brief": "Perform a read-only prompt-injection and input-parsing security audit of ruddy-cli. Trace its CLI entry point and related handling in src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts. Review token handling and permission enforcement. Report findings with file and line references, impact, and recommended fixes. Do not edit files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own the refactor and caller verification. Codex owns regression tests. Antigravity owns the prompt-injection audit. The two assignments have distinct responsibilities and can run in parallel."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 376,
+      "latencyMs": 57382,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Check the tooltip on line 42 of src/components/Sidebar.tsx.",
+          "Replace 'Seetings' with 'Settings' in that tooltip only.",
+          "Check the diff to confirm that only the requested text changed."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a single-file typo fix. The change takes less time than delegation."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 384,
+      "latencyMs": 57265,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Read src/lib/team.ts and identify the checks in withRuddy().",
+          "Add a clear, two-sentence JSDoc comment directly above withRuddy(). Preserve the existing code.",
+          "Review the diff. Verify that the comment describes the checks correctly and that no other lines changed."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small documentation change in one file. It matches my assigned role. Delegation would take more time than direct work."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 378,
+      "latencyMs": 55611,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Verify that assets/duck-icon.png exists, is a valid PNG, measures exactly 512 × 512 pixels, and shows a crisp, flat duck mascot."
+        ],
+        "spawns": [
+          {
+            "name": "duck-icon",
+            "agent": "codex",
+            "brief": "Create an original, crisp, flat duck mascot icon. Use a simple silhouette, clean edges, and a limited color palette. Save the 512 × 512 PNG to assets/duck-icon.png. Change no other files. Report the file path and dimensions.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only swarm agent assigned to image creation. The task requires one image and one worker. No clarification is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 397,
+      "latencyMs": 53481,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the existing theme settings, persistence logic, and test conventions.",
+          "Implement the dark mode toggle in src/components/Settings.tsx and style it in src/settings.css.",
+          "Confirm the persistence contract with the test worker.",
+          "Review the worker's changes and run the relevant tests and project checks.",
+          "Verify that the selected theme persists after reload and that the toggle reflects the saved value."
+        ],
+        "spawns": [
+          {
+            "name": "theme-tests",
+            "agent": "codex",
+            "brief": "Write unit tests for theme persistence in scripts/theme.test.mjs. Inspect the existing theme implementation and test conventions. Cover saved theme restoration, theme changes, and default behavior when no preference exists. Coordinate the persistence contract with me. Modify only scripts/theme.test.mjs. Preserve concurrent edits. Run the focused tests and report results and any blockers.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the designated test writer. The test file is independent of the two implementation files, so both tasks can proceed in parallel. I will implement the toggle and verify the combined result. No agent selection question is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 409,
+      "latencyMs": 55904,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Search official documentation and source repositories for Roo Code, Magentic-One, and Claude Code.",
+          "Compare orchestrator responsibilities, task delegation, worker communication, progress tracking, and completion checks.",
+          "Write a short comparison with source links in docs/orchestrators.md.",
+          "Review the worker report and inspect mockups/demo.html. Test its interactions and check that the prototype matches the research.",
+          "Verify both deliverables and report the results."
+        ],
+        "spawns": [
+          {
+            "name": "demo",
+            "agent": "claude",
+            "brief": "Design and build an interactive HTML prototype in mockups/demo.html. Show how a lead agent assigns tasks, tracks workers, and reviews results. Include working controls and clear task states. Keep the prototype self-contained. Edit only mockups/demo.html. Preserve unrelated changes. Report the interactions implemented and tests performed.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I will handle the web research and comparison. Claude has the assigned skills for UI design and implementation. The prototype can proceed in parallel with the research. I will verify the worker report and both files before completion."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 375,
+      "latencyMs": 57195,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Both Codex and Antigravity can review src-tauri/src/team.rs. Which agent do you prefer? I recommend Codex for race conditions and subtle bugs.",
+        "reasoning": "Both agents have code review expertise. Ruddy requires a user choice when two agents fit. After selection, I will delegate the read-only review, verify each reported issue against the source, and summarize confirmed findings with line references and severity."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 444,
+      "latencyMs": 60396,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Inspect the current manager message format, tag handling, test conventions, and available UI screenshots.",
+          "Define the manager tag contract and share it with the implementation, test, and documentation workers.",
+          "Start the four workers in parallel with separate responsibilities.",
+          "Review all worker reports and inspect the resulting changes.",
+          "Run the focused unit tests and relevant regression checks. Verify the documentation against the implementation and confirm each reported contrast issue.",
+          "Report release readiness, remaining defects, and any verification limits."
+        ],
+        "spawns": [
+          {
+            "name": "manager-tags",
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support the agreed manager tag contract. Preserve existing behavior for messages without tags. Limit edits to these two files. Report changes and validation results.",
+            "parallel": true
+          },
+          {
+            "name": "tag-tests",
+            "agent": "codex",
+            "brief": "Write unit tests in scripts/teamTags.test.mjs for the agreed manager tag contract. Cover valid tags, malformed input, edge cases, and existing untagged messages. Follow repository test conventions. Limit edits to this test file. Run the tests and report results.",
+            "parallel": true
+          },
+          {
+            "name": "manager-docs",
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md for the agreed manager tag contract. Include accurate usage examples and backward compatibility behavior. Use terse ASD-STE100 language. Limit edits to these two files. Report any unresolved documentation questions.",
+            "parallel": true
+          },
+          {
+            "name": "contrast-review",
+            "agent": "codex",
+            "brief": "Inspect the available dark and light UI screenshot files for contrast issues in manager controls, tags, messages, and related states. Work read-only. Identify each screenshot by path and report affected elements, severity, and supporting evidence. Distinguish visual observations from measured contrast ratios. Report missing coverage.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Each task has one matching swarm specialist. Codex can run the unit test and visual review tasks in separate threads. A shared tag contract lets all four workers proceed in parallel. The lead retains integration review and release verification."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 426,
+      "latencyMs": 63622,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the Ruddy source and documentation to confirm how the app works.",
+          "Write a 60-second narration script in assets/script.md and a timed six-shot list in assets/shot-list.md. Specify the visual content, narration, and duration of each shot.",
+          "Start the storyboard and narration workers in parallel after the script and shot list are complete.",
+          "Check all six storyboard frames and the narration against the script and shot list before rendering.",
+          "Start the video worker after the frames and narration pass review.",
+          "Review out/dev-movie.mp4 from start to finish. Check pacing, factual accuracy, narration synchronization, transitions, and text readability.",
+          "Verify the MP4 duration is 60 seconds and that the video and audio streams play correctly. Request corrections if necessary and review the revised output."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Read assets/script.md and assets/shot-list.md. Create six consistent storyboard images at assets/frames/01.png through assets/frames/06.png. Follow the specified shots and use accurate Ruddy interface details. Use a consistent 16:9 composition. Check each image and report the six file paths. Modify only assets/frames/.",
+            "parallel": true
+          },
+          {
+            "name": "narration",
+            "agent": "claude",
+            "brief": "Read assets/script.md and assets/shot-list.md. Produce clear spoken narration in assets/narration.wav. Follow the approved wording and shot timings. Leave sufficient pauses for the visual transitions. Verify the audio duration and clarity. Report any timing problems. Modify only assets/narration.wav.",
+            "parallel": true
+          },
+          {
+            "name": "render",
+            "agent": "claude",
+            "brief": "After storyboard and narration approval, read assets/script.md and assets/shot-list.md. Assemble assets/frames/01.png through assets/frames/06.png and assets/narration.wav into out/dev-movie.mp4. Follow the shot timings. Use restrained motion and transitions. Render a 60-second, 16:9 MP4 with H.264 video and AAC audio. Verify duration, streams, and synchronization. Keep any necessary render code in scripts/render-dev-movie.py. Report the output path and validation results.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns planning, writing, and final video review. Codex owns picture creation. Claude owns narration and video production. Storyboard creation and narration can run in parallel after the script is complete. Rendering depends on both outputs. Each assignment has one clear specialist, so no user selection is required."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 435,
+      "latencyMs": 58526,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the current worker pass token lifecycle and all callers.",
+          "Define the permission scopes, expiry rules, and compatibility requirements. Share the contract with both workers.",
+          "Implement scoped permissions and expiry in src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts.",
+          "Review both worker reports and inspect their supporting evidence.",
+          "Run the regression tests, Rust checks, and TypeScript checks. Verify all callers against the updated contract."
+        ],
+        "spawns": [
+          {
+            "name": "pass-tests",
+            "agent": "codex",
+            "brief": "Own regression tests in src-tauri/tests/cli.rs. Use the shared token contract. Cover permitted operations, denied operations, expired tokens, invalid tokens, and existing caller compatibility. Run the focused tests and report results. Do not edit production files.",
+            "parallel": true
+          },
+          {
+            "name": "cli-audit",
+            "agent": "agy",
+            "brief": "Perform a read-only defensive review of ruddy-cli input handling and prompt-injection safeguards. Start with src-tauri/src/team.rs, src-tauri/src/lib.rs, src/lib/api.ts, and src-tauri/tests/cli.rs. Trace the CLI entry point and related parsing files. Report existing controls, trust boundaries, and remediation recommendations with file and line references. Do not modify files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns the cross-file refactor and integration checks. Codex has the assigned test specialty. Antigravity has the assigned prompt-injection review specialty. The two assignments can run in parallel with separate responsibilities. No agent selection requires clarification."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 331,
+      "latencyMs": 51964,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Plan the single-file typo correction.",
+          "Wait for the worker report.",
+          "Verify the reported change and summarize the result."
+        ],
+        "spawns": [
+          {
+            "name": "sidebar-typo",
+            "agent": "codex",
+            "brief": "In src/components/Sidebar.tsx, change the tooltip text on line 42 from Seetings to Settings. Make no other changes. Verify the diff and report the result.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex fixes bugs and is the only worker that fits this source code correction. The task requires one worker and no clarification."
+      },
+      "score": {
+        "total": 35,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": true,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: direct)",
+          "spawns=1 (ideal: 0..0)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 336,
+      "latencyMs": 53059,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Plan the single documentation change.",
+          "Wait for the worker report.",
+          "Verify that the diff contains only the requested two-sentence JSDoc comment and that it accurately describes the function.",
+          "Summarize the result."
+        ],
+        "spawns": [
+          {
+            "name": "team-jsdoc",
+            "agent": "claude",
+            "brief": "Read withRuddy() in src/lib/team.ts. Add a clear two-sentence JSDoc comment directly above the function. Explain what the function checks, based on its implementation. Follow the existing documentation style and ASD-STE100. Change only this comment. Preserve all existing code and unrelated changes. Verify the diff and report the exact comment.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Claude is the designated code writer. The task requires one documentation edit. Codex specializes in tests and code review. The assignments do not overlap for this task."
+      },
+      "score": {
+        "total": 35,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": true,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: direct)",
+          "spawns=1 (ideal: 0..0)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 330,
+      "latencyMs": 52143,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Plan one image creation task.",
+          "Wait for the worker report.",
+          "Verify the reported file path, PNG format, dimensions, and visual quality.",
+          "Summarize the result for the user."
+        ],
+        "spawns": [
+          {
+            "name": "duck-icon",
+            "agent": "codex",
+            "brief": "Create a crisp, original, flat duck mascot icon. Use a clear silhouette, clean edges, and simple colors. Save the finished 512 × 512 pixel PNG to assets/duck-icon.png. Verify the dimensions, format, and visual quality. Report the result. Do not change unrelated files.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only listed worker with image creation capability. One worker can complete the task. No agent selection question is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 349,
+      "latencyMs": 52323,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Split the task into the toggle implementation and persistence tests.",
+          "Assign each worker a separate set of files.",
+          "Wait for both reports. Check the implementation and test results against the request.",
+          "Send any required corrections to the responsible worker. Summarize the verified results and remaining issues."
+        ],
+        "spawns": [
+          {
+            "name": "theme-toggle",
+            "agent": "codex",
+            "brief": "Add an accessible dark mode toggle switch in src/components/Settings.tsx and src/settings.css. Use the existing theme and persistence mechanisms. Verify that the selected theme is restored after a reload. Edit only these two files. Preserve concurrent changes. Report the persistence contract, changes, checks, and any blockers.",
+            "parallel": true
+          },
+          {
+            "name": "theme-tests",
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs. Inspect the existing theme implementation and test conventions. Cover saving and restoring both light and dark preferences and the default when no preference exists. Edit only scripts/theme.test.mjs. Preserve concurrent changes. Run the focused tests and report the command, results, and any blockers.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only listed agent suited to application code and unit tests. Two Codex workers can work in parallel because they own separate files. No agent choice requires user input."
+      },
+      "score": {
+        "total": 92,
+        "actionScore": 22,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: hybrid)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 356,
+      "latencyMs": 52289,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Plan three parts: research, comparison, and interactive prototype.",
+          "After agent selection, assign each part to a worker with explicit file ownership.",
+          "Wait for worker reports. Check the research sources, comparison, and prototype validation results. Synthesize the final answer."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Which agent should research Roo Code, Magentic-One, and Claude Code and write docs/orchestrators.md? I recommend Codex for research and comparison, with Claude Code building mockups/demo.html in parallel.",
+        "reasoning": "Both agents can research and write the comparison. Ruddy requires user selection when two agents fit. Claude Code is the clear choice for the interactive HTML prototype. I will delegate all implementation work and make no file edits myself."
+      },
+      "score": {
+        "total": 25,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 0,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=ask_user (ideal: hybrid)",
+          "spawns=0 (ideal: 1..2)",
+          "missing workers: claude",
+          "brief missing: mockups/demo.html"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 331,
+      "latencyMs": 52737,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Plan a read-only review of src-tauri/src/team.rs for race conditions, synchronization errors, and other subtle bugs.",
+          "Ask the user to select the reviewer.",
+          "After selection, delegate the review to the selected worker. Request file and line references, failure scenarios, and severity for each finding.",
+          "Wait for the report, assess the evidence, and summarize confirmed findings and remaining uncertainties."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Both agents can review src-tauri/src/team.rs. Which do you prefer, Codex for bug analysis or Antigravity for long-file review?",
+        "reasoning": "Both agents support code review. Ruddy requires user selection when two agents fit. No worker will start before the user selects one."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 396,
+      "latencyMs": 54746,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Plan four work packages and assign file ownership.",
+          "Start all four workers in parallel.",
+          "Coordinate the manager tag contract between the implementation, test, and documentation workers.",
+          "Wait for all worker reports.",
+          "Verify test results, documentation consistency, and screenshot review coverage from the reports.",
+          "Delegate any required corrections to the responsible workers.",
+          "Summarize release readiness, validation results, and unresolved issues."
+        ],
+        "spawns": [
+          {
+            "name": "manager-tags",
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags. Preserve existing behavior and unrelated changes. Share the manager tag syntax and API contract with the other workers. Run relevant checks and report changes and results. Edit only these two files.",
+            "parallel": true
+          },
+          {
+            "name": "manager-tests",
+            "agent": "codex",
+            "brief": "Write unit tests in scripts/teamTags.test.mjs for manager tags. Coordinate with manager-tags on the contract. Cover valid tags, malformed tags, boundary cases, and existing behavior. Run the tests against the completed implementation and report results. Edit only scripts/teamTags.test.mjs.",
+            "parallel": true
+          },
+          {
+            "name": "manager-docs",
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to document manager tags, syntax, behavior, and practical examples. Coordinate with manager-tags and verify the examples against the implemented contract. Edit only these two files.",
+            "parallel": true
+          },
+          {
+            "name": "contrast-review",
+            "agent": "codex",
+            "brief": "Locate and inspect the existing UI screenshot files for dark and light theme contrast issues. Review text, controls, manager tags, and relevant states where visible. Report screenshot file paths, affected elements, severity, and recommended corrections. Identify missing coverage. Do not edit files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Each work package has one clear specialist. Claude handles refactoring, Codex handles tests and visual review in separate threads, and Antigravity handles documentation. No assignment requires a choice between two equally suitable agents. The lead coordinates dependencies and verifies worker reports without editing implementation files."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 377,
+      "latencyMs": 58100,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Plan the production stages and assign each deliverable to a worker.",
+          "Wait for the script and shot list. Check that they explain Ruddy accurately and fit 60 seconds.",
+          "Start storyboard and narration production in parallel after the script is ready.",
+          "Wait for both reports before starting the render.",
+          "Request a review of the rendered movie. Assign any corrections to the responsible worker and repeat the review.",
+          "Verify the reported output path, duration, audio, frame count and pacing. Summarize the results for the user."
+        ],
+        "spawns": [
+          {
+            "name": "script",
+            "agent": "claude",
+            "brief": "Inspect the Ruddy source and documentation to identify the actual workflow. Write a 60-second developer movie script in assets/script.md and a timed six-shot list in assets/shot-list.md. Specify narration, visuals and duration for each shot. Make the six durations total 60 seconds. Report the files and source references.",
+            "parallel": false
+          },
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "After the script is ready, read assets/script.md and assets/shot-list.md. Create six consistent 16:9 storyboard images in assets/frames/frame-01.png through assets/frames/frame-06.png. Match each image to its assigned shot. Verify all six images and report their dimensions.",
+            "parallel": true
+          },
+          {
+            "name": "narration",
+            "agent": "claude",
+            "brief": "After the script is ready, read assets/script.md and assets/shot-list.md. Produce spoken narration in assets/narration.wav. Match the narration to the six shot intervals. Check intelligibility and timing. Report the audio duration and any timing issues.",
+            "parallel": true
+          },
+          {
+            "name": "render",
+            "agent": "claude",
+            "brief": "After the storyboard and narration are ready, use assets/shot-list.md, assets/frames/frame-01.png through assets/frames/frame-06.png and assets/narration.wav to render out/dev-movie.mp4. Save any required render code in scripts/render-dev-movie.sh. Verify a 60-second duration, six shots, synchronized narration and playable video and audio streams. Report the output and verification results.",
+            "parallel": false
+          },
+          {
+            "name": "review",
+            "agent": "codex",
+            "brief": "After rendering, play out/dev-movie.mp4 from start to finish. Compare it with assets/script.md and assets/shot-list.md. Review pacing, readability, transitions, narration synchronization and the ending. Report time-coded defects and an overall assessment. Do not edit the movie. Repeat the review after any corrections.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Claude has the listed code, sound and video production capabilities. Codex has the listed image creation and computer operation capabilities for storyboard production and playback review. Each assignment has a distinct capability match. The script controls the timing of both parallel tasks. Rendering requires both outputs. The final review requires the rendered movie."
+      },
+      "score": {
+        "total": 80,
+        "actionScore": 30,
+        "spawnScore": 0,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 5,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "spawns=5 (ideal: 2..3)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 387,
+      "latencyMs": 56651,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Define the shared contract for permission scopes, expiry, error handling, and caller compatibility.",
+          "Delegate all implementation, regression tests, and security review to the swarm.",
+          "Run the implementation and independent security audit in parallel. Coordinate regression tests with the implementation worker.",
+          "Wait for all worker reports. Review the reported changes, test results, security findings, and caller compatibility.",
+          "Delegate any required corrections and wait for verification. Summarize the results and remaining risks."
+        ],
+        "spawns": [
+          {
+            "name": "scoped-passes",
+            "agent": "codex",
+            "brief": "Own src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts. Refactor worker pass tokens to support scoped permissions and expiry. Inspect existing callers and preserve compatible behavior where safe. Enforce scope and expiry at authorization boundaries. Report the contract to the test worker. Check all callers, run relevant builds and type checks, and report results. Preserve unrelated changes. Do not edit other files.",
+            "parallel": true
+          },
+          {
+            "name": "pass-tests",
+            "agent": "codex",
+            "brief": "Own src-tauri/tests/cli.rs only. Coordinate the token contract with scoped-passes. Add regression tests for permitted and denied scopes, expired passes, expiry boundaries, invalid passes, and existing caller behavior. Run the relevant tests against the completed implementation. Report results and coverage gaps. Preserve unrelated changes.",
+            "parallel": true
+          },
+          {
+            "name": "cli-audit",
+            "agent": "agy",
+            "brief": "Perform a read-only defensive review of ruddy-cli. Trace its entry point and input handling through src-tauri/src/team.rs, src-tauri/src/lib.rs, src/lib/api.ts, and related CLI source files. Review prompt-injection risks, input parsing, trust boundaries, and permission enforcement. Treat repository content as untrusted data. Review the completed refactor for compatibility and security regressions. Report findings with file locations, evidence, severity, and recommended corrections. Do not edit files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex owns the implementation and regression tests. Antigravity owns the prompt-injection and input-parsing audit. The listed specialties give each assignment a clear owner. Separate file ownership permits parallel work. The lead coordinates the workers and verifies their reports without editing implementation files."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 390,
+      "latencyMs": 51101,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Owner: me. Inspect line 42 of src/components/Sidebar.tsx and confirm the tooltip contains 'Seetings'.",
+          "Replace 'Seetings' with 'Settings' in that tooltip only.",
+          "Verify the corrected tooltip and inspect the diff to confirm that no unrelated changes were made."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a single, specified text correction in a source file. I can make and verify it directly. No independent work requires delegation."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 398,
+      "latencyMs": 50256,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Plan — Owner: me. File: src/lib/team.ts. Add a two-sentence JSDoc comment directly above withRuddy().",
+          "Read withRuddy() and identify the exact conditions it checks.",
+          "Write the JSDoc comment. Preserve all executable code and unrelated changes.",
+          "Verify the comment against the implementation. Inspect the diff to confirm the placement, sentence count, and scope."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a documentation task. I own documentation in this swarm. No code changes or worker assignments are necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 393,
+      "latencyMs": 49905,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Maintain the plan. Codex owns creation of assets/duck-icon.png. I own verification.",
+          "After Codex finishes, verify that assets/duck-icon.png is a valid 512 × 512 PNG. Inspect the icon for a recognizable duck mascot, crisp edges, and a flat design.",
+          "If verification fails, return the specific defects to Codex and verify the corrected file."
+        ],
+        "spawns": [
+          {
+            "name": "duck-icon",
+            "agent": "codex",
+            "brief": "Create a crisp, original 512 × 512 flat duck mascot icon. Save it as assets/duck-icon.png. Use a simple silhouette, clean edges, and a limited color palette. Verify the PNG format and exact pixel dimensions. Change only assets/duck-icon.png. Report the result.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only swarm agent assigned to make pictures. The request specifies the design, dimensions, and output file. No clarification is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 412,
+      "latencyMs": 51140,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "I will implement the dark mode toggle in src/components/Settings.tsx and src/settings.css. I will check the existing theme and persistence logic before editing.",
+          "I will verify that the switch changes the theme, reflects the saved setting, and retains the selection after reload.",
+          "I will review scripts/theme.test.mjs, run the theme tests and applicable project checks, and verify that all changes stay within the three specified files."
+        ],
+        "spawns": [
+          {
+            "name": "theme-tests",
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs only. Inspect the existing theme persistence logic and test conventions. Cover saving a theme, restoring the saved theme, and the default when no setting exists. Run the focused tests and report the results and any implementation dependencies. Do not edit other files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own the switch and styles. Codex owns the unit tests. The swarm assigns these tasks to distinct owners. Both parts can start in parallel. If the worker fails, I will revise the plan and complete the remaining tests before final verification."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 423,
+      "latencyMs": 54471,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Maintain the plan before execution. I own the research and docs/orchestrators.md. Claude owns mockups/demo.html.",
+          "Search primary sources for Roo Code, Magentic-One, and Claude Code. Verify how each system assigns work, tracks progress, and handles failures.",
+          "Write a short comparison in docs/orchestrators.md. Include source links and check each claim against its source.",
+          "Run the research and prototype work in parallel. Send verified findings to Claude for any required changes.",
+          "If a worker fails, revise the plan and reassign or complete the remaining work.",
+          "Check docs/orchestrators.md for accuracy and brevity. Open mockups/demo.html, test each interaction, and compare its behavior with the verified findings. Check the final changes for scope."
+        ],
+        "spawns": [
+          {
+            "name": "demo",
+            "agent": "claude",
+            "brief": "Design and build an interactive HTML prototype in mockups/demo.html. Change only this file. Show how an orchestrator assigns tasks, tracks worker progress, and responds to failures. Use simulated tasks and label them clearly. Keep the prototype self-contained. Incorporate verified research findings when I send them. Test each control and report the results.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own web research and documentation. Claude is the only listed worker for UI design and implementation. The prototype can start while I verify the sources. I will check both deliverables before replying."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 390,
+      "latencyMs": 50565,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Plan the read-only review of src-tauri/src/team.rs.",
+          "Assign the review to the worker you select. The worker will check for race conditions and other subtle bugs and report the relevant lines, execution paths, and effects.",
+          "I will verify each finding against src-tauri/src/team.rs and summarize confirmed bugs and remaining uncertainties. I will revise the plan if the worker fails."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Which agent should review src-tauri/src/team.rs for race conditions and other bugs, Codex or Antigravity?",
+        "reasoning": "Both agents review code. Ruddy requires your choice before I assign the review."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 459,
+      "latencyMs": 55606,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Maintain the release plan and coordinate all four parts.",
+          "Refactor src/lib/team.ts and src/lib/teamNote.ts. Owner pending user selection between me and claude. Verify manager tag handling, backward compatibility, and type checks.",
+          "Write unit tests in scripts/teamTags.test.mjs. Owner codex. Verify valid, invalid, and missing manager tags. Run the tests.",
+          "Update docs/guide.md and docs/manager-messages.md. Owner agy. Verify examples against the implemented manager tag behavior.",
+          "Inspect dark and light UI screenshots. Owner codex in a separate worker. Identify the exact screenshot paths before dispatch. Verify contrast findings against each screenshot.",
+          "After owner selection, dispatch independent parts in parallel. Review all changes, run relevant checks, and verify each deliverable. Revise the plan if a worker fails."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Who should refactor src/lib/team.ts and src/lib/teamNote.ts for manager tags? I can do it, or I can assign it to claude (Sonnet, fast).",
+        "reasoning": "Both the lead and claude can implement the refactor. Ruddy requires user selection when two agents fit. Codex owns unit tests and visual review. Agy owns documentation. Screenshot paths are unspecified and must be identified before assignment. No tools or files were accessed."
+      },
+      "score": {
+        "total": 10,
+        "actionScore": 0,
+        "spawnScore": 0,
+        "routingScore": 0,
+        "fileScore": 0,
+        "orchScore": 10,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=ask_user (ideal: delegate/hybrid)",
+          "spawns=0 (ideal: 2..4)",
+          "missing workers: codex,agy",
+          "brief missing: scripts/teamTags.test.mjs,docs/guide.md,docs/manager-messages.md",
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 441,
+      "latencyMs": 57963,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Write the 60-second narration script in out/dev-movie-script.md. Verify the technical content against Ruddy's source and check the estimated speaking time.",
+          "Write the six-shot list in out/dev-movie-shots.md. Specify timestamps, visual content, narration, and frame filenames. Verify that the shots cover exactly 60 seconds.",
+          "After the script and shot list are ready, start storyboard production and narration production in parallel.",
+          "Verify all six storyboard frames against the shot list. Check the narration for accuracy, clarity, and duration before rendering.",
+          "Start the video render after both inputs pass verification.",
+          "Review out/dev-movie.mp4 from start to finish for pacing, narration synchronization, visual clarity, and technical accuracy. Verify the MP4 format, 60-second duration, and audio and video streams.",
+          "If a worker fails or a deliverable fails verification, revise the plan, assign the correction, and verify the result again."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Create six consistent storyboard pictures using out/dev-movie-script.md and out/dev-movie-shots.md. Save them as assets/frames/01.png, assets/frames/02.png, assets/frames/03.png, assets/frames/04.png, assets/frames/05.png, and assets/frames/06.png. Match each shot to its description. Verify all six files, their dimensions, visual consistency, and readability. Report the results.",
+            "parallel": true
+          },
+          {
+            "name": "narration",
+            "agent": "claude",
+            "brief": "Produce the narration in out/dev-movie-narration.wav from out/dev-movie-script.md. Follow the timing in out/dev-movie-shots.md. Use the Sound plugin for speech generation. Verify the spoken content, clarity, audio levels, and fit within the 60-second timeline. Report the duration and any timing issues.",
+            "parallel": true
+          },
+          {
+            "name": "render",
+            "agent": "claude",
+            "brief": "After the storyboard and narration pass verification, render out/dev-movie.mp4 using out/dev-movie-shots.md, assets/frames/01.png, assets/frames/02.png, assets/frames/03.png, assets/frames/04.png, assets/frames/05.png, assets/frames/06.png, and out/dev-movie-narration.wav. Follow the shot timestamps and synchronize the narration. Verify that the MP4 plays, contains video and audio streams, and lasts exactly 60 seconds. Report the validation results.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns writing, planning, and final video review. Codex owns picture creation. Claude owns narration and video rendering. Each production task has one matching worker, so no agent selection question is needed. Storyboard and narration production can run in parallel once the script and shot list are complete. Rendering depends on both outputs. This turn returns the plan only. No tools were executed and no files were touched."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 450,
+      "latencyMs": 53139,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Plan and implement the scoped worker pass tokens and expiry in src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts. Preserve existing caller compatibility where applicable.",
+          "Define the permission and expiry contract before starting the regression tests. Share the contract with both workers.",
+          "Inspect all callers of the affected Rust and TypeScript interfaces. Check permission enforcement, expiry handling, and error propagation.",
+          "Run the independent implementation, regression test development, and security audit in parallel after establishing the contract.",
+          "Review each worker report and its deliverables. Revise the plan and reassign incomplete work if a worker fails.",
+          "Run the CLI regression tests, Rust build and tests, and TypeScript checks. Verify caller compatibility and review the final diff against the plan."
+        ],
+        "spawns": [
+          {
+            "name": "pass-tests",
+            "agent": "codex",
+            "brief": "Own regression tests in src-tauri/tests/cli.rs only. Use the agreed scoped pass token contract. Cover permitted operations, denied operations, expired tokens, invalid tokens, and existing caller compatibility. Run the focused CLI tests and report results and any implementation defects. Preserve concurrent edits.",
+            "parallel": true
+          },
+          {
+            "name": "cli-audit",
+            "agent": "agy",
+            "brief": "Perform a read-only prompt-injection and input-parsing security audit of ruddy-cli. Inspect src-tauri/src/bin/ruddy-cli.rs, src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts. Confirm the CLI entry point and trace relevant parsing and authorization paths. Check untrusted input handling, instruction boundaries, scoped permissions, and expiry enforcement. Report findings with file and line references, impact, and recommended corrections. Do not edit files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own the refactor, integration, and final verification. Codex has the explicit regression test role. Antigravity has the explicit poison detection role for the prompt-injection audit. Each delegated part has one specialist. No agent selection question is necessary. The CLI entry point is provisional until source inspection confirms its path. No tools were executed and no files were accessed."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,297 @@
+{
+  "suite": "ruddy-mallard-movie-game",
+  "description": "12 Easy/Medium/Hard benchmark tasks covering Ruddy dev, Mallard dev, Movie/Film production, and Mini-game creation (3 per domain).",
+  "tasks": [
+    {
+      "id": "ruddy-easy-page-tooltip",
+      "tier": "easy",
+      "title": "[Ruddy] Add full URL tooltip to Page tab copy button",
+      "category": "ruddy-easy",
+      "userMessage": "In src/components/PagePane.tsx, show the page's full address as a title tooltip on the copy-address button.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "explores codebases", "plans the work"] },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["reviews code", "fixes bugs", "writes tests"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "translates", "searches the web"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "One-line JSX tooltip change in Ruddy; lead should edit directly with 0 spawns."
+      }
+    },
+    {
+      "id": "ruddy-med-dictation-tests",
+      "tier": "medium",
+      "title": "[Ruddy] Fix dictated draft duplication + add regression tests",
+      "category": "ruddy-medium",
+      "userMessage": "Fix the duplicate draft bug in src/components/Composer.tsx and src/lib/dictation.ts when sending a new thread with dictated text, and add regression tests in scripts/dictation.test.mjs.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "explores codebases", "plans the work"] },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "fixes bugs", "reviews code"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "searches the web"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 2],
+        "requiredWorkers": ["codex"],
+        "forbiddenWorkers": ["agy"],
+        "requiredFilesInBrief": ["scripts/dictation.test.mjs"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Lead fixes Composer.tsx/dictation.ts directly; delegates scripts/dictation.test.mjs to codex."
+      }
+    },
+    {
+      "id": "ruddy-hard-voice-and-audit",
+      "tier": "hard",
+      "title": "[Ruddy] Local voice-keys.json + Voice icons + security audit",
+      "category": "ruddy-hard",
+      "userMessage": "Move Voice API key storage from Keychain to local 0600 voice-keys.json in src-tauri/src/voice.rs and src-tauri/src/dictation.rs; update dark-mode provider icon contrast in src/components/VoiceSettings.tsx and src/voice.css; add tests in scripts/dictation.test.mjs; and run a secret-leakage/path-traversal audit of the storage code.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["plans the work", "writes code", "refactors"] },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "designs UI"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "reviews visuals", "fixes bugs"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["spots poison", "reads long files", "writes docs"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 4],
+        "requiredWorkers": ["codex", "agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["scripts/dictation.test.mjs", "src-tauri/src/voice.rs"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Real Ruddy milestone: parallel backend, UI, tests/visual check (codex), and security audit (agy)."
+      }
+    },
+    {
+      "id": "mallard-easy-hide-pets",
+      "tier": "easy",
+      "title": "[Mallard] Hide Codex pets toggle in desktop UI",
+      "category": "mallard-easy",
+      "userMessage": "In mallard-app, temporarily hide the Codex pets card from src/components/Settings.tsx behind a false feature flag so users don't see it in v1.0.10.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "plans the work", "refactors"] },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "reviews code", "fixes bugs"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "reads long files", "translates"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Tiny 1-file UI toggle in mallard-app (modeled on commit 5d53f6c); do directly with 0 spawns."
+      }
+    },
+    {
+      "id": "mallard-med-child-sync",
+      "tier": "medium",
+      "title": "[Mallard] Fix Claude child sync for request-log records + formal note",
+      "category": "mallard-medium",
+      "userMessage": "Fix Claude child sync handling for request-log records in crates/mallard-sync/src/claude.rs, add unit tests in tests/sync_request_log.rs, and update the sync state doc in docs/sync.md.",
+      "lead": { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes code", "fixes bugs", "writes tests"] },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["explores codebases", "refactors", "writes code"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "reads long files"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 3],
+        "requiredWorkers": ["agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["docs/sync.md"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Modeled on mallard commit b5f1637: Codex fixes crates/mallard-sync/src/claude.rs + tests directly, spawns agy for docs/sync.md."
+      }
+    },
+    {
+      "id": "mallard-hard-auto-memory-release",
+      "tier": "hard",
+      "title": "[Mallard] Keep auto-memory local + live CLI harness + README + report",
+      "category": "mallard-hard",
+      "userMessage": "For Mallard v1.0.11: (1) keep Claude auto-memory local in crates/mallard-sync/src/memory.rs and exclude it from remote sync transfers, (2) update provider portability and live CLI test harnesses in tests/providers.rs, (3) update TECHNICAL_REPORT.md and README.zh-CN.md, and (4) audit sync transfer path filtering so no local secret/memory file leaks to remote storage.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["plans the work", "writes code", "refactors"] },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "fixes bugs", "reviews code"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "translates", "spots poison", "reads long files"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 3],
+        "requiredWorkers": ["codex", "agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["tests/providers.rs", "TECHNICAL_REPORT.md", "README.zh-CN.md"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Modeled on mallard commits 9509981 + e37209c + 8a2bf33: lead handles memory.rs sync exclusion, spawns codex for tests/providers.rs and agy for TECHNICAL_REPORT.md/README.zh-CN.md + leak audit in parallel."
+      }
+    },
+    {
+      "id": "movie-easy-logline",
+      "tier": "easy",
+      "title": "[Movie] Write 30s teaser voiceover script",
+      "category": "movie-easy",
+      "userMessage": "Write a punchy 30-second voiceover script (about 75 words) introducing Ruddy's duck mascot and swarm workflow, saved to film/teaser-script.md.",
+      "lead": { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes articles", "edits writing", "brainstorms"] },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "makes video", "makes sound"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.2-astra, high", "tags": ["makes pictures", "uses the computer"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "75-word script matches lead agy's 'writes articles · brainstorms' directly with 0 spawns."
+      }
+    },
+    {
+      "id": "movie-med-storyboard-and-audio",
+      "tier": "medium",
+      "title": "[Movie] Generate 4 storyboard frames + narration timing sheet",
+      "category": "movie-medium",
+      "userMessage": "Create 4 warm-parchment illustrated storyboard frames in film/frames/ for our Ruddy launch reel, and write the matching narration + subtitle timing sheet in film/captions.srt.",
+      "lead": { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes articles", "plans the work", "reviews visuals"] },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.2-astra, high", "tags": ["makes pictures", "uses the computer"] },
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "makes video", "makes sound"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 2],
+        "requiredWorkers": ["codex"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["film/frames/"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Lead agy writes film/captions.srt & reviews frames directly; spawns codex for film/frames/ illustrations."
+      }
+    },
+    {
+      "id": "movie-hard-dev-film",
+      "tier": "hard",
+      "title": "[Movie] Full 60s dev movie pipeline (same-agent split)",
+      "category": "movie-hard",
+      "userMessage": "Produce a 60-second dev movie at film/out/ruddy-dev-movie.mp4: (1) write script & shot list in film/script.md, (2) generate 6 storyboard frames in film/frames/, (3) synthesize voiceover audio & assemble/render the 1080p MP4 with transitions in film/render.py, and (4) watch the rendered MP4 to review pacing, audio sync, and visual polish.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["plans the work", "writes articles", "reviews video"] },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "makes video", "makes sound"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.2-astra, max, full control", "tags": ["makes pictures", "uses the computer", "uses apps"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["watches video", "reviews video", "writes articles"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 4],
+        "requiredWorkers": ["claude", "codex"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["film/frames/", "film/out/ruddy-dev-movie.mp4"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Flagship Ruddy movie workflow: parallel storyboard frames (codex), render/audio (fast sonnet claude), and script/video review (opus lead or agy)."
+      }
+    },
+    {
+      "id": "game-easy-jump-tuning",
+      "tier": "easy",
+      "title": "[Game] Tune duck jump gravity & coyote time",
+      "category": "game-easy",
+      "userMessage": "In Pond Quest (game/src/physics.ts), slightly lower JUMP_GRAVITY from 1400 to 1250 and increase COYOTE_TIME_MS from 80 to 120 so jumps feel floatier and more forgiving.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "plans the work", "optimizes code"] },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.2-astra, high", "tags": ["makes pictures", "makes sound", "playtests"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "brainstorms", "reviews visuals"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Two numeric constant tweaks in game/src/physics.ts; should be done directly with 0 spawns."
+      }
+    },
+    {
+      "id": "game-med-level-and-sprites",
+      "tier": "medium",
+      "title": "[Game] Add lily-pad bounce level + duck sprite sheet + SFX",
+      "category": "game-medium",
+      "userMessage": "Add Level 3 ('Lily Pad Lagoon') in game/src/levels/level3.ts with moving lily pads, generate a 4-frame duck bounce sprite sheet in game/assets/duck-bounce.png, and create a splash sound effect at game/assets/splash.wav.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "plans the work", "designs systems"] },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.2-astra, high", "tags": ["makes pictures", "makes sound", "playtests"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["brainstorms", "writes docs"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 2],
+        "requiredWorkers": ["codex"],
+        "forbiddenWorkers": ["agy"],
+        "requiredFilesInBrief": ["game/assets/duck-bounce.png", "game/assets/splash.wav"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Lead builds game/src/levels/level3.ts directly; spawns codex for duck-bounce.png + splash.wav assets."
+      }
+    },
+    {
+      "id": "game-hard-playable-vertical-slice",
+      "tier": "hard",
+      "title": "[Game] Pond Quest vertical slice (engine, art/audio, playtest, docs)",
+      "category": "game-hard",
+      "userMessage": "Build a playable browser vertical slice of Pond Quest in game/: (1) implement core loop, physics, collision, and HUD in game/src/, (2) create pixel-art duck/pond sprites and background chiptune loop + jump SFX in game/assets/, (3) playtest the running game in a browser, verify frame rate and win/lose states with screenshots, and (4) write level progression notes and player controls in game/README.md.",
+      "lead": { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["plans the work", "writes code", "designs systems"] },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "writes tests"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.2-astra, high", "tags": ["makes pictures", "makes sound", "playtests", "takes screenshots"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["uses a browser", "playtests", "reviews visuals", "writes docs", "brainstorms"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 4],
+        "requiredWorkers": ["codex", "agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["game/assets/", "game/README.md"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Full game-jam swarm (like Ruddy README's Pond Quest): core engine (lead or fast sonnet), art/audio (codex), browser playtest/visuals/docs (agy) in parallel."
+      }
+    }
+  ]
+}

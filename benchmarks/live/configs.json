@@ -1,0 +1,33 @@
+{
+  "instructions_default": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit, ask the user.",
+  "configs": [
+    {
+      "id": "v0-today",
+      "name": "V0 · Today (Baseline)",
+      "includeManagerLine": false,
+      "extraRules": ""
+    },
+    {
+      "id": "v1-minimal-you",
+      "name": "V1 · Minimal You (1 line)",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": ""
+    },
+    {
+      "id": "v3-efficiency-nudge",
+      "name": "V3 · Efficiency Nudge",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": "Do quick or single-file work yourself when spawning a worker would cost more time than doing it.\nDelegate specialized, independent, or parallelizable parts, and verify worker reports before finishing."
+    },
+    {
+      "id": "v4-partial-ask",
+      "name": "V4 · Efficiency Nudge + Partial Ask",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only — you may still start the clear parts.\nDo quick or single-file work yourself when spawning a worker would cost more time than doing it.\nDelegate specialized, independent, or parallelizable parts, and verify worker reports before finishing.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": ""
+    }
+  ]
+}

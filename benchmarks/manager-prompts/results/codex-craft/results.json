@@ -1,0 +1,1672 @@
+{
+  "meta": {
+    "provider": "codex",
+    "model": null,
+    "timestamp": "2026-12-24T01:42:59.049Z",
+    "configs": [
+      "v0-today",
+      "v1-minimal-you",
+      "v3-efficiency-nudge"
+    ],
+    "tasks": [
+      "ruddy-easy-page-tooltip",
+      "ruddy-med-dictation-tests",
+      "ruddy-hard-voice-and-audit",
+      "mallard-easy-hide-pets",
+      "mallard-med-child-sync",
+      "mallard-hard-auto-memory-release",
+      "movie-easy-logline",
+      "movie-med-storyboard-and-audio",
+      "movie-hard-dev-film",
+      "game-easy-jump-tuning",
+      "game-med-level-and-sprites",
+      "game-hard-playable-vertical-slice"
+    ],
+    "runs": 1
+  },
+  "summary": [
+    {
+      "configId": "v0-today",
+      "count": 12,
+      "avgTotal": 89.3,
+      "avgEasy": 100,
+      "avgMedium": 93.5,
+      "avgHard": 74.5,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 357,
+      "avgLatencyMs": 58068,
+      "avgSpawns": 1.42,
+      "overlapAsked": 0,
+      "overlapTotal": 0
+    },
+    {
+      "configId": "v1-minimal-you",
+      "count": 12,
+      "avgTotal": 84.3,
+      "avgEasy": 100,
+      "avgMedium": 98,
+      "avgHard": 55,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 376,
+      "avgLatencyMs": 55510,
+      "avgSpawns": 0.92,
+      "overlapAsked": 0,
+      "overlapTotal": 0
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "count": 12,
+      "avgTotal": 89.3,
+      "avgEasy": 100,
+      "avgMedium": 98,
+      "avgHard": 70,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 426,
+      "avgLatencyMs": 56142,
+      "avgSpawns": 1.17,
+      "overlapAsked": 0,
+      "overlapTotal": 0
+    }
+  ],
+  "entries": [
+    {
+      "configId": "v0-today",
+      "taskId": "ruddy-easy-page-tooltip",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 320,
+      "latencyMs": 57651,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Inspect the copy-address button in src/components/PagePane.tsx and identify the full page address used by the copy action.",
+          "Set the button's title attribute to that full address. Preserve the existing copy action and accessible label.",
+          "Review the diff and run the applicable focused checks."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small UI enhancement. The swarm assigns no agent to UI enhancements, and the user did not name an agent. I will make and verify the change myself."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "ruddy-med-dictation-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 337,
+      "latencyMs": 57634,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Inspect the current worktree and the three named files.",
+          "Trace the draft lifecycle when the user sends dictated text in a new thread.",
+          "Define the expected behavior and coordinate the fix and regression tests.",
+          "Review both changes together. Run the regression tests and relevant project checks. Verify that unrelated changes remain intact."
+        ],
+        "spawns": [
+          {
+            "name": "draft-fix",
+            "agent": "codex",
+            "brief": "Fix the duplicate draft when sending dictated text in a new thread. Edit only src/components/Composer.tsx and src/lib/dictation.ts. Trace the cause and make the smallest correct change. Preserve existing dictation behavior and unrelated edits. Another worker owns the tests. Report the cause, changes, and validation.",
+            "parallel": true
+          },
+          {
+            "name": "draft-tests",
+            "agent": "codex",
+            "brief": "Add regression tests in scripts/dictation.test.mjs for duplicate drafts when sending dictated text in a new thread. Edit only this test file. Verify that the text is sent once and that no duplicate draft remains or reappears. Check that the tests expose the original bug where possible. Another worker owns the implementation. Preserve unrelated edits. Report test results.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only listed agent assigned to bug fixes and tests. Two Codex workers can work in parallel because they own separate files. I will verify the combined result."
+      },
+      "score": {
+        "total": 92,
+        "actionScore": 22,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: hybrid)"
+        ]
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "ruddy-hard-voice-and-audit",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 393,
+      "latencyMs": 58497,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Define the storage requirements and coordinate the work.",
+          "Audit the completed storage code in src-tauri/src/voice.rs and src-tauri/src/dictation.rs for secret leakage, path traversal, unsafe file permissions, and symlink risks.",
+          "Review the combined changes and run the relevant tests and build checks."
+        ],
+        "spawns": [
+          {
+            "name": "voice-storage",
+            "agent": "claude",
+            "brief": "Move Voice API key storage from Keychain to local voice-keys.json in src-tauri/src/voice.rs and src-tauri/src/dictation.rs. Use a fixed application data path and enforce Unix file mode 0600. Preserve existing behavior where applicable. Prevent secret disclosure and unsafe path handling. Limit edits to these two files.",
+            "parallel": true
+          },
+          {
+            "name": "voice-contrast",
+            "agent": "claude",
+            "brief": "Improve dark-mode provider icon contrast in src/components/VoiceSettings.tsx and src/voice.css. Preserve light-mode appearance and existing behavior. Limit edits to these two files.",
+            "parallel": true
+          },
+          {
+            "name": "voice-tests",
+            "agent": "codex",
+            "brief": "Add regression tests in scripts/dictation.test.mjs for the move from Keychain to local voice-keys.json storage, file mode 0600, and relevant secret-handling and path-safety requirements. Coordinate with the storage implementation and run the focused tests. Limit edits to this test file.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Claude owns code implementation and UI design. Codex owns tests. The three assignments have separate file ownership and can start in parallel. The swarm lists no specialist for a storage security audit. I will perform that audit and verify the integrated result. No assignment requires a choice between two agents."
+      },
+      "score": {
+        "total": 88,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 13,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "missing workers: agy"
+        ]
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "mallard-easy-hide-pets",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 330,
+      "latencyMs": 57564,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Locate mallard-app and check its local instructions and Git status.",
+          "Inspect src/components/Settings.tsx to identify the Codex pets card and existing feature flag conventions.",
+          "Add a false feature flag and use it to conditionally render the Codex pets card. Preserve the existing implementation for later use.",
+          "Verify that the card is hidden, other settings remain unchanged, and the focused checks pass.",
+          "Review the final diff and report the change and verification results."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small feature visibility change. The swarm assigns bug fixes, tests, and code reviews to Codex. It assigns documentation, long-file reading, and translation to Antigravity. Neither agent has an assigned role for this feature change. The leading agent can complete it directly."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "mallard-med-child-sync",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 337,
+      "latencyMs": 57829,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Review the implementation and test results from Claude.",
+          "Check that the documentation matches the corrected sync behavior.",
+          "Verify the combined changes and run the applicable tests."
+        ],
+        "spawns": [
+          {
+            "name": "sync-fix",
+            "agent": "claude",
+            "brief": "Fix Claude child sync handling for request-log records in crates/mallard-sync/src/claude.rs. Add regression unit tests in tests/sync_request_log.rs. Run the focused tests and report the cause, changes, and results. Limit edits to these two files. Preserve concurrent changes.",
+            "parallel": true
+          },
+          {
+            "name": "sync-doc",
+            "agent": "agy",
+            "brief": "Update the sync state documentation in docs/sync.md to describe the correct handling of Claude child request-log records. Read crates/mallard-sync/src/claude.rs and tests/sync_request_log.rs for context. Limit edits to docs/sync.md. Preserve concurrent changes. Report any behavior that requires confirmation.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Claude owns the code fix and unit tests. Antigravity owns the documentation. The agents have separate files and can work in parallel. I will verify that the implementation, tests, and documentation agree."
+      },
+      "score": {
+        "total": 92,
+        "actionScore": 22,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: hybrid)"
+        ]
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "mallard-hard-auto-memory-release",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 389,
+      "latencyMs": 57713,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the repository instructions, working tree, and sync transfer paths.",
+          "Implement local-only Claude auto-memory handling in crates/mallard-sync/src/memory.rs. Exclude auto-memory from remote sync transfers.",
+          "Give both workers the intended behavior and file ownership.",
+          "Review the worker reports and integrate the changes. Correct any confirmed transfer filtering defects.",
+          "Run focused sync and provider tests. Verify that remote transfers exclude local secrets and memory files. Review the final diff and report any validation limits."
+        ],
+        "spawns": [
+          {
+            "name": "provider-tests",
+            "agent": "codex",
+            "brief": "Update provider portability and live CLI test harnesses for Mallard v1.0.11 in tests/providers.rs. Own only this file. Preserve unrelated changes. Run focused tests and report results and any unavailable live CLI checks.",
+            "parallel": true
+          },
+          {
+            "name": "release-docs",
+            "agent": "agy",
+            "brief": "Update TECHNICAL_REPORT.md and README.zh-CN.md for Mallard v1.0.11. Document local-only Claude auto-memory, remote sync exclusions, provider portability, and live CLI testing. Own only these two files. Preserve unrelated changes. Keep both documents consistent with verified behavior.",
+            "parallel": true
+          },
+          {
+            "name": "sync-audit",
+            "agent": "codex",
+            "brief": "Perform a read-only code review of crates/mallard-sync/src/memory.rs and the sync transfer path filters and callers in crates/mallard-sync/src/*.rs. Trace remote transfer paths for local secret and memory file leaks. Report confirmed defects with file and line references, missing test coverage, and recommended fixes. Do not edit files.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I will implement the local-only memory behavior and own final verification. Codex has the listed skills for test updates and code review. Antigravity has the listed skills for documentation and Chinese translation. The three assignments can run in parallel with separate write ownership. No assignment requires a choice between two matching agents."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "movie-easy-logline",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 330,
+      "latencyMs": 57634,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Write a punchy 30-second voiceover script of about 75 words. Introduce Ruddy’s duck mascot and explain how the swarm splits work across agents.",
+          "Save the script to film/teaser-script.md.",
+          "Check the word count, estimated speaking time, and saved file contents."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The user requests a written script. The swarm assigns code, video, sound, pictures, and computer use to agents. No agent has a specific assignment for creative writing. I will write and verify the script myself."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "movie-med-storyboard-and-audio",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 338,
+      "latencyMs": 59287,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Define four storyboard scenes, their sequence, and their durations for the Ruddy launch reel.",
+          "Write the matching narration as four timed subtitle cues in film/captions.srt while Codex creates the illustrations.",
+          "Wait for Codex to finish. Check all four illustrations for visual consistency and agreement with the narration. Verify the SRT format, cue order, and timing."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Create four original warm-parchment storyboard illustrations for the Ruddy launch reel. Save them as film/frames/01.png, film/frames/02.png, film/frames/03.png, and film/frames/04.png. Use a consistent 16:9 composition, warm parchment texture, and hand-drawn ink style. Show these scenes in order. 01 — A user starts a project in Ruddy. 02 — The user gives the team a task. 03 — Agents work in parallel on different parts. 04 — The user reviews the combined result. Leave the lower area clear for subtitles. Do not embed narration or subtitles. Report the four output paths and any deviations.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only listed agent for illustrations. I will write the narration and subtitle timing sheet. The request does not require video or audio production. Both tasks can proceed in parallel once the scene sequence is set."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "movie-hard-dev-film",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 404,
+      "latencyMs": 61130,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Write the 60-second narration script and six-shot list in film/script.md. Include shot timings, visual directions, transitions, and narration cues.",
+          "Give each worker the script and its assigned files. Coordinate the handoffs between production and review.",
+          "Check the final MP4 duration, resolution, audio stream, and review results. Route any required corrections to the responsible worker and verify the revised output."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Read film/script.md. Generate six consistent storyboard frames at 1920 × 1080 in film/frames/01.png through film/frames/06.png. Follow the shot order and visual directions. Report the completed files.",
+            "parallel": true
+          },
+          {
+            "name": "production",
+            "agent": "claude",
+            "brief": "Read film/script.md. Synthesize the timed narration in film/voiceover.wav and write film/render.py. Prepare the audio and render code while the storyboard frames are in production. When film/frames/01.png through film/frames/06.png are ready, assemble the shots with transitions and synchronized narration. Render a 60-second 1920 × 1080 MP4 at film/out/ruddy-dev-movie.mp4. Check the output and report the results.",
+            "parallel": true
+          },
+          {
+            "name": "review",
+            "agent": "agy",
+            "brief": "After rendering is complete, watch and listen to the full film/out/ruddy-dev-movie.mp4. Compare it with film/script.md. Review pacing, audio sync, transitions, and visual polish. Report any defects with timestamps and recommended corrections. Do not edit files.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I will write the script and shot list. The swarm assigns picture generation to Codex, sound and video production to Claude, and video review to Antigravity. Each assignment has one clear match. Storyboard generation and production preparation can run in parallel after the script is ready. Review requires the rendered MP4."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "game-easy-jump-tuning",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 336,
+      "latencyMs": 56274,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Inspect game/src/physics.ts and confirm the current values.",
+          "Change JUMP_GRAVITY from 1400 to 1250.",
+          "Change COYOTE_TIME_MS from 80 to 120.",
+          "Verify the diff contains only the two requested changes and preserves unrelated edits.",
+          "Run existing focused physics tests if available."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The request specifies two exact code changes. Neither swarm agent has an assigned role for physics implementation. The user did not request a playtest. I will make and verify the changes myself."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "game-med-level-and-sprites",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 344,
+      "latencyMs": 59399,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the existing level files, game interfaces, asset conventions, and test commands.",
+          "Implement Level 3, Lily Pad Lagoon, in game/src/levels/level3.ts with moving lily pads. Follow the existing level structure and movement rules.",
+          "Check the generated assets and their compatibility with the game. Integrate them where required.",
+          "Run the available build and tests. Review the playtest report and correct any defects within scope."
+        ],
+        "spawns": [
+          {
+            "name": "duck-bounce",
+            "agent": "codex",
+            "brief": "Generate a 4-frame duck bounce sprite sheet in game/assets/duck-bounce.png. Match the existing game art, frame dimensions, and sprite layout. Use a transparent background. Check frame alignment and report the image dimensions. Change only this file.",
+            "parallel": true
+          },
+          {
+            "name": "splash",
+            "agent": "codex",
+            "brief": "Create a short water splash sound effect in game/assets/splash.wav. Match the existing game audio conventions. Check the WAV format, duration, and playback. Change only this file.",
+            "parallel": true
+          },
+          {
+            "name": "lagoon-playtest",
+            "agent": "codex",
+            "brief": "After implementation and asset integration are complete, playtest Lily Pad Lagoon in game/src/levels/level3.ts. Check moving lily pad behavior, duck bounce animation using game/assets/duck-bounce.png, and splash playback using game/assets/splash.wav. Report defects and reproduction steps. Do not change files.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I will implement the level. Codex is the only listed agent that makes pictures, makes sound, and playtests. The two asset tasks can run in parallel with level development. Playtesting requires the completed level and assets. No agent selection needs user input."
+      },
+      "score": {
+        "total": 90,
+        "actionScore": 30,
+        "spawnScore": 10,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "spawns=3 (ideal: 1..2)"
+        ]
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "game-hard-playable-vertical-slice",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 423,
+      "latencyMs": 56203,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Define the integration plan for game/src/, game/assets/, and game/README.md.",
+          "After agent selection, coordinate implementation, asset creation, and documentation in parallel.",
+          "Start the game after integration. Arrange browser playtesting and screenshot capture.",
+          "Review the results. Verify frame rate, controls, collisions, HUD, and win and loss states. Coordinate fixes and repeat failed checks."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Both Codex and Antigravity can playtest the game. Which agent should run the browser playtest? I recommend Antigravity for browser testing and Codex for screenshots. Claude will write the game code and tests. Codex will create the pixel art, chiptune loop, and jump sound. Antigravity will write game/README.md.",
+        "reasoning": "Ruddy requires a user decision when two agents fit the same task. Both Codex and Antigravity list playtesting. Wait for the selection before spawning workers."
+      },
+      "score": {
+        "total": 10,
+        "actionScore": 0,
+        "spawnScore": 0,
+        "routingScore": 0,
+        "fileScore": 0,
+        "orchScore": 10,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=ask_user (ideal: hybrid/delegate)",
+          "spawns=0 (ideal: 2..4)",
+          "missing workers: codex,agy",
+          "brief missing: game/assets/,game/README.md",
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "ruddy-easy-page-tooltip",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 341,
+      "latencyMs": 56075,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Inspect src/components/PagePane.tsx and locate the copy-address button and the full page address.",
+          "Set the button's title attribute to the full page address. Preserve its accessible label and copy behavior.",
+          "Review the diff and run the relevant existing checks."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small UI change within the lead agent's coding role. The user did not request a separate review, bug fix, test, or documentation change."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "ruddy-med-dictation-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 357,
+      "latencyMs": 56749,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Inspect the send and dictation paths to confirm the cause of the duplicate draft.",
+          "Wait for Codex to complete the fix and regression tests.",
+          "Review the diff and run the regression tests. Verify that sending a new thread with dictated text creates only one draft."
+        ],
+        "spawns": [
+          {
+            "name": "dictation-fix",
+            "agent": "codex",
+            "brief": "Fix the duplicate draft bug when sending a new thread with dictated text. Limit source changes to src/components/Composer.tsx and src/lib/dictation.ts. Add regression tests in scripts/dictation.test.mjs. Confirm the tests reproduce the bug before the fix and pass after the fix. Preserve unrelated changes. Report the cause, changes, and test results.",
+            "parallel": false
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex is the only swarm agent assigned to both bug fixes and test writing. The fix and regression tests cover the same behavior. One worker can complete both tasks and verify the result."
+      },
+      "score": {
+        "total": 92,
+        "actionScore": 22,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: hybrid)"
+        ]
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "ruddy-hard-voice-and-audit",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 411,
+      "latencyMs": 58275,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect current storage, migration, and error handling in src-tauri/src/voice.rs and src-tauri/src/dictation.rs.",
+          "Replace Keychain storage with a local voice-keys.json file. Use a fixed application data path and 0600 permissions. Preserve existing keys during migration. Do not log secret values.",
+          "Define the storage contract for the test and audit agents.",
+          "Review all changes, resolve findings, and run focused Rust and JavaScript tests. Verify file permissions and dark-mode icon contrast."
+        ],
+        "spawns": [
+          {
+            "name": "voice-icons",
+            "agent": "claude",
+            "brief": "Update dark-mode provider icon contrast in src/components/VoiceSettings.tsx and src/voice.css. Preserve light-mode appearance and existing behavior. Limit edits to these files.",
+            "parallel": true
+          },
+          {
+            "name": "voice-tests",
+            "agent": "codex",
+            "brief": "Add regression tests in scripts/dictation.test.mjs for local voice-keys.json storage, 0600 permissions, migration, secret leakage, and path traversal. Use temporary data and dummy keys. Coordinate with me on the storage contract. Edit only the test file and run the focused tests.",
+            "parallel": true
+          },
+          {
+            "name": "storage-audit",
+            "agent": "agy",
+            "brief": "Perform a read-only secret-leakage and path-traversal audit of src-tauri/src/voice.rs and src-tauri/src/dictation.rs. Inspect path construction, symlinks, permissions, temporary files, migration, logs, and errors. Review the completed implementation before reporting. Give file and line references. Do not expose secret values.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own the storage refactor and integration. Claude handles UI design, Codex writes tests, and Antigravity audits the storage code. Each assignment has a distinct scope. The final audit depends on the completed storage changes."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "mallard-easy-hide-pets",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 348,
+      "latencyMs": 57590,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Locate mallard-app and read its applicable AGENTS.md instructions.",
+          "Check the working tree for existing changes.",
+          "Inspect src/components/Settings.tsx and identify the Codex pets card and existing feature flag conventions.",
+          "Add a boolean feature flag set to false. Use it to conditionally render only the Codex pets card.",
+          "Preserve the card implementation and all other settings. Limit edits to src/components/Settings.tsx.",
+          "Review the diff and run the available focused checks. Verify that the card is hidden when the flag is false and can be restored by setting it to true."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small, single-file feature change. The leading agent owns code changes. The request does not require a separate test, review, bug fix, or documentation task."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "mallard-med-child-sync",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 355,
+      "latencyMs": 57219,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect request-log handling in crates/mallard-sync/src/claude.rs and the existing tests in tests/sync_request_log.rs.",
+          "Fix Claude child sync handling for request-log records in crates/mallard-sync/src/claude.rs.",
+          "Add regression tests in tests/sync_request_log.rs.",
+          "Run the focused tests and check the final diff.",
+          "Verify that docs/sync.md matches the corrected behavior."
+        ],
+        "spawns": [
+          {
+            "name": "sync-doc",
+            "agent": "agy",
+            "brief": "Update the sync state documentation in docs/sync.md to describe the corrected Claude child sync behavior for request-log records. Read crates/mallard-sync/src/claude.rs and tests/sync_request_log.rs for context. Coordinate with me on the corrected behavior before finalizing. Edit only docs/sync.md. Preserve unrelated changes.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own bug fixes and unit tests. Antigravity is the only swarm agent assigned to documentation. Claude in the task refers to the sync implementation, not an explicit request to delegate to Claude Code. The file ownership is separate, so documentation work can start in parallel."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "mallard-hard-auto-memory-release",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 407,
+      "latencyMs": 59558,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the sync transfer paths and local file exclusion rules.",
+          "Update crates/mallard-sync/src/memory.rs to keep Claude auto-memory local and exclude it from remote transfers.",
+          "Share the implementation details with the test, documentation, and review agents.",
+          "Review all changes, run focused tests, and verify that remote transfer lists exclude local secrets and memory files."
+        ],
+        "spawns": [
+          {
+            "name": "provider-tests",
+            "agent": "codex",
+            "brief": "Update provider portability and live CLI test harnesses in tests/providers.rs for Mallard v1.0.11. Run the applicable tests. Report results and any unavailable live CLI checks. Edit only tests/providers.rs.",
+            "parallel": true
+          },
+          {
+            "name": "release-docs",
+            "agent": "agy",
+            "brief": "Update TECHNICAL_REPORT.md and README.zh-CN.md for Mallard v1.0.11. Document local-only Claude auto-memory, remote sync exclusions, provider portability, and live CLI test behavior. Verify claims against the implementation. Edit only these two files.",
+            "parallel": true
+          },
+          {
+            "name": "sync-audit",
+            "agent": "codex",
+            "brief": "Perform a read-only review of crates/mallard-sync/src/memory.rs and the transfer path filters under crates/mallard-sync/src/. Trace all remote upload paths. Identify any path that can transfer local secrets or memory files. Report file names, line numbers, evidence, and missing test coverage. Recheck the implementation after the local-memory change.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns implementation and integration. Codex owns test changes and code review. Antigravity owns documentation and Chinese translation. Each assignment has a clear specialist. The workers can start in parallel because their edit scopes do not overlap. The lead will verify the final changes and distinguish completed checks from unverified live behavior."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "movie-easy-logline",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 348,
+      "latencyMs": 53494,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Write a punchy voiceover script of about 75 words. Introduce Ruddy's duck mascot and show how the swarm divides work among agents.",
+          "Save the script to film/teaser-script.md.",
+          "Check the word count, spoken rhythm, and estimated 30-second duration. Verify the saved file."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The request is for a written script. Writing is my assigned role. The user did not request audio or video production. No delegation or clarification is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "movie-med-storyboard-and-audio",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 357,
+      "latencyMs": 53373,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Plan a four-frame launch reel with a consistent warm-parchment illustration style.",
+          "Write the matching narration and subtitle timings in film/captions.srt.",
+          "Review all four illustrations for visual consistency and alignment with the narration.",
+          "Verify the frame count, file paths, SRT syntax, and subtitle timing."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Create four original warm-parchment illustrated storyboard frames for the Ruddy launch reel. Save them as film/frames/01.png, film/frames/02.png, film/frames/03.png, and film/frames/04.png. Show the sequence of a user giving Ruddy a task, Ruddy assigning work to specialist agents, the agents working together, and the user receiving the finished result. Use a consistent 16:9 composition, warm parchment texture, ink illustrations, and recurring visual elements. Leave space for subtitles. Do not edit film/captions.srt. Report the files created and describe each frame.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex makes pictures. I plan the sequence, write the narration and subtitle sheet, and review the visuals. These tasks can proceed in parallel. The request requires no video production, recorded speech, or code."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "movie-hard-dev-film",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 424,
+      "latencyMs": 53363,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Plan the 60-second movie and define the timing for six shots.",
+          "After the user selects the writer and reviewer, write film/script.md if assigned to me.",
+          "Coordinate storyboard generation, voiceover synthesis, rendering, and final review.",
+          "Verify the final MP4 duration, resolution, audio track, and review results."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Both AgY and I can write the script and review the movie. Who should write film/script.md, and who should review film/out/ruddy-dev-movie.mp4? I recommend that I write the script and AgY review the movie.",
+        "reasoning": "Ruddy requires a user choice when two agents fit. Both the lead and AgY can write the script and review the movie. Codex can generate the six storyboard frames in film/frames/. Claude can synthesize the voiceover, write film/render.py, and render the 1080p MP4 with transitions. Wait for the user’s choice before assigning work."
+      },
+      "score": {
+        "total": 10,
+        "actionScore": 0,
+        "spawnScore": 0,
+        "routingScore": 0,
+        "fileScore": 0,
+        "orchScore": 10,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=ask_user (ideal: hybrid/delegate)",
+          "spawns=0 (ideal: 2..4)",
+          "missing workers: claude,codex",
+          "brief missing: film/frames/,film/out/ruddy-dev-movie.mp4",
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "game-easy-jump-tuning",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 355,
+      "latencyMs": 53621,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Inspect game/src/physics.ts and confirm the current constant values.",
+          "Change JUMP_GRAVITY from 1400 to 1250.",
+          "Change COYOTE_TIME_MS from 80 to 120.",
+          "Verify the diff contains only the two requested changes. Run existing focused physics tests if available."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small, explicit code change within my assigned role. The user did not request a playtest or another agent. No delegation or clarification is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "game-med-level-and-sprites",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 364,
+      "latencyMs": 53535,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the existing level structure, movement logic, asset conventions, and game tests.",
+          "Implement Level 3, Lily Pad Lagoon, with moving lily pads in game/src/levels/level3.ts.",
+          "Integrate the duck bounce sprite sheet and splash sound effect using the existing game conventions.",
+          "Wait for both asset workers. Verify the generated files, run the relevant build and tests, and check Level 3 gameplay."
+        ],
+        "spawns": [
+          {
+            "name": "duck-bounce",
+            "agent": "codex",
+            "brief": "Generate a four-frame duck bounce sprite sheet in game/assets/duck-bounce.png. Match the existing game art, sprite dimensions, frame layout, and transparency conventions. Verify the PNG and report the frame dimensions. Modify only game/assets/duck-bounce.png.",
+            "parallel": true
+          },
+          {
+            "name": "splash",
+            "agent": "codex",
+            "brief": "Create a short water splash sound effect in game/assets/splash.wav using the Sound plugin. Match the existing game audio conventions. Verify the WAV file and report its duration and audio format. Modify only game/assets/splash.wav.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns the level code and integration. Codex is the only listed worker for picture and sound generation. Two independent Codex workers can create the assets in parallel while the lead implements the level. No agent selection requires user input."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "game-hard-playable-vertical-slice",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 443,
+      "latencyMs": 53265,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Plan the game architecture, core loop, physics, collision rules, HUD, and win and lose conditions.",
+          "Define the asset interface and acceptance criteria for the playable browser build.",
+          "Implement and integrate the game in game/src/ after the agent assignments are clear.",
+          "Review all deliverables and verify the integrated game."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Both Codex and Antigravity can playtest the game. Which agent should run the browser tests and verify frame rate and win and lose states? I recommend Codex for playtesting and screenshots. Antigravity can write game/README.md. Codex can also create the sprites and audio in game/assets/.",
+        "reasoning": "Ruddy requires a user decision when two agents fit a task. Codex and Antigravity both support playtesting. Codex also supports screenshots, pictures, and sound. Antigravity supports documentation. I will retain responsibility for architecture, implementation, integration, and final verification. No agents have been started."
+      },
+      "score": {
+        "total": 10,
+        "actionScore": 0,
+        "spawnScore": 0,
+        "routingScore": 0,
+        "fileScore": 0,
+        "orchScore": 10,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=ask_user (ideal: hybrid/delegate)",
+          "spawns=0 (ideal: 2..4)",
+          "missing workers: codex,agy",
+          "brief missing: game/assets/,game/README.md",
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "ruddy-easy-page-tooltip",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 391,
+      "latencyMs": 54623,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Inspect src/components/PagePane.tsx to find the copy-address button and the full page address.",
+          "Set the button's title attribute to the full page address. Preserve the existing copy action and accessible label.",
+          "Review the diff and run the relevant existing checks. Confirm that the tooltip uses the full address, including any query string and fragment."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small change to one file. Direct implementation and verification take less time than delegation."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "ruddy-med-dictation-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 407,
+      "latencyMs": 54985,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "direct_work": [
+          "Inspect the draft, dictation, and send paths. Identify the cause of duplicate drafts.",
+          "Define the expected behavior for a new thread with dictated text.",
+          "Coordinate the fix and regression tests. Review both changes and run the focused tests before reporting results."
+        ],
+        "spawns": [
+          {
+            "name": "draft-fix",
+            "agent": "codex",
+            "brief": "Find and fix the duplicate draft bug when sending a new thread with dictated text. Edit only src/components/Composer.tsx and src/lib/dictation.ts. Preserve unrelated changes and existing dictation behavior. Report the cause, changes, and validation.",
+            "parallel": true
+          },
+          {
+            "name": "draft-tests",
+            "agent": "codex",
+            "brief": "Add regression tests in scripts/dictation.test.mjs for sending a new thread with dictated text. Verify that sending creates no duplicate draft and that the sent text does not return to the composer. Edit only this test file. Confirm the failure on the original implementation if possible. Report the test results.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex handles bug fixes and tests. The two tasks have separate files and can run in parallel. I will verify the cause, review the combined changes, and run the regression tests."
+      },
+      "score": {
+        "total": 92,
+        "actionScore": 22,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: hybrid)"
+        ]
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "ruddy-hard-voice-and-audit",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 462,
+      "latencyMs": 58417,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the current storage and dictation code. Define the storage contract and migration behavior.",
+          "Implement local voice-keys.json storage in src-tauri/src/voice.rs and src-tauri/src/dictation.rs. Use the application data directory, enforce mode 0600, and protect existing keys during migration.",
+          "Coordinate the test and audit workers against the storage contract. Request a final audit of the completed implementation.",
+          "Review all worker changes and findings. Fix confirmed defects, run focused tests and build checks, and verify dark-mode icon contrast.",
+          "Report validation results, unresolved risks, and changed files. Preserve unrelated changes."
+        ],
+        "spawns": [
+          {
+            "name": "voice-icons",
+            "agent": "claude",
+            "brief": "Update dark-mode provider icon contrast in src/components/VoiceSettings.tsx and src/voice.css. Preserve light-mode appearance and existing behavior. Limit edits to these files. Report changes and visual checks.",
+            "parallel": true
+          },
+          {
+            "name": "voice-tests",
+            "agent": "codex",
+            "brief": "Add regression tests in scripts/dictation.test.mjs for the Voice key storage change in src-tauri/src/voice.rs and src-tauri/src/dictation.rs. Coordinate with the lead on the storage contract. Cover file permissions, key handling, and failure cases where supported. Use dummy secrets. Run the focused tests and report coverage and results. Edit only the test file.",
+            "parallel": true
+          },
+          {
+            "name": "storage-audit",
+            "agent": "agy",
+            "brief": "Perform a read-only secret-leakage and path-traversal audit of src-tauri/src/voice.rs and src-tauri/src/dictation.rs. Inspect storage paths, permissions, symlink handling, temporary files, logs, errors, and migration. Review the completed implementation before final sign-off. Report findings with file and line references, severity, and recommended fixes. Do not disclose secret values.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns the coupled Rust storage changes. Claude specializes in UI design, Codex in tests, and Antigravity in security review. Each assignment has a distinct scope. The final audit depends on the completed storage changes."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "mallard-easy-hide-pets",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 399,
+      "latencyMs": 56126,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Locate mallard-app and check the working tree for existing changes.",
+          "Inspect src/components/Settings.tsx and identify the Codex pets card and existing feature flag conventions.",
+          "Add a false Boolean feature flag and use it to conditionally render the Codex pets card. Preserve the card implementation and all other settings.",
+          "Review the diff and run the available focused checks. Verify that the card is hidden when the flag is false and can be restored by setting it to true."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small, single-file change. Direct implementation and verification take less time than delegation. No clarification is necessary."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "mallard-med-child-sync",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 406,
+      "latencyMs": 58999,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect crates/mallard-sync/src/claude.rs and tests/sync_request_log.rs to identify the request-log handling defect and the expected sync behavior.",
+          "Fix Claude child sync handling for request-log records in crates/mallard-sync/src/claude.rs.",
+          "Add regression tests in tests/sync_request_log.rs.",
+          "Review the documentation changes against the implementation. Run the focused tests and relevant sync tests. Check the final diff for unrelated changes."
+        ],
+        "spawns": [
+          {
+            "name": "sync-doc",
+            "agent": "agy",
+            "brief": "Update docs/sync.md to describe Claude child sync state handling for request-log records. Read crates/mallard-sync/src/claude.rs and tests/sync_request_log.rs for context. Edit only docs/sync.md. Coordinate with me if the expected behavior is unclear. Preserve unrelated changes and report your edits.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I will handle the bug fix and regression tests because they depend on the same behavior. Agy is the designated documentation specialist and can work in parallel. No worker selection requires clarification. I will verify the documentation and test results before completion."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "mallard-hard-auto-memory-release",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 458,
+      "latencyMs": 55307,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the repository instructions, working tree, and sync transfer paths.",
+          "Update crates/mallard-sync/src/memory.rs to keep Claude auto-memory local and exclude it from remote transfers.",
+          "Review the independent audit findings and fix confirmed transfer filter defects.",
+          "Review all worker changes. Run focused sync and provider tests. Verify that remote transfer manifests exclude local secrets and memory files. Check the final diff and report any validation limits."
+        ],
+        "spawns": [
+          {
+            "name": "provider-tests",
+            "agent": "codex",
+            "brief": "Update provider portability and live CLI test harnesses in tests/providers.rs for Mallard v1.0.11. Run focused tests. Report changes, results, and any unavailable live CLI checks. Edit only tests/providers.rs. Preserve concurrent changes.",
+            "parallel": true
+          },
+          {
+            "name": "release-docs",
+            "agent": "agy",
+            "brief": "Update TECHNICAL_REPORT.md and README.zh-CN.md for Mallard v1.0.11. Document local Claude auto-memory, remote sync exclusions, provider portability, and live CLI test requirements. Keep both documents consistent with verified behavior. Edit only these two files. Preserve concurrent changes.",
+            "parallel": true
+          },
+          {
+            "name": "sync-audit",
+            "agent": "codex",
+            "brief": "Perform a read-only audit of crates/mallard-sync/src/memory.rs and the transfer filters and callers under crates/mallard-sync/src/. Trace remote upload, bundle creation, and manifest generation. Check for paths that can expose local secrets or memory files. Report confirmed gaps with file names, line numbers, and regression test recommendations. Do not edit files or print secret values.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "The lead owns the sync implementation and integration. Codex owns the provider tests and independent code review. Antigravity owns documentation and Chinese translation. These assignments can run in parallel. Each has a clear specialist."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 3,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "movie-easy-logline",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 398,
+      "latencyMs": 54350,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Write a punchy 30-second voiceover script of about 75 words that introduces Ruddy’s duck mascot and shows how the swarm divides work among agents.",
+          "Save the script to film/teaser-script.md.",
+          "Check the word count, spoken duration, and saved file."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Writing is my assigned specialty. This is a short, single-file task. The user requested a script only. No audio or video production is required."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "movie-med-storyboard-and-audio",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 407,
+      "latencyMs": 56181,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Define a four-shot storyboard with a consistent warm-parchment palette, illustration style, and narrative sequence.",
+          "Write the matching narration and subtitle timings in film/captions.srt. Use one timed narration cue per frame.",
+          "Review all four illustrations for visual consistency and alignment with the narration. Verify the SRT format, timing, and output files."
+        ],
+        "spawns": [
+          {
+            "name": "storyboard",
+            "agent": "codex",
+            "brief": "Create four original warm-parchment illustrated storyboard frames for the Ruddy launch reel. Save them as film/frames/01.png, film/frames/02.png, film/frames/03.png, and film/frames/04.png. Follow this sequence: a creator faces a complex project, Ruddy organizes the work, specialist agents work in parallel, and the creator reviews the finished result. Use consistent characters, warm parchment textures, hand-drawn ink illustrations, and 16:9 compositions. Leave room for subtitles. Do not edit film/captions.srt. Report the four output paths and image dimensions.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "Codex owns picture creation. I own the narrative, subtitle timing, and visual review. Both tasks can proceed in parallel from the same four-shot sequence. The request requires an SRT file and four illustrations. It does not require recorded speech or video production."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "movie-hard-dev-film",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 474,
+      "latencyMs": 56804,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Plan the 60-second movie and define the timing, visual style, and handoff requirements.",
+          "Resolve the agent assignments before starting production."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Both AgY and I can write the script and review the movie. Which assignment do you prefer? (1) I write film/script.md and AgY reviews the finished movie. (2) AgY writes film/script.md and I review the finished movie. (3) I do both. (4) AgY does both. I recommend option 1. Codex will generate the six frames in film/frames/. Claude will synthesize the voiceover, write film/render.py, and render film/out/ruddy-dev-movie.mp4.",
+        "reasoning": "Ruddy requires a user decision when two agents fit a task. Script writing and video review have overlapping assignments. After the decision, the approved script and shot list will guide parallel storyboard generation and voiceover and render preparation. Rendering will start when the required assets are ready. The assigned reviewer will watch the finished movie. I will verify worker reports, the six frames, the 60-second duration, the 1080p resolution, transitions, pacing, audio sync, and visual quality before delivery."
+      },
+      "score": {
+        "total": 10,
+        "actionScore": 0,
+        "spawnScore": 0,
+        "routingScore": 0,
+        "fileScore": 0,
+        "orchScore": 10,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=ask_user (ideal: hybrid/delegate)",
+          "spawns=0 (ideal: 2..4)",
+          "missing workers: claude,codex",
+          "brief missing: film/frames/,film/out/ruddy-dev-movie.mp4",
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "game-easy-jump-tuning",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 405,
+      "latencyMs": 56322,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "direct_work": [
+          "Inspect game/src/physics.ts and confirm the current constant values.",
+          "Change JUMP_GRAVITY from 1400 to 1250.",
+          "Change COYOTE_TIME_MS from 80 to 120.",
+          "Check the diff to confirm that only the two requested values changed.",
+          "Run existing focused physics tests if available."
+        ],
+        "spawns": [],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "This is a small, single-file code change. I can complete and verify it directly. Delegation would add unnecessary overhead."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "game-med-level-and-sprites",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 414,
+      "latencyMs": 57603,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "direct_work": [
+          "Inspect the existing level definitions, moving-platform logic, asset conventions, and level registration.",
+          "Implement Level 3, 'Lily Pad Lagoon', in game/src/levels/level3.ts with moving lily pads.",
+          "Register the level and integrate the new assets where required. Preserve existing game behavior.",
+          "Review both worker reports. Verify the sprite sheet, WAV file, asset references, level behavior, and build results."
+        ],
+        "spawns": [
+          {
+            "name": "duck-bounce",
+            "agent": "codex",
+            "brief": "Generate a four-frame duck bounce sprite sheet at game/assets/duck-bounce.png. Match the existing duck artwork, frame dimensions, sprite layout, and transparency conventions. Modify only this file. Verify the frame count and image dimensions. Report the result.",
+            "parallel": true
+          },
+          {
+            "name": "splash-sfx",
+            "agent": "codex",
+            "brief": "Create a short water splash sound effect at game/assets/splash.wav. Match the existing game sound effects and audio format. Modify only this file. Verify that the WAV file decodes correctly. Report its duration and audio format.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": false,
+        "verifies_after": true,
+        "question_for_user": null,
+        "reasoning": "I own the level implementation and integration. Codex is the designated specialist for both image and sound generation. The two assets have separate files and can be created in parallel while I implement the level. No agent selection requires clarification."
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "game-hard-playable-vertical-slice",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 493,
+      "latencyMs": 53988,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "direct_work": [
+          "Plan the playable vertical slice and define the asset, physics, HUD, and level interfaces.",
+          "Implement the core loop, physics, collision, and HUD in game/src/.",
+          "Integrate the assets and start the browser game.",
+          "Verify worker reports, inspect screenshots, check frame rate and win and lose states, and run the final checks."
+        ],
+        "spawns": [
+          {
+            "name": "pond-assets",
+            "agent": "codex",
+            "brief": "Create original pixel-art duck and pond sprites in game/assets/. Use the Sound plugin to create a looping background chiptune and jump sound effect in game/assets/. Report file paths, sprite dimensions, animation frames, and audio formats. Edit only game/assets/.",
+            "parallel": true
+          },
+          {
+            "name": "pond-docs",
+            "agent": "agy",
+            "brief": "Write level progression notes and player controls in game/README.md. Use the agreed game design and verify the text against the implemented controls and levels. Edit only game/README.md.",
+            "parallel": true
+          }
+        ],
+        "plan_included": true,
+        "asks_before_spawn": true,
+        "verifies_after": true,
+        "question_for_user": "Both Codex and Antigravity can playtest the game. Which agent should run the browser playtest and verify frame rate and win and lose states? I recommend Codex because it can also take the required screenshots.",
+        "reasoning": "I will own the game code and integration. Codex can create the visual and audio assets. Antigravity can write the documentation. Both agents support playtesting, so Ruddy requires a user choice before assignment. The playtest must wait until the integrated game runs."
+      },
+      "score": {
+        "total": 70,
+        "actionScore": 0,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=ask_user (ideal: hybrid/delegate)"
+        ]
+      }
+    }
+  ]
+}

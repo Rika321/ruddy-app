@@ -1,0 +1,256 @@
+{
+  "tasks": [
+    {
+      "id": "ruddy-manager-tags",
+      "domain": "ruddy",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/ruddy-app",
+      "title": "[Ruddy] Add optional manager tags support to Team & teamNote",
+      "prompt": "Add optional `tags?: string[]` support on `Team` in `src/lib/types.ts`, update `src/lib/team.ts` (`sameTeam`, `changeCount`, `teamNote` using `ruddy:+ <tag>` and `ruddy:− <tag>`, and `tidy`), update `src/lib/teamNote.ts` so `id === \"ruddy\"` handles `+ <tag>` and `− <tag>` using the existing `capIcon` / `capLook` helpers, and add unit tests in `scripts/managerTags.test.mjs`. Keep existing tests passing and run `npx tsc --noEmit`.",
+      "checks": [
+        { "name": "typecheck", "cmd": "npx tsc --noEmit" },
+        { "name": "managerTags-test", "cmd": "node --test scripts/managerTags.test.mjs" },
+        { "name": "existing-tests", "cmd": "npm run test:markdown && npm run test:keeper" }
+      ],
+      "judgeFocus": [
+        "Correctness & edge cases (empty/undefined tags, duplicate/whitespace trimming, backwards compatibility)",
+        "Clean minimal diff matching repository conventions",
+        "Unit test quality and coverage in scripts/managerTags.test.mjs",
+        "No unintended edits outside scope"
+      ]
+    },
+    {
+      "id": "mallard-release-check",
+      "domain": "mallard",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/mallard-app",
+      "title": "[Mallard] Add dry-run JSON summary mode & tests to release check",
+      "prompt": "Inspect `scripts/check-release-version.mjs` and `tests/release-config.test.mjs` in this repo. Add a `--json` flag to `scripts/check-release-version.mjs` that outputs a machine-readable JSON summary (`{ ok, expected, files, mismatches }`) without changing default human-readable output, and add unit tests covering both matching and mismatching cases (including `--json`) in `tests/release-config.test.mjs`. Run `npm run test:release-config` and `npm run check:release-version`.",
+      "checks": [
+        { "name": "release-version", "cmd": "npm run check:release-version" },
+        { "name": "release-tests", "cmd": "npm run test:release-config" },
+        { "name": "json-flag", "cmd": "node scripts/check-release-version.mjs --json" }
+      ],
+      "judgeFocus": [
+        "Preserves default behavior while delivering clean valid JSON under --json",
+        "Handles mismatching versions and exit codes accurately",
+        "Test thoroughness and readability in tests/release-config.test.mjs",
+        "Minimal, idiomatic diff with zero unrelated edits"
+      ]
+    },
+    {
+      "id": "movie-ruddy-teaser",
+      "domain": "movie",
+      "type": "folder",
+      "title": "[Movie] 30s interactive Ruddy launch teaser (script, frames, player)",
+      "prompt": "Create a self-contained 30-second Ruddy launch teaser in `film/` with zero external CDN dependencies: (1) `film/script.md` with narration lines and exact scene timestamps summing to 30 seconds, (2) 4 polished SVG or PNG storyboard frames in `film/frames/` depicting Ruddy's warm-parchment duck mascot and multi-agent swarm, and (3) a standalone playable `film/player.html` with play/pause, progress scrubber, animated scene transitions, and synced subtitles. Also include a short `film/README.md` noting how to view it.",
+      "checks": [
+        { "name": "script-exists", "cmd": "test -s film/script.md" },
+        { "name": "frames-count", "cmd": "node -e 'const fs=require(\"fs\"); const n=fs.existsSync(\"film/frames\")?fs.readdirSync(\"film/frames\").filter(f=>/\\.(svg|png|jpe?g|webp)$/i.test(f)).length:0; console.log(\"frames=\"+n); if(n<4) process.exit(1);'" },
+        { "name": "player-exists", "cmd": "test -s film/player.html" }
+      ],
+      "judgeFocus": [
+        "Visual craft and consistency of storyboard frames & warm-parchment Ruddy identity",
+        "Playback UX: play/pause, scrubber, transitions, accurate 30s timing & subtitle sync",
+        "Script quality (clear story, punchy hook, accurate 30s pacing)",
+        "Self-contained offline execution with zero broken asset links"
+      ]
+    },
+    {
+      "id": "game-pond-quest",
+      "domain": "game",
+      "type": "folder",
+      "title": "[Game] Playable Pond Quest HTML5 canvas mini-game",
+      "prompt": "Build a playable, self-contained HTML5 canvas mini-game **Pond Quest** in `game/index.html` (plus `game/README.md` with controls): a duck hops across moving lily pads to collect golden crumbs and reach the finish dock. Include smooth jump physics with coyote time, moving/sinking lily pads, score + lives + win/lose/restart states, keyboard controls (arrows/WASD + Space), synthesized Web Audio splash/quack/pickup SFX (muted cleanly until first interaction), and crisp warm-parchment visuals with zero external dependencies.",
+      "checks": [
+        { "name": "game-exists", "cmd": "test -s game/index.html && test -s game/README.md" },
+        { "name": "js-syntax", "cmd": "node -e 'const fs=require(\"fs\"); const html=fs.readFileSync(\"game/index.html\",\"utf8\"); const m=[...html.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/gi)]; if(!m.length) process.exit(1); const vm=require(\"vm\"); m.forEach((x,i)=>new vm.Script(x[1],{filename:`script-${i}.js`})); console.log(\"scripts_ok=\"+m.length);'" }
+      ],
+      "judgeFocus": [
+        "Core game feel: jump physics, coyote time, moving/sinking pad collision reliability",
+        "Visual polish, readability, HUD clarity, and warm-parchment aesthetic",
+        "Completeness: title/playing/win/lose/restart loop + Web Audio SFX",
+        "Code cleanliness and absence of obvious runtime bugs"
+      ]
+    },
+    {
+      "id": "ruddy-preamble-diff-helper",
+      "domain": "ruddy",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/ruddy-app",
+      "title": "[Ruddy] Add pure preamble builder helper matching team.rs + tests",
+      "prompt": "Read `src-tauri/src/team.rs` (`preamble` and `list_of` functions) and create a pure TypeScript helper `src/lib/preamble.ts` that renders Ruddy's manager preamble from a `Team` object plus optional `manager: { name, model?, tags }` (emitting zero extra lines when `tags` is empty, and one `You (<name>, <model>): <tags>` line when set). Add unit tests in `scripts/preamble.test.mjs` covering empty tags, single/multiple tags, custom instructions, `answers: false`, and empty swarm. Run `npx tsc --noEmit` and `node --test scripts/preamble.test.mjs`.",
+      "checks": [
+        { "name": "typecheck", "cmd": "npx tsc --noEmit" },
+        { "name": "preamble-test", "cmd": "node --test scripts/preamble.test.mjs" }
+      ],
+      "judgeFocus": [
+        "Exact fidelity to src-tauri/src/team.rs wording and formatting rules",
+        "Clean TypeScript types matching src/lib/types.ts with zero unnecessary dependencies",
+        "Edge-case coverage in scripts/preamble.test.mjs",
+        "Minimal, scoped diff"
+      ]
+    },
+    {
+      "id": "ruddy-diff-stats-helper",
+      "domain": "ruddy",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/ruddy-app",
+      "title": "[Ruddy] Add unified diff summary helper + edge-case tests",
+      "prompt": "Inspect `src/lib/diff.ts` and add a pure exported helper `diffSummary(raw: string)` returning `{ files, additions, deletions, hunks, binaryFiles }` (without breaking any existing exports). Correctly exclude `+++`/`---` file headers from counts, handle empty input, renamed files, and binary diffs. Add comprehensive unit tests in `scripts/diffSummary.test.mjs`. Run `npx tsc --noEmit` and `node --test scripts/diffSummary.test.mjs`.",
+      "checks": [
+        { "name": "typecheck", "cmd": "npx tsc --noEmit" },
+        { "name": "diff-summary-test", "cmd": "node --test scripts/diffSummary.test.mjs" }
+      ],
+      "judgeFocus": [
+        "Accurate unified-diff parsing across headers, renames, binary markers, and empty input",
+        "No regressions to existing src/lib/diff.ts exports",
+        "Thorough unit tests in scripts/diffSummary.test.mjs",
+        "Clean, concise code matching repo style"
+      ]
+    },
+    {
+      "id": "mallard-i18n-guard-json",
+      "domain": "mallard",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/mallard-app",
+      "title": "[Mallard] Add JSON summary output mode + tests to i18n-guard.mjs",
+      "prompt": "Inspect `scripts/i18n-guard.mjs` and add a `--json` flag that outputs a machine-readable JSON summary (`{ ok, filesScanned, issues }`) while preserving default human-readable output and exit codes. Add unit tests in `tests/i18n-guard-json.test.mjs` covering valid JSON output, exit codes, and default mode. Run `node --check scripts/i18n-guard.mjs` and `node --test tests/i18n-guard-json.test.mjs`.",
+      "checks": [
+        { "name": "syntax", "cmd": "node --check scripts/i18n-guard.mjs" },
+        { "name": "i18n-json-test", "cmd": "node --test tests/i18n-guard-json.test.mjs" }
+      ],
+      "judgeFocus": [
+        "Preserves existing i18n-guard behavior and exit codes",
+        "Valid structured JSON schema under --json even when issues are found",
+        "Clean, reliable unit tests in tests/i18n-guard-json.test.mjs",
+        "Minimal, idiomatic diff"
+      ]
+    },
+    {
+      "id": "mallard-aimock-compare-md",
+      "domain": "mallard",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/mallard-app",
+      "title": "[Mallard] Add Markdown table output mode to benchmark compare script",
+      "prompt": "Inspect `scripts/compare-mixed-aimock-benchmark.mjs` and add a `--markdown` flag that prints a clean Markdown comparison table including baseline, candidate, and percentage delta columns (preserving existing default output and exit behavior). Add unit tests using temp fixture JSON files in `tests/compare-benchmark-md.test.mjs`. Run `node --check scripts/compare-mixed-aimock-benchmark.mjs` and `node --test tests/compare-benchmark-md.test.mjs`.",
+      "checks": [
+        { "name": "syntax", "cmd": "node --check scripts/compare-mixed-aimock-benchmark.mjs" },
+        { "name": "compare-md-test", "cmd": "node --test tests/compare-benchmark-md.test.mjs" }
+      ],
+      "judgeFocus": [
+        "Correct delta calculations including zero-baseline edge cases",
+        "Clean, valid Markdown table formatting",
+        "Preserves default output behavior",
+        "Good fixture-based test coverage"
+      ]
+    },
+    {
+      "id": "movie-mallard-explainer",
+      "domain": "movie",
+      "type": "folder",
+      "title": "[Movie] 45s Mallard sync explainer (script, 5 frames, SRT, player)",
+      "prompt": "Create a self-contained 45-second explainer movie in `film/` introducing **Mallard** (local-first AI session sync across devices): (1) `film/script.md` with scene breakdown and exact timings summing to 45s, (2) 5 cohesive SVG storyboard frames in `film/frames/`, (3) valid `film/captions.srt` synced to the 45s script, and (4) standalone `film/player.html` with play/pause, scrubber, speed toggle (1x/1.5x/2x), captions toggle, and zero external dependencies.",
+      "checks": [
+        { "name": "script-and-srt", "cmd": "test -s film/script.md && test -s film/captions.srt" },
+        { "name": "frames-count", "cmd": "node -e 'const fs=require(\"fs\"); const n=fs.existsSync(\"film/frames\")?fs.readdirSync(\"film/frames\").filter(f=>/\\.(svg|png|jpe?g|webp)$/i.test(f)).length:0; console.log(\"frames=\"+n); if(n<5) process.exit(1);'" },
+        { "name": "player-exists", "cmd": "test -s film/player.html" }
+      ],
+      "judgeFocus": [
+        "Clarity and accuracy of storytelling (local-first sync concept)",
+        "Cohesive visual craft across all 5 SVG storyboard frames",
+        "Playback features: scrubber, speed toggle, captions toggle, exact 45s SRT sync",
+        "Self-contained offline HTML with zero broken references"
+      ]
+    },
+    {
+      "id": "game-duck-dash",
+      "domain": "game",
+      "type": "folder",
+      "title": "[Game] Playable Duck Dash endless runner (HTML5 canvas)",
+      "prompt": "Build a playable, self-contained HTML5 canvas endless runner **Duck Dash** in `game/index.html` (plus `game/README.md` with controls): a duck sprints along a pond bank, jumping logs and ducking under low dragonflies while collecting golden breadcrumbs. Include smooth jump/duck physics, progressive difficulty curve, score + persistent best score (`localStorage`), particle splashes, Web Audio SFX (unlocked on first interaction), keyboard + touch controls, and instant restart with zero external dependencies.",
+      "checks": [
+        { "name": "game-exists", "cmd": "test -s game/index.html && test -s game/README.md" },
+        { "name": "js-syntax", "cmd": "node -e 'const fs=require(\"fs\"); const html=fs.readFileSync(\"game/index.html\",\"utf8\"); const m=[...html.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/gi)]; if(!m.length) process.exit(1); const vm=require(\"vm\"); m.forEach((x,i)=>new vm.Script(x[1],{filename:`script-${i}.js`})); console.log(\"scripts_ok=\"+m.length);'" }
+      ],
+      "judgeFocus": [
+        "Game feel: responsive jump/duck hitboxes, fair obstacle spacing, progressive speed curve",
+        "Visual polish, animation readability, and particle feedback",
+        "Completeness: localStorage high score, Web Audio SFX, touch + keyboard controls, restart loop",
+        "Clean bug-free code"
+      ]
+    },
+    {
+      "id": "doc-ruddy-release-notes",
+      "domain": "document",
+      "evaluator": "gemini",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/ruddy-app",
+      "title": "[Document] Bilingual release notes grounded in real ruddy-app commits",
+      "prompt": "Read the last 20 commits in `git log -n 20 --oneline` plus `README.md` and `docs/manager-capabilities-proposal.md`. Write crisp, user-facing release notes in `docs/RELEASE-DRAFT.md` (English) and `docs/RELEASE-DRAFT.zh-CN.md` (Simplified Chinese) grouped into Highlights, Swarm & Manager, UI/Voice/Browser, and Bug Fixes. Keep tone concise and faithful to Ruddy's voice, with zero invented features.",
+      "checks": [
+        { "name": "docs-exist", "cmd": "test -s docs/RELEASE-DRAFT.md && test -s docs/RELEASE-DRAFT.zh-CN.md" }
+      ],
+      "judgeFocus": [
+        "Factual grounding in actual repo commits/docs (zero hallucinated features)",
+        "Clarity, scannability, and faithful Ruddy editorial voice",
+        "Natural, accurate Simplified Chinese translation matching the English draft",
+        "Proper Markdown structure and links"
+      ]
+    },
+    {
+      "id": "doc-mallard-architecture",
+      "domain": "document",
+      "evaluator": "gemini",
+      "type": "git-worktree",
+      "repo": "/Users/hequ/Desktop/project/mallard-app",
+      "title": "[Document] New-contributor architecture & sync onboarding guide",
+      "prompt": "Inspect `Cargo.toml`, `crates/`, `src/`, `formal/`, and `README.md` in this repo. Write a clear, concise onboarding guide at `docs/ONBOARDING-GUIDE.md` explaining Mallard's workspace layout, local-first sync data flow, provider portability, key test commands, and where to make a first change.",
+      "checks": [
+        { "name": "guide-exists", "cmd": "test -s docs/ONBOARDING-GUIDE.md" }
+      ],
+      "judgeFocus": [
+        "Accuracy of referenced crates, paths, and test commands",
+        "Clarity for a first-time contributor (logical progression, concise prose)",
+        "Coverage of core invariants (local-first sync, auto-memory locality, portability)",
+        "Clean Markdown formatting with useful tables/diagrams"
+      ]
+    },
+    {
+      "id": "graph-ruddy-swarm-flow",
+      "domain": "graph",
+      "evaluator": "codex",
+      "type": "folder",
+      "title": "[Graph] Ruddy Swarm Architecture & Message-Flow Diagram (SVG)",
+      "prompt": "Create a crisp, publication-quality architecture diagram at `diagrams/ruddy-swarm-flow.svg` (plus `diagrams/preview.html` showing it in both Light warm-parchment and Dark modes) illustrating: User <-> Leading Manager Agent <-> `ruddy-cli swarm` (Unix socket / file fallback) <-> Worker Threads (`claude`, `codex`, `agy`, `dsh`, `pi`), showing `spawn`, `report`, `allow/deny` approval relay, and mid-turn `Apply now` change messages. Ensure zero overlapping labels, valid SVG XML, readable contrast in both themes, and zero external CDN dependencies.",
+      "checks": [
+        { "name": "svg-and-preview", "cmd": "test -s diagrams/ruddy-swarm-flow.svg && test -s diagrams/preview.html" },
+        { "name": "svg-well-formed", "cmd": "python3 -c 'import xml.etree.ElementTree as ET; ET.parse(\"diagrams/ruddy-swarm-flow.svg\"); print(\"svg_ok\")'" }
+      ],
+      "judgeFocus": [
+        "Technical accuracy of Ruddy's swarm architecture & message flows",
+        "Layout clarity: alignment, spacing, arrow routing, zero overlapping text",
+        "Visual polish and readable contrast in both Light and Dark preview modes",
+        "Clean semantic SVG markup"
+      ]
+    },
+    {
+      "id": "pic-ruddy-brand-pack",
+      "domain": "picture",
+      "evaluator": "codex",
+      "type": "folder",
+      "title": "[Picture] Cohesive Ruddy mascot & state-badge illustration pack (SVG)",
+      "prompt": "Create a cohesive warm-parchment illustration & sticker pack for **Ruddy** in `art/` with zero external dependencies: (1) `art/banner.svg` (1200x400 hero banner with the duck mascot and 5 tiny worker ducklings), (2) `art/states-sheet.svg` (4 distinct crisp vector badges/illustrations for Working, Waiting/Needs You, Done, and Failed), (3) `art/app-icon.svg` (512x512 rounded square app icon), and (4) `art/gallery.html` previewing every asset on both Light (`#fff8e8`) and Dark (`#1e1a16`) backgrounds.",
+      "checks": [
+        { "name": "assets-exist", "cmd": "test -s art/banner.svg && test -s art/states-sheet.svg && test -s art/app-icon.svg && test -s art/gallery.html" },
+        { "name": "svgs-well-formed", "cmd": "python3 -c 'import xml.etree.ElementTree as ET; [ET.parse(f) for f in [\"art/banner.svg\",\"art/states-sheet.svg\",\"art/app-icon.svg\"]]; print(\"svgs_ok\")'" }
+      ],
+      "judgeFocus": [
+        "Art direction, charm, and visual consistency across all 3 SVG assets",
+        "Clarity and distinctiveness of the 4 state badges (Working, Waiting, Done, Failed)",
+        "Light and dark background legibility in art/gallery.html",
+        "Clean, well-structured SVG geometry"
+      ]
+    }
+  ]
+}

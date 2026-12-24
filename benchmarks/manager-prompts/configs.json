@@ -1,0 +1,58 @@
+{
+  "instructions_default": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit, ask the user.",
+  "configs": [
+    {
+      "id": "v0-today",
+      "name": "V0 · Today (Baseline)",
+      "description": "Exact current Ruddy preamble from src-tauri/src/team.rs. Lists workers only; manager has no capability line.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "v1-minimal-you",
+      "name": "V1 · Minimal You (Proposed)",
+      "description": "Unrestricted, least Ruddy-side prompt: adds exactly one terse `You (<agent>, <model>): <tags>` line before the swarm list. Zero extra rules.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "v2-you-short",
+      "name": "V2 · Ultra-Short You",
+      "description": "Shortest possible manager line: `You: <tags>` (omits agent/model name), zero extra rules.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You: {tags}",
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "v3-efficiency-nudge",
+      "name": "V3 · Efficiency Nudge",
+      "description": "Minimal `You` line plus a short 2-sentence nudge: do quick/small work yourself to avoid spawn overhead; delegate large, parallel, or specialist parts and verify reports.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "includeRoleHint": false,
+      "extraRules": "Do quick or single-file work yourself when spawning a worker would cost more time than doing it.\nDelegate specialized, independent, or parallelizable parts, and verify worker reports before finishing."
+    },
+    {
+      "id": "v4-delegate-only",
+      "name": "V4 · Delegate Only (Strict)",
+      "description": "Claude Agent Teams Delegate Mode / Roo Boomerang style: replaces the default instructions to forbid the manager from editing implementation files directly and force delegation.",
+      "instructionsOverride": "You are a pure orchestrator. Do NOT write or edit implementation files yourself.\nAlways plan the parts, hand every piece of implementation work to workers in the swarm with a brief that names its files, wait for reports, and synthesize the final answer.\nWhen two agents fit, ask the user.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "v5-ledger",
+      "name": "V5 · Task & Progress Ledger",
+      "description": "Magentic-One inspired structured prompt: asks the manager to write a compact task ledger (part, owner, files, check) before spawning and track completion.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "includeRoleHint": false,
+      "extraRules": "Before acting, maintain a brief plan listing each part, its owner (you or a worker name), its exact files, and how you will verify it.\nRun independent parts in parallel, re-plan if a worker fails, and verify every deliverable against the plan before replying."
+    }
+  ]
+}

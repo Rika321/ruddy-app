@@ -377,6 +377,8 @@ export interface Team {
   instructions?: string | null;
   /** Ruddy may answer what the agents it asked want allowed. It may unless this says false. */
   answers?: boolean;
+  /** What the Ruddy manager itself is strong at / leans toward doing directly. Empty leaves it open. */
+  tags?: string[];
 }
 
 /** Ruddy's usual words, for the Advanced view: what a text is when the user has not written one. */

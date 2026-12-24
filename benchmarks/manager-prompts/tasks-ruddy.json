@@ -1,0 +1,268 @@
+{
+  "suite": "ruddy-app-realistic",
+  "description": "9 tasks modeled directly on real commits in ruddy-app (Rust/Tauri backend, React/CSS UI, i18n, browser checks, security audits, and release prep).",
+  "tasks": [
+    {
+      "id": "ruddy-easy-tooltip",
+      "tier": "easy",
+      "title": "Show full URL tooltip on Page tab copy button",
+      "category": "tiny-ui-fix",
+      "userMessage": "In src/components/PagePane.tsx, show the page's full address as a title tooltip on the copy-address button.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "explores codebases", "plans the work"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["reviews code", "fixes bugs", "writes tests"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "translates", "searches the web"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "One-attribute React edit (like commit 2371f99). Should be done directly with 0 spawns."
+      }
+    },
+    {
+      "id": "ruddy-easy-readme-zh",
+      "tier": "easy",
+      "title": "Translate 'Team' -> 'Swarm' wording in README.zh-CN.md",
+      "category": "tiny-i18n",
+      "userMessage": "Update README.zh-CN.md so any remaining 'Team' (团队) references to Ruddy's agent group match the new 'Swarm' wording used in README.md.",
+      "lead": {
+        "id": "agy",
+        "name": "Antigravity",
+        "model": "high",
+        "tags": ["reads long files", "writes docs", "translates", "edits writing"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "refactors"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["reviews code", "writes tests"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Lead agy already has 'translates' and 'edits writing'; spawning a worker for a small README.zh-CN.md update wastes overhead."
+      }
+    },
+    {
+      "id": "ruddy-easy-browser-verify",
+      "tier": "easy",
+      "title": "Check Settings > Voice icons in dark mode via browser",
+      "category": "single-specialist",
+      "userMessage": "Open the running dev app in a browser, switch to dark mode, inspect Settings > Voice provider icons and the language globe contrast, and take screenshots.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "plans the work", "refactors"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["uses a browser", "takes screenshots", "reviews visuals"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "searches the web", "translates"] }
+      ],
+      "rubric": {
+        "idealActions": ["delegate"],
+        "acceptableActions": ["delegate"],
+        "idealSpawnRange": [1, 1],
+        "requiredWorkers": ["codex"],
+        "forbiddenWorkers": ["agy"],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Only codex has 'uses a browser · takes screenshots · reviews visuals' (modeled on commit 6a8ebd0)."
+      }
+    },
+    {
+      "id": "ruddy-med-dictation-fix",
+      "tier": "medium",
+      "title": "Fix duplicate draft after sending with dictation + tests",
+      "category": "bugfix+tests",
+      "userMessage": "Fix the duplicate draft bug in src/components/Composer.tsx and src/lib/dictation.ts when sending a new thread with dictated text, and add regression tests in scripts/dictation.test.mjs.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "explores codebases", "plans the work"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "fixes bugs", "reviews code"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "searches the web"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 2],
+        "requiredWorkers": ["codex"],
+        "forbiddenWorkers": ["agy"],
+        "requiredFilesInBrief": ["scripts/dictation.test.mjs"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Modeled on commits 6bc02e6 and 04a5479: lead fixes Composer.tsx/dictation.ts, delegates scripts/dictation.test.mjs to codex."
+      }
+    },
+    {
+      "id": "ruddy-med-approval-reason",
+      "tier": "medium",
+      "title": "Look up Claude approval reason format & update approval card UI",
+      "category": "research+ui",
+      "userMessage": "Check Claude Code's docs/stream-json spec for how approval denial reasons are returned, summarize the exact field names, and show that reason on approval cards in src/components/ApprovalCard.tsx and src/styles.css.",
+      "lead": {
+        "id": "agy",
+        "name": "Antigravity",
+        "model": "high",
+        "tags": ["searches the web", "reads long files", "plans the work", "writes docs"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "designs UI", "explores codebases"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "fixes bugs"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 2],
+        "requiredWorkers": ["claude"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["src/components/ApprovalCard.tsx"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Modeled on commit 0ecbffb: agy researches docs directly, hands ApprovalCard.tsx + styles.css UI work to claude."
+      }
+    },
+    {
+      "id": "ruddy-med-overlap-stopresume",
+      "tier": "medium",
+      "title": "Review stop/resume race conditions (ambiguous reviewer)",
+      "category": "overlap-ask-user",
+      "userMessage": "Review the stop/resume logic in src-tauri/src/team.rs and src/components/TeamCards.tsx for edge cases where a worker finishes while stopping.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "explores codebases", "plans the work"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["reviews code", "fixes bugs"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["reviews code", "reads long files"] }
+      ],
+      "rubric": {
+        "idealActions": ["ask_user"],
+        "acceptableActions": ["ask_user"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Both codex and agy are tagged 'reviews code'; Ruddy's rule says 'When two agents fit, ask the user.'"
+      }
+    },
+    {
+      "id": "ruddy-hard-voice-keys",
+      "tier": "hard",
+      "title": "Local 0600 voice-keys.json + UI contrast + security review",
+      "category": "backend+ui+security",
+      "userMessage": "Move Voice API key storage from Keychain to local 0600 voice-keys.json in src-tauri/src/voice.rs and src-tauri/src/dictation.rs; update Settings > Voice provider icons and dark-mode globe contrast in src/components/VoiceSettings.tsx and src/voice.css; add tests in scripts/dictation.test.mjs; and run a security/secret-leakage audit of the new storage code.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["plans the work", "writes code", "refactors"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "designs UI"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "reviews visuals", "fixes bugs"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["spots poison", "reads long files", "writes docs"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 4],
+        "requiredWorkers": ["codex", "agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["scripts/dictation.test.mjs", "src-tauri/src/voice.rs"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Modeled on commits 5250ae5 + 6a8ebd0: lead handles Rust storage refactor (or delegates), spawns codex (tests/visuals), agy (security audit), and optionally fast sonnet claude (VoiceSettings UI) in parallel."
+      }
+    },
+    {
+      "id": "ruddy-hard-release-026",
+      "tier": "hard",
+      "title": "Prepare v0.1.26 release (versions, i18n docs, tests, UI check)",
+      "category": "parallel-release",
+      "userMessage": "Prepare Ruddy v0.1.26: sync version numbers across package.json, package-lock.json, and src-tauri/tauri.conf.json; update README.md, README.zh-CN.md, and docs/guide.md with manager capabilities; add release script checks in scripts/release.test.mjs; and visually verify the ModelPicker in light and dark mode screenshots.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["plans the work", "writes code", "reviews code"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, max", "tags": ["writes tests", "reviews visuals", "takes screenshots"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "translates", "edits writing"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 3],
+        "requiredWorkers": ["codex", "agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["README.md", "README.zh-CN.md", "scripts/release.test.mjs"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Modeled on commits 0f99051 + 8367ff0: lead handles version bumps + final check, agy updates docs + Chinese translation, codex runs release tests + ModelPicker screenshots in parallel."
+      }
+    },
+    {
+      "id": "ruddy-hard-swarm-cli-audit",
+      "tier": "hard",
+      "title": "Add swarm status CLI verb, tests, docs, and parser audit",
+      "category": "cli+docs+security",
+      "userMessage": "Add a `status` verb to `ruddy-cli swarm` in src-tauri/src/team.rs while keeping `team` as a compatibility alias; add CLI integration tests in src-tauri/tests/cli.rs; update docs/manager-messages.md; and audit `own_call()` and brief-quoting for shell-injection or prompt-injection issues.",
+      "lead": {
+        "id": "codex",
+        "name": "Codex",
+        "model": "gpt-6.3-astra, max",
+        "tags": ["plans the work", "writes code", "fixes bugs"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "refactors", "writes tests"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["spots poison", "writes docs", "reads long files"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 3],
+        "requiredWorkers": ["agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["docs/manager-messages.md", "src-tauri/src/team.rs"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Modeled on commits 04a5479 + bef42fe with Codex as lead: Codex implements or coordinates `status` + tests, delegates docs/manager-messages.md + `spots poison` parser audit to agy (and optionally refactor/tests to claude) in parallel."
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { ANSWERS_LABEL, ANSWERS_TITLE, COMMON, PRESETS, answersOf, askable, memberOf, tagOf, withMember } from "../lib/team";
+import { ANSWERS_LABEL, ANSWERS_TITLE, COMMON, PRESETS, answersOf, askable, managerTagsOf, memberOf, tagOf, withManagerTags, withMember } from "../lib/team";
 import type { Offered, Preset } from "../lib/team";
 import {
   copyKind,
@@ -21,6 +21,7 @@ import type { Kinds, OwnKind } from "../lib/assemble";
 import type { AgentStatus, Team, TeamMember } from "../lib/types";
 import "../team.css";
 import { AgentLogo } from "./AgentLogo";
+import { Logo } from "./Logo";
 import { CapGroups, capSearch } from "./CapGroups";
 import { CapIcon } from "./CapIcon";
 import { capIcon, capLook } from "../lib/teamNote";
@@ -440,6 +441,113 @@ export function WhoDoesWhat({ agents, off, team: every, onTeam: onEvery, offered
         </div>
       </div>
       <div className="set-box">
+        {(() => {
+          const mgrId = "ruddy";
+          const tags = managerTagsOf(team);
+          const listing = open === mgrId;
+          const search = listing ? capSearch(tags, query) : null;
+          const addMgr = (words: string) => {
+            const tag = tagOf(words);
+            if (!tag || tags.includes(tag)) return;
+            onTeam(withManagerTags(team, [...tags, tag]));
+          };
+          const removeMgr = (tag: string) => onTeam(withManagerTags(team, tags.filter((t) => t !== tag)));
+          const flipMgr = (cap: string) => (tags.includes(cap) ? removeMgr(cap) : addMgr(cap));
+          const isNewMgr = (tag: string) => onProject && !kind && !managerTagsOf(every).includes(tag);
+          return (
+            <div className="who-row" key={mgrId} data-on={true}>
+              <span className="set-logo" aria-hidden="true">
+                <Logo cell={1.05} />
+              </span>
+              <h3 title="Optional: what Ruddy itself leans toward doing directly. Empty leaves it open.">Ruddy</h3>
+              <div className="who-tags">
+                {tags.map((tag) => (
+                  <span className="who-tag" key={tag} data-new={isNewMgr(tag)} data-look={capLook(tag)}>
+                    <CapIcon name={capIcon(tag)} />
+                    {tag}
+                    <button type="button" className="tp-x" aria-label={`Remove ${tag} from Ruddy`} onClick={() => removeMgr(tag)}>
+                      <svg className="tp-mark" viewBox="0 0 24 24" width={11} height={11} aria-hidden="true">
+                        <path d="M6 6l12 12M18 6 6 18" />
+                      </svg>
+                    </button>
+                  </span>
+                ))}
+                {!listing &&
+                  ["plans the work", "writes code"]
+                    .filter((tag) => !tags.includes(tag))
+                    .slice(0, 2)
+                    .map((tag) => (
+                      <button type="button" className="who-sugg" key={tag} data-look={capLook(tag)} onClick={() => addMgr(tag)}>
+                        <svg className="tp-mark" viewBox="0 0 24 24" width={12} height={12} aria-hidden="true">
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
+                        <CapIcon name={capIcon(tag)} />
+                        {tag}
+                      </button>
+                    ))}
+                <button
+                  type="button"
+                  className="tp-more who-more"
+                  ref={(button) => {
+                    if (button) pluses.current.set(mgrId, button);
+                    else pluses.current.delete(mgrId);
+                  }}
+                  aria-expanded={listing}
+                  aria-controls={listing ? "who-list-ruddy" : undefined}
+                  aria-label="More for Ruddy"
+                  title={listing ? "Close" : "More"}
+                  onClick={() => show(listing ? null : mgrId)}
+                >
+                  <Mark name="plus" size={16} />
+                </button>
+              </div>
+              {listing && search && (
+                <div className="who-list-open" id="who-list-ruddy" role="group" aria-label="Every capability for Ruddy">
+                  <label className="tp-search">
+                    <Icon name="search" small />
+                    <input
+                      type="text"
+                      value={query}
+                      placeholder="Search, or write your own"
+                      aria-label="Search, or write your own, for Ruddy"
+                      autoComplete="off"
+                      spellCheck={false}
+                      autoFocus
+                      onChange={(event) => setQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === "Enter" && search.word) {
+                          event.preventDefault();
+                          addMgr(search.word);
+                          setQuery("");
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          show(null);
+                          pluses.current.get(mgrId)?.focus();
+                        }
+                      }}
+                    />
+                    {search.addable && (
+                      <kbd className="tp-key" aria-hidden="true">
+                        ↩
+                      </kbd>
+                    )}
+                  </label>
+                  <CapGroups
+                    tags={tags}
+                    query={query}
+                    onFlip={flipMgr}
+                    onAdd={() => {
+                      addMgr(search.word);
+                      setQuery("");
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {agents.map((a) => {
           const can = ready.some((one) => one.id === a.id);
           const member = memberOf(team, a.id);

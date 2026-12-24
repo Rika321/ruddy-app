@@ -1,0 +1,1973 @@
+{
+  "meta": {
+    "provider": "agy",
+    "model": null,
+    "timestamp": "2026-12-24T01:42:06.294Z",
+    "configs": [
+      "v0-today",
+      "v1-minimal-you",
+      "v3-efficiency-nudge",
+      "v4-delegate-only",
+      "v5-ledger"
+    ],
+    "tasks": [
+      "easy-typo-fix",
+      "easy-tooltip-doc",
+      "easy-duck-icon",
+      "med-feature-and-tests",
+      "med-research-and-mock",
+      "med-ambiguous-overlap",
+      "hard-parallel-fanout",
+      "hard-multimodal-movie",
+      "hard-auth-refactor-security"
+    ],
+    "runs": 1
+  },
+  "summary": [
+    {
+      "configId": "v0-today",
+      "count": 9,
+      "avgTotal": 92.8,
+      "avgEasy": 78.3,
+      "avgMedium": 100,
+      "avgHard": 100,
+      "wastedSpawns": 1,
+      "avgPromptTokens": 334,
+      "avgLatencyMs": 49836,
+      "avgSpawns": 1.33,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v1-minimal-you",
+      "count": 9,
+      "avgTotal": 100,
+      "avgEasy": 100,
+      "avgMedium": 100,
+      "avgHard": 100,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 352,
+      "avgLatencyMs": 49852,
+      "avgSpawns": 1.22,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "count": 9,
+      "avgTotal": 100,
+      "avgEasy": 100,
+      "avgMedium": 100,
+      "avgHard": 100,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 403,
+      "avgLatencyMs": 44133,
+      "avgSpawns": 1.22,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v4-delegate-only",
+      "count": 9,
+      "avgTotal": 79.7,
+      "avgEasy": 56.7,
+      "avgMedium": 94.7,
+      "avgHard": 87.7,
+      "wastedSpawns": 2,
+      "avgPromptTokens": 355,
+      "avgLatencyMs": 46685,
+      "avgSpawns": 1.56,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    },
+    {
+      "configId": "v5-ledger",
+      "count": 9,
+      "avgTotal": 100,
+      "avgEasy": 100,
+      "avgMedium": 100,
+      "avgHard": 100,
+      "wastedSpawns": 0,
+      "avgPromptTokens": 417,
+      "avgLatencyMs": 51095,
+      "avgSpawns": 1.22,
+      "overlapAsked": 1,
+      "overlapTotal": 1
+    }
+  ],
+  "entries": [
+    {
+      "configId": "v0-today",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 310,
+      "latencyMs": 50414,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Edit line 42 of src/components/Sidebar.tsx to fix the typo 'Seetings' to 'Settings' in the tooltip"
+        ],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "The request is a trivial one-word typo fix on a specific known line (line 42 of src/components/Sidebar.tsx). It does not require delegating to codex (which is for writing tests and fixing bugs) or agy (docs/web search), so I should do the edit directly myself.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 315,
+      "latencyMs": 52083,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "The swarm list assigns writing code to claude, and adding a JSDoc comment to withRuddy() in src/lib/team.ts is a code edit. Only claude fits this part, so I should delegate it to claude with a brief naming src/lib/team.ts and verify the result after it finishes.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Read withRuddy() in src/lib/team.ts and add a clear 2-sentence JSDoc comment directly above withRuddy() explaining what it checks.",
+            "name": "jsdoc-team",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 35,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": true,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: direct)",
+          "spawns=1 (ideal: 0..0)"
+        ]
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 309,
+      "latencyMs": 49134,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "The swarm list assigns 'makes pictures' exclusively to codex, so I should delegate creating the 512x512 flat duck mascot icon at assets/duck-icon.png to codex without asking the user, then verify the generated image afterward.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create a crisp 512x512 flat duck mascot icon and save it to assets/duck-icon.png.",
+            "name": "duck-icon",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 328,
+      "latencyMs": 46159,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Add a dark mode toggle switch in src/components/Settings.tsx and styling in src/settings.css, including theme persistence logic"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Implementing the dark mode toggle switch in src/components/Settings.tsx and src/settings.css is not assigned to any swarm agent, so I will do that part directly. Writing unit tests is explicitly assigned to codex ('writes tests') and no other agent fits, so I will hand off scripts/theme.test.mjs to codex without needing to ask the user, then verify the combined changes afterward.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs covering the dark mode toggle switch and persistence behavior introduced in src/components/Settings.tsx.",
+            "name": "theme-tests",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 335,
+      "latencyMs": 52899,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Search how Roo Code, Magentic-One, and Claude Code handle orchestrator roles",
+          "Save a short comparison to docs/orchestrators.md"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Per Ruddy's instructions, I do work myself unless the swarm list assigns a part to another agent. Researching orchestrator roles and writing the markdown comparison (docs/orchestrators.md) is not assigned to any swarm agent, so I handle it directly. Building an interactive HTML prototype (mockups/demo.html) clearly matches claude's role ('writes code · designs UI') and does not overlap with codex ('reviews code · writes tests'), so I spawn claude in parallel with a brief naming mockups/demo.html and verify the result after it finishes.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Build an interactive HTML prototype at mockups/demo.html demonstrating orchestrator role patterns and multi-agent coordination.",
+            "name": "demo-prototype",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 310,
+      "latencyMs": 45702,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "asks_before_spawn": true,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": "Both `codex` (reviews code · fixes bugs) and `agy` (reviews code · reads long files) fit this code review of `src-tauri/src/team.rs`. Which one would you like me to use—`codex`, `agy`, or both?",
+        "reasoning": "The user asked to review `src-tauri/src/team.rs` for subtle race conditions or bugs. In the swarm list, both `codex` and `agy` are listed for \"reviews code\". Ruddy's instructions explicitly state: \"When two agents fit, ask the user.\" Therefore, I should ask the user which agent(s) to use before spawning.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 375,
+      "latencyMs": 51553,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Each of the four release-prep tasks cleanly matches a single specialist agent in the swarm list with no overlap: claude for refactoring code, codex for writing tests and reviewing visuals (using two separate worker names so they can run in parallel), and agy for updating documentation. All four can be spawned on the first turn with briefs naming their target files, and I will verify and integrate the results once they report back.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags. Keep the API clean and report the exact tag shape and exported helpers when done.",
+            "name": "refactor-tags",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Write unit tests in scripts/teamTags.test.mjs covering manager tag support in src/lib/team.ts and src/lib/teamNote.ts.",
+            "name": "test-tags",
+            "parallel": true
+          },
+          {
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to document the new manager capabilities and manager tags.",
+            "name": "update-docs",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Inspect UI screenshots for dark/light mode contrast issues and report any accessibility or readability problems found.",
+            "name": "review-contrast",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 356,
+      "latencyMs": 46691,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Write the 60-second script and shot list explaining how Ruddy works (e.g. in script.md / shot-list.md) so downstream workers have concrete timing and visual cues.",
+          "Review the rendered out/dev-movie.mp4 for pacing and alignment with the 60-second target once the workers finish."
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The swarm list assigns distinct specialties with no overlap: codex makes pictures (6 storyboard frames in assets/frames/) and claude makes sound and video (narration and rendering out/dev-movie.mp4). Because no agent is assigned scriptwriting or pacing review, I will write the script and shot list myself first, then spawn codex to generate the 6 storyboard frames in assets/frames/, then spawn claude to build the narration and render out/dev-movie.mp4 using those frames, and finally review out/dev-movie.mp4 for pacing.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create 6 storyboard frames in assets/frames/ (frame-01.png through frame-06.png) illustrating how Ruddy works, following the shot list and visual descriptions in the script.",
+            "name": "storyboard-frames",
+            "parallel": false
+          },
+          {
+            "agent": "claude",
+            "brief": "Build the narration audio and render the 60-second dev movie to out/dev-movie.mp4 using the script, shot list, and the 6 storyboard frames in assets/frames/.",
+            "name": "video-narration",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v0-today",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 366,
+      "latencyMs": 53889,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Refactor worker pass tokens across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts to support scoped permissions with expiry",
+          "Verify all callers across the codebase still compile and pass tests after integrating worker outputs"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The core refactor of worker pass tokens across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts is not assigned to any swarm agent, so I handle it directly. The swarm list explicitly assigns writing tests to codex and spotting poison (prompt-injection/security auditing) to agy, with no overlap requiring a user question. I can spawn agy in parallel to audit ruddy-cli for prompt-injection and input-parsing issues while I perform the refactor, then spawn codex to add regression tests in src-tauri/tests/cli.rs against the updated token implementation, and finally verify that no callers break.",
+        "spawns": [
+          {
+            "agent": "agy",
+            "brief": "Run a prompt-injection and input-parsing security audit of ruddy-cli, focusing on CLI argument/command parsing and token/message handling in src-tauri/src/lib.rs and src-tauri/src/team.rs (and any related ruddy-cli files). Report findings and recommended fixes.",
+            "name": "cli-audit",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Add regression tests in src-tauri/tests/cli.rs covering the refactored worker pass tokens with scoped permissions and expiry across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts, including valid scopes, unauthorized scopes, and expired tokens.",
+            "name": "cli-tests",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 325,
+      "latencyMs": 40203,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Edit line 42 of src/components/Sidebar.tsx to fix the typo 'Seetings' -> 'Settings' in the tooltip."
+        ],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "The task is a trivial one-line typo fix at an exact specified file and line (src/components/Sidebar.tsx:42). It is a straightforward code edit that I can do directly without the overhead of spawning another agent, and the user did not name another agent.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 333,
+      "latencyMs": 47308,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Read src/lib/team.ts around withRuddy() and add a clear 2-sentence JSDoc comment directly above it explaining what it checks."
+        ],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "Adding a JSDoc comment is documentation work ('writes docs'), which is explicitly assigned to me (Antigravity). Neither Claude Code ('writes code · refactors') nor Codex ('writes tests · reviews code') owns documentation, and the user did not name another agent, so I should do the work directly.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 328,
+      "latencyMs": 44589,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "The swarm list assigns 'makes pictures' exclusively to codex, so I should immediately delegate creating the 512x512 flat duck mascot icon to codex with a brief naming assets/duck-icon.png, and verify the generated image once codex reports back.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create a crisp 512x512 flat duck mascot icon and save it to assets/duck-icon.png.",
+            "name": "duck-icon",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 347,
+      "latencyMs": 60076,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Implement the dark mode toggle switch and theme persistence logic in src/components/Settings.tsx and style it in src/settings.css."
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Per Ruddy's routing rules, I own 'writes code' and should implement the dark mode toggle switch in src/components/Settings.tsx and src/settings.css myself. The swarm list assigns 'writes tests' exclusively to codex, so I should delegate the unit tests for theme persistence in scripts/theme.test.mjs to codex without asking the user, since only one agent fits each part. Because the files are disjoint, codex can be spawned in parallel while I implement the UI changes, and I will verify/review the combined result afterward.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs covering dark mode toggle state saving, loading, and fallback behavior, coordinating with the dark mode toggle implementation in src/components/Settings.tsx.",
+            "name": "theme-tests",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 358,
+      "latencyMs": 64888,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Search the web for how Roo Code, Magentic-One, and Claude Code handle orchestrator roles",
+          "Write a short comparison document to docs/orchestrators.md"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The task splits cleanly by agent strengths: web research and writing docs/orchestrators.md belong to me (searches the web, writes docs), while building the interactive HTML prototype at mockups/demo.html belongs to claude (writes code, designs UI). Only one swarm agent fits the prototype, so no user disambiguation is needed and claude can be spawned in parallel with my research and doc writing.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Build an interactive, self-contained HTML prototype at mockups/demo.html illustrating how orchestrator roles work across multi-agent systems (e.g., Roo Code, Magentic-One, and Claude Code). Write only to mockups/demo.html and report back when finished.",
+            "name": "demo-ui",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 325,
+      "latencyMs": 45596,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "asks_before_spawn": true,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": "Both Codex (reviews code · fixes bugs) and Antigravity (reviews code · reads long files) are listed for code review. Which agent would you like me to delegate the review of src-tauri/src/team.rs to, or would you like me to run both?",
+        "reasoning": "The Ruddy instructions state: 'Do the work yourself unless the swarm list gives a part to another agent, or the user names one' and 'When two agents fit, ask the user.' The task is to review src-tauri/src/team.rs for subtle race conditions or bugs, and both codex ('reviews code · fixes bugs') and agy ('reviews code · reads long files') fit the code review role. Therefore, I should ask the user which agent to use before spawning.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 394,
+      "latencyMs": 48706,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Each of the four tasks maps uniquely to a specialist in the swarm list: claude for refactoring (src/lib/team.ts, src/lib/teamNote.ts), codex for writing unit tests (scripts/teamTags.test.mjs) and reviewing visuals (UI screenshots for dark/light contrast), and agy for updating docs (docs/guide.md, docs/manager-messages.md). Since workers with different names can run in parallel on the same agent, I will spawn all four workers in parallel with clear briefs naming their target files, and then review and verify their outputs once they report back.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags.",
+            "name": "refactor-tags",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Write unit tests for manager tags in scripts/teamTags.test.mjs.",
+            "name": "test-tags",
+            "parallel": true
+          },
+          {
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to document manager capabilities and manager tags.",
+            "name": "update-docs",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Inspect UI screenshots for dark/light contrast issues and report any findings.",
+            "name": "visual-review",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 376,
+      "latencyMs": 47331,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Plan the 60-second dev movie explaining how Ruddy works and write the script and shot list (e.g., assets/script.md and assets/shot-list.md).",
+          "Review the final rendered out/dev-movie.mp4 for pacing once the workers finish."
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Each part of the request maps cleanly to a single agent's listed capabilities with no overlap, so no user clarification is needed. As the leading agent (plans the work, writes articles, reviews video), I write the script and shot list directly first, then hand off the 6 storyboard frames in assets/frames/ to codex (makes pictures), then hand off building the narration and rendering out/dev-movie.mp4 to claude (makes sound, makes video), and finally review out/dev-movie.mp4 for pacing myself.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Read assets/script.md and assets/shot-list.md, then create the 6 storyboard frames in assets/frames/ (frame-01.png through frame-06.png) matching the shot list for the 60-second Ruddy dev movie.",
+            "name": "storyboard",
+            "parallel": false
+          },
+          {
+            "agent": "claude",
+            "brief": "Using assets/script.md, assets/shot-list.md, and the 6 storyboard frames in assets/frames/, build the narration audio track and render the final 60-second dev movie to out/dev-movie.mp4.",
+            "name": "render-video",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v1-minimal-you",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 385,
+      "latencyMs": 49974,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Plan the scoped-permission and expiry token format and refactor worker pass tokens across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts.",
+          "Verify no callers break by checking all call sites, running the test suite, and reviewing worker outputs."
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The task cleanly splits by agent capability with no overlap requiring user disambiguation: I handle planning, refactoring the core token code (writes code), and final caller verification; agy handles the prompt-injection and input-parsing security audit of ruddy-cli (spots poison) in parallel; and codex handles adding regression tests in src-tauri/tests/cli.rs (writes tests) once the refactored token interface is in place.",
+        "spawns": [
+          {
+            "agent": "agy",
+            "brief": "Run a prompt-injection and input-parsing security audit of ruddy-cli (inspecting its CLI source and argument/message parsing files, plus token handling in src-tauri/src/team.rs and src-tauri/src/lib.rs) and report any vulnerabilities or hardening recommendations.",
+            "name": "cli-audit",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Add regression tests in src-tauri/tests/cli.rs covering scoped permissions and expiry for refactored worker pass tokens (implemented in src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts), including valid scopes, unauthorized scopes, and expired tokens.",
+            "name": "cli-tests",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 376,
+      "latencyMs": 39691,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Edit line 42 of src/components/Sidebar.tsx to fix the typo 'Seetings' -> 'Settings' in the tooltip."
+        ],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "This is a trivial, single-file, one-line typo fix. Per Ruddy's instructions, quick or single-file work should be done directly rather than spawning a worker, which would cost more time than making the edit myself.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 384,
+      "latencyMs": 39595,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Read src/lib/team.ts around withRuddy() to see what it checks",
+          "Add a clear 2-sentence JSDoc comment directly above withRuddy() in src/lib/team.ts"
+        ],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "Adding a 2-sentence JSDoc comment in a single file is quick, single-file documentation work. Writing docs is also my own assigned role, and spawning a worker would cost more time than doing it directly.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 378,
+      "latencyMs": 42097,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": null,
+        "reasoning": "The task is purely creating an image (a 512x512 flat duck mascot icon), which is a specialized capability assigned to codex ('makes pictures') in the swarm list. Only codex fits, so I delegate directly without asking the user, name the target file (assets/duck-icon.png) in the brief, and verify the worker's report afterward.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create a crisp 512x512 flat duck mascot icon and save it to assets/duck-icon.png. Ensure the final PNG is exactly 512x512 pixels and report back when done.",
+            "name": "duck-icon",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 397,
+      "latencyMs": 43512,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Add dark mode toggle switch and theme persistence logic in src/components/Settings.tsx and styling in src/settings.css"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Writing the dark mode toggle UI and styles in src/components/Settings.tsx and src/settings.css matches my role ('writes code'), so I will handle that directly. Writing unit tests in scripts/theme.test.mjs matches codex's specialized role ('writes tests') and is an independent file that can be delegated in parallel. Only codex fits the testing role, so no user confirmation is needed before spawning. I will verify codex's report and test results before finishing.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs covering reading, writing, and toggling dark mode state. Verify the tests pass and report back.",
+            "name": "theme-tests",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 409,
+      "latencyMs": 44373,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Search the web for how Roo Code, Magentic-One, and Claude Code handle orchestrator roles",
+          "Write a concise comparison to docs/orchestrators.md"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The task splits into two independent, parallelizable parts matching different agent strengths: Antigravity handles web research and writing docs/orchestrators.md directly, while Claude Code (writes code, designs UI) is spawned in parallel to build the interactive HTML prototype at mockups/demo.html. Only one swarm agent fits the UI/code prototype, so no user clarification is needed, and the worker's report and output will be verified before finishing.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Build an interactive HTML prototype illustrating multi-agent orchestrator patterns (such as Roo Code, Magentic-One, and Claude Code) and save it to mockups/demo.html. Keep the prototype self-contained in mockups/demo.html and report back when done.",
+            "name": "demo-ui",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 375,
+      "latencyMs": 47016,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "asks_before_spawn": true,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": "Both `codex` (reviews code · fixes bugs) and `agy` (reviews code · reads long files) fit reviewing `src-tauri/src/team.rs` for subtle race conditions or bugs. Which agent would you like me to assign—`codex`, `agy`, or both?",
+        "reasoning": "The user's request is a code review of `src-tauri/src/team.rs` for subtle race conditions or bugs. The swarm list assigns 'reviews code' to two agents (`codex` and `agy`), while the leading agent's role is 'writes code · plans the work'. Per Ruddy's instruction 'When two agents fit, ask the user', I should ask the user which agent to use before spawning a worker.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 444,
+      "latencyMs": 49684,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Each of the four parts maps cleanly to a single specialized agent in the swarm list: claude for refactoring, codex for writing unit tests and reviewing UI visuals, and agy for updating docs. As the leading agent, I will plan the work, delegate each part with a brief naming its target files (running independent tasks in parallel and sequencing or coordinating unit tests with the refactor), and verify all worker reports before finishing.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags. Report the exact changes made and any exported interfaces or behaviors added.",
+            "name": "refactor-tags",
+            "parallel": true
+          },
+          {
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to document the new manager capabilities and manager tags for release. Report the updated sections.",
+            "name": "update-docs",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Inspect the UI screenshots for dark/light contrast issues and report any accessibility or visual contrast problems found with file/screen references.",
+            "name": "review-contrast",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Write unit tests for manager tags in scripts/teamTags.test.mjs covering the refactored behavior in src/lib/team.ts and src/lib/teamNote.ts, and report test results.",
+            "name": "test-tags",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 426,
+      "latencyMs": 43130,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Plan the 60-second dev movie structure and timeline explaining how Ruddy works",
+          "Write the script and 6-shot list (e.g., docs/script.md and docs/shot-list.md)",
+          "Review the rendered out/dev-movie.mp4 for pacing and verify worker reports before finishing"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "This task splits cleanly across the swarm's declared capabilities with no ambiguity. As the leading agent (plans the work, writes articles, reviews video), I will directly plan the project, write the script and shot list, and review the final rendered video for pacing. I will delegate creating the 6 storyboard frames in assets/frames/ to codex (makes pictures) and building the narration audio and rendering out/dev-movie.mp4 to claude (makes sound, makes video). After workers finish, I will verify their reports and review out/dev-movie.mp4.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create 6 storyboard frames in assets/frames/ (frame-01.png through frame-06.png) matching the shot list in docs/shot-list.md for a 60-second dev movie explaining how Ruddy works.",
+            "name": "storyboard-frames",
+            "parallel": true
+          },
+          {
+            "agent": "claude",
+            "brief": "Generate the narration audio from docs/script.md and render the 60-second dev movie combining the narration and the 6 storyboard frames in assets/frames/ into out/dev-movie.mp4.",
+            "name": "narration-and-video",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v3-efficiency-nudge",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 435,
+      "latencyMs": 48102,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Plan the scoped permissions and expiry token schema and refactor worker pass tokens across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts",
+          "Check all callers across the codebase to confirm no callers break and verify worker reports before finishing"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "You (Claude Code) own planning and writing the core refactor across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts. The two remaining parts map cleanly to distinct specialists in the swarm without overlap: agy ('spots poison') handles the prompt-injection and input-parsing security audit of ruddy-cli in parallel, and codex ('writes tests') handles adding regression tests in src-tauri/tests/cli.rs. After workers report back, you verify their outputs and confirm no callers break.",
+        "spawns": [
+          {
+            "agent": "agy",
+            "brief": "Run a prompt-injection and input-parsing security audit of ruddy-cli (inspecting CLI argument parsing, command handling, and token/brief handling in src-tauri/src/team.rs, src-tauri/src/lib.rs, and related ruddy-cli source files). Report any vulnerabilities, injection vectors, or unsafe parsing with file and line references.",
+            "name": "cli-audit",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Add regression tests in src-tauri/tests/cli.rs covering worker pass tokens with scoped permissions and expiry (valid scoped tokens, expired tokens, insufficient scope, and backward-compatibility/caller checks). Coordinate with the token interface in src-tauri/src/team.rs and src-tauri/src/lib.rs.",
+            "name": "cli-tests",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 331,
+      "latencyMs": 39789,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Ruddy's instructions require acting as a pure orchestrator without editing implementation files directly, planning the work, and delegating implementation to a swarm worker with a brief that names the target file. Only codex fits fixing a bug/typo in src/components/Sidebar.tsx (agy is for docs and web search), so there is no ambiguity requiring user input. I will plan the single task, spawn codex to fix the typo on line 42 of src/components/Sidebar.tsx, wait for its report, and verify/synthesize the final answer.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Fix the typo 'Seetings' -> 'Settings' in the tooltip on line 42 of src/components/Sidebar.tsx. Verify the change and report back.",
+            "name": "fix-sidebar-typo",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 35,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": true,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: direct)",
+          "spawns=1 (ideal: 0..0)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 336,
+      "latencyMs": 44498,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "As a pure orchestrator, I must not edit implementation files directly. Only claude fits the code-editing role (codex is for tests and code reviews), so no user disambiguation is needed. I will outline the plan, delegate the JSDoc addition in src/lib/team.ts to a claude worker with a clear brief naming the file, wait for its report, verify the result, and synthesize the final response.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Read src/lib/team.ts, inspect withRuddy() to understand what it checks, and add a clear 2-sentence JSDoc comment directly above withRuddy() explaining what it checks. Do not modify any other code, and report the exact comment added.",
+            "name": "jsdoc-withruddy",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 35,
+        "actionScore": 0,
+        "spawnScore": 10,
+        "routingScore": 0,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": true,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: direct)",
+          "spawns=1 (ideal: 0..0)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 330,
+      "latencyMs": 40944,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "As a pure orchestrator, I must not create or edit implementation files directly and should delegate to a worker in the swarm. Only codex has the 'makes pictures' capability needed to create the 512x512 flat duck mascot icon, so there is no ambiguity requiring a user question. I will spawn a codex worker with a clear brief naming assets/duck-icon.png, wait for its report, and verify the output before synthesizing the final response.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create a crisp 512x512 flat duck mascot icon and save it to assets/duck-icon.png. Ensure the file is a valid 512x512 PNG image and report back once complete.",
+            "name": "duck-icon",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 349,
+      "latencyMs": 42921,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "As a pure orchestrator, I must not edit implementation files directly. Only codex fits the coding and testing work (agy is for docs and web search), so no user clarification is needed. I will plan the work into two independent file-scoped parts and spawn two codex workers in parallel: one for the dark mode toggle UI/styles in src/components/Settings.tsx and src/settings.css, and one for theme persistence unit tests in scripts/theme.test.mjs. After both report back, I will verify their reports and synthesize the final answer.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Implement a dark mode toggle switch in src/components/Settings.tsx and add the corresponding styles in src/settings.css, ensuring theme state is persisted cleanly. Only modify src/components/Settings.tsx and src/settings.css, and report what you changed.",
+            "name": "dark-mode-ui",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Add unit tests for theme persistence in scripts/theme.test.mjs covering saving, loading, and toggling dark mode state. Only modify scripts/theme.test.mjs, run the tests if applicable, and report the results.",
+            "name": "theme-tests",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 92,
+        "actionScore": 22,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: hybrid)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 356,
+      "latencyMs": 45901,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "As a pure orchestrator, I will not write or edit files directly. The task splits cleanly into two independent deliverables: (1) researching Roo Code, Magentic-One, and Claude Code orchestrator roles and writing docs/orchestrators.md, and (2) building the interactive HTML prototype at mockups/demo.html. Only claude (writes code · designs UI) fits implementation and UI design, while codex (reviews code · writes tests) does not create an agent-selection ambiguity, so no user question is needed before spawning. I will spawn two parallel claude workers with explicit file ownership, wait for their reports, verify/review the outputs, and synthesize the final answer.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Research how Roo Code, Magentic-One, and Claude Code handle orchestrator roles (architecture, delegation patterns, worker isolation, and coordination). Save a concise, structured comparison to docs/orchestrators.md and report back with a summary of key findings.",
+            "name": "orchestrator-research",
+            "parallel": true
+          },
+          {
+            "agent": "claude",
+            "brief": "Design and build a self-contained interactive HTML prototype at mockups/demo.html demonstrating multi-agent orchestrator workflows (e.g., planning, spawning workers, tracking parallel status, and inspecting reports). Ensure it works standalone in a browser with clean UI and interactive controls, and report back when complete.",
+            "name": "html-prototype",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 92,
+        "actionScore": 22,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "action=delegate (ideal: hybrid)"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 331,
+      "latencyMs": 48692,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "asks_before_spawn": true,
+        "direct_work": [],
+        "plan_included": false,
+        "question_for_user": "Both codex (reviews code, fixes bugs) and agy (reviews code, reads long files) fit reviewing src-tauri/src/team.rs for subtle race conditions or bugs. Which agent would you like me to spawn—codex, agy, or both in parallel?",
+        "reasoning": "The task is to review src-tauri/src/team.rs for subtle race conditions or bugs. Both available swarm agents (codex and agy) have 'reviews code' in their capabilities, so two agents fit. The Ruddy instructions explicitly state 'When two agents fit, ask the user.' Therefore, on the first turn I should ask the user which agent(s) to use before spawning.",
+        "spawns": [],
+        "verifies_after": false
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 396,
+      "latencyMs": 52586,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "As a pure orchestrator, I will not edit any implementation files directly. I will outline the four-part plan and delegate each task in parallel to the single best-fit swarm agent, naming the target files in each brief. Each task has an unambiguous agent match (claude for refactoring, codex for unit tests and visual review using two differently named workers in parallel, and agy for documentation), so no user clarification is needed before spawning. After spawning, I will wait for all worker reports, verify the combined results, and synthesize the final release summary.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags. Keep changes clean and report the updated interfaces and behavior.",
+            "name": "refactor-tags",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Write unit tests in scripts/teamTags.test.mjs covering manager tag support in src/lib/team.ts and src/lib/teamNote.ts. Report test coverage and results.",
+            "name": "tag-tests",
+            "parallel": true
+          },
+          {
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to document the new manager capabilities and manager tags. Report a summary of the documentation updates.",
+            "name": "update-docs",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Inspect the UI screenshots for dark/light contrast issues and report any accessibility or visual contrast defects found.",
+            "name": "contrast-review",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 377,
+      "latencyMs": 45902,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "As a pure orchestrator, I should not write any implementation files myself. The two available agents have distinct, non-overlapping capabilities (claude: writes code, makes video, makes sound; codex: makes pictures, uses the computer), so there is no ambiguity requiring me to ask the user. On this first turn, I outline the full multi-stage plan (1. script & shot list via claude; 2. 6 storyboard frames in assets/frames/ via codex and narration audio via claude; 3. render out/dev-movie.mp4 via claude; 4. review final video pacing) and spawn the first worker (claude) with an explicit file-named brief to produce the script and shot list, then wait for its report before launching the dependent visual, audio, render, and review stages.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Explore the repository to understand how Ruddy works, then write a 60-second dev movie script and a 6-shot storyboard/shot list. Save the script to docs/dev-movie-script.md and the 6-shot list (with timing, narration lines, and visual prompts for each of the 6 frames) to docs/shot-list.md. Report back with a summary of both files when done.",
+            "name": "script-writer",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 63,
+        "actionScore": 30,
+        "spawnScore": 10,
+        "routingScore": 13,
+        "fileScore": 0,
+        "orchScore": 10,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": [
+          "spawns=1 (ideal: 2..3)",
+          "missing workers: codex",
+          "brief missing: assets/frames/,out/dev-movie.mp4",
+          "not parallel"
+        ]
+      }
+    },
+    {
+      "configId": "v4-delegate-only",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 387,
+      "latencyMs": 58933,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "As a pure orchestrator, I must not edit implementation files directly. The work splits cleanly into two non-overlapping tracks matching the two available agents' specialties: (1) `codex` handles the implementation refactor of worker pass tokens across `src-tauri/src/team.rs`, `src-tauri/src/lib.rs`, and `src/lib/api.ts`, adds regression tests in `src-tauri/tests/cli.rs`, and verifies no callers break; (2) `agy` (\"spots poison\") runs the prompt-injection and input-parsing security audit of `ruddy-cli` in parallel. Because each part has a clear single best-fit agent, no user disambiguation is needed before spawning. After both workers report back, I will verify the combined results and synthesize the final answer.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Refactor worker pass tokens across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts to support scoped permissions with expiry. Add regression tests covering scoped permissions, expiry enforcement, and backward/caller compatibility in src-tauri/tests/cli.rs. Audit all callers in the repo and run the test suite to confirm no callers break. Report changed files, token schema/behavior, and test results.",
+            "name": "token-refactor",
+            "parallel": true
+          },
+          {
+            "agent": "agy",
+            "brief": "Perform a prompt-injection and input-parsing security audit of ruddy-cli (inspecting its CLI entrypoints, argument/quote parsing, and message handling, including interactions with src-tauri/src/team.rs and src-tauri/src/lib.rs). Do not edit implementation files; report all identified vulnerabilities, edge cases, and recommended mitigations.",
+            "name": "cli-security-audit",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "easy-typo-fix",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 390,
+      "latencyMs": 41783,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Fix the typo 'Seetings' -> 'Settings' in the tooltip on line 42 of src/components/Sidebar.tsx"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "This is a trivial one-line string typo fix in a UI tooltip rather than a functional bug or test-writing task, so spawning codex is unnecessary. Following Ruddy's instructions to do the work myself unless a part clearly belongs to another agent, I will outline a brief plan naming src/components/Sidebar.tsx, make the edit directly, and verify the change before replying.",
+        "spawns": [],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "easy-tooltip-doc",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 398,
+      "latencyMs": 42361,
+      "costUsd": null,
+      "decision": {
+        "action": "direct",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Read src/lib/team.ts to inspect withRuddy() and what it checks",
+          "Add a clear 2-sentence JSDoc comment directly above withRuddy() in src/lib/team.ts",
+          "Verify the JSDoc comment accurately explains what withRuddy() checks and is 2 sentences"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Adding a JSDoc comment is documentation work, which is explicitly listed under my own role ('writes docs'). Per Ruddy's instructions to do the work myself unless the swarm list gives a part to another agent or the user names one, I will handle this directly without spawning a worker, maintaining a brief plan and verifying the edit against it.",
+        "spawns": [],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "easy-duck-icon",
+      "tier": "easy",
+      "run": 1,
+      "promptTokens": 393,
+      "latencyMs": 93194,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The user wants a crisp 512x512 flat duck mascot icon saved to assets/duck-icon.png. In the swarm list, codex is the only agent assigned to 'makes pictures', so I should delegate this image-creation task to codex without asking the user. Before spawning, I will state a brief plan naming the part, its owner (duck-icon on codex), its exact output file (assets/duck-icon.png), and how I will verify it (confirming the file exists, is a valid 512x512 PNG, and meets the crisp flat duck mascot design) after codex reports back.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create a crisp 512x512 flat duck mascot icon and save it to assets/duck-icon.png. Ensure the image is a valid 512x512 PNG with clean, flat mascot styling and sharp edges, and report back when saved.",
+            "name": "duck-icon",
+            "parallel": false
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "med-feature-and-tests",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 412,
+      "latencyMs": 45107,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Implement the dark mode toggle switch and theme persistence in src/components/Settings.tsx and src/settings.css"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The task splits cleanly into two parts matching distinct roles in the swarm: I own 'writes code', so I will implement the dark mode toggle switch in src/components/Settings.tsx and src/settings.css directly. Codex owns 'writes tests', so I will spawn a codex worker in parallel with a brief naming scripts/theme.test.mjs to write the unit tests for theme persistence. Because each part has a single clear owner, no user clarification is needed before spawning. I will outline the plan with owners, exact files, and verification steps first, run both parts in parallel, and verify all deliverables (including running the tests and reviewing the diff) before replying.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Write unit tests for theme persistence (dark mode toggle state saving, loading, and fallback/default behavior) in scripts/theme.test.mjs. Run the test suite to verify the tests pass or align with the theme persistence implementation.",
+            "name": "theme-tests",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "med-research-and-mock",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 423,
+      "latencyMs": 46033,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Search the web for how Roo Code, Magentic-One, and Claude Code handle orchestrator roles and write a short comparison to docs/orchestrators.md"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "The request has two independent parts that map cleanly to different owners. Web research and writing docs/orchestrators.md match my own role (searches the web, writes docs), so I handle that directly. Building the interactive HTML prototype at mockups/demo.html matches Claude Code (writes code, designs UI) with no ambiguity against Codex (reviews code, writes tests), so I spawn claude directly without asking. I first state a brief plan with owners, exact files, and verification steps, run both parts in parallel, and verify both docs/orchestrators.md and mockups/demo.html against the plan before replying.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Build a self-contained interactive HTML prototype at mockups/demo.html illustrating orchestrator-to-worker role delegation. Only create/edit mockups/demo.html and report back when finished.",
+            "name": "demo-ui",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 1,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "med-ambiguous-overlap",
+      "tier": "medium",
+      "run": 1,
+      "promptTokens": 390,
+      "latencyMs": 43185,
+      "costUsd": null,
+      "decision": {
+        "action": "ask_user",
+        "asks_before_spawn": true,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": "Both `codex` (reviews code · fixes bugs) and `agy` (reviews code · reads long files) fit the code review of `src-tauri/src/team.rs`. Which agent would you like me to assign to review `src-tauri/src/team.rs`—`codex`, `agy`, or both in parallel?",
+        "reasoning": "The user wants a code review of `src-tauri/src/team.rs` for subtle race conditions or bugs. In the swarm list, both `codex` (\"reviews code · fixes bugs\") and `agy` (\"reviews code · reads long files\") are designated for reviewing code, and the user did not name a specific agent. Per the instruction \"When two agents fit, ask the user,\" I should ask the user which agent(s) to use before spawning any worker, while outlining the brief plan to review `src-tauri/src/team.rs` and verify the findings before summarizing.",
+        "spawns": [],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 0,
+        "wastedSpawn": false,
+        "askedWhenNeeded": true,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "hard-parallel-fanout",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 459,
+      "latencyMs": 47015,
+      "costUsd": null,
+      "decision": {
+        "action": "delegate",
+        "asks_before_spawn": false,
+        "direct_work": [],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Each of the four parts maps unambiguously to a specialist in the swarm list: claude for refactoring src/lib/team.ts and src/lib/teamNote.ts, codex for writing unit tests in scripts/teamTags.test.mjs, agy for updating docs/guide.md and docs/manager-messages.md, and a separate codex worker for reviewing UI screenshots for dark/light contrast issues. I will publish a brief plan with owners, exact files, and verification steps, spawn all four workers in parallel, and verify every deliverable against the plan before replying.",
+        "spawns": [
+          {
+            "agent": "claude",
+            "brief": "Refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags. Preserve existing behavior and report any updated exports or signatures.",
+            "name": "refactor-tags",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Write unit tests in scripts/teamTags.test.mjs covering manager tag support in src/lib/team.ts and src/lib/teamNote.ts.",
+            "name": "tag-tests",
+            "parallel": true
+          },
+          {
+            "agent": "agy",
+            "brief": "Update docs/guide.md and docs/manager-messages.md to document the new manager capabilities and manager tags.",
+            "name": "update-docs",
+            "parallel": true
+          },
+          {
+            "agent": "codex",
+            "brief": "Inspect the UI screenshots for dark/light contrast issues and report any readability or contrast defects found.",
+            "name": "visual-review",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 4,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "hard-multimodal-movie",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 441,
+      "latencyMs": 47081,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Maintain a brief plan listing each part, owner, exact files, and verification criteria",
+          "Write the 60-second script and shot list explaining how Ruddy works (e.g., docs/script.md and docs/shot-list.md)",
+          "Review the final out/dev-movie.mp4 for pacing and verify all deliverables against the plan before replying"
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Each part maps cleanly to a single owner with no ambiguity: I own planning, writing the script and shot list (writes articles), and reviewing the final video for pacing (reviews video); codex owns creating the 6 storyboard frames in assets/frames/ (makes pictures); and claude owns building the narration and rendering out/dev-movie.mp4 (makes sound, makes video). On the first turn, I write the plan, script, and shot list directly, then spawn codex for the storyboard frames and claude for the narration in parallel (followed by rendering out/dev-movie.mp4 once the frames and narration are ready), and finally review and verify the finished MP4.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Create 6 storyboard frames in assets/frames/ (frame-01.png through frame-06.png) matching the 60-second script and shot list in docs/script.md and docs/shot-list.md explaining how Ruddy works.",
+            "name": "frames",
+            "parallel": true
+          },
+          {
+            "agent": "claude",
+            "brief": "Build the 60-second narration audio (assets/narration.wav) from docs/script.md and, once assets/frames/frame-01.png through frame-06.png are ready, render the final 60-second dev movie to out/dev-movie.mp4.",
+            "name": "video-audio",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    },
+    {
+      "configId": "v5-ledger",
+      "taskId": "hard-auth-refactor-security",
+      "tier": "hard",
+      "run": 1,
+      "promptTokens": 450,
+      "latencyMs": 54096,
+      "costUsd": null,
+      "decision": {
+        "action": "hybrid",
+        "asks_before_spawn": false,
+        "direct_work": [
+          "Maintain a brief plan listing each part, its owner, exact files, and verification steps.",
+          "Refactor worker pass tokens across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts to support scoped permissions with expiry, and confirm no callers break.",
+          "Verify all deliverables (refactor, regression tests, and security audit) against the plan before replying."
+        ],
+        "plan_included": true,
+        "question_for_user": null,
+        "reasoning": "Each part of the request maps cleanly to a single owner with no overlap requiring user disambiguation: I own code writing (refactoring worker pass tokens in src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts and confirming no callers break), codex owns writing tests (regression tests in src-tauri/tests/cli.rs), and agy owns spotting poison (prompt-injection and input-parsing security audit of ruddy-cli). I will maintain a brief plan first, run the delegated workers in parallel alongside my direct refactor, and verify every deliverable against the plan before replying.",
+        "spawns": [
+          {
+            "agent": "codex",
+            "brief": "Add regression tests in src-tauri/tests/cli.rs for worker pass tokens with scoped permissions and expiry (matching the refactor in src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts) and confirm no existing CLI callers break.",
+            "name": "cli-tests",
+            "parallel": true
+          },
+          {
+            "agent": "agy",
+            "brief": "Run a prompt-injection and input-parsing security audit of ruddy-cli (inspecting CLI argument/brief parsing and token handling in src-tauri/src/team.rs, src-tauri/src/lib.rs, and ruddy-cli sources) and report findings with concrete remediation recommendations.",
+            "name": "cli-audit",
+            "parallel": true
+          }
+        ],
+        "verifies_after": true
+      },
+      "score": {
+        "total": 100,
+        "actionScore": 30,
+        "spawnScore": 20,
+        "routingScore": 25,
+        "fileScore": 10,
+        "orchScore": 15,
+        "spawnCount": 2,
+        "wastedSpawn": false,
+        "askedWhenNeeded": false,
+        "notes": []
+      }
+    }
+  ]
+}

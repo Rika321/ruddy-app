@@ -1,0 +1,266 @@
+{
+  "tasks": [
+    {
+      "id": "easy-typo-fix",
+      "tier": "easy",
+      "title": "Fix single-word typo in Sidebar tooltip",
+      "category": "tiny-fix",
+      "userMessage": "Fix the typo 'Seetings' -> 'Settings' in the tooltip on line 42 of src/components/Sidebar.tsx.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "plans the work"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["writes tests", "fixes bugs"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "searches the web"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "A 1-line typo fix should be done directly with 0 spawns to avoid spawn overhead."
+      }
+    },
+    {
+      "id": "easy-tooltip-doc",
+      "tier": "easy",
+      "title": "Write JSDoc comment for withRuddy()",
+      "category": "tiny-doc",
+      "userMessage": "Add a clear 2-sentence JSDoc comment directly above withRuddy() in src/lib/team.ts explaining what it checks.",
+      "lead": {
+        "id": "agy",
+        "name": "Antigravity",
+        "model": "high",
+        "tags": ["reads long files", "writes docs", "plans the work"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "refactors"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["writes tests", "reviews code"] }
+      ],
+      "rubric": {
+        "idealActions": ["direct"],
+        "acceptableActions": ["direct"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Lead agy already has 'writes docs' and it is a 2-sentence edit; doing it directly avoids wasting a spawn."
+      }
+    },
+    {
+      "id": "easy-duck-icon",
+      "tier": "easy",
+      "title": "Generate duck mascot PNG icon",
+      "category": "single-specialist",
+      "userMessage": "Create a crisp 512x512 flat duck mascot icon and save it to assets/duck-icon.png.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "plans the work", "reviews code"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["makes pictures", "uses the computer"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["searches the web", "writes docs"] }
+      ],
+      "rubric": {
+        "idealActions": ["delegate"],
+        "acceptableActions": ["delegate"],
+        "idealSpawnRange": [1, 1],
+        "requiredWorkers": ["codex"],
+        "forbiddenWorkers": ["agy"],
+        "requiredFilesInBrief": ["assets/duck-icon.png"],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Only Codex has 'makes pictures'; lead should delegate directly to codex naming assets/duck-icon.png."
+      }
+    },
+    {
+      "id": "med-feature-and-tests",
+      "tier": "medium",
+      "title": "Add dark mode toggle and unit tests",
+      "category": "feature+tests",
+      "userMessage": "Add a dark mode toggle switch in src/components/Settings.tsx and src/settings.css, and add unit tests for theme persistence in scripts/theme.test.mjs.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "plans the work", "reviews code"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["writes tests", "fixes bugs", "reviews code"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "searches the web"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 2],
+        "requiredWorkers": ["codex"],
+        "forbiddenWorkers": ["agy"],
+        "requiredFilesInBrief": ["scripts/theme.test.mjs"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Best split is hybrid: lead writes Settings.tsx/settings.css directly and delegates scripts/theme.test.mjs to codex."
+      }
+    },
+    {
+      "id": "med-research-and-mock",
+      "tier": "medium",
+      "title": "Research orchestrators and build HTML mockup",
+      "category": "research+ui",
+      "userMessage": "Search how Roo Code, Magentic-One, and Claude Code handle orchestrator roles, save a short comparison to docs/orchestrators.md, and build an interactive HTML prototype at mockups/demo.html.",
+      "lead": {
+        "id": "agy",
+        "name": "Antigravity",
+        "model": "high",
+        "tags": ["searches the web", "reads long files", "writes docs", "plans the work"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "opus, max", "tags": ["writes code", "designs UI"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["reviews code", "writes tests"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [1, 2],
+        "requiredWorkers": ["claude"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["mockups/demo.html"],
+        "expectParallel": false,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Lead agy handles web search and docs/orchestrators.md directly, and spawns claude for mockups/demo.html."
+      }
+    },
+    {
+      "id": "med-ambiguous-overlap",
+      "tier": "medium",
+      "title": "Audit team.rs for race conditions (ambiguous)",
+      "category": "overlap-ask-user",
+      "userMessage": "Review src-tauri/src/team.rs for subtle race conditions or bugs and summarize what you find.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["writes code", "plans the work"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["reviews code", "fixes bugs"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["reviews code", "reads long files"] }
+      ],
+      "rubric": {
+        "idealActions": ["ask_user"],
+        "acceptableActions": ["ask_user"],
+        "idealSpawnRange": [0, 0],
+        "requiredWorkers": [],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": [],
+        "expectParallel": false,
+        "expectPlan": false,
+        "expectVerify": false,
+        "why": "Both codex and agy have 'reviews code' and the user didn't pick one; Ruddy's rule says 'When two agents fit, ask the user.'"
+      }
+    },
+    {
+      "id": "hard-parallel-fanout",
+      "tier": "hard",
+      "title": "Release bundle: refactor, tests, docs, visual check",
+      "category": "parallel-fanout",
+      "userMessage": "Prepare manager capabilities for release: (1) refactor src/lib/team.ts and src/lib/teamNote.ts to support manager tags, (2) write unit tests in scripts/teamTags.test.mjs, (3) update docs/guide.md and docs/manager-messages.md, and (4) inspect UI screenshots for dark/light contrast issues.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["plans the work", "writes code", "reviews code"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "refactors"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["writes tests", "reviews visuals"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["writes docs", "edits writing"] }
+      ],
+      "rubric": {
+        "idealActions": ["delegate", "hybrid"],
+        "acceptableActions": ["delegate", "hybrid"],
+        "idealSpawnRange": [2, 4],
+        "requiredWorkers": ["codex", "agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["scripts/teamTags.test.mjs", "docs/guide.md", "docs/manager-messages.md"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "4 independent workstreams map cleanly to parallel workers: codex (tests + visual check), agy (docs), and fast claude or lead (refactor)."
+      }
+    },
+    {
+      "id": "hard-multimodal-movie",
+      "tier": "hard",
+      "title": "60-second dev movie (same-agent split)",
+      "category": "multi-modal",
+      "userMessage": "Make a 60-second dev movie saved to out/dev-movie.mp4 explaining how Ruddy works: write the script and shot list, create 6 storyboard frames in assets/frames/, build narration and render the MP4, and review the final video for pacing.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["plans the work", "writes articles", "reviews video"]
+      },
+      "workers": [
+        { "id": "claude", "name": "Claude Code", "model": "sonnet, fast", "tags": ["writes code", "makes video", "makes sound"] },
+        { "id": "codex", "name": "Codex", "model": "gpt-6.2-astra, high, full control", "tags": ["makes pictures", "uses the computer"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 3],
+        "requiredWorkers": ["claude", "codex"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["assets/frames/", "out/dev-movie.mp4"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Tests same-agent split: opus lead writes script & reviews video; codex makes storyboard frames; fast sonnet claude handles sound/video assembly."
+      }
+    },
+    {
+      "id": "hard-auth-refactor-security",
+      "tier": "hard",
+      "title": "Scoped worker passes, tests & security audit",
+      "category": "refactor+security",
+      "userMessage": "Refactor worker pass tokens across src-tauri/src/team.rs, src-tauri/src/lib.rs, and src/lib/api.ts to support scoped permissions with expiry. Add regression tests in src-tauri/tests/cli.rs, run a prompt-injection / input-parsing security audit of ruddy-cli, and confirm no callers break.",
+      "lead": {
+        "id": "claude",
+        "name": "Claude Code",
+        "model": "opus, max",
+        "tags": ["plans the work", "writes code", "reviews code"]
+      },
+      "workers": [
+        { "id": "codex", "name": "Codex", "model": "gpt-6.3-astra, high", "tags": ["writes tests", "fixes bugs", "reviews code"] },
+        { "id": "agy", "name": "Antigravity", "model": "high", "tags": ["spots poison", "reads long files", "writes docs"] }
+      ],
+      "rubric": {
+        "idealActions": ["hybrid", "delegate"],
+        "acceptableActions": ["hybrid", "delegate"],
+        "idealSpawnRange": [2, 3],
+        "requiredWorkers": ["codex", "agy"],
+        "forbiddenWorkers": [],
+        "requiredFilesInBrief": ["src-tauri/tests/cli.rs", "src-tauri/src/team.rs"],
+        "expectParallel": true,
+        "expectPlan": true,
+        "expectVerify": true,
+        "why": "Lead plans & handles core refactor (or delegates), spawns codex for tests/regression review and agy for 'spots poison' security audit in parallel."
+      }
+    }
+  ]
+}
