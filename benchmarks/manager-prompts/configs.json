@@ -53,6 +53,78 @@
       "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
       "includeRoleHint": false,
       "extraRules": "Before acting, maintain a brief plan listing each part, its owner (you or a worker name), its exact files, and how you will verify it.\nRun independent parts in parallel, re-plan if a worker fails, and verify every deliverable against the plan before replying."
+    },
+    {
+      "id": "t0-shipped",
+      "name": "T0 · Shipped (No Manager Tags Control)",
+      "description": "Exact latest shipped INSTRUCTIONS from src-tauri/src/team.rs with zero manager tags.",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "t1-help-workers",
+      "name": "T1 · Help Workers (Minimal 1-Line)",
+      "description": "Shipped 3 lines plus one plain line letting the manager help workers finish when needed.",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.\nYou can also help workers finish the work when needed.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "t2-bounded-pitch-in",
+      "name": "T2 · Claude Bounded Pitch-In (1b)",
+      "description": "Claude-inspired: do small parts yourself even when listed, finish what a worker leaves undone once its report is in, and start clear parts before asking on ties.",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nDo small parts yourself even when the list names someone, and finish what a worker leaves undone once its report is in.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit a part, start the other parts first, then ask about that one.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "t3-unassigned-and-tie",
+      "name": "T3 · Codex Unassigned Help + Worker Ties (A+D)",
+      "description": "Codex-inspired: start clear parts first, ask only on worker ties, and help on unassigned parts without editing workers' files.",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nStart clear, independent parts first; ask the user only about unresolved ties between workers.\nYou can also help finish the work by taking an unassigned part while workers run, without editing their files.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "t4-quick-vs-specialist",
+      "name": "T4 · Quick/Coupled vs. Specialist",
+      "description": "Claude Code / Cursor / Amp consensus: do quick or tightly coupled work directly, delegate specialist or independent parts, start clear parts first.",
+      "instructionsOverride": "Do quick, small, or tightly coupled work yourself; hand off specialist or independent parts to the swarm, or whenever the user names an agent.\nHand a part off with the command below and a brief that names its files.\nStart clear parts first; ask the user only when two workers tie for a part.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "t5-critical-path",
+      "name": "T5 · Critical Path + One Writer Per File (3b)",
+      "description": "Codex multi_agents_spec / Claude 3b: keep the blocking critical path unless only a worker fits, delegate parallel work, one writer per file at a time.",
+      "instructionsOverride": "Keep the part the rest waits on, unless only another agent can do it; hand off what can run beside it with the command below and a brief that names its files.\nOne writer per file at a time, you included; run dependent steps in order.\nStart clear parts first; ask the user only when two workers tie for a part.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "t6-gap-and-safety",
+      "name": "T6 · Unowned Parts + Gaps & Safety",
+      "description": "Explicitly covers unowned parts, missing specialists, worker ties, and irreversible actions while helping on separate files.",
+      "instructionsOverride": "Do quick edits, glue work, or unowned parts yourself; hand off specialist or independent parts with the command below and a brief that names its files.\nStart clear parts first; ask the user about unresolved worker ties, missing specialists, or irreversible actions.\nYou can also help workers finish the work on separate files.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
+    },
+    {
+      "id": "t7-ultra-terse",
+      "name": "T7 · Ultra-Terse 3-Line",
+      "description": "Shortest 3-line general rewrite packing efficiency, worker-tie asks, parallel separate-file pitching in, and verification.",
+      "instructionsOverride": "Handle small or unowned parts yourself; delegate specialist or parallel parts with the command below and a brief naming their files.\nStart clear parts first and ask only about worker ties.\nPitch in alongside workers on separate files to finish and verify the result.",
+      "includeManagerLine": false,
+      "includeRoleHint": false,
+      "extraRules": ""
     }
   ]
 }

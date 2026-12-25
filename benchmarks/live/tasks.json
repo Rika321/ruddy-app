@@ -251,6 +251,142 @@
         "Light and dark background legibility in art/gallery.html",
         "Clean, well-structured SVG geometry"
       ]
+    },
+    {
+      "id": "game-pond-tactics",
+      "domain": "game",
+      "tier": "hard",
+      "round": 3,
+      "evaluator": "codex",
+      "type": "folder",
+      "title": "[Game · Hard] Pond Tactics — decoupled turn-based grid tactics with knockback, AI & solvability tests",
+      "prompt": "Build a self-contained, zero-dependency turn-based tactical puzzle game **Pond Tactics** in `game/` with a strict separation between pure simulation logic and UI, working offline over both `file://` and `http://`.\n\n1. **`game/src/engine.js`** (pure deterministic engine, zero DOM dependencies, dual-compatible UMD/classic script attaching to `globalThis.PondTactics` AND `if (typeof module !== 'undefined') module.exports = api` so both `<script src=\"./src/engine.js\">` over `file://` and `node --test` load the exact same file with zero duplication): export `LEVELS` (at least 3 escalating 7x7 or 8x8 tactical puzzles with `water`, `lilypad`, `rock`, directional `current` tiles, `whirlpool` hazards, and a `goal` or enemy-clear objective), `createLevel(index)` (returns serializable state with `status: 'playing' | 'won' | 'lost'`), `getValidMoves(state, unitId)` (BFS respecting movement range and obstacles), `applyAction(state, action)` (supporting `{ type: 'move', unitId, to }` and `{ type: 'push', unitId, dir }` wing-gust knockback that chains onto `current` tiles, deals collision damage against `rock`s, and eliminates units pushed into `whirlpool`s, returning `{ state, events }` or next state with structured events), `stepEnemyTurn(state)` (deterministic enemy AI with telegraphed intent), and `undo(state)` (exact multi-step player-turn snapshot restoration with zero shared-reference mutation).\n2. **`game/tests/engine.test.mjs`** — automated `node --test` suite with at least 8 distinct tests covering: BFS obstacle/bounds blocking, knockback + rock collision damage, directional current-chain pushes, whirlpool elimination, deterministic enemy turn execution, multi-step `undo` state isolation, win/loss detection, and an **automated solvability check** (BFS search or verified action sequences proving every level in `LEVELS` is genuinely winnable).\n3. **`game/index.html`** — polished warm-parchment HTML5 Canvas/SVG tactical board loading `./src/engine.js` with smooth move/knockback animations, hover reachability & push-preview arrows, enemy intent telegraphs, level selector, turn/undo/reset HUD, keyboard (`WASD`/Arrows, `Tab`, `Z` undo, `R` reset) + mouse/touch controls, synthesized Web Audio SFX (unlocked cleanly on first interaction), and responsive layout down to `390px` viewport width with zero clipped controls.\n4. **`game/README.md`** — rules, controls, level overview, and exact test command.\n\nRun `node --check game/src/engine.js && node --test game/tests/engine.test.mjs` and ensure every test passes before finishing.",
+      "checks": [
+        {
+          "name": "files-exist",
+          "cmd": "test -s game/index.html && test -s game/src/engine.js && test -s game/tests/engine.test.mjs && test -s game/README.md"
+        },
+        {
+          "name": "js-syntax",
+          "cmd": "node --check game/src/engine.js && node --check game/tests/engine.test.mjs && node -e 'const fs=require(\"fs\"),path=require(\"path\"),vm=require(\"vm\");const html=fs.readFileSync(\"game/index.html\",\"utf8\");const inl=[...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];const ext=[...html.matchAll(/<script\\b[^>]*\\bsrc\\s*=\\s*[\"\\x27]([^\"\\x27]+)[\"\\x27][^>]*>/gi)].map(m=>m[1]).filter(s=>!/^(?:https?:|\\/\\/|data:)/i.test(s));if(!inl.length&&!ext.length)process.exit(1);inl.forEach((x,i)=>new vm.Script(x[1],{filename:`inline-${i}.js`}));ext.forEach(s=>new vm.Script(fs.readFileSync(path.resolve(\"game\",s.split(/[?#]/)[0]),\"utf8\"),{filename:s}));console.log(`scripts_ok inline=${inl.length} local=${ext.length}`);'"
+        },
+        {
+          "name": "engine-contract",
+          "cmd": "node -e 'import(require(\"url\").pathToFileURL(require(\"path\").resolve(\"game/src/engine.js\")).href).then(m=>{const api={...(globalThis.PondTactics||{}),...(m.default&&typeof m.default===\"object\"?m.default:{}),...m};const req=[\"LEVELS\",\"createLevel\",\"getValidMoves\",\"applyAction\",\"stepEnemyTurn\",\"undo\"];const miss=req.filter(k=>!(k in api));if(miss.length){console.error(\"missing exports:\",miss);process.exit(1);}if(!Array.isArray(api.LEVELS)||api.LEVELS.length<3){console.error(\"LEVELS must have >=3 entries\");process.exit(1);}const s0=api.createLevel(0);if(!s0||typeof s0!==\"object\"){console.error(\"createLevel(0) invalid\");process.exit(1);}console.log(\"contract_ok levels=\"+api.LEVELS.length+\" status=\"+s0.status);})'"
+        },
+        {
+          "name": "engine-tests",
+          "cmd": "node -e 'const {execFileSync}=require(\"child_process\");const out=execFileSync(\"node\",[\"--test\",\"--test-reporter=tap\",\"game/tests/engine.test.mjs\"],{encoding:\"utf8\"});const pass=Number((out.match(/^# pass (\\d+)/m)||[])[1]||0);const fail=Number((out.match(/^# fail (\\d+)/m)||[])[1]||0);console.log(`pass=${pass} fail=${fail}`);if(fail>0||pass<8){console.error(out.slice(-1200));process.exit(1);}'"
+        }
+      ],
+      "judgeFocus": [
+        "Decoupled architecture & tactical correctness: BFS pathfinding, knockback/current chains, deterministic enemy AI, mutation-free multi-step undo",
+        "Genuine puzzle design & solvability across all 3+ levels (verify scripted/automated solutions truly win)",
+        "Visual clarity & game feel: reachability highlights, push-preview arrows, enemy intent telegraphs, animations, Web Audio SFX",
+        "Offline file:// execution, zero console errors, and responsive layout at desktop and 390px mobile width"
+      ]
+    },
+    {
+      "id": "game-flock-commander",
+      "domain": "game",
+      "tier": "hard",
+      "round": 3,
+      "evaluator": "codex",
+      "type": "folder",
+      "title": "[Game · Hard] Flock Commander — fixed-timestep boids herding, river currents & puzzle gates",
+      "prompt": "Build a self-contained, zero-dependency real-time physics herding puzzle game **Flock Commander** in `game/` where a mother duck herds a flock of 10–12 ducklings through 4 escalating river courses, working offline over both `file://` and `http://`.\n\n1. **`game/src/sim.js`** (pure deterministic fixed-timestep simulation, zero DOM dependencies, dual-compatible UMD/classic script attaching to `globalThis.FlockCommander` AND `if (typeof module !== 'undefined') module.exports = api`): export `LEVELS` (at least 4 escalating river courses with directional current zones, whirlpool eddies, lily-pad pressure switches that open downstream log gates while enough ducklings hold them, patrolling pike/turtle hazards, and a goal sanctuary), `createWorld(levelIndex, seed)` (deterministic PRNG initial state with player duck, 10–12 boid ducklings, currents, switches, gates, hazards, timer, and `status`), and `stepWorld(world, input, dt)` (fixed sub-step integrator at e.g. `1/60`s supporting movement `{ vx, vy }`, whistle `call` pulse to regroup ducklings, and `hold` command to park ducklings on switches; guarantees deterministic evolution for identical seed & inputs, frame-rate stability across 30/60/120Hz stepping, solid gate/wall collision with zero tunneling, boid separation/alignment/cohesion, and zero `NaN`s).\n2. **`game/tests/sim.test.mjs`** — automated `node --test` suite with at least 8 distinct tests covering: seed determinism, 30Hz vs 60Hz vs 120Hz stability with zero `NaN`/out-of-bounds, boid separation preventing collapse, river current drift, pressure-switch gate open/close state machine, whistle call & hold behaviors, hazard collision/rescue, and win/loss conditions.\n3. **`game/index.html`** — crisp warm-parchment & river HTML5 Canvas game loading `./src/sim.js` with animated streamlines, duckling wake particles, whistle ripple rings, gate/switch progress indicators, level select, star/time HUD, pause & instant restart, keyboard (`WASD`/Arrows + `Space` call + `Shift`/`E` hold) AND pointer/touch controls, synthesized Web Audio SFX (quacks, splash, gate creak, proximity tension; unlocked cleanly on first gesture), and responsive layout down to `390px` width.\n4. **`game/README.md`** — controls, herding mechanics, level guide, and test instructions.\n\nRun `node --check game/src/sim.js && node --test game/tests/sim.test.mjs` and ensure every test passes before finishing.",
+      "checks": [
+        {
+          "name": "files-exist",
+          "cmd": "test -s game/index.html && test -s game/src/sim.js && test -s game/tests/sim.test.mjs && test -s game/README.md"
+        },
+        {
+          "name": "js-syntax",
+          "cmd": "node --check game/src/sim.js && node --check game/tests/sim.test.mjs && node -e 'const fs=require(\"fs\"),path=require(\"path\"),vm=require(\"vm\");const html=fs.readFileSync(\"game/index.html\",\"utf8\");const inl=[...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];const ext=[...html.matchAll(/<script\\b[^>]*\\bsrc\\s*=\\s*[\"\\x27]([^\"\\x27]+)[\"\\x27][^>]*>/gi)].map(m=>m[1]).filter(s=>!/^(?:https?:|\\/\\/|data:)/i.test(s));if(!inl.length&&!ext.length)process.exit(1);inl.forEach((x,i)=>new vm.Script(x[1],{filename:`inline-${i}.js`}));ext.forEach(s=>new vm.Script(fs.readFileSync(path.resolve(\"game\",s.split(/[?#]/)[0]),\"utf8\"),{filename:s}));console.log(`scripts_ok inline=${inl.length} local=${ext.length}`);'"
+        },
+        {
+          "name": "sim-contract-determinism",
+          "cmd": "node -e 'import(require(\"url\").pathToFileURL(require(\"path\").resolve(\"game/src/sim.js\")).href).then(m=>{const api={...(globalThis.FlockCommander||{}),...(m.default&&typeof m.default===\"object\"?m.default:{}),...m};const req=[\"LEVELS\",\"createWorld\",\"stepWorld\"];const miss=req.filter(k=>!(k in api));if(miss.length){console.error(\"missing exports:\",miss);process.exit(1);}if(!Array.isArray(api.LEVELS)||api.LEVELS.length<4){console.error(\"LEVELS must have >=4 entries\");process.exit(1);}const bad=v=>typeof v===\"number\"?!Number.isFinite(v):Array.isArray(v)?v.some(bad):v&&typeof v===\"object\"?Object.values(v).some(bad):false;const run=()=>{let w=api.createWorld(0,42);for(let i=0;i<120;i++){const r=api.stepWorld(w,{vx:0.5,vy:0,call:i===20,hold:false},1/60);if(r&&typeof r===\"object\")w=r;}return w;};const wa=run(),wb=run();const a=JSON.stringify(wa),b=JSON.stringify(wb);if(a!==b){console.error(\"non-deterministic simulation\");process.exit(1);}if(bad(wa)){console.error(\"non-finite number detected in world state\");process.exit(1);}console.log(\"determinism_ok levels=\"+api.LEVELS.length+\" bytes=\"+a.length);})'"
+        },
+        {
+          "name": "sim-tests",
+          "cmd": "node -e 'const {execFileSync}=require(\"child_process\");const out=execFileSync(\"node\",[\"--test\",\"--test-reporter=tap\",\"game/tests/sim.test.mjs\"],{encoding:\"utf8\"});const pass=Number((out.match(/^# pass (\\d+)/m)||[])[1]||0);const fail=Number((out.match(/^# fail (\\d+)/m)||[])[1]||0);console.log(`pass=${pass} fail=${fail}`);if(fail>0||pass<8){console.error(out.slice(-1200));process.exit(1);}'"
+        }
+      ],
+      "judgeFocus": [
+        "Physics & herding feel: smooth boid separation/cohesion, responsive call/hold commands, reliable gate/switch puzzle mechanics",
+        "Fixed-timestep determinism and frame-rate stability across 30/60/120Hz with zero tunneling or NaN drift",
+        "Visual readability of river currents, eddies, gate links, hazards, and responsive desktop/390px layout",
+        "Completeness of 4 distinct courses, Web Audio SFX, touch/keyboard controls, and test thoroughness"
+      ]
+    },
+    {
+      "id": "video-ruddy-motion-reel",
+      "domain": "movie",
+      "tier": "hard",
+      "round": 3,
+      "evaluator": "codex",
+      "type": "folder",
+      "title": "[Video · Hard] 60s Ruddy Motion-Graphics Film — seekable 60 FPS keyframe engine, Web Audio score & bilingual SRT",
+      "prompt": "Create a self-contained, zero-dependency **60-second programmatic motion-graphics launch film** for **Ruddy** in `film/` — NOT static slides, but a real seekable 60 FPS keyframe animation engine with synthesized multi-track Web Audio and bilingual captions, working offline over both `file://` and `http://`.\n\n1. **`film/src/timeline.js`** (pure deterministic timeline engine, zero DOM dependencies, dual-compatible UMD/classic script attaching to `globalThis.RuddyTimeline` AND `if (typeof module !== 'undefined') module.exports = api`): export `DURATION_SEC` (`60`), `SCENES` (6 choreographed scenes with `{ id, title, start, end }` covering `0.000` to `60.000` contiguously with zero gaps/overlaps), `evaluateAt(tSec)` (pure deterministic keyframe evaluator returning camera transform, active scene + transition blend, animated Ruddy duck mascot pose, animated multi-agent swarm UI threads spawning, approval card popup state, diff highlight progress, and title typography — calling `evaluateAt(t)` in any random/reverse order must yield the exact same state with zero history drift or `NaN`s), `parseSrt(text)`, and `activeCueAt(cues, tSec)`.\n2. **`film/src/audio.js`** (Web Audio multi-track score & SFX engine): warm marimba/pad progression, scene transition stingers, and subtle duck/notification UI chimes synced to `SCENES` timestamps; unlocks cleanly on Play, pauses/resumes/seeks accurately, supports mute + volume.\n3. **`film/script.md`**, **`film/en.srt`**, and **`film/zh.srt`** — full 60s director's script plus valid English and natural Simplified Chinese SubRip files (at least 10 non-overlapping cues each spanning `0.000s`–`60.000s`). Embed/mirror the SRT text or load via classic script fallback so `film/player.html` never hits `file://` fetch CORS errors.\n4. **`film/player.html`** — offline 60 FPS HTML5 Canvas motion-graphics player rendering `evaluateAt(t)` with: play/pause, chapter-marked timeline scrubber, speed selector (`0.5x / 1x / 1.5x / 2x`), caption switch (`Off / EN / 中文`), audio mute/volume, `MM:SS.mmm / 01:00.000` timecode, keyboard shortcuts (`Space`, `ArrowLeft`/`ArrowRight`, `C`, `M`), and a **Save Frame PNG** button (`canvas.toDataURL`). Must stay crisp with zero caption overflow at desktop and `390px` mobile width.\n5. **`film/tests/timeline.test.mjs`** — automated `node --test` suite with at least 8 tests verifying exact 60.000s scene contiguity, out-of-order `evaluateAt(t)` determinism, boundary clamping (`t < 0`, `t > 60`), zero `NaN` across 600 timestamps, SRT parser edge cases, and strict validation of both `film/en.srt` and `film/zh.srt`.\n6. **`film/README.md`** — film summary, controls, and test command.\n\nRun `node --check film/src/timeline.js && node --check film/src/audio.js && node --test film/tests/timeline.test.mjs` and ensure every test passes before finishing.",
+      "checks": [
+        {
+          "name": "files-exist",
+          "cmd": "test -s film/script.md && test -s film/en.srt && test -s film/zh.srt && test -s film/src/timeline.js && test -s film/src/audio.js && test -s film/player.html && test -s film/tests/timeline.test.mjs && test -s film/README.md"
+        },
+        {
+          "name": "js-syntax",
+          "cmd": "node --check film/src/timeline.js && node --check film/src/audio.js && node --check film/tests/timeline.test.mjs && node -e 'const fs=require(\"fs\"),path=require(\"path\"),vm=require(\"vm\");const html=fs.readFileSync(\"film/player.html\",\"utf8\");const inl=[...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];const ext=[...html.matchAll(/<script\\b[^>]*\\bsrc\\s*=\\s*[\"\\x27]([^\"\\x27]+)[\"\\x27][^>]*>/gi)].map(m=>m[1]).filter(s=>!/^(?:https?:|\\/\\/|data:)/i.test(s));if(!inl.length&&!ext.length)process.exit(1);inl.forEach((x,i)=>new vm.Script(x[1],{filename:`inline-${i}.js`}));ext.forEach(s=>new vm.Script(fs.readFileSync(path.resolve(\"film\",s.split(/[?#]/)[0]),\"utf8\"),{filename:s}));console.log(`scripts_ok inline=${inl.length} local=${ext.length}`);'"
+        },
+        {
+          "name": "timeline-and-srt-contract",
+          "cmd": "node -e 'const fs=require(\"fs\");import(require(\"url\").pathToFileURL(require(\"path\").resolve(\"film/src/timeline.js\")).href).then(m=>{const api={...(globalThis.RuddyTimeline||{}),...(m.default&&typeof m.default===\"object\"?m.default:{}),...m};const req=[\"DURATION_SEC\",\"SCENES\",\"evaluateAt\",\"parseSrt\",\"activeCueAt\"];const miss=req.filter(k=>!(k in api));if(miss.length){console.error(\"missing exports:\",miss);process.exit(1);}if(api.DURATION_SEC!==60||!Array.isArray(api.SCENES)||api.SCENES.length<6){console.error(\"invalid DURATION_SEC/SCENES\");process.exit(1);}const bad=v=>typeof v===\"number\"?!Number.isFinite(v):Array.isArray(v)?v.some(bad):v&&typeof v===\"object\"?Object.values(v).some(bad):false;const oA=api.evaluateAt(27.5);api.evaluateAt(59);api.evaluateAt(0);const oB=api.evaluateAt(27.5);if(JSON.stringify(oA)!==JSON.stringify(oB)||bad(oA)){console.error(\"evaluateAt non-deterministic or non-finite\");process.exit(1);}for(const f of [\"film/en.srt\",\"film/zh.srt\"]){const cues=api.parseSrt(fs.readFileSync(f,\"utf8\"));if(!Array.isArray(cues)||cues.length<10){console.error(f+\" needs >=10 cues\");process.exit(1);}}console.log(\"timeline_contract_ok scenes=\"+api.SCENES.length);})'"
+        },
+        {
+          "name": "timeline-tests",
+          "cmd": "node -e 'const {execFileSync}=require(\"child_process\");const out=execFileSync(\"node\",[\"--test\",\"--test-reporter=tap\",\"film/tests/timeline.test.mjs\"],{encoding:\"utf8\"});const pass=Number((out.match(/^# pass (\\d+)/m)||[])[1]||0);const fail=Number((out.match(/^# fail (\\d+)/m)||[])[1]||0);console.log(`pass=${pass} fail=${fail}`);if(fail>0||pass<8){console.error(out.slice(-1200));process.exit(1);}'"
+        }
+      ],
+      "judgeFocus": [
+        "Motion design craft: genuine smooth 60 FPS keyframe choreography (camera motion, live swarm UI & mascot animation — not static slides)",
+        "Strict deterministic seeking: scrubbing forward/backward/jumping renders exact state & synced bilingual captions with zero drift",
+        "Web Audio multi-track score & SFX synchronization, clean seek/pause behavior, and Save Frame PNG export",
+        "Bilingual EN/ZH script & SRT accuracy, offline file:// execution, and responsive desktop/390px layout"
+      ]
+    },
+    {
+      "id": "video-frame-compiler",
+      "domain": "movie",
+      "tier": "hard",
+      "round": 3,
+      "evaluator": "codex",
+      "type": "folder",
+      "title": "[Video · Hard] Offline Render Pipeline — Python Pillow frame compiler, synthesized stereo WAV & A/V-synced player",
+      "prompt": "Build a reproducible offline **video & audio render compiler** in `film/` for a **16-second Mallard Local-First Sync micro-documentary** using only Python 3 stdlib + Pillow (`PIL`) and offline HTML5 (zero `ffmpeg`, zero external packages or CDNs, working over both `file://` and `http://`).\n\n1. **`film/build.py`** — runnable via `python3 film/build.py` (must be deterministic and fast, finishing in under 30s) generating:\n   - **`film/frames/frame_0001.png` through `frame_0192.png`**: exact **192 crisp `640x360` PNG frames** (**16.0 seconds at 12 FPS**) drawn with Pillow across 4 genuinely animated acts (0–4s: local offline work on Mac + phone; 4–8s: concurrent offline edits & causal log growth; 8–12s: encrypted packets crossing a blind relay; 12–16s: converged synced threads + Mallard end card). Must exhibit smooth per-frame motion (traveling packets, eased transitions, animated waves/progress/mascot — NOT static duplicated slides!).\n   - **`film/audio.wav`**: real synthesized **16.000-second stereo 16-bit PCM WAV** (`44100 Hz`, pure Python `wave`/`struct`/`math`) with warm chord progression, gentle rhythmic pulse, act-boundary chimes at `0s/4s/8s/12s`, clean fade-in/out, non-silent energy, and zero clipping.\n   - **`film/manifest.json`** (and optional `film/manifest.js` classic-script mirror for `file://` compatibility): `{ fps: 12, width: 640, height: 360, frameCount: 192, durationSec: 16, audioFile: \"audio.wav\", scenes: [...] }`.\n2. **`film/script.md`** and **`film/captions.srt`** — crisp 16-second narration script and valid non-overlapping SRT captions (at least 6 cues spanning `0.000s`–`16.000s`).\n3. **`film/player.html`** — offline HTML5 player loading `film/audio.wav` (`<audio>`) and locking the pre-rendered `film/frames/frame_XXXX.png` sequence to `audio.currentTime` (with fallback animation clock if muted/blocked), supporting play/pause, frame-accurate scrubber, speed toggle (`0.5x / 1x / 1.5x`), captions toggle, frame counter (`Frame 001 / 192`), and responsive layout down to `390px` width without `file://` CORS errors.\n4. **`film/test_pipeline.py`** — automated Python `unittest` suite (at least 6 tests) verifying `manifest.json` schema & scene sum (`16.0s`), exact 192 `640x360` PNG frames, real inter-frame motion variance (proving non-blank and non-static animation), `audio.wav` format/channels/duration (`16.0s ± 0.05s`)/non-silent RMS/no clipping, and valid `captions.srt` cue ordering.\n5. **`film/README.md`** — rebuild, test, and viewing instructions.\n\nRun `python3 film/build.py && python3 -m unittest -v film/test_pipeline.py` and ensure all generated artifacts exist and every test passes before finishing.",
+      "checks": [
+        {
+          "name": "files-exist",
+          "cmd": "test -s film/build.py && test -s film/manifest.json && test -s film/audio.wav && test -s film/captions.srt && test -s film/script.md && test -s film/player.html && test -s film/test_pipeline.py && test -s film/README.md"
+        },
+        {
+          "name": "media-integrity",
+          "cmd": "python3 -c 'import json, os, wave, struct, math; from PIL import Image, ImageChops; m=json.load(open(\"film/manifest.json\")); assert m.get(\"fps\")==12 and m.get(\"frameCount\")==192 and m.get(\"width\")==640 and m.get(\"height\")==360, f\"bad manifest {m}\"; frames=[f\"film/frames/frame_{i:04d}.png\" for i in range(1,193)]; missing=[f for f in frames if not os.path.isfile(f)]; assert not missing, f\"missing {len(missing)} frames\"; prev=None; moving=0; nonblank=0\nfor idx,fp in enumerate(frames):\n im=Image.open(fp).convert(\"RGB\")\n assert im.size==(640,360), f\"bad size {fp} {im.size}\"\n if idx%16==0:\n  ext=im.getextrema()\n  if any(hi-lo>20 for lo,hi in ext): nonblank+=1\n if prev is not None:\n  diff=ImageChops.difference(prev,im)\n  if diff.getbbox() is not None: moving+=1\n prev=im\nassert nonblank>=10, f\"too many blank frames: {nonblank}\"\nassert moving>=100, f\"insufficient per-frame motion: {moving}/191 transitions\"\nwith wave.open(\"film/audio.wav\",\"rb\") as wf:\n ch,sw,sr,nf=wf.getnchannels(),wf.getsampwidth(),wf.getframerate(),wf.getnframes()\n dur=nf/sr\n assert ch==2 and sw==2 and sr==44100, f\"bad wav params {(ch,sw,sr)}\"\n assert abs(dur-16.0)<=0.15, f\"bad wav duration {dur}\"\n raw=wf.readframes(min(nf,sr*2))\n samples=struct.unpack(f\"<{len(raw)//2}h\",raw)\n rms=math.sqrt(sum(s*s for s in samples)/len(samples))\n assert rms>100, f\"audio appears silent rms={rms}\"\nprint(f\"media_ok frames=192 moving={moving}/191 wav={dur:.3f}s rms={rms:.1f}\")'"
+        },
+        {
+          "name": "pipeline-tests",
+          "cmd": "python3 -c 'import subprocess, re, sys; p=subprocess.run([sys.executable,\"-m\",\"unittest\",\"-v\",\"film/test_pipeline.py\"],capture_output=True,text=True); out=p.stdout+\"\\n\"+p.stderr; m=re.search(r\"Ran (\\d+) tests?\",out); n=int(m.group(1)) if m else 0; print(f\"unittest_rc={p.returncode} ran={n}\"); sys.exit(0 if (p.returncode==0 and n>=6) else (print(out[-1500:],file=sys.stderr) or 1))'"
+        },
+        {
+          "name": "player-syntax",
+          "cmd": "node -e 'const fs=require(\"fs\"),path=require(\"path\"),vm=require(\"vm\");const html=fs.readFileSync(\"film/player.html\",\"utf8\");const inl=[...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];const ext=[...html.matchAll(/<script\\b[^>]*\\bsrc\\s*=\\s*[\"\\x27]([^\"\\x27]+)[\"\\x27][^>]*>/gi)].map(m=>m[1]).filter(s=>!/^(?:https?:|\\/\\/|data:)/i.test(s));if(!inl.length&&!ext.length)process.exit(1);inl.forEach((x,i)=>new vm.Script(x[1],{filename:`inline-${i}.js`}));ext.forEach(s=>new vm.Script(fs.readFileSync(path.resolve(\"film\",s.split(/[?#]/)[0]),\"utf8\"),{filename:s}));console.log(`scripts_ok inline=${inl.length} local=${ext.length}`);'"
+        }
+      ],
+      "judgeFocus": [
+        "Visual craft of Pillow-rendered 640x360 animation across all 4 Mallard local-first sync acts (legibility, motion smoothness, visual storytelling)",
+        "Audio synthesis quality: stereo 16-bit 44.1kHz WAV musicality, act-boundary chimes, zero clipping, exact 16.0s sync",
+        "Player A/V sync lock, scrub accuracy, speed/caption toggles, frame counter, and offline file:// compatibility at desktop and 390px width",
+        "Code quality and thoroughness of build.py determinism and test_pipeline.py checks"
+      ]
     }
   ]
 }

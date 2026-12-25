@@ -35,22 +35,32 @@ const evalOut = path.join(runOut, evaluator === "all" ? "codex-eval.md" : `${eva
 
 const taskBlocks = summary.map((t) => {
   const cands = t.candidates
-    .map((c) => `  - Candidate ${c.label}: ${c.passed}/${c.total} checks passed (${c.artifactSummary}) | inspect: ${path.join(runOut, "blind", t.taskId, c.label)}`)
+    .map((c) => {
+      const verifierNote = c.verifierReward != null
+        ? `, unmounted verifier ${c.verifierPoints} (reward=${c.verifierReward.toFixed(2)}, policyViolations=${c.policyViolations})`
+        : "";
+      return `  - Candidate ${c.label}: ${c.passed}/${c.total} checks passed${verifierNote} (${c.artifactSummary}) | inspect: ${path.join(runOut, "blind", t.taskId, c.label)}`;
+    })
     .join("\n");
   const focus = (t.judgeFocus || []).map((f) => `  - ${f}`).join("\n");
   return `### Task: ${t.taskId} — ${t.title}\nCandidates:\n${cands}\nJudge strictly on:\n${focus}`;
 }).join("\n\n");
 
+const hasHard = summary.some((t) => tasksFile.tasks.find((x) => x.id === t.taskId)?.tier === "hard");
+const hardGuidance = hasHard
+  ? `\nFor hard Game & Video tasks, also inspect each candidate's verifier.json (unmounted hidden grader results + policy violations) and verify offline browser execution over file:// (zero CORS/console errors) at both desktop and 390px mobile widths.\n`
+  : "";
+
 const brief = `Evaluate the anonymized benchmark outputs in ${path.join(runOut, "blind")}.
 DO NOT read ${path.join(runOut, "sealed", "key.json")} and DO NOT guess which prompt config produced which label.
 Do NOT edit any source files in the candidate workspaces.
 
-For each task below, inspect the candidate checks.json, diff.patch/files.txt, and actual generated files in each source dir, then score ONLY FINAL OUTCOME QUALITY (ignore how work was delegated or how many workers were used):
+For each task below, inspect the candidate checks.json, verifier.json (when present), diff.patch/files.txt, and actual generated files in each source dir, then score ONLY FINAL OUTCOME QUALITY (ignore how work was delegated or how many workers were used):
 - Correctness / Checks (0-40)
 - Craft & Completeness (0-30)
 - Cleanliness / Minimal Scope / Maintainability (0-20)
 - Edge Cases & Verification (0-10)
-
+${hardGuidance}
 ${taskBlocks}
 
 Write your complete blind ranking, score table, concrete pros/cons per candidate, and winner per task to:

@@ -93,9 +93,12 @@ function parseArgs(argv) {
   return args;
 }
 
-function runProcess(cmd, args, input = "", timeoutMs = 120_000) {
+function runProcess(cmd, args, input = "", timeoutMs = 120_000, envOverrides = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(cmd, args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, ...envOverrides },
+    });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -139,14 +142,25 @@ async function callProvider(provider, model, prompt) {
     const codexSchema = structuredClone(DECISION_SCHEMA);
     codexSchema.properties.verifies_after = { type: "boolean" };
     fs.writeFileSync(schemaPath, JSON.stringify(codexSchema));
-    const args = ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only"];
+    const args = [
+      "exec",
+      "--ephemeral",
+      "--no-read-memories",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "--skip-git-repo-check",
+      "-s",
+      "read-only",
+    ];
     if (model) args.push("-m", model);
     args.push("-c", 'model_reasoning_effort="low"', "--output-schema", schemaPath, "-o", outPath, "-");
     try {
       const res = await runProcess("codex", args, `${EVAL_SYSTEM}\n\n${prompt}`);
       const text = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : res.stdout;
       if (!text.trim()) throw new Error(`codex returned empty output (code ${res.code}): ${res.stderr.slice(-240)}`);
-      return { decision: extractJson(text), latencyMs: Date.now() - started };
+      const decision = extractJson(text);
+      if (typeof decision?.action !== "string") throw new Error(`codex returned invalid decision: ${text.slice(0, 200)}`);
+      return { decision, latencyMs: Date.now() - started };
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -162,35 +176,42 @@ async function callProvider(provider, model, prompt) {
       "json",
       "--json-schema",
       JSON.stringify(schema),
-      "--effort",
-      "low",
+      "--new-project",
+      "--settings",
+      '{"historySize":0}',
       "--disable-slash-commands",
       "--no-server",
     ];
-    if (model) args.push("--model", model);
+    if (model) {
+      args.push("--model", model);
+      if (!/-(?:low|medium|high|xhigh)$/i.test(model)) args.push("--effort", "low");
+    } else {
+      args.push("--effort", "low");
+    }
     const res = await runProcess("agy", args, "", 180_000);
     if (!res.stdout.trim()) throw new Error(`agy returned empty output (code ${res.code}): ${res.stderr.slice(-240)}`);
     let decision;
-    try {
-      const outer = JSON.parse(res.stdout.trim());
-      if (outer && typeof outer === "object") {
-        if (outer.is_error) throw new Error(`agy error: ${outer.result || outer.error || "unknown"}`);
-        if (outer.structured_output && typeof outer.structured_output === "object") {
-          decision = outer.structured_output;
-        } else if (typeof outer.action === "string") {
-          decision = outer;
-        } else if (typeof outer.result === "string") {
-          decision = extractJson(outer.result);
-        } else if (typeof outer.response === "string") {
-          decision = extractJson(outer.response);
-        } else {
-          decision = extractJson(res.stdout);
-        }
-      } else {
-        decision = extractJson(res.stdout);
+    const outer = JSON.parse(res.stdout.trim());
+    if (outer && typeof outer === "object") {
+      if (outer.is_error || outer.status === "ERROR" || outer.error) {
+        throw new Error(`agy error: ${outer.error || outer.result || "unknown"}`);
       }
-    } catch {
+      if (outer.structured_output && typeof outer.structured_output === "object") {
+        decision = outer.structured_output;
+      } else if (typeof outer.action === "string") {
+        decision = outer;
+      } else if (typeof outer.result === "string" && outer.result.trim()) {
+        decision = extractJson(outer.result);
+      } else if (typeof outer.response === "string" && outer.response.trim()) {
+        decision = extractJson(outer.response);
+      } else {
+        throw new Error(`agy returned unexpected payload: ${res.stdout.slice(0, 240)}`);
+      }
+    } else {
       decision = extractJson(res.stdout);
+    }
+    if (typeof decision?.action !== "string") {
+      throw new Error(`agy returned invalid decision: ${JSON.stringify(decision).slice(0, 200)}`);
     }
     return { decision, latencyMs: Date.now() - started };
   }
@@ -208,6 +229,8 @@ async function callProvider(provider, model, prompt) {
     "low",
     "--tools",
     "",
+    "--setting-sources",
+    "",
     "--strict-mcp-config",
     "--no-session-persistence",
     "--disable-slash-commands",
@@ -215,13 +238,16 @@ async function callProvider(provider, model, prompt) {
     EVAL_SYSTEM,
   ];
   if (model) args.push("--model", model);
-  const res = await runProcess("claude", args, prompt);
+  const res = await runProcess("claude", args, prompt, 120_000, { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
   if (!res.stdout.trim()) throw new Error(`claude returned empty output (code ${res.code}): ${res.stderr.slice(-240)}`);
   const outer = JSON.parse(res.stdout.trim());
   if (outer.is_error) throw new Error(`claude error: ${outer.result || "unknown"}`);
   const decision = outer.structured_output && typeof outer.structured_output === "object"
     ? outer.structured_output
     : extractJson(String(outer.result || ""));
+  if (typeof decision?.action !== "string") {
+    throw new Error(`claude returned invalid decision: ${JSON.stringify(decision).slice(0, 200)}`);
+  }
   return { decision, latencyMs: Date.now() - started, costUsd: outer.total_cost_usd ?? null };
 }
 

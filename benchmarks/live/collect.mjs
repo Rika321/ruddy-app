@@ -9,9 +9,13 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gradeRound3Workspace } from "./graders/round3.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tasksFile = JSON.parse(fs.readFileSync(path.join(HERE, "tasks.json"), "utf8"));
+const configsFile = JSON.parse(fs.readFileSync(path.join(HERE, "configs.json"), "utf8"));
+const CONFIG_ID_ALT = configsFile.configs.map((c) => c.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+const CONFIG_SLUG_RE = new RegExp(`\\b[\\w-]+__(?:${CONFIG_ID_ALT}|v5-ledger)\\b`, "g");
 const LABELS = "ABCDEFGHIJKLMN".split("");
 
 function parseArgs(argv) {
@@ -37,7 +41,7 @@ function scrubPaths(text, entryDir, runRoot) {
   return text
     .replaceAll(entryDir, "<WORKSPACE>")
     .replaceAll(runRoot, "<RUN_ROOT>")
-    .replace(/\b[\w-]+__(?:v0-today|v1-minimal-you|v3-efficiency-nudge|v4-partial-ask|v5-ledger)\b/g, "<WORKSPACE>");
+    .replace(CONFIG_SLUG_RE, "<WORKSPACE>");
 }
 
 function runCheck(cmd, cwd, runRoot) {
@@ -55,10 +59,25 @@ function listFiles(root, base = root) {
   const results = [];
   if (!fs.existsSync(root)) return results;
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "BENCHMARK_PROMPT.md") continue;
+    if (
+      entry.name === "node_modules" ||
+      entry.name === ".git" ||
+      entry.name === "__pycache__" ||
+      entry.name === ".DS_Store" ||
+      entry.name === "BENCHMARK_PROMPT.md"
+    ) {
+      continue;
+    }
     const full = path.join(root, entry.name);
     if (entry.isDirectory()) results.push(...listFiles(full, base));
-    else results.push(path.relative(base, full));
+    else if (entry.isFile()) results.push(path.relative(base, full));
+    else if (entry.isSymbolicLink()) {
+      try {
+        if (fs.statSync(full).isFile()) results.push(path.relative(base, full));
+      } catch {
+        // skip dangling symlinks (e.g. Chrome RunningChromeVersion / SingletonLock)
+      }
+    }
   }
   return results.sort();
 }
@@ -76,6 +95,15 @@ function main() {
   const sealedDir = path.join(runOut, "sealed");
   fs.mkdirSync(blindDir, { recursive: true });
   fs.mkdirSync(sealedDir, { recursive: true });
+  // Prevent ruddy-app's root package.json ("type": "module") from overriding Node's default
+  // CommonJS semantics for standalone folder tasks inside worktrees/ or runs/blind/.
+  for (const boundaryDir of [path.join(HERE, "worktrees"), path.join(HERE, "runs")]) {
+    fs.mkdirSync(boundaryDir, { recursive: true });
+    const pkgPath = path.join(boundaryDir, "package.json");
+    if (!fs.existsSync(pkgPath)) {
+      fs.writeFileSync(pkgPath, JSON.stringify({ private: true, type: "commonjs" }, null, 2) + "\n");
+    }
+  }
 
   const key = {};
   const summary = [];
@@ -90,6 +118,7 @@ function main() {
     const task = tasksFile.tasks.find((t) => t.id === taskId);
     if (!task) continue;
     const taskBlindDir = path.join(blindDir, taskId);
+    fs.rmSync(taskBlindDir, { recursive: true, force: true });
     fs.mkdirSync(taskBlindDir, { recursive: true });
     const randomized = shuffle(entries);
     key[taskId] = {};
@@ -146,11 +175,46 @@ function main() {
         artifactSummary = `files: ${files.length} (${files.slice(0, 8).join(", ")})`;
       }
 
+      // Run unmounted hidden grader if defined for this task (vfs-bench pattern)
+      const hiddenVerdict = gradeRound3Workspace(taskId, entry.dir);
+      if (hiddenVerdict) {
+        fs.writeFileSync(path.join(candDir, "verifier.json"), JSON.stringify(hiddenVerdict, null, 2));
+        fs.writeFileSync(path.join(candDir, "reward.txt"), `${hiddenVerdict.reward.toFixed(4)}\n`);
+      }
+
       // Omit sourceDir/configId so blind evaluation cannot leak which config produced this label.
-      const checkReport = { label, allPass, checks, artifactSummary };
+      const checkReport = {
+        label,
+        allPass,
+        checks,
+        artifactSummary,
+        ...(hiddenVerdict
+          ? {
+              verifierReward: hiddenVerdict.reward,
+              verifierPoints: `${hiddenVerdict.earnedPoints}/${hiddenVerdict.maxPoints}`,
+              policyViolations: hiddenVerdict.policyViolations.length,
+            }
+          : {}),
+      };
       fs.writeFileSync(path.join(candDir, "checks.json"), JSON.stringify(checkReport, null, 2));
-      taskSummary.candidates.push({ label, allPass, passed: checks.filter((c) => c.ok).length, total: checks.length, artifactSummary });
-      console.log(`${taskId} [${label}] (${entry.configId}): ${checks.filter((c) => c.ok).length}/${checks.length} checks passed`);
+      taskSummary.candidates.push({
+        label,
+        allPass,
+        passed: checks.filter((c) => c.ok).length,
+        total: checks.length,
+        artifactSummary,
+        ...(hiddenVerdict
+          ? {
+              verifierReward: hiddenVerdict.reward,
+              verifierPoints: `${hiddenVerdict.earnedPoints}/${hiddenVerdict.maxPoints}`,
+              policyViolations: hiddenVerdict.policyViolations.length,
+            }
+          : {}),
+      });
+      const rewardNote = hiddenVerdict
+        ? ` | hidden grader ${hiddenVerdict.earnedPoints}/${hiddenVerdict.maxPoints} (reward=${hiddenVerdict.reward.toFixed(2)}, violations=${hiddenVerdict.policyViolations.length})`
+        : "";
+      console.log(`${taskId} [${label}] (${entry.configId}): ${checks.filter((c) => c.ok).length}/${checks.length} checks passed${rewardNote}`);
     }
 
     fs.writeFileSync(path.join(taskBlindDir, "task.json"), JSON.stringify(taskSummary, null, 2));

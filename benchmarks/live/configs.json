@@ -28,6 +28,70 @@
       "includeManagerLine": true,
       "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
       "extraRules": ""
+    },
+    {
+      "id": "v5-shipped-you",
+      "name": "V5 · Shipped You (Control)",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": ""
+    },
+    {
+      "id": "v6-media-tags",
+      "name": "V6 · Media & Playtest Tags",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): plans the work · writes code · designs UI · makes video · makes sound · playtests",
+      "extraRules": ""
+    },
+    {
+      "id": "v7-shared-data",
+      "name": "V7 · Shared Data First",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": "Before you build related parts, define their shared data formats and units."
+    },
+    {
+      "id": "v8-user-check",
+      "name": "V8 · User Check (Claude + Codex #1)",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": "When possible, open and try the result the way the user will, and fix what fails."
+    },
+    {
+      "id": "v9-working-first",
+      "name": "V9 · Working First",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": "On large work, get a complete working version first, then improve it."
+    },
+    {
+      "id": "v10-data-and-check",
+      "name": "V10 · Shared Data + User Check",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): {tags}",
+      "extraRules": "Before you build related parts, define their shared data formats and units.\nWhen possible, open and try the result the way the user will, and fix what fails."
+    },
+    {
+      "id": "v11-no-model",
+      "name": "V11 · Agent Name Only (No Model)",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}): {tags}",
+      "extraRules": ""
+    },
+    {
+      "id": "v12-media-and-check",
+      "name": "V12 · Media Tags + User Check (Combined)",
+      "instructionsOverride": "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+      "includeManagerLine": true,
+      "managerLineFormat": "You ({leadName}, {leadModel}): plans the work · writes code · designs UI · makes video · makes sound · playtests",
+      "extraRules": "When possible, open and try the result the way the user will, fix what fails, and remove any temporary test files."
     }
   ]
 }

@@ -3,7 +3,7 @@
 // under benchmarks/live/worktrees/<runId>/<taskId>__<configId>/.
 //
 // Usage:
-//   node benchmarks/live/setup.mjs [--run my-eval] [--tasks ruddy-manager-tags,game-pond-quest] [--configs v0-today,v1-minimal-you,v3-efficiency-nudge]
+//   node benchmarks/live/setup.mjs [--run my-eval] [--round 3] [--tier hard] [--tasks id1,id2] [--configs v0-today,v1-minimal-you,v3-efficiency-nudge]
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,12 +18,16 @@ function parseArgs(argv) {
   const args = {
     run: new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19),
     tasks: null,
+    round: null,
+    tier: null,
     configs: ["v0-today", "v1-minimal-you", "v3-efficiency-nudge"],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--run") args.run = argv[++i];
     else if (a === "--tasks") args.tasks = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
+    else if (a === "--round") args.round = Number(argv[++i]);
+    else if (a === "--tier") args.tier = argv[++i];
     else if (a === "--configs") args.configs = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
   }
   return args;
@@ -40,9 +44,10 @@ function renderTaskPrompt(config, task) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const selectedTasks = args.tasks
-    ? tasksFile.tasks.filter((t) => args.tasks.includes(t.id))
-    : tasksFile.tasks;
+  let selectedTasks = tasksFile.tasks;
+  if (args.tasks) selectedTasks = selectedTasks.filter((t) => args.tasks.includes(t.id));
+  if (args.round != null && !Number.isNaN(args.round)) selectedTasks = selectedTasks.filter((t) => t.round === args.round);
+  if (args.tier) selectedTasks = selectedTasks.filter((t) => t.tier === args.tier);
   const selectedConfigs = configsFile.configs.filter((c) => args.configs.includes(c.id));
 
   if (!selectedTasks.length || !selectedConfigs.length) {
@@ -53,6 +58,10 @@ function main() {
   const runRoot = path.join(HERE, "worktrees", args.run);
   const manifestPath = path.join(runRoot, "manifest.json");
   fs.mkdirSync(runRoot, { recursive: true });
+  const wtPkg = path.join(HERE, "worktrees", "package.json");
+  if (!fs.existsSync(wtPkg)) {
+    fs.writeFileSync(wtPkg, JSON.stringify({ private: true, type: "commonjs" }, null, 2) + "\n");
+  }
 
   const entries = [];
   for (const task of selectedTasks) {
