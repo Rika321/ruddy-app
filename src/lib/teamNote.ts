@@ -76,12 +76,6 @@ function change(id: string, words: string): Change | null {
     // Whether Ruddy answers its agents' requests: gained or given up, as a capability is.
     if (words === ANSWERS_NOTE) return { kind: "add", text: "answers requests", icon: "on", look: "plain", said: "answers requests" };
     if (words === `${ANSWERS_NOTE} off`) return { kind: "drop", text: "answers requests", icon: "off", look: "gone", said: "does not answer requests" };
-    const sign = words.match(/^([+−-])\s*(.+)$/);
-    if (sign) {
-      const tag = sign[2];
-      if (sign[1] === "+") return { kind: "add", text: tag, icon: capIcon(tag), look: capLook(tag), said: `+ ${tag}` };
-      return { kind: "drop", text: tag, icon: capIcon(tag), look: "gone", said: `− ${tag}` };
-    }
     const edited = EDITED[words];
     return { kind: "words", text: edited ?? words, icon: "edited", look: "plain", said: `${edited ?? words} edited` };
   }

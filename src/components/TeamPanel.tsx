@@ -17,14 +17,12 @@ import {
   withDefault,
   presetWords,
   givenModel,
-  managerTagsOf,
   memberOf,
   modelsFor,
   sameTeam,
   sameWorkers,
   startingTeam,
   withLevel,
-  withManagerTags,
   withMember,
   withModel,
   workerChoices,
@@ -289,11 +287,6 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   }, [setup.key]);
 
   const change = (id: string, next: Partial<TeamMember>) => onDraft(withMember(team, id, next));
-  const mgrTags = managerTagsOf(team);
-  const usualMgrTags = managerTagsOf(usual);
-  const setMgrTags = (tags: string[]) => onDraft(withManagerTags(team, tags));
-  const tagsOf = (id: string) => (id === RUDDY ? mgrTags : memberOf(team, id).tags);
-  const replaceTags = (id: string, tags: string[]) => (id === RUDDY ? setMgrTags(tags) : change(id, { tags }));
 
   /** Only one pull-down at a time. */
   function closeAll() {
@@ -349,8 +342,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
 
   useEffect(() => () => window.clearTimeout(tipTimer.current), []);
 
-  const tipped =
-    tip && (tip.agent === RUDDY || memberOf(team, tip.agent).on) && tagsOf(tip.agent).includes(tip.tag) ? tip : null;
+  const tipped = tip && memberOf(team, tip.agent).on && memberOf(team, tip.agent).tags.includes(tip.tag) ? tip : null;
   const tipBox =
     tipped &&
     createPortal(
@@ -371,9 +363,9 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
           aria-label={`Remove ${tipped.tag}`}
           title="Remove"
           onClick={() => {
-            const current = tagsOf(tipped.agent);
+            const m = memberOf(team, tipped.agent);
             setTip(null);
-            replaceTags(tipped.agent, current.filter((t) => t !== tipped.tag));
+            change(tipped.agent, { tags: m.tags.filter((t) => t !== tipped.tag) });
           }}
         >
           <Mark name="close" size={10} />
@@ -720,44 +712,40 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   })();
 
   /** A worker's capabilities, over the page by its "+": the search, then every capability in its groups. */
-  /** A worker's (or Ruddy manager's) capabilities, over the page by its "+": the search, then every capability in its groups. */
-  const capIsMgr = capFor === RUDDY;
-  const capAgent = !capIsMgr && capFor ? agents.find((a) => a.id === capFor) : undefined;
+  const capAgent = capFor ? agents.find((a) => a.id === capFor) : undefined;
   const capMenu = (() => {
-    if (!capIsMgr && !capAgent) return null;
-    if (capAgent && !memberOf(team, capAgent.id).on) return null;
-    const targetId = capIsMgr ? RUDDY : (capAgent as { id: string }).id;
-    const targetName = capIsMgr ? "Ruddy" : (capAgent as { name: string }).name;
-    const currentTags = tagsOf(targetId);
+    if (!capAgent) return null;
+    const member = memberOf(team, capAgent.id);
+    if (!member.on) return null;
     // The words in the field narrow the list, and are a tag of your own once ↩ adds them.
-    const { word, addable } = capSearch(currentTags, query);
+    const { word, addable } = capSearch(member.tags, query);
     const flip = (cap: string) =>
-      replaceTags(targetId, currentTags.includes(cap) ? currentTags.filter((t) => t !== cap) : [...currentTags, cap]);
+      change(capAgent.id, { tags: member.tags.includes(cap) ? member.tags.filter((t) => t !== cap) : [...member.tags, cap] });
     const addWord = () => {
       // A listed one that was typed out is pressed like any other.
-      if (word && !currentTags.includes(word)) replaceTags(targetId, [...currentTags, word]);
+      if (word && !member.tags.includes(word)) change(capAgent.id, { tags: [...member.tags, word] });
       setQuery("");
       search.current?.focus();
     };
     return (
       <PickerFloat
-        id={`caps:${targetId}`}
-        anchor={() => addOf(targetId)}
+        id={`caps:${capAgent.id}`}
+        anchor={() => addOf(capAgent.id)}
         align="right"
         className="m2-capmenu"
         role="dialog"
-        label={`Capabilities of ${targetName}`}
+        label={`Capabilities of ${capAgent.name}`}
         onClose={(refocus) => {
           if (refocus && query) {
             setQuery("");
             return;
           }
           setCapFor(null);
-          if (refocus) addOf(targetId)?.focus();
+          if (refocus) addOf(capAgent.id)?.focus();
         }}
       >
         <div className="m2-cap-head">
-          {capIsMgr ? <Logo cell={0.95} /> : <AgentLogo agent={targetId} size={14} />}
+          <AgentLogo agent={capAgent.id} size={14} />
           <label className="m2-cap-search">
             <Icon name="search" small />
             <input
@@ -782,12 +770,12 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
               </kbd>
             )}
           </label>
-          <span className="m2-count" title={`${currentTags.length} picked`}>
-            {currentTags.length}
+          <span className="m2-count" title={`${member.tags.length} picked`}>
+            {member.tags.length}
           </span>
         </div>
         <div className="m2-cap-body">
-          <CapGroups tags={currentTags} query={query} onFlip={flip} onAdd={addWord} />
+          <CapGroups tags={member.tags} query={query} onFlip={flip} onAdd={addWord} />
         </div>
       </PickerFloat>
     );
@@ -1335,82 +1323,17 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   );
 
   // The manager over the workers, with no frame of its own: the picker is its frame.
-  const mgrShelf = mgrTags.length > SHELF + 1 ? mgrTags.slice(0, SHELF) : mgrTags;
-  const mgrHidden = mgrTags.length - mgrShelf.length;
   return (
     <section ref={panel} className={narrow ? "m2-team narrow" : "m2-team"} aria-label="Manager and workers" onKeyDown={onKeyDown}>
-      <div className="m2-mgr m2-mgr-stacked">
-        <div className="m2-mgr-top">
-          <span className="m2-duck" title="Ruddy">
-            <Logo cell={1.15} />
-          </span>
-          <span className="m2-mgr-name">Ruddy</span>
-          {manager}
-          <span className="m2-count" title={`${asked.length} of ${agents.length} workers asked`}>
-            {asked.length}/{agents.length}
-          </span>
-        </div>
-        <div className="m2-mgr-caps">
-          <span className="m2-mgr-caps-label">{mgrTags.length ? "Manager" : "Does any work"}</span>
-          <div className="m2-caps">
-            {mgrShelf.map((tag) => (
-              <button
-                type="button"
-                className="m2-cap"
-                key={tag}
-                aria-label={`${tag}. Delete takes it off.`}
-                data-look={capLook(tag)}
-                data-new={!usualMgrTags.includes(tag) || undefined}
-                data-tipped={tipped?.agent === RUDDY && tipped.tag === tag ? true : undefined}
-                onMouseEnter={(event) => showTip(RUDDY, tag, event.currentTarget)}
-                onMouseLeave={hideTip}
-                onFocus={(event) => showTip(RUDDY, tag, event.currentTarget)}
-                onBlur={hideTip}
-                onClick={(event) => showTip(RUDDY, tag, event.currentTarget)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Delete" && event.key !== "Backspace") return;
-                  event.preventDefault();
-                  setTip(null);
-                  setMgrTags(mgrTags.filter((t) => t !== tag));
-                }}
-              >
-                <CapIcon name={capIcon(tag)} size={14} />
-              </button>
-            ))}
-            {mgrHidden > 0 && (
-              <button
-                type="button"
-                className="m2-cap m2-cap-more"
-                aria-label={`${mgrHidden} more: ${mgrTags.slice(SHELF).join(", ")}`}
-                title={mgrTags.slice(SHELF).join("\n")}
-                onClick={() => {
-                  closeAll();
-                  setQuery("");
-                  setCapFor(RUDDY);
-                }}
-              >
-                +{mgrHidden}
-              </button>
-            )}
-            <button
-              type="button"
-              className="m2-cap-add"
-              data-more={RUDDY}
-              aria-haspopup="dialog"
-              aria-expanded={capFor === RUDDY}
-              aria-label="Capabilities of Ruddy"
-              title="Capabilities of Ruddy (optional)"
-              onClick={() => {
-                const was = capFor === RUDDY;
-                closeAll();
-                setQuery("");
-                if (!was) setCapFor(RUDDY);
-              }}
-            >
-              <Mark name="plus" size={12} />
-            </button>
-          </div>
-        </div>
+      <div className="m2-mgr">
+        <span className="m2-duck" title="Ruddy">
+          <Logo cell={1.15} />
+        </span>
+        <span className="m2-mgr-name">Ruddy</span>
+        {manager}
+        <span className="m2-count" title={`${asked.length} of ${agents.length} workers asked`}>
+          {asked.length}/{agents.length}
+        </span>
       </div>
       {askError && (
         <p className="m2-error" role="alert">

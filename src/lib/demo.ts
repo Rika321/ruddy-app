@@ -2596,7 +2596,7 @@ let demoTeam: import("./types").Team = {
 };
 const demoTeamWords: import("./types").TeamWords = {
   instructions:
-    "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.",
+    "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.\nYou can also help workers finish the work when needed.",
   briefs: {
     claude: "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
     codex: "Keep to the files named in the brief.\nEnd with the list of files you made or changed.",

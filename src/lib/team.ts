@@ -345,38 +345,13 @@ export function sameWorkers(a: Team, b: Team, ids: string[]): boolean {
   });
 }
 
-/** Clean manager or worker tags: trimmed, single-spaced, deduplicated, preserving order. */
-export function cleanTags(tags?: string[]): string[] {
-  const out: string[] = [];
-  for (const raw of tags ?? []) {
-    const tag = raw.trim().replace(/\s+/g, " ");
-    if (tag && !out.includes(tag)) out.push(tag);
-  }
-  return out;
-}
-
-/** The manager's own capability tags, cleaned. */
-export function managerTagsOf(team: Team): string[] {
-  return cleanTags(team.tags);
-}
-
-/** A team with updated manager capability tags (omitted when empty). */
-export function withManagerTags(team: Team, tags: string[]): Team {
-  const cleaned = cleanTags(tags);
-  return { ...team, tags: cleaned.length ? cleaned : undefined };
-}
-
 export function sameTeam(a: Team, b: Team): boolean {
   const ids = new Set([...Object.keys(a.members), ...Object.keys(b.members)]);
   for (const id of ids) if (!sameMember(memberOf(a, id), memberOf(b, id))) return false;
-  return (
-    sameTags(managerTagsOf(a), managerTagsOf(b)) &&
-    written(a.instructions) === written(b.instructions) &&
-    answersOf(a) === answersOf(b)
-  );
+  return written(a.instructions) === written(b.instructions) && answersOf(a) === answersOf(b);
 }
 
-/** A team as it is sent and saved: emptied texts and empty manager tags are left out. */
+/** A team as it is sent and saved: emptied texts are left out. */
 function tidy(team: Team): Team {
   const members: Record<string, TeamMember> = {};
   for (const [id, member] of Object.entries(team.members)) {
@@ -388,15 +363,8 @@ function tidy(team: Team): Team {
       speed: isFast(member) ? "fast" : undefined,
     };
   }
-  const tags = managerTagsOf(team);
   // Said only where it is not so, as the app keeps it.
-  return {
-    ...team,
-    members,
-    instructions: written(team.instructions),
-    answers: answersOf(team) ? undefined : false,
-    tags: tags.length ? tags : undefined,
-  };
+  return { ...team, members, instructions: written(team.instructions), answers: answersOf(team) ? undefined : false };
 }
 
 /** A team with only these agents on it. What is kept of the others stays, switched off. */
@@ -522,10 +490,6 @@ export function teamNote(edited: Team, base: Team, ids: string[], offered: Offer
   const out: string[] = [];
   // Who answers a request comes first: it is kept whatever else changed.
   if (answersOf(edited) !== answersOf(base)) out.push(`ruddy:${ANSWERS_NOTE}${answersOf(edited) ? "" : " off"}`);
-  const nowMgr = managerTagsOf(edited);
-  const wasMgr = managerTagsOf(base);
-  for (const tag of nowMgr) if (!wasMgr.includes(tag)) out.push(`ruddy:+ ${tag}`);
-  for (const tag of wasMgr) if (!nowMgr.includes(tag)) out.push(`ruddy:− ${tag}`);
   for (const id of ids) {
     const now = memberOf(edited, id);
     const was = memberOf(base, id);
@@ -580,8 +544,7 @@ export function startingTeam(setup: Pick<TeamSetup, "now" | "own" | "carried" | 
  */
 export function changeCount(draft: Team, base: Team, ids: string[]): number {
   const agents = ids.filter((id) => !sameMember(memberOf(draft, id), memberOf(base, id))).length;
-  const mgrTags = Number(!sameTags(managerTagsOf(draft), managerTagsOf(base)));
-  return agents + mgrTags + Number(written(draft.instructions) !== written(base.instructions)) + Number(answersOf(draft) !== answersOf(base));
+  return agents + Number(written(draft.instructions) !== written(base.instructions)) + Number(answersOf(draft) !== answersOf(base));
 }
 
 /** A worker at work for the thread Ruddy leads: its thread, the name Ruddy gave it, and what it runs on. */

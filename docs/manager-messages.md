@@ -39,7 +39,6 @@ Put in front of every message that starts a turn: the user's, and also a report 
 [From Ruddy, the app this thread runs in. The user's message follows.]
 {instructions}
 
-{You ({agent}, {model}): {manager tags}   ← only when manager tags are set}
 The swarm for this turn:
 {one line per agent that is on}
 
@@ -64,6 +63,7 @@ The command, one call each time, with the brief or message in single quotes and 
 Do the work yourself unless the swarm list gives a part to another agent, or the user names one.
 Hand a part off with the command below and a brief that names its files.
 When two agents fit for a part, ask the user about that part only.
+You can also help workers finish the work when needed.
 ```
 
 **Each swarm line**:
@@ -89,6 +89,7 @@ When two agents fit for a part, ask the user about that part only.
 Do the work yourself unless the swarm list gives a part to another agent, or the user names one.
 Hand a part off with the command below and a brief that names its files.
 When two agents fit for a part, ask the user about that part only.
+You can also help workers finish the work when needed.
 
 The swarm for this turn:
 - claude: Claude Code: writes code
@@ -260,7 +261,6 @@ On a message sent to be read now, these words go in front of the user's words in
 
 ```
 [From Ruddy: the user changed your swarm while you work. It is in force now: every hand-off from here on is checked against it.]
-{You now: {manager tags}                   ← only if manager tags changed}
 The swarm now:
 {swarm lines, as in 1}
 

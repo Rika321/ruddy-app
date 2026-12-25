@@ -626,7 +626,7 @@ fn dispatch_as<R: Runtime>(
                 if !team::is_command(words) {
                     told = Some(format!(
                         "{}{}{}{words}",
-                        team::preamble_for(&turn, &team::call(lead, &agent), &agent, &options),
+                        team::preamble(&turn, &team::call(lead, &agent)),
                         fork_note.as_deref().unwrap_or_default(),
                         held_reports.as_deref().unwrap_or_default()
                     ));
