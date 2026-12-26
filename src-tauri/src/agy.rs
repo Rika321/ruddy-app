@@ -2367,6 +2367,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         Some(session) => Opening::Resume(session),
         None => Opening::New,
     };
+    // For the phone: the conversation carried on, and the messages that go out in it.
+    let carried_on = if let Opening::Resume(session) = &opening { Some(session.clone()) } else { None };
+    let pending: Vec<String> = args.messages.iter().map(|message| message.id.clone()).collect();
     let mut run = Run::new(&args.cwd, settings, opening, args.messages, args.options);
     // On Auto the run keeps no pick, so the card stays on Auto; a Claude model is still started
     // to compact at 400k, as Claude Code's auto, not at Antigravity's own 840k.
@@ -2398,6 +2401,15 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
         }
         let mine = |run: &&mut Run| run.serial == serial;
         let begun = (|| {
+            // The phone may have the conversation open, or have gone on in it.
+            if let Some(session) = &carried_on {
+                let wanted = || RUNS.lock().unwrap().get(&thread_id).is_some_and(|run| run.serial == serial && !run.stopped && !run.closing);
+                phone::before_sending(&app, &bin, &cwd, &thread_id, session, &pending, &wanted)?;
+                // Stopped meanwhile: nothing is started.
+                if !wanted() {
+                    return Err("Stopped.".to_string());
+                }
+            }
             let mut command = agy_command(&bin, &agy_args, &cwd, spawn_compact);
             let mut child = command.spawn().map_err(|err| format!("Could not start Antigravity: {err}"))?;
             crate::strays::started(&child, command.get_program());
@@ -2631,11 +2643,11 @@ fn ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str
             // The run's browser goes with the process. Done while this run is still the one
             // listed: a later run uses the same folder.
             app.state::<AppState>().browser.forget(thread_id);
-            (run.stopped, run.settled, run.options.clone(), run.child.take())
+            (run.stopped, run.settled, run.options.clone(), run.child.take(), run.session.is_some())
         }
         None => return,
     };
-    let (stopped, settled, options, child) = over;
+    let (stopped, settled, options, child, opened) = over;
     if let Some(mut child) = child {
         let _ = child.wait();
     }
@@ -2660,6 +2672,10 @@ fn ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str
             next = Some((waiting, thread.session_id.clone()));
         }
         thread.last_active_at = now_ms();
+        // The thread has all of the conversation. A run that never got into it says nothing of that.
+        if opened {
+            thread.phone.get_or_insert_with(Default::default).seen = now_ms();
+        }
     });
     let unlist = || {
         let mut runs = RUNS.lock().unwrap();
@@ -2709,17 +2725,26 @@ pub(crate) fn set_marks(thread: &mut Thread, step: &str, marks: Marks) {
 }
 
 fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: &str, effect: Effect) {
+    if let Effect::TurnEnded(outcome) = effect {
+        turn_ended(app, thread_id, serial, cwd, outcome);
+    } else if let Some((save, apply)) = worked_out(app, thread_id, cwd, effect) {
+        update_thread(app, thread_id, save, apply);
+    }
+}
+
+/// Keeps on disk what an effect brings, and returns what is left to change in the thread, with
+/// whether that is saved at once. The end of a turn is its run's to settle (`turn_ended`).
+fn worked_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, cwd: &str, effect: Effect) -> Option<(bool, Box<dyn FnOnce(&mut Thread) + Send>)> {
     match effect {
-        Effect::Change { save, apply } => update_thread(app, thread_id, save, apply),
+        Effect::Change { save, apply } => Some((save, apply)),
         Effect::Output { step, printed } => {
             let kept = outputs::keep(&app.state::<AppState>().outputs, thread_id, &step, &printed.output);
-            update_thread(app, thread_id, false, |thread| outputs::ended(&mut thread.items, &step, &printed, kept));
+            Some((false, Box::new(move |thread| outputs::ended(&mut thread.items, &step, &printed, kept))))
         }
         Effect::Detail { step, detail, marks } => {
             details::keep(&app.state::<AppState>().outputs, thread_id, &step, &detail);
-            if let Some(marks) = marks {
-                update_thread(app, thread_id, false, move |thread| set_marks(thread, &step, marks));
-            }
+            let marks = marks?;
+            Some((false, Box::new(move |thread| set_marks(thread, &step, marks))))
         }
         Effect::Picture { step, images, said } => {
             let state = app.state::<AppState>();
@@ -2731,8 +2756,12 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
                 let saved = state.browser.saved_pictures(thread_id, cwd, &said);
                 kept = pictures::keep_files(&folder, thread_id, &step, &saved);
             }
-            if !kept.is_empty() {
-                update_thread(app, thread_id, false, |thread| {
+            if kept.is_empty() {
+                return None;
+            }
+            Some((
+                false,
+                Box::new(move |thread| {
                     for item in &mut thread.items {
                         if let Item::Tool { id, pictures, .. } = item {
                             if *id == step {
@@ -2740,13 +2769,14 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd: 
                             }
                         }
                     }
-                });
-            }
+                }),
+            ))
         }
         Effect::CommandsKept => {
             let _ = app.emit("ruddy:commands", ID);
+            None
         }
-        Effect::TurnEnded(outcome) => turn_ended(app, thread_id, serial, cwd, outcome),
+        Effect::TurnEnded(_) => None,
     }
 }
 
@@ -2798,6 +2828,7 @@ fn turn_ended<R: Runtime>(app: &AppHandle<R>, thread_id: &str, serial: u64, cwd:
             leave_plan(thread, run, went_well);
         }
         thread.last_active_at = now_ms();
+        thread.phone.get_or_insert_with(Default::default).seen = now_ms();
     });
     if !recorded {
         return;
@@ -2848,7 +2879,10 @@ pub fn goal_do<R: Runtime>(app: &AppHandle<R>, thread_id: &str, action: &str) ->
     }
 }
 
+pub mod phone;
 pub mod side;
+
+pub use phone::{catch_up_all, catch_up_thread, maybe_catch_up_on_open};
 
 #[cfg(test)]
 mod tests;

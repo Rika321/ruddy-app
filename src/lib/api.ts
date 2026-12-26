@@ -16,6 +16,7 @@ import type { SideChat } from "./side";
 import type {
   AgentOptions,
   AgentStatus,
+  AgyPairing,
   AgyQuota,
   Answer,
   AppData,
@@ -158,10 +159,16 @@ export interface Api {
   codexComputerUseStatus(): Promise<CodexComputerUseStatus | null>;
   /** The phone: what is on, how Codex's remote stands, the phones that reach it. */
   phoneStatus(): Promise<PhoneView>;
-  /** Turns the phone on or off for an agent: `codex` or `claude`. */
+  /** Turns the phone on or off for an agent: `codex`, `claude` or `agy`. */
   phoneSet(agent: string, on: boolean): Promise<PhoneView>;
   /** Whether Codex goes on in its server when Ruddy quits. */
   phoneKeepGoing(keep: boolean): Promise<PhoneView>;
+  /** Whether Antigravity's remote control stays on when Ruddy quits. */
+  phoneAgyKeepGoing(keep: boolean): Promise<PhoneView>;
+  /** A link to open on a phone, asked for anew. */
+  phoneAgyPair(): Promise<AgyPairing>;
+  /** Brings in what was done on the phone, in one thread or in all. Answers how many had something new. */
+  phoneAgySync(threadId?: string): Promise<number>;
   /** A code to type in the ChatGPT app on a phone. */
   phonePair(): Promise<Pairing>;
   /** Whether the phone took the code. */
@@ -465,6 +472,9 @@ const tauriApi: Api = {
   phoneStatus: () => invoke("phone_status"),
   phoneSet: (agent, on) => invoke("phone_set", { agent, on }),
   phoneKeepGoing: (keep) => invoke("phone_keep_going", { keep }),
+  phoneAgyKeepGoing: (keep) => invoke("phone_agy_keep_going", { keep }),
+  phoneAgyPair: () => invoke("phone_agy_pair"),
+  phoneAgySync: (threadId) => invoke("phone_agy_sync", { threadId: threadId ?? null }),
   phonePair: () => invoke("phone_pair"),
   phonePaired: (code) => invoke("phone_paired", { code }),
   phoneRevoke: (device) => invoke("phone_revoke", { device }),

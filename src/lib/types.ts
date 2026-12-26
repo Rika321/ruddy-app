@@ -473,7 +473,9 @@ export interface PhoneDevice {
 export interface PhoneView {
   codex: boolean;
   claude: boolean;
+  agy: boolean;
   keepGoing: boolean;
+  agyKeepGoing: boolean;
   /** Codex's remote control: off, starting, connecting, connected, errored, noServer, noCodex. */
   codexState: string;
   codexError: string | null;
@@ -485,12 +487,31 @@ export interface PhoneView {
   /** Claude Code threads the Claude app reaches now. */
   claudeThreads: number;
   claudeError: string | null;
+  /** Antigravity's remote control: off, starting, connected, errored, noAgy. */
+  agyState: string;
+  agyError: string | null;
+  /** The name the phone shows this computer by. */
+  agyInstance: string | null;
+  /** The link that opens this computer on a phone. Null on an account that pairs each phone with a code. */
+  agyUrl: string | null;
+  /** The account the phone has to be signed in to. */
+  agyAccount: string | null;
+  agyVersion: string | null;
+  /** Turns it knows to be under way, those of other Antigravity processes (Ruddy's) among them. */
+  agyActiveTurns: number;
 }
 
 /** A code to pair a phone with. */
 export interface Pairing {
   code: string;
   expiresAt: number | null;
+}
+
+/** A link that opens this computer's Antigravity on a phone, and the code a Business account needs with it. */
+export interface AgyPairing {
+  url: string | null;
+  code: string | null;
+  pairingRequired: boolean;
 }
 
 /** How many tokens a thread has used, and how full its context is, as its agent last counted them. */

@@ -50,7 +50,7 @@ impl Wire {
 
 /// The stand-ins some tests run in place of `agy`, by the project folder they run in. Elsewhere
 /// the real one is found on the PATH.
-static STAND_INS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
+pub(super) static STAND_INS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
 
 pub(super) fn bin_for(cwd: &str) -> Option<PathBuf> {
     STAND_INS.lock().unwrap().get(cwd).cloned()

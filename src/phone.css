@@ -20,6 +20,13 @@
   gap: 8px;
 }
 
+/* A link on one line; its whole is in the title, and in Copy. */
+.set-two > .phone-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Add a phone: over the whole window, as a dialog. The scrim is one dark in both themes, as the
    delete dialog's (threadconfirm.css). */
 .phone-veil {
@@ -65,6 +72,14 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   user-select: all;
+}
+
+/* A code in a row of the page. */
+.phone-code.slim {
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 15px;
 }
 
 .phone-left {

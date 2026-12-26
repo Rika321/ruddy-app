@@ -14,6 +14,11 @@
 //! asks for that, under the thread's remote session from before, and the process stays after
 //! its turn (`runner.rs`).
 //!
+//! Antigravity has a daemon too, `agy remote-control`, which lets its app on a phone, or
+//! antigravity.google.com, work in the conversations on this computer. Ruddy's runs do not go
+//! through it, so a thread is not followed live: whole turns hand over, one side at a time
+//! (`agy/phone.rs`). With the phone on, a second watcher here keeps the daemon up.
+//!
 //! One Codex on a Mac holds the phone link at a time: the server is refused (409) while another,
 //! such as the ChatGPT app's own, has it. Ruddy then stands down rather than take the link from
 //! that one each time it reconnects, says who has it, and runs its threads as before.
@@ -21,19 +26,19 @@
 //! The server's socket speaks WebSocket. Ruddy needs little of it: a text message per JSON
 //! object each way, and an answer to the server's pings (`ws`).
 //!
-//! Checked against Codex 0.171.0, its server 0.163.0-alpha.10.2, and Claude Code 2.1.326.
+//! Checked against Codex 0.171.0, its server 0.163.0-alpha.10.2, Claude Code 2.1.326, and agy 1.6.4.
 
-use crate::{codex, runner, AppState};
+use crate::{agy, codex, runner, AppState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Condvar, LazyLock, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// What the user turned on, kept in Ruddy’s folder (`~/.ruddy`) (`phone.json`).
@@ -46,9 +51,15 @@ pub struct Prefs {
     /// Claude Code threads are carried to claude.ai, and their processes stay.
     #[serde(default)]
     pub claude: bool,
+    /// Antigravity's remote control runs, and turns made through it come into Ruddy's threads.
+    #[serde(default)]
+    pub agy: bool,
     /// When Ruddy quits, Codex's turns go on in its server and the phone can still reach it.
     #[serde(default)]
     pub keep_going: bool,
+    /// When Ruddy quits, Antigravity's remote control stays on.
+    #[serde(default)]
+    pub agy_keep_going: bool,
 }
 
 #[derive(Default)]
@@ -83,6 +94,10 @@ pub fn claude_on() -> bool {
     PREFS.lock().unwrap().prefs.claude
 }
 
+pub fn agy_on() -> bool {
+    PREFS.lock().unwrap().prefs.agy
+}
+
 fn change_prefs(change: impl FnOnce(&mut Prefs)) {
     let mut saved = PREFS.lock().unwrap();
     change(&mut saved.prefs);
@@ -100,9 +115,18 @@ fn change_prefs(change: impl FnOnce(&mut Prefs)) {
 
 /// Waits until the prefs change, or `most` is over.
 fn wait_for_change(most: Duration) {
-    let saved = PREFS.lock().unwrap();
-    let was = saved.changes;
-    let _ = CHANGED.wait_timeout_while(saved, most, |saved| saved.changes == was);
+    wait_since(changes(), most);
+}
+
+/// How many times the prefs have changed.
+fn changes() -> u64 {
+    PREFS.lock().unwrap().changes
+}
+
+/// Waits until the prefs have changed since there were `was` changes, or `most` is over: one made
+/// while the watcher was busy is not missed.
+fn wait_since(was: u64, most: Duration) {
+    let _ = CHANGED.wait_timeout_while(PREFS.lock().unwrap(), most, |saved| saved.changes == was);
 }
 
 /// What a thread keeps for its phone.
@@ -113,7 +137,8 @@ pub struct Kept {
     /// the phone keeps one conversation for the thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// Codex: turns that began before this (ms) are in the thread as Ruddy has them.
+    /// Codex: turns that began before this (ms) are in the thread as Ruddy has them. Antigravity:
+    /// the thread has its conversation as it was last written at this time.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub seen: u64,
     /// Codex turns in the thread that Ruddy did not start, so none comes in twice.
@@ -164,7 +189,9 @@ pub struct Device {
 pub struct View {
     pub codex: bool,
     pub claude: bool,
+    pub agy: bool,
     pub keep_going: bool,
+    pub agy_keep_going: bool,
     /// Codex's remote control: `off`, `starting`, `connecting`, `connected`, `errored`, `noServer`,
     /// `noCodex`, or `elsewhere` (another Codex of this Mac's has the link).
     pub codex_state: String,
@@ -181,9 +208,21 @@ pub struct View {
     pub claude_threads: usize,
     /// What Claude Code said when it would not carry a session to claude.ai.
     pub claude_error: Option<String>,
+    /// Antigravity's remote control: `off`, `starting`, `connected`, `errored`, or `noAgy`.
+    pub agy_state: String,
+    pub agy_error: Option<String>,
+    /// The name the phone shows this computer by.
+    pub agy_instance: Option<String>,
+    /// The link that opens this computer on a phone. Never one with a pairing code in it.
+    pub agy_url: Option<String>,
+    /// The account the phone has to be signed in to.
+    pub agy_account: Option<String>,
+    pub agy_version: Option<String>,
+    /// Turns it knows to be under way, those of other Antigravity processes (Ruddy's) among them.
+    pub agy_active_turns: usize,
 }
 
-/// What the watcher knows of Codex's server.
+/// What the watchers know of Codex's server and of Antigravity's remote control.
 #[derive(Default)]
 struct Live {
     state: String,
@@ -197,6 +236,22 @@ struct Live {
     claude_error: Option<String>,
     /// Ruddy turned the server's remote control off for another Codex that has the link.
     stood_down: bool,
+    agy: AgyLive,
+}
+
+/// Antigravity's remote control, as last looked at.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct AgyLive {
+    /// Empty before the first look.
+    state: String,
+    error: Option<String>,
+    instance: Option<String>,
+    account: Option<String>,
+    version: Option<String>,
+    active_turns: usize,
+    url: Option<String>,
+    /// The link was asked for, for this name and account.
+    linked: bool,
 }
 
 static LIVE: LazyLock<Mutex<Live>> = LazyLock::new(|| Mutex::new(Live { state: "off".into(), ..Default::default() }));
@@ -204,10 +259,13 @@ static LIVE: LazyLock<Mutex<Live>> = LazyLock::new(|| Mutex::new(Live { state: "
 pub fn view<R: Runtime>(app: &AppHandle<R>) -> View {
     let prefs = prefs();
     let live = LIVE.lock().unwrap();
+    let agy = if prefs.agy { live.agy.clone() } else { AgyLive::default() };
     View {
         codex: prefs.codex,
         claude: prefs.claude,
+        agy: prefs.agy,
         keep_going: prefs.keep_going,
+        agy_keep_going: prefs.agy_keep_going,
         codex_state: if prefs.codex { live.state.clone() } else { "off".into() },
         codex_error: live.error.clone().filter(|_| prefs.codex),
         server_name: live.server_name.clone(),
@@ -217,6 +275,17 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> View {
         updating: live.updating,
         claude_threads: if prefs.claude { runner::phone_reached(app) } else { 0 },
         claude_error: live.claude_error.clone().filter(|_| prefs.claude),
+        agy_state: match agy.state.as_str() {
+            _ if !prefs.agy => "off".into(),
+            "" => "starting".into(),
+            state => state.into(),
+        },
+        agy_error: agy.error,
+        agy_instance: agy.instance,
+        agy_url: agy.url,
+        agy_account: agy.account,
+        agy_version: agy.version,
+        agy_active_turns: agy.active_turns,
     }
 }
 
@@ -614,6 +683,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
         saved.file = Some(file);
         saved.prefs = prefs;
     }
+    let agy_app = app.clone();
     thread::spawn(move || loop {
         if !codex_on() {
             set_state("off", None);
@@ -631,6 +701,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
         tell(&app);
         wait_for_change(Duration::from_secs(5));
     });
+    thread::spawn(move || watch_agy(&agy_app));
 }
 
 /// Watches Codex's server until the connection ends: the state that leaves, and why.
@@ -973,6 +1044,7 @@ pub fn set<R: Runtime>(app: &AppHandle<R>, agent: &str, on: bool) -> Result<(), 
                 runner::phone_off(app);
             }
         }
+        "agy" => set_agy(on)?,
         other => return Err(format!("“{other}” has no phone.")),
     }
     tell(app);
@@ -982,6 +1054,450 @@ pub fn set<R: Runtime>(app: &AppHandle<R>, agent: &str, on: bool) -> Result<(), 
 pub fn set_keep_going<R: Runtime>(app: &AppHandle<R>, keep: bool) {
     change_prefs(|prefs| prefs.keep_going = keep);
     tell(app);
+}
+
+pub fn set_agy_keep_going<R: Runtime>(app: &AppHandle<R>, keep: bool) {
+    change_prefs(|prefs| prefs.agy_keep_going = keep);
+    tell(app);
+}
+
+/// How often the watcher asks how Antigravity's remote control is doing, which starts `agy` twice.
+const AGY_LOOKS_EVERY: Duration = Duration::from_secs(60);
+/// How often it looks for turns made on the phone: at the dates of a few files.
+const AGY_CATCHES_UP_EVERY: Duration = Duration::from_secs(15);
+/// How long until it looks again after something went wrong, the first time. Then twice as long
+/// each time, up to 32 times this.
+const AGY_TRIES_AGAIN: Duration = Duration::from_secs(10);
+/// How long the daemon has to get ready once it is up, a few seconds at a time.
+const AGY_READY_IN: (u32, Duration) = (4, Duration::from_secs(3));
+/// How long one of `agy`'s own commands may take. It answers most in 0.2 s.
+const AGY_ANSWERS_WITHIN: Duration = Duration::from_secs(15);
+const AGY_STARTS_WITHIN: Duration = Duration::from_secs(40);
+/// How long Ruddy waits for the daemon to go as it quits. The command goes on after that.
+const AGY_GOES_WITHIN: Duration = Duration::from_secs(3);
+
+/// What the window says when Antigravity's other server is in the way. That one keeps the
+/// conversations of the user's terminals, and what they run: it is theirs to stop.
+const AGY_OWN_SERVER: &str = "Another Antigravity server is running. Run “agy server stop” in a terminal, then try again.";
+
+/// Held while the daemon is started or stopped, so that one is over before the other begins.
+static AGY_DAEMON: Mutex<()> = Mutex::new(());
+
+/// Ruddy is quitting: nothing is started any more.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+fn agy_bin() -> Result<PathBuf, String> {
+    crate::agents::find_bin("agy").ok_or_else(|| "Antigravity is not installed.".into())
+}
+
+fn agy_command(bin: &Path, args: &[&str]) -> Command {
+    let mut command = crate::sys::command(bin);
+    command.args(args).env("PATH", crate::agents::child_path()).stdin(Stdio::null());
+    command
+}
+
+/// What one of `agy`'s own commands said.
+#[derive(Debug)]
+struct AgySaid {
+    ok: bool,
+    out: String,
+    err: String,
+}
+
+impl AgySaid {
+    /// Why it failed, in its own words if it had any.
+    fn why(&self, otherwise: &str) -> String {
+        let said = [&self.err, &self.out].into_iter().map(|said| said.trim()).find(|said| !said.is_empty());
+        runner::first_line(said.unwrap_or(otherwise), 300)
+    }
+}
+
+/// Runs one of `agy`'s own commands. A daemon it starts may hold its output open for as long as it
+/// lives, so once the command itself is over that is heard out for a moment only.
+fn run_agy(bin: &Path, args: &[&str], patience: Duration) -> Result<AgySaid, String> {
+    let mut child = agy_command(bin, args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("Could not run Antigravity: {err}"))?;
+    let (out, err) = (heard(child.stdout.take()), heard(child.stderr.take()));
+    let until = Instant::now() + patience;
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(ended)) => break ended,
+            Ok(None) if Instant::now() < until => thread::sleep(Duration::from_millis(30)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Antigravity did not answer in time.".into());
+            }
+        }
+    };
+    let until = Instant::now() + Duration::from_millis(300);
+    Ok(AgySaid { ok: ended.success(), out: said_by(&out, until), err: said_by(&err, until) })
+}
+
+/// What comes out of a pipe, as it comes. It is read to its end even when no one listens any more:
+/// a daemon that still writes to it would be ended by a closed one.
+fn heard(pipe: Option<impl std::io::Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+    let (to, from) = mpsc::channel();
+    thread::spawn(move || {
+        let Some(mut pipe) = pipe else { return };
+        let mut part = [0u8; 4096];
+        while let Ok(read @ 1..) = pipe.read(&mut part) {
+            let _ = to.send(part[..read].to_vec());
+        }
+    });
+    from
+}
+
+fn said_by(pipe: &mpsc::Receiver<Vec<u8>>, until: Instant) -> String {
+    let mut bytes = Vec::new();
+    while let Ok(part) = pipe.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        bytes.extend(part);
+        if Instant::now() >= until {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// What `agy remote-control status` says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct AgyDaemon {
+    running: bool,
+    instance: Option<String>,
+    account: Option<String>,
+}
+
+/// Reads it. The first line on the daemon's state is the one that counts: on macOS more follow
+/// from launchd, on parts of its own (`Daemon state = active` under one that is not running).
+/// `None` when it says nothing of the daemon.
+fn parse_agy_daemon(text: &str) -> Option<AgyDaemon> {
+    let after = |name: &str| text.lines().find_map(|line| line.trim().strip_prefix(name)).map(str::trim).filter(|said| !said.is_empty());
+    let state = text.lines().find_map(|line| {
+        let line = line.trim().to_ascii_lowercase();
+        let rest = line.strip_prefix("daemon state").or_else(|| line.strip_prefix("daemon status"))?;
+        Some(rest.trim_start_matches([' ', '=', ':']).to_string())
+    })?;
+    let word: String = state.chars().take_while(char::is_ascii_alphabetic).collect();
+    Some(AgyDaemon {
+        running: matches!(word.as_str(), "running" | "active"),
+        instance: after("Instance name:")
+            .and_then(|name| name.split(" (").next())
+            .map(str::trim)
+            .filter(|name| !name.to_ascii_lowercase().starts_with("not assigned"))
+            .map(str::to_string),
+        account: after("Signed in as:").map(str::to_string),
+    })
+}
+
+fn agy_daemon(bin: &Path) -> Result<AgyDaemon, String> {
+    let said = run_agy(bin, &["remote-control", "status"], AGY_ANSWERS_WITHIN)?;
+    parse_agy_daemon(&said.out).ok_or_else(|| said.why("Antigravity did not say whether its remote control is on."))
+}
+
+/// What `agy server status` says. The daemon is one of these servers, and only one runs at a time.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct AgyServer {
+    running: bool,
+    /// It is not the daemon's: it says that it runs in another mode.
+    other: bool,
+    version: Option<String>,
+    /// Why it cannot use the account.
+    no_account: Option<String>,
+    active_turns: usize,
+}
+
+fn parse_agy_server(text: &str) -> AgyServer {
+    let after = |name: &str| text.lines().find_map(|line| line.trim().strip_prefix(name)).map(str::trim).filter(|said| !said.is_empty());
+    AgyServer {
+        running: after("Status:").is_some_and(|said| said.eq_ignore_ascii_case("running")),
+        other: after("Mode:").is_some_and(|said| !said.eq_ignore_ascii_case("remote-control")),
+        version: after("Version:").map(str::to_string),
+        no_account: after("Auth:").filter(|said| !said.eq_ignore_ascii_case("ok")).map(str::to_string),
+        active_turns: after("Active turns:").and_then(|said| said.parse().ok()).unwrap_or(0),
+    }
+}
+
+fn agy_server(bin: &Path) -> Result<AgyServer, String> {
+    Ok(parse_agy_server(&run_agy(bin, &["server", "status"], AGY_ANSWERS_WITHIN)?.out))
+}
+
+/// The link that opens this computer on a phone, and the code a Business account needs with it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgyPairing {
+    pub url: Option<String>,
+    pub code: Option<String>,
+    pub pairing_required: bool,
+}
+
+/// Reads what `agy remote-control pair` prints: a link, and either that no pairing is needed or
+/// a code, on the line that names it (`Pairing code: AB12 (expires at …)`) or on the next.
+fn parse_agy_pair(text: &str) -> AgyPairing {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let code = lines.iter().position(|line| line.starts_with("Pairing code")).and_then(|at| {
+        let named = lines[at].split_once(':').map_or("", |(_, code)| code.trim());
+        let code = if named.is_empty() { lines.get(at + 1).copied()? } else { named };
+        code.split_whitespace().next().filter(|code| !code.contains("://"))
+    });
+    AgyPairing {
+        url: lines.iter().find(|line| line.starts_with("https://")).and_then(|line| line.split_whitespace().next()).map(str::to_string),
+        code: code.map(str::to_string),
+        pairing_required: code.is_some() || !text.to_ascii_lowercase().contains("pairing is not required"),
+    }
+}
+
+impl AgyPairing {
+    /// The link, where it is the computer's own and good for any time. One made with a code is for
+    /// one phone, once.
+    fn lasting(&self) -> Option<String> {
+        self.url.clone().filter(|_| !self.pairing_required)
+    }
+}
+
+fn pair_agy(bin: &Path) -> Result<AgyPairing, String> {
+    let said = run_agy(bin, &["remote-control", "pair", "--no-qr"], AGY_ANSWERS_WITHIN)?;
+    let pairing = parse_agy_pair(&said.out);
+    if pairing.url.is_none() && pairing.code.is_none() {
+        return Err(said.why("Antigravity gave no link."));
+    }
+    Ok(pairing)
+}
+
+/// Asks for the link, for a phone that is to be paired now or a link that no longer works.
+pub fn agy_pair<R: Runtime>(app: &AppHandle<R>) -> Result<AgyPairing, String> {
+    let pairing = pair_agy(&agy_bin()?)?;
+    agy_is(app, |live| (live.linked, live.url) = (true, pairing.lasting()));
+    Ok(pairing)
+}
+
+/// Makes sure the daemon runs. `None` if that is no longer `wanted`.
+fn agy_up(bin: &Path, wanted: &dyn Fn() -> bool, starting: &dyn Fn()) -> Result<Option<AgyDaemon>, String> {
+    let daemon = agy_daemon(bin)?;
+    if daemon.running {
+        return Ok(Some(daemon));
+    }
+    starting();
+    let _alone = AGY_DAEMON.lock().unwrap_or_else(|err| err.into_inner());
+    if !wanted() {
+        return Ok(None);
+    }
+    if agy_server(bin).is_ok_and(|server| server.running && server.other) {
+        return Err(AGY_OWN_SERVER.into());
+    }
+    // For as long as the user is logged in, not from the next start of the computer on.
+    let said = run_agy(bin, &["remote-control", "start", "--session"], AGY_STARTS_WITHIN)?;
+    if !said.ok {
+        return Err(said.why("Antigravity’s remote control did not start."));
+    }
+    let until = Instant::now() + Duration::from_secs(3);
+    loop {
+        let daemon = agy_daemon(bin)?;
+        if daemon.running {
+            return Ok(Some(daemon));
+        }
+        if Instant::now() >= until {
+            return Err("Antigravity’s remote control stopped right after it started.".into());
+        }
+        thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// Turns the daemon off, and makes sure that it is: until then the computer can be reached.
+fn agy_down(bin: &Path) -> Result<(), String> {
+    // One that is just being started comes up first. Stopped before that, it would stay.
+    let _alone = AGY_DAEMON.lock().unwrap_or_else(|err| err.into_inner());
+    let stopped = run_agy(bin, &["remote-control", "stop"], AGY_ANSWERS_WITHIN);
+    let until = Instant::now() + Duration::from_secs(3);
+    loop {
+        match agy_daemon(bin) {
+            Ok(daemon) if !daemon.running => return Ok(()),
+            Err(_) if stopped.as_ref().is_ok_and(|said| said.ok) => return Ok(()),
+            _ if Instant::now() < until => thread::sleep(Duration::from_millis(300)),
+            _ => {
+                let why = stopped.map_or_else(|why| why, |said| if said.ok { String::new() } else { said.why("") });
+                return Err(format!("Antigravity’s remote control is still on. {why}").trim_end().to_string());
+            }
+        }
+    }
+}
+
+fn set_agy(on: bool) -> Result<(), String> {
+    if on {
+        // On again: tries once more.
+        LIVE.lock().unwrap().agy.starting();
+        change_prefs(|prefs| prefs.agy = true);
+        return Ok(());
+    }
+    if !agy_on() {
+        return Ok(());
+    }
+    // Off first, so that the watcher starts nothing more.
+    change_prefs(|prefs| prefs.agy = false);
+    // With Antigravity gone from the computer there is nothing to stop.
+    if let Err(why) = agy_bin().map_or(Ok(()), |bin| agy_down(&bin)) {
+        // The phone still gets in: the switch says so.
+        change_prefs(|prefs| prefs.agy = true);
+        return Err(why);
+    }
+    LIVE.lock().unwrap().agy = AgyLive::default();
+    Ok(())
+}
+
+/// Changes what is known of Antigravity's remote control, and tells the window if it is news.
+fn agy_is<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut AgyLive)) {
+    let news = {
+        let live = &mut LIVE.lock().unwrap().agy;
+        let before = live.clone();
+        change(live);
+        *live != before
+    };
+    if news {
+        tell(app);
+    }
+}
+
+impl AgyLive {
+    fn starting(&mut self) {
+        self.state = "starting".into();
+        self.error = None;
+    }
+
+    /// Takes what a look found that began when this was `before`. A link the user asked for
+    /// meanwhile is the newer one.
+    fn found(&mut self, before: &Self, mut now: Self) {
+        if (self.linked, &self.url) != (before.linked, &before.url) {
+            (now.linked, now.url) = (self.linked, self.url.take());
+        }
+        *self = now;
+    }
+}
+
+/// What the watcher of Antigravity's remote control remembers between looks.
+#[derive(Default)]
+struct AgyWatch {
+    /// How many looks in a row found something wrong.
+    failed: u32,
+    /// How many in a row found the daemon up but not ready.
+    unready: u32,
+}
+
+impl AgyWatch {
+    /// Looks how the daemon is doing, and starts it if it is not up. Returns what the window is to
+    /// show, where it shows `before` now, and how long until the next look.
+    fn look(&mut self, bin: &Path, before: AgyLive, wanted: &dyn Fn() -> bool, starting: &dyn Fn()) -> (AgyLive, Duration) {
+        let started = std::cell::Cell::new(false);
+        let begins = || {
+            started.set(true);
+            // Trying again by itself, it says nothing until that has gone well.
+            if self.failed == 0 {
+                starting();
+            }
+        };
+        let daemon = match agy_up(bin, wanted, &begins) {
+            Ok(Some(daemon)) => daemon,
+            Ok(None) => return (before, Duration::ZERO),
+            Err(why) => return self.wrong(before, why),
+        };
+        let server = agy_server(bin).ok();
+        let not_ready = server.as_ref().and_then(|server| match &server.no_account {
+            _ if !server.running => Some("Antigravity’s server does not answer.".to_string()),
+            _ if server.other => Some(AGY_OWN_SERVER.to_string()),
+            Some(why) => Some(format!("Antigravity cannot use its account: {why}")),
+            None => None,
+        });
+        if let Some(why) = not_ready {
+            let (looks, apart) = AGY_READY_IN;
+            if self.unready >= looks {
+                return self.wrong(before, why);
+            }
+            self.unready += 1;
+            return (AgyLive { state: "starting".into(), error: None, ..before }, apart);
+        }
+        *self = Self::default();
+        // The link is the computer's own, so it is asked for once for each start. Asked again on a
+        // Business account, Antigravity would make another code each time.
+        let same = !started.get() && before.instance == daemon.instance && before.account == daemon.account;
+        let (mut linked, mut url) = (before.linked && same, before.url.filter(|_| same));
+        if !linked {
+            if let Ok(pairing) = pair_agy(bin) {
+                (linked, url) = (true, pairing.lasting());
+            }
+        }
+        let server = server.unwrap_or_default();
+        let now = AgyLive {
+            state: "connected".into(),
+            error: None,
+            instance: daemon.instance,
+            account: daemon.account,
+            version: server.version,
+            active_turns: server.active_turns,
+            url,
+            linked,
+        };
+        (now, AGY_LOOKS_EVERY)
+    }
+
+    fn wrong(&mut self, before: AgyLive, why: String) -> (AgyLive, Duration) {
+        let next = AGY_TRIES_AGAIN * 2u32.pow(self.failed.min(5));
+        self.failed += 1;
+        (AgyLive { state: "errored".into(), error: Some(why), active_turns: 0, ..before }, next)
+    }
+}
+
+/// Keeps Antigravity's remote control up for as long as the phone is on for it, and brings the
+/// turns made through it into Ruddy's threads.
+fn watch_agy<R: Runtime>(app: &AppHandle<R>) {
+    let wanted = || agy_on() && !QUITTING.load(Ordering::Relaxed);
+    let mut watch = AgyWatch::default();
+    loop {
+        let was = changes();
+        if !wanted() {
+            watch = AgyWatch::default();
+            agy_is(app, |live| *live = AgyLive::default());
+            wait_since(was, Duration::from_secs(3600));
+            continue;
+        }
+        let before = LIVE.lock().unwrap().agy.clone();
+        let (now, wait) = match agy_bin() {
+            Ok(bin) => watch.look(&bin, before.clone(), &wanted, &|| agy_is(app, AgyLive::starting)),
+            Err(_) => (AgyLive { state: "noAgy".into(), ..Default::default() }, AGY_CATCHES_UP_EVERY),
+        };
+        if !wanted() {
+            continue;
+        }
+        agy_is(app, |live| live.found(&before, now));
+        let next = Instant::now() + wait;
+        while wanted() && changes() == was {
+            let _ = agy::catch_up_all(app, false);
+            let left = next.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            wait_since(was, left.min(AGY_CATCHES_UP_EVERY));
+        }
+    }
+}
+
+/// Turns the daemon off as Ruddy quits. The command has a moment, and then goes on without Ruddy:
+/// ended half way, it would leave the daemon up.
+fn leave_agy() {
+    QUITTING.store(true, Ordering::Relaxed);
+    let until = Instant::now() + AGY_GOES_WITHIN;
+    // One that is just being started comes up first, if it does in time.
+    let mut alone = AGY_DAEMON.try_lock();
+    while alone.is_err() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(30));
+        alone = AGY_DAEMON.try_lock();
+    }
+    let Ok(bin) = agy_bin() else { return };
+    let Ok(mut stop) = agy_command(&bin, &["remote-control", "stop"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return };
+    let until = Instant::now() + AGY_GOES_WITHIN;
+    while Instant::now() < until && matches!(stop.try_wait(), Ok(None)) {
+        thread::sleep(Duration::from_millis(30));
+    }
 }
 
 /// A code to pair a phone with, and when it runs out.
@@ -1041,11 +1557,14 @@ pub fn update_server<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     }
 }
 
-/// As Ruddy quits: unless Codex is to keep going, its remote control goes off with Ruddy.
+/// As Ruddy quits: unless an agent is to keep going, its remote control goes off with Ruddy.
 pub fn quit() {
     let prefs = prefs();
     if prefs.codex && !prefs.keep_going {
         let _ = call("remoteControl/disable", json!({}), Duration::from_secs(2));
+    }
+    if prefs.agy && !prefs.agy_keep_going {
+        leave_agy();
     }
 }
 
@@ -1065,6 +1584,27 @@ pub async fn phone_set<R: Runtime>(app: AppHandle<R>, agent: String, on: bool) -
 pub fn phone_keep_going<R: Runtime>(app: AppHandle<R>, keep: bool) -> View {
     set_keep_going(&app, keep);
     view(&app)
+}
+
+#[tauri::command]
+pub fn phone_agy_keep_going<R: Runtime>(app: AppHandle<R>, keep: bool) -> View {
+    set_agy_keep_going(&app, keep);
+    view(&app)
+}
+
+#[tauri::command]
+pub async fn phone_agy_pair<R: Runtime>(app: AppHandle<R>) -> Result<AgyPairing, String> {
+    tauri::async_runtime::spawn_blocking(move || agy_pair(&app)).await.map_err(|err| err.to_string())?
+}
+
+/// Brings in what was done on the phone now, in one thread or in all. Returns how many threads had any.
+#[tauri::command]
+pub async fn phone_agy_sync<R: Runtime>(app: AppHandle<R>, thread_id: Option<String>) -> Result<usize, String> {
+    let sync = move || match thread_id {
+        Some(id) => agy::catch_up_thread(&app, &id).map(usize::from),
+        None => agy::catch_up_all(&app, true),
+    };
+    tauri::async_runtime::spawn_blocking(sync).await.map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
@@ -1112,5 +1652,259 @@ mod tests {
         assert_eq!(kept.turns.len(), 40);
         assert_eq!(kept.turns.first().map(String::as_str), Some("t10"));
         assert_eq!(kept.turns.last().map(String::as_str), Some("t49"));
+    }
+
+    #[test]
+    fn antigravity_s_daemon_is_on_by_the_first_line_that_says_so() {
+        let on = "\
+Daemon state = running
+Daemon pid = 4242
+Daemon state = active
+Logs: /Users/me/Library/Logs/antigravity-cli-daemon.log
+Instance name: my-mac (find it at https://antigravity.google.com)
+Signed in as: me@example.com
+";
+        let daemon = parse_agy_daemon(on).unwrap();
+        assert_eq!(daemon, AgyDaemon { running: true, instance: Some("my-mac".into()), account: Some("me@example.com".into()) });
+
+        let off = "Daemon status: not running\nInstance name: not assigned yet; the daemon generates one on its first start.\n";
+        assert_eq!(parse_agy_daemon(off), Some(AgyDaemon::default()));
+        // launchd goes on about parts of its own.
+        let running = |text: &str| parse_agy_daemon(text).map(|daemon| daemon.running);
+        assert_eq!(running("Daemon state = not running\nDaemon state = active\n"), Some(false));
+        assert_eq!(running("Daemon status: inactive\n"), Some(false));
+        assert_eq!(running("Daemon status: active (running)\n"), Some(true));
+        assert_eq!(running("agy: no such command\n"), None);
+    }
+
+    #[test]
+    fn antigravity_s_server_says_whose_it_is_and_whether_it_has_the_account() {
+        let text = "\
+Status: running
+PID: 4242
+Address: http://127.0.0.1:61339
+Mode: remote-control
+Version: 1.6.4
+Auth: ok
+Active turns: 3
+  - Debug issue
+";
+        let server = parse_agy_server(text);
+        assert_eq!(server, AgyServer { running: true, other: false, version: Some("1.6.4".into()), no_account: None, active_turns: 3 });
+        let server = parse_agy_server("Status: running\nMode: local\nAuth: unavailable (token expired)\n");
+        assert_eq!((server.running, server.other, server.no_account.as_deref()), (true, true, Some("unavailable (token expired)")));
+        assert!(!parse_agy_server("Status: running\n").other, "one that does not say is not taken for another");
+        assert!(!parse_agy_server("Status: inactive\n").running && !parse_agy_server("Status: unreachable (pid 4)\n").running);
+    }
+
+    #[test]
+    fn a_link_made_with_a_code_is_not_kept() {
+        const LINK: &str = "https://antigravity.google.com/r/00000000-0000-4000-8000-000000000000-v2";
+        let own = parse_agy_pair(&format!("Pairing is not required on this host.\nOpen on another device:\n{LINK}\n"));
+        assert_eq!(own, AgyPairing { url: Some(LINK.into()), code: None, pairing_required: false });
+        assert_eq!(own.lasting().as_deref(), Some(LINK));
+        for said in ["Pairing code: ABCD-1234 (expires at 23:59)\n", "Pairing code (enter on your other device):\n  ABCD-1234\n"] {
+            let paired = parse_agy_pair(&format!("{said}\n{LINK}?code=ABCD-1234\n"));
+            assert_eq!(paired, AgyPairing { url: Some(format!("{LINK}?code=ABCD-1234")), code: Some("ABCD-1234".into()), pairing_required: true }, "{said}");
+            assert_eq!(paired.lasting(), None);
+        }
+        let none = parse_agy_pair("Something went wrong. See http://example.com\n");
+        assert_eq!((none.url, none.code), (None, None));
+    }
+
+    /// Plays `agy`: the files beside it are its state, and it writes down what it was told to do.
+    #[cfg(unix)]
+    const AGY: &str = r#"#!/bin/sh
+echo "$1 $2" >> "$0.log"
+case "$1 $2" in
+  "remote-control status")
+    if [ -f "$0.up" ]; then
+      echo "Daemon state = running"
+      echo "Instance name: my-mac (find it at https://antigravity.google.com)"
+      echo "Signed in as: me@example.com"
+    else
+      echo "Daemon state = not running"
+      echo "Daemon state = active"
+    fi ;;
+  "remote-control start")
+    [ -f "$0.slow" ] && sleep 0.6
+    if [ -f "$0.refuses" ]; then echo "launchd said no" >&2; exit 1; fi
+    touch "$0.up"
+    # The daemon keeps what it was started with.
+    sleep 6 & ;;
+  "remote-control stop") [ -f "$0.stays" ] || rm -f "$0.up" ;;
+  "remote-control pair") cat "$0.pair" ;;
+  "server status")
+    if [ -f "$0.other" ]; then echo "Status: running"; echo "Mode: local"
+    elif [ -f "$0.up" ]; then echo "Status: running"; echo "Mode: remote-control"; echo "Version: 1.6.4"; cat "$0.auth"; echo "Active turns: 1"
+    else echo "Status: inactive"; fi ;;
+  "hang on") exec sleep 20 ;;
+esac
+"#;
+
+    #[cfg(unix)]
+    struct Agy {
+        root: PathBuf,
+        bin: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl Agy {
+        fn new() -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            // The first look at the PATH may wait 10 s for the login shell: it is not what is timed.
+            let _ = crate::agents::child_path();
+            let root = std::env::temp_dir().join(format!("ruddy-agy-daemon-{}", crate::model::new_id()));
+            std::fs::create_dir_all(&root).unwrap();
+            let bin = root.join("agy.sh");
+            std::fs::write(&bin, AGY).unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let agy = Self { root, bin };
+            // A new script is slow to start the first time, by seconds with many at once: not timed either.
+            run_agy(&agy.bin, &[], Duration::from_secs(60)).unwrap();
+            agy.told();
+            agy.put("auth", "Auth: ok\n");
+            agy.put("pair", "Pairing is not required on this host.\nhttps://antigravity.google.com/r/my-mac\n");
+            agy
+        }
+
+        fn beside(&self, name: &str) -> PathBuf {
+            PathBuf::from(format!("{}.{name}", self.bin.display()))
+        }
+
+        fn put(&self, name: &str, text: &str) {
+            std::fs::write(self.beside(name), text).unwrap();
+        }
+
+        /// What it was told to do since the last time.
+        fn told(&self) -> Vec<String> {
+            let log = std::fs::read_to_string(self.beside("log")).unwrap_or_default();
+            let _ = std::fs::remove_file(self.beside("log"));
+            log.lines().map(|line| line.replace("remote-control ", "")).collect()
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for Agy {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_of_antigravity_s_is_not_waited_for_beyond_its_own_end() {
+        let agy = Agy::new();
+        let began = Instant::now();
+        // What it leaves behind still holds its output.
+        assert!(run_agy(&agy.bin, &["remote-control", "start"], Duration::from_secs(5)).unwrap().ok);
+        assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+        let began = Instant::now();
+        assert!(run_agy(&agy.bin, &["hang", "on"], Duration::from_millis(300)).is_err());
+        assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+        agy.put("refuses", "");
+        let said = run_agy(&agy.bin, &["remote-control", "start"], Duration::from_secs(5)).unwrap();
+        assert_eq!((said.ok, said.why("It did not start.").as_str()), (false, "launchd said no"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn antigravity_s_daemon_is_brought_up_once_and_its_link_asked_for_once() {
+        let agy = Agy::new();
+        let mut watch = AgyWatch::default();
+        let started = std::cell::Cell::new(0);
+        let mut look = |before: AgyLive| watch.look(&agy.bin, before, &|| true, &|| started.set(started.get() + 1));
+        let (live, next) = look(AgyLive::default());
+        assert_eq!(agy.told(), ["status", "server status", "start", "status", "server status", "pair"]);
+        assert_eq!((live.state.as_str(), live.instance.as_deref(), live.active_turns, next), ("connected", Some("my-mac"), 1, AGY_LOOKS_EVERY));
+        assert_eq!(live.url.as_deref(), Some("https://antigravity.google.com/r/my-mac"));
+        assert_eq!(started.get(), 1);
+        let (again, _) = look(live.clone());
+        assert_eq!((agy.told(), again), (vec!["status".into(), "server status".into()], live.clone()));
+
+        // One the user asked for while a look was on is kept.
+        let mut newer = AgyLive { url: Some("https://antigravity.google.com/r/newer".into()), ..live.clone() };
+        newer.found(&live, AgyLive { active_turns: 2, ..live.clone() });
+        assert_eq!((newer.url.as_deref(), newer.active_turns), (Some("https://antigravity.google.com/r/newer"), 2));
+        // Stopped by someone else, it is started again, and may have another link then.
+        std::fs::remove_file(agy.beside("up")).unwrap();
+        look(live.clone());
+        assert_eq!(agy.told().last().map(String::as_str), Some("pair"));
+
+        // On a Business account each link is made with a code: one is not asked for at every look.
+        agy.put("pair", "Pairing code: ABCD-1234 (expires at 23:59)\nhttps://antigravity.google.com/r/my-mac?code=ABCD-1234\n");
+        let (business, _) = look(AgyLive { linked: false, ..live });
+        assert_eq!((agy.told().len(), business.url.clone(), business.linked), (3, None, true));
+        look(business.clone());
+        assert_eq!(agy.told(), ["status", "server status"]);
+
+        // Another server in its place: the phone does not get to this one.
+        agy.put("other", "");
+        assert_eq!(look(business.clone()).0.state, "starting");
+        std::fs::remove_file(agy.beside("other")).unwrap();
+        look(business.clone());
+
+        // Without its account the phone cannot reach it. It has a moment first, as it comes up.
+        agy.put("auth", "Auth: unavailable (token expired)\n");
+        let mut live = business;
+        for _ in 0..AGY_READY_IN.0 {
+            let (now, next) = look(live);
+            assert_eq!((now.state.as_str(), next), ("starting", AGY_READY_IN.1));
+            live = now;
+        }
+        let (live, _) = look(live);
+        assert_eq!((live.state.as_str(), live.error.as_deref()), ("errored", Some("Antigravity cannot use its account: unavailable (token expired)")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_daemon_that_does_not_start_is_tried_less_and_less() {
+        let agy = Agy::new();
+        agy.put("refuses", "");
+        let mut watch = AgyWatch::default();
+        let said = std::cell::Cell::new(0);
+        let mut look = || watch.look(&agy.bin, AgyLive::default(), &|| true, &|| said.set(said.get() + 1));
+        let (live, next) = look();
+        assert_eq!((live.state.as_str(), live.error.as_deref(), next), ("errored", Some("launchd said no"), AGY_TRIES_AGAIN));
+        let waits: Vec<u64> = (0..6).map(|_| look().1.as_secs()).collect();
+        assert_eq!(waits, [20, 40, 80, 160, 320, 320]);
+        assert_eq!(said.get(), 1, "trying again by itself, the window goes on saying what is wrong");
+        // The server of the user's terminals is not Ruddy's to stop.
+        std::fs::remove_file(agy.beside("refuses")).unwrap();
+        agy.put("other", "");
+        agy.told();
+        assert_eq!(look().0.error.as_deref(), Some(AGY_OWN_SERVER));
+        assert_eq!(agy.told(), ["status", "server status"]);
+        std::fs::remove_file(agy.beside("other")).unwrap();
+        assert_eq!(look().0.state, "connected");
+        assert_eq!(look().1, AGY_LOOKS_EVERY);
+    }
+
+    /// Turned off while it is only being started, it is off in the end. And one that will not go
+    /// is not said to be off.
+    #[cfg(unix)]
+    #[test]
+    fn antigravity_s_daemon_is_off_once_turned_off() {
+        let agy = Agy::new();
+        agy.put("slow", "");
+        thread::scope(|scope| {
+            let starting = scope.spawn(|| agy_up(&agy.bin, &|| true, &|| ()));
+            let until = Instant::now() + Duration::from_secs(10);
+            while !std::fs::read_to_string(agy.beside("log")).is_ok_and(|log| log.contains("start")) {
+                assert!(Instant::now() < until);
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(agy_down(&agy.bin), Ok(()));
+            assert!(starting.join().unwrap().unwrap().is_some_and(|daemon| daemon.running));
+        });
+        assert!(!agy.beside("up").exists());
+        assert_eq!(agy.told(), ["status", "server status", "start", "status", "stop", "status"]);
+        // Turned off before it came to starting: it is not.
+        assert_eq!(agy_up(&agy.bin, &|| false, &|| ()), Ok(None));
+        assert_eq!(agy.told(), ["status"]);
+
+        agy.put("up", "");
+        agy.put("stays", "");
+        assert!(agy_down(&agy.bin).is_err_and(|why| why.contains("still on")));
     }
 }

@@ -885,8 +885,18 @@ fn remove_project<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, 
     drafts::forget(&drafts::dir(&state), &format!("new:{project_id}"));
 }
 
+/// A thread as the window opens it. What was done on the phone in one of Antigravity's comes in
+/// after, by itself.
 #[tauri::command]
-fn get_thread(state: tauri::State<AppState>, thread_id: String) -> Result<Thread, String> {
+fn get_thread<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, thread_id: String) -> Result<Thread, String> {
+    let thread = thread_of(&state, &thread_id)?;
+    if thread.agent == agy::ID && thread.session_id.is_some() {
+        agy::maybe_catch_up_on_open(app, thread_id);
+    }
+    Ok(thread)
+}
+
+fn thread_of(state: &AppState, thread_id: &str) -> Result<Thread, String> {
     let store = state.store.lock().unwrap();
     store
         .data
@@ -936,7 +946,7 @@ fn reply<R: Runtime>(
     attachments: Option<Vec<Attachment>>,
     how: Option<How>,
 ) -> Result<Sent, String> {
-    let thread = get_thread(state, thread_id.clone())?;
+    let thread = thread_of(&state, &thread_id)?;
     let options = options.unwrap_or_default();
     let elsewhere = options.agent.as_deref().is_some_and(|agent| agent != thread.agent);
     let how = from_the_window(how);
@@ -1021,7 +1031,7 @@ fn fork<R: Runtime>(
     options: Option<RunOptions>,
     attachments: Option<Vec<Attachment>>,
 ) -> Result<Sent, String> {
-    let thread = get_thread(state, thread_id.clone())?;
+    let thread = thread_of(&state, &thread_id)?;
     let options = options.unwrap_or_default();
     let elsewhere = options.agent.as_deref().is_some_and(|agent| agent != thread.agent);
     let to = if elsewhere { Choice::New } else { Choice::Fork { thread_id, at } };
@@ -1245,11 +1255,14 @@ pub(crate) fn settle_left<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
     });
 }
 
+/// How what a stopped thread is told as it goes on begins.
+const GOES_ON: &str = "[From Ruddy: the user stopped you, and now lets you go on.";
+
 /// What a stopped thread is told as it goes on. `along` says how its own agents stand, in a
 /// thread Ruddy leads.
 fn going_on(thread: &Thread, along: &str) -> String {
     let during = thread.halted().and_then(|halt| halt.during).map(|step| format!(" The step you were on did not finish: {step}")).unwrap_or_default();
-    format!("[From Ruddy: the user stopped you, and now lets you go on.{during}{along}]\nGo on where you left off.")
+    format!("{GOES_ON}{during}{along}]\nGo on where you left off.")
 }
 
 /// Lets a stopped thread go on, without a message of the user's: its agent is told so, in the
@@ -1984,6 +1997,9 @@ pub fn run() {
             phone::phone_status,
             phone::phone_set,
             phone::phone_keep_going,
+            phone::phone_agy_keep_going,
+            phone::phone_agy_pair,
+            phone::phone_agy_sync,
             phone::phone_pair,
             phone::phone_paired,
             phone::phone_revoke,

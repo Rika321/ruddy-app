@@ -63,11 +63,13 @@ const demoBrowserStatus = (): BrowserStatus =>
   demoSwitches.hidden
     ? { ready: true, hint: null, detail: "Agents can open pages and take screenshots. Each run gets a hidden browser of its own." }
     : { ready: false, hint: "off", detail: "Turned off in Settings." };
-/** The phone, as Settings shows it: Codex's remote on with one iPhone, and Claude Code's on (`phone.rs`). */
+/** The phone, as Settings shows it: Codex's remote on with one iPhone, and Claude Code's and Antigravity's on (`phone.rs`). */
 let demoPhone: PhoneView = {
   codex: true,
   claude: true,
+  agy: true,
   keepGoing: false,
+  agyKeepGoing: false,
   codexState: "connected",
   codexError: null,
   serverName: "MacBook-Pro.local",
@@ -77,6 +79,13 @@ let demoPhone: PhoneView = {
   updating: false,
   claudeThreads: 2,
   claudeError: null,
+  agyState: "connected",
+  agyError: null,
+  agyInstance: "macbook-pro",
+  agyUrl: "https://antigravity.google.com/r/5b0e4c1a-7d52-4c3e-9f86-2a1d0c9e7b34-v2",
+  agyAccount: "you@gmail.com",
+  agyVersion: "1.6.4",
+  agyActiveTurns: 0,
 };
 const phoneListeners = new Set<(view: PhoneView) => void>();
 const phoneChanged = () => phoneListeners.forEach((listener) => listener(structuredClone(demoPhone)));
@@ -2682,9 +2691,18 @@ export const demoApi: Api = {
   codexComputerUseStatus: async () => ({ ready: true, label: "Ready", detail: "via ChatGPT.app" }),
   phoneStatus: async () => structuredClone(demoPhone),
   async phoneSet(agent, on) {
-    demoPhone = { ...demoPhone, [agent === "codex" ? "codex" : "claude"]: on };
-    if (agent === "codex") demoPhone.codexState = on ? "connected" : "off";
-    if (agent === "claude") demoPhone.claudeThreads = on ? 2 : 0;
+    if (agent === "codex") demoPhone = { ...demoPhone, codex: on, codexState: on ? "connected" : "off" };
+    if (agent === "claude") demoPhone = { ...demoPhone, claude: on, claudeThreads: on ? 2 : 0 };
+    if (agent === "agy") {
+      demoPhone = { ...demoPhone, agy: on, agyState: on ? "starting" : "off", agyError: null };
+      // The daemon takes a moment to come up.
+      if (on)
+        window.setTimeout(() => {
+          if (demoPhone.agyState !== "starting") return;
+          demoPhone = { ...demoPhone, agyState: "connected" };
+          phoneChanged();
+        }, 1200);
+    }
     phoneChanged();
     return structuredClone(demoPhone);
   },
@@ -2692,6 +2710,19 @@ export const demoApi: Api = {
     demoPhone = { ...demoPhone, keepGoing: keep };
     phoneChanged();
     return structuredClone(demoPhone);
+  },
+  async phoneAgyKeepGoing(keep) {
+    demoPhone = { ...demoPhone, agyKeepGoing: keep };
+    phoneChanged();
+    return structuredClone(demoPhone);
+  },
+  async phoneAgyPair() {
+    await pause(600);
+    return { url: demoPhone.agyUrl, code: null, pairingRequired: false };
+  },
+  async phoneAgySync() {
+    await pause(900);
+    return 0;
   },
   phonePair: async () => ({ code: "VWWC-36QZ", expiresAt: Date.now() + 10 * 60_000 }),
   phonePaired: async () => false,

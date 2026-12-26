@@ -17,7 +17,10 @@ export function usePhone(): PhoneView | null {
   return view;
 }
 
-/** Whether the phone is asked along with Ruddy in a thread on this agent. */
+/**
+ * Whether the phone is asked along with Ruddy in a thread on this agent. Not with Antigravity:
+ * whole turns hand over there, and one of Ruddy's is Ruddy's to answer.
+ */
 export function phoneAsks(view: PhoneView | null, agent: string | undefined): boolean {
   if (!view) return false;
   if (agent === "codex") return view.codex && view.codexState === "connected";
@@ -41,6 +44,22 @@ export function codexWords(view: PhoneView): { words: string; good: boolean } {
       return { words: "Can’t connect", good: false };
     case "elsewhere":
       return { words: "Not linked", good: false };
+    default:
+      return { words: "Off", good: false };
+  }
+}
+
+/** How Antigravity's remote control stands, in the same way. */
+export function agyWords(view: PhoneView): { words: string; good: boolean } {
+  switch (view.agyState) {
+    case "connected":
+      return { words: "Connected", good: true };
+    case "starting":
+      return { words: "Connecting", good: false };
+    case "noAgy":
+      return { words: "Antigravity not found", good: false };
+    case "errored":
+      return { words: "Can’t connect", good: false };
     default:
       return { words: "Off", good: false };
   }

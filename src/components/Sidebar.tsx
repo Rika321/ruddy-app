@@ -905,9 +905,11 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
 export function Sidebar({ projects, threads, activeId, threadId, agents, off, theme, settingsOpen, forkDraft, ...props }: Props) {
   /** What is typed in each box and not sent. */
   const drafts = useDrafts();
-  /** A phone can reach the threads: Codex's remote is connected, or Claude Code's is on. */
+  /** A phone can reach the threads: Codex's or Antigravity's remote is connected, or Claude Code's is on. */
   const phone = usePhone();
-  const phoneOn = !!phone && ((phone.codex && phone.codexState === "connected") || (phone.claude && !phone.claudeError));
+  const phoneOn =
+    !!phone &&
+    ((phone.codex && phone.codexState === "connected") || (phone.claude && !phone.claudeError) || (phone.agy && phone.agyState === "connected"));
   /** Projects folded away. Remembered; a project not listed is open. */
   const [folded, setFolded] = useState<string[]>(() => rememberedFolds(FOLDED));
   /** Projects whose whole thread list is showing, not just the newest few. */
