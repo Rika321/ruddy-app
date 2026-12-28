@@ -368,6 +368,10 @@ pub enum Item {
         id: String,
         at: u64,
         text: String,
+        /// Questions the agent asked in passing (Codex's `request_user_input_async`), which `text`
+        /// says in words. It waits on no answer: the user's next message is the answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<Ask>,
     },
     /// What the agent thought before a step or a note, when it says it (most thinking comes without words).
     Thought {
@@ -1372,7 +1376,7 @@ mod tests {
     }
 
     fn text(id: &str) -> Item {
-        Item::Text { id: id.into(), at: 0, text: id.into() }
+        Item::Text { id: id.into(), at: 0, text: id.into(), ask: None }
     }
 
     fn thread(items: Vec<Item>) -> Thread {
@@ -1539,6 +1543,21 @@ mod tests {
                 | Item::Checklist { id, .. } => id.clone(),
             })
             .collect()
+    }
+
+    #[test]
+    fn words_saved_before_questions_in_passing_still_load_and_are_saved_the_same() {
+        let saved = serde_json::json!({ "kind": "text", "id": "a", "at": 1, "text": "Done." });
+        let item: Item = serde_json::from_value(saved.clone()).unwrap();
+        assert!(matches!(&item, Item::Text { ask: None, .. }));
+        assert_eq!(serde_json::to_value(&item).unwrap(), saved);
+
+        let asks = serde_json::json!({ "kind": "text", "id": "b", "at": 2, "text": "Which color?\n- Red", "ask": {
+            "questions": [{ "question": "Which color?", "header": "", "multiSelect": false, "options": [{ "label": "Red", "description": "" }] }],
+        } });
+        let item: Item = serde_json::from_value(asks.clone()).unwrap();
+        assert!(matches!(&item, Item::Text { ask: Some(ask), .. } if ask.questions[0].options[0].label == "Red"));
+        assert_eq!(serde_json::to_value(&item).unwrap(), asks);
     }
 
     #[test]

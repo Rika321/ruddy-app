@@ -155,7 +155,8 @@ export type Item =
       /** The whole team the message went out with, agent by agent, to show with `teamNote`. Older messages have none. */
       teamShown?: TeamShown[];
     }
-  | { kind: "text"; id: string; at: number; text: string }
+  /** `ask`: questions the agent asked in passing (Codex), which `text` says in words. Your next message is the answer. */
+  | { kind: "text"; id: string; at: number; text: string; ask?: Ask }
   /** What the agent thought; `ms`: about how long. Empty `text` when it came without words; `redacted`: its words were kept back. */
   | { kind: "thought"; id: string; at: number; text: string; ms?: number; redacted?: boolean }
   | {

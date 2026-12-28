@@ -1615,7 +1615,7 @@ fn a_thread_of_two_turns(session_id: &str) -> Thread {
         about: Vec::new(),
         team_note: Vec::new(), team_shown: Vec::new(),
     };
-    let replied = |id: &str| Item::Text { id: id.into(), at: 1, text: "pineapple".into() };
+    let replied = |id: &str| Item::Text { id: id.into(), at: 1, text: "pineapple".into(), ask: None };
     let mut thread = a_thread();
     thread.session_id = Some(session_id.into());
     thread.status = Status::Idle;

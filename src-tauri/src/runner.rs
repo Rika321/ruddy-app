@@ -258,7 +258,7 @@ fn show_words(thread: &mut Thread, id: String, words: String) {
     });
     match known {
         Some(text) => *text = words,
-        None => thread.items.push(Item::Text { id, at: now_ms(), text: words }),
+        None => thread.items.push(Item::Text { id, at: now_ms(), text: words, ask: None }),
     }
 }
 

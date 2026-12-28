@@ -1625,10 +1625,10 @@ mod tests {
         let user = |id: &str, text: &str| -> Item { serde_json::from_value(serde_json::json!({ "kind": "user", "id": id, "at": 0, "text": text })).unwrap() };
         t.items.push(user("u0", "Build the   landing page"));
         for n in 0..40 {
-            t.items.push(Item::Text { id: format!("a{n}"), at: 0, text: format!("reply {n} {}", "word ".repeat(60)) });
+            t.items.push(Item::Text { id: format!("a{n}"), at: 0, text: format!("reply {n} {}", "word ".repeat(60)), ask: None });
             t.items.push(Item::Notice { id: format!("n{n}"), at: 0, text: "not in the summary".into(), halt: None });
         }
-        t.items.push(Item::Text { id: "last".into(), at: 0, text: "the very last reply".into() });
+        t.items.push(Item::Text { id: "last".into(), at: 0, text: "the very last reply".into(), ask: None });
         let summary = summary_of(&t);
         assert!(summary.chars().count() <= SUMMARY_MAX, "{}", summary.chars().count());
         assert!(summary.contains("User: Build the landing page"));
@@ -1670,7 +1670,7 @@ mod tests {
             t.status = Status::Failed;
             t.marks.session_lost = true;
             t.leaf = Some("leaf-1".into());
-            t.items.push(Item::Text { id: "r".into(), at: 0, text: "I made the page.".into() });
+            t.items.push(Item::Text { id: "r".into(), at: 0, text: "I made the page.".into(), ask: None });
             t.notice("It could not carry on this conversation.");
             let (app, root) = app_with(vec![t]);
             let expired = || crate::thread_session_expired(app.state::<AppState>(), "t".into());
@@ -1695,7 +1695,7 @@ mod tests {
     fn a_reset_lets_the_session_go_and_keeps_a_summary_for_the_next_message() {
         let mut t = thread("t", 0);
         t.leaf = Some("leaf-1".into());
-        t.items.push(Item::Text { id: "r".into(), at: 0, text: "I made the page.".into() });
+        t.items.push(Item::Text { id: "r".into(), at: 0, text: "I made the page.".into(), ask: None });
         let (app, root) = app_with(vec![t]);
         reset_session(&app, "t", true).unwrap();
         let t = find(&app, "t").unwrap();

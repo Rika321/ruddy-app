@@ -625,7 +625,7 @@ mod tests {
     }
 
     fn reply(text: &str) -> Item {
-        Item::Text { id: new_id(), at: 1, text: text.into() }
+        Item::Text { id: new_id(), at: 1, text: text.into(), ask: None }
     }
 
     fn a_thread(items: Vec<Item>) -> Thread {

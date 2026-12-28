@@ -1626,15 +1626,24 @@ impl Run {
             let mut steps = Vec::new();
             for item in turn["items"].as_array().into_iter().flatten() {
                 match item["type"].as_str().unwrap_or_default() {
-                    "userMessage" => messages.push(Said {
-                        id: item["id"].as_str().unwrap_or_default().to_string(),
-                        client: item["clientId"].as_str().map(str::to_string),
-                        text: user_text(item),
-                    }),
+                    "userMessage" => {
+                        // A turn's messages are put above its steps, so one that came after a question
+                        // would not show as its answer: the question stays as words.
+                        for step in &mut steps {
+                            if let Item::Text { ask, .. } = step {
+                                *ask = None;
+                            }
+                        }
+                        messages.push(Said {
+                            id: item["id"].as_str().unwrap_or_default().to_string(),
+                            client: item["clientId"].as_str().map(str::to_string),
+                            text: user_text(item),
+                        });
+                    }
                     "agentMessage" | "plan" => {
-                        let text = item["text"].as_str().unwrap_or_default().trim().to_string();
+                        let (text, ask) = said_in(item);
                         if let Some(said) = item["id"].as_str().filter(|said| !said.is_empty() && !text.is_empty()) {
-                            steps.push(Item::Text { id: said.to_string(), at: started, text });
+                            steps.push(Item::Text { id: said.to_string(), at: started, text, ask });
                         }
                     }
                     "reasoning" => {
@@ -1725,7 +1734,7 @@ impl Run {
         self.told = Some(now);
         let id = id.clone();
         vec![change(false, move |thread| {
-            show_words(thread, id, said);
+            show_words(thread, id, said, None);
             thread.last_active_at = now_ms();
         })]
     }
@@ -1790,7 +1799,7 @@ impl Run {
             kind @ ("agentMessage" | "plan") => {
                 // Shown as it was written, the message's whole words take the place of what was.
                 let written = item["id"].as_str().and_then(|id| self.writing.remove(id)).map(|(id, _)| id);
-                let text = item["text"].as_str().unwrap_or_default().trim().to_string();
+                let (text, ask) = said_in(item);
                 if text.is_empty() {
                     return Vec::new();
                 }
@@ -1800,7 +1809,7 @@ impl Run {
                         self.plan = Some(id.clone());
                     }
                     return vec![change(false, move |thread| {
-                        show_words(thread, id, text);
+                        show_words(thread, id, text, ask);
                         thread.last_active_at = now_ms();
                     })];
                 }
@@ -1815,7 +1824,7 @@ impl Run {
                 }
                 vec![change(false, move |thread| {
                     if !holds(thread, &id) {
-                        thread.items.push(Item::Text { id, at: now_ms(), text });
+                        thread.items.push(Item::Text { id, at: now_ms(), text, ask });
                     }
                     thread.last_active_at = now_ms();
                 })]
@@ -2244,6 +2253,48 @@ fn questions_of(asked: &Value) -> Option<(Vec<String>, Ask)> {
     Some((ids, Ask { questions, answers: Vec::new() }))
 }
 
+/// What Codex says in a message or a plan, and the questions it asks in it, if any.
+fn said_in(item: &Value) -> (String, Option<Ask>) {
+    let text = item["text"].as_str().unwrap_or_default().trim().to_string();
+    let ask = (item["type"] == "agentMessage").then(|| asked_in_passing(item)).flatten();
+    match &ask {
+        Some(ask) if text.is_empty() => (in_words(ask), Some(ask.clone())),
+        _ => (text, ask),
+    }
+}
+
+/// The questions of a message Codex sent with `request_user_input_async`: it goes on without the
+/// answer, and takes it as the user's next message. None when any of them has no words: the
+/// message's own text, which has them all, is shown then.
+fn asked_in_passing(item: &Value) -> Option<Ask> {
+    if item["delivery"].as_str().is_some_and(|delivery| delivery != "async") {
+        return None;
+    }
+    let asked = item["questions"].as_array().filter(|all| !all.is_empty())?;
+    let words = |said: &Value| said.as_str().map(str::trim).filter(|said| !said.is_empty()).map(str::to_string);
+    let questions = asked
+        .iter()
+        .map(|one| {
+            let options = one["options"].as_array().into_iter().flatten().filter_map(words);
+            Some(Question {
+                question: words(&one["title"])?,
+                options: options.map(|label| Choice { label, ..Default::default() }).collect(),
+                ..Default::default()
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Ask { questions, answers: Vec::new() })
+}
+
+/// Questions as Codex writes them out: each with its options listed under it.
+fn in_words(ask: &Ask) -> String {
+    let one = |question: &Question| {
+        let options = question.options.iter().map(|option| format!("\n- {}", option.label));
+        format!("{}{}", question.question, options.collect::<String>())
+    };
+    ask.questions.iter().map(one).collect::<Vec<_>>().join("\n\n")
+}
+
 /// The answers to Codex's questions, in the form Codex takes them (`ToolRequestUserInputResponse`).
 fn questions_answer(ids: &[String], answers: &[String]) -> Value {
     let said: serde_json::Map<String, Value> = ids.iter().zip(answers).map(|(id, answer)| (id.clone(), json!({ "answers": [answer] }))).collect();
@@ -2438,14 +2489,14 @@ fn item_id(item: &Item) -> &str {
 
 /// The thread has an item under this id already.
 /// Puts what the agent says in the thread: in the item that shows it, or a new one.
-fn show_words(thread: &mut Thread, id: String, words: String) {
+fn show_words(thread: &mut Thread, id: String, words: String, asks: Option<Ask>) {
     let known = thread.items.iter_mut().find_map(|item| match item {
-        Item::Text { id: mine, text, .. } if *mine == id => Some(text),
+        Item::Text { id: mine, text, ask, .. } if *mine == id => Some((text, ask)),
         _ => None,
     });
     match known {
-        Some(text) => *text = words,
-        None => thread.items.push(Item::Text { id, at: now_ms(), text: words }),
+        Some((text, ask)) => (*text, *ask) = (words, asks),
+        None => thread.items.push(Item::Text { id, at: now_ms(), text: words, ask: asks }),
     }
 }
 
@@ -2489,7 +2540,7 @@ fn settle_approval(thread: &mut Thread, approval: &str, now: ApprovalState) {
 /// in the thread. False if the plan is not there.
 fn present(thread: &mut Thread, plan: &str) -> bool {
     for item in &mut thread.items {
-        if let Item::Text { id, at, text } = item {
+        if let Item::Text { id, at, text, .. } = item {
             if id == plan {
                 *item = Item::Approval {
                     id: std::mem::take(id),

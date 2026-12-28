@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { duringOf, haltOf, isResume, liveChecklist, partsOf, pausedBy, stoppedAt, stoppedMessage, toTurns } from "../src/lib/turns.ts";
+import { askReply, duringOf, groupClosing, haltOf, isAsking, isResume, liveChecklist, openAsks, partsOf, pausedBy, stoppedAt, stoppedMessage, toTurns } from "../src/lib/turns.ts";
 
 const prompt = { kind: "user", id: "prompt", at: 1, text: "Keep checking" };
 const step = { kind: "tool", id: "check", at: 2, name: "Bash", summary: "Ran the check", state: "ok" };
@@ -203,4 +203,55 @@ test("a turn nobody wrote has no message to fork before", () => {
   assert.equal(stoppedMessage([{ user: prompt }, { user: { ...followUp, by: "loop" } }]), null);
   assert.equal(stoppedMessage([{ user: null }]), null);
   assert.equal(stoppedMessage([]), null);
+});
+
+test("async questions stay open until a later user message answers them", () => {
+  const askItem = (id, at, question = "Close them?") => ({
+    kind: "text",
+    id,
+    at,
+    text: `${question}\n- Yes\n- No`,
+    ask: { questions: [{ question, header: "", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] }] },
+  });
+  const q1 = askItem("q1", 10, "First?");
+  const q2 = askItem("q2", 30, "Second?");
+  assert.equal(isAsking(q1), true);
+  assert.equal(isAsking(update), false);
+
+  // Open when nothing followed, and ignored by automated/notSent messages.
+  const automated = [
+    { kind: "user", id: "u-loop", at: 20, text: "tick", by: "loop" },
+    { kind: "user", id: "u-team", at: 21, text: "report", by: "team" },
+    { kind: "user", id: "u-change", at: 22, text: "changed", by: "change" },
+    { kind: "user", id: "u-resume", at: 23, text: "Continue", by: "resume" },
+    { kind: "user", id: "u-unsent", at: 24, text: "draft", followUp: "notSent" },
+  ];
+  assert.deepEqual([...openAsks([prompt, q1, ...automated])], ["q1"]);
+
+  // A user message sent before q2 (even if read later and moved after q2) only closes q1.
+  const lateRead = { kind: "user", id: "u-late", at: 20, text: "Yes", steered: true };
+  assert.deepEqual([...openAsks([prompt, q1, q2, lateRead])], ["q2"]);
+
+  // A user message sent after q2 closes both.
+  assert.deepEqual([...openAsks([prompt, q1, q2, { kind: "user", id: "u-after", at: 35, text: "Yes" }])], []);
+});
+
+test("async questions render as their own card in work and closing runs and format replies cleanly", () => {
+  const q1 = { question: "Which DB?", header: "", multiSelect: false, options: [{ label: "Postgres", description: "" }] };
+  const q2 = { question: "Name?", header: "", multiSelect: false, options: [] };
+  assert.equal(askReply([q1], ["Postgres"], false), "Postgres");
+  assert.equal(askReply([q1, q2], ["Postgres", "app"], true), "Which DB?\nPostgres\n\nName?\napp");
+
+  const askItem = { kind: "text", id: "ask-1", at: 3, text: "Which DB?\n- Postgres", ask: { questions: [q1] } };
+  const parts = partsOf([step, askItem, update]);
+  assert.deepEqual(
+    parts.map((part) => part.kind),
+    ["note", "ask", "note"],
+  );
+
+  const rows = groupClosing([update, askItem, { ...update, id: "after", at: 4 }]);
+  assert.deepEqual(
+    rows.map((row) => row.kind),
+    ["text", "ask", "text"],
+  );
 });

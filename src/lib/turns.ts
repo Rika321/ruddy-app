@@ -2,10 +2,12 @@
 // one turn per prompt, with the agent's steps apart from its final answer.
 
 import { isBusy } from "./format.ts";
-import type { Halt, Item, Thread, ThreadSummary } from "./types";
+import type { Ask, Halt, Item, Question, Thread, ThreadSummary } from "./types";
 
 export type UserItem = Extract<Item, { kind: "user" }>;
 export type TextItem = Extract<Item, { kind: "text" }>;
+/** Questions Codex asked in passing: it goes on without the answer. */
+export type AskingItem = TextItem & { ask: Ask };
 /** What the agent thought, with words. */
 export type ThoughtItem = Extract<Item, { kind: "thought" }>;
 export type ToolItem = Extract<Item, { kind: "tool" }>;
@@ -70,6 +72,35 @@ export type WaitingItem = UserItem & { followUp: "held" | "notSent" };
 
 export function isWaiting(item: Item): item is WaitingItem {
   return item.kind === "user" && (item.followUp === "held" || item.followUp === "notSent") && !isChange(item);
+}
+
+export function isAsking(item: Item): item is AskingItem {
+  return item.kind === "text" && Boolean(item.ask?.questions.length);
+}
+
+/** Messages nobody wrote as an answer: a loop's, a team's reports and changes, Resume. */
+const NO_ANSWER = new Set(["loop", "team", "change", "resume"]);
+
+/**
+ * The questions asked in passing that nobody has answered, by item id. The next message is the
+ * answer. One the agent reads late moves down past what was asked since, so it answers only what
+ * had been asked when it was sent.
+ */
+export function openAsks(items: readonly Item[]): Set<string> {
+  const open = new Set<string>();
+  let answered = -Infinity;
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.kind === "user" && item.followUp !== "notSent" && !NO_ANSWER.has(item.by ?? "")) answered = Math.max(answered, item.at);
+    else if (isAsking(item) && item.at > answered) open.add(item.id);
+  }
+  return open;
+}
+
+/** The message that answers questions asked in passing. `named`: each answer goes under its question, where one alone would not say which it answers. */
+export function askReply(questions: readonly Question[], answers: readonly string[], named: boolean): string {
+  if (!named) return answers.join("\n");
+  return questions.map(({ question }, index) => `${question}\n${answers[index]}`).join("\n\n");
 }
 
 /** What Claude Code's turn ends on when it gives way to a message sent while it wrote (`runner.rs` `CUT_SHORT`). */
@@ -185,10 +216,11 @@ function isClosing(item: Item): item is ClosingItem {
 
 /**
  * A turn's closing run as it is drawn: stretches of text, of agents that were asked, and of what
- * was left running in the background.
+ * was left running in the background. Questions asked in passing are each a card of their own.
  */
 export type ClosingRow =
   | { kind: "text"; key: string; items: TextItem[] }
+  | { kind: "ask"; key: string; items: [AskingItem] }
   | { kind: "asked"; key: string; items: AskedItem[] }
   | { kind: "background"; key: string; items: BackgroundItem[] };
 
@@ -196,7 +228,8 @@ export function groupClosing(items: ClosingItem[]): ClosingRow[] {
   const rows: ClosingRow[] = [];
   for (const item of items) {
     const previous = rows[rows.length - 1];
-    if (previous?.kind === item.kind) (previous.items as ClosingItem[]).push(item);
+    if (isAsking(item)) rows.push({ kind: "ask", key: item.id, items: [item] });
+    else if (previous?.kind === item.kind) (previous.items as ClosingItem[]).push(item);
     else if (item.kind === "text") rows.push({ kind: "text", key: item.id, items: [item] });
     else if (item.kind === "asked") rows.push({ kind: "asked", key: item.id, items: [item] });
     else rows.push({ kind: "background", key: item.id, items: [item] });
@@ -292,13 +325,15 @@ export function answerStep(tool: ToolItem): RegExpExecArray | null {
  */
 export type WorkPart =
   | { kind: "note"; key: string; note: TextItem | null; tools: ToolItem[]; lines: (ToolItem | ThoughtItem)[] }
+  | { kind: "ask"; key: string; item: AskingItem }
   | { kind: "item"; key: string; item: Exclude<Item, ToolItem | TextItem | ThoughtItem> };
 
 export function partsOf(items: Item[]): WorkPart[] {
   const parts: WorkPart[] = [];
   for (const item of items) {
     const last = parts[parts.length - 1];
-    if (item.kind === "text") parts.push({ kind: "note", key: item.id, note: item, tools: [], lines: [] });
+    if (isAsking(item)) parts.push({ kind: "ask", key: item.id, item });
+    else if (item.kind === "text") parts.push({ kind: "note", key: item.id, note: item, tools: [], lines: [] });
     else if (item.kind !== "tool" && item.kind !== "thought") parts.push({ kind: "item", key: item.id, item });
     else if (last?.kind === "note") {
       last.lines.push(item);

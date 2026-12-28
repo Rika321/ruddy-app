@@ -2220,7 +2220,7 @@ mod tests {
         let reload = || super::Store::load(root.join("state.json")).data.threads.remove(0);
         super::update_thread(&app, "t", true, |thread| thread.notice("saved"));
         super::update_thread(&app, "t", false, |thread| {
-            thread.items.push(Item::Text { id: "last".into(), at: 10, text: "just arrived".into() });
+            thread.items.push(Item::Text { id: "last".into(), at: 10, text: "just arrived".into(), ask: None });
         });
         assert!(!reload().items.iter().any(|item| matches!(item, Item::Text { .. })));
         state.save_on_exit();

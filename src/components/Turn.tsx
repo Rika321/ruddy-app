@@ -7,7 +7,7 @@ import { addsToPick } from "../lib/platform";
 import { previewKind } from "../lib/preview";
 import { shotsOf } from "../lib/pictures";
 import { answerStep, browserStep, clock, duringOf, elapsed, groupClosing, isResume, partsOf, stepLabel, takesScreenshots } from "../lib/turns";
-import type { ApprovalItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
+import type { ApprovalItem, AskingItem, NoticeItem, TextItem, ToolItem, Turn, UserItem, WorkPart } from "../lib/turns";
 import type { Answer, AttachmentRef, Halt, Item, Project, ThreadSummary } from "../lib/types";
 import "../phone.css";
 import "../runcard.css";
@@ -28,6 +28,7 @@ import { ForkMark } from "./ForkMark";
 import { SentText } from "./PasteCard";
 import { AppTile } from "./AppTile";
 import { AskCard } from "./AskCard";
+import { AsyncAskCard } from "./AsyncAskCard";
 import { ChecklistRow, DocCards } from "./Checklist";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -54,6 +55,9 @@ interface Props {
   onAnswer(approvalId: string, answer: Answer): void;
   /** Answers an agent's questions: one answer per question, in order. */
   onAnswerQuestions?(approvalId: string, answers: string[]): Promise<void>;
+  /** The questions asked in passing that are still open, by item id, and what sends the answer as your message. */
+  openAsks?: ReadonlySet<string>;
+  onAnswerAsk?(text: string): Promise<boolean>;
   /** In a thread Ruddy asked for: the requests Ruddy answered, and the one that is with it now. */
   answeredByRuddy?: string[];
   withRuddy?: string | null;
@@ -1097,6 +1101,9 @@ export function TurnView(props: Props) {
   const closing = groupClosing(turn.closing);
   const replyIndex = closing.findIndex((row) => row.kind === "text");
   const sentPaths = turn.work.flatMap((item) => item.kind === "tool" ? (item.sentFiles ?? []) : []);
+  const asking = (item: AskingItem) => (
+    <AsyncAskCard key={item.id} item={item} open={Boolean(props.openAsks?.has(item.id))} named={(props.openAsks?.size ?? 0) > 1} onSend={props.onAnswerAsk} />
+  );
   const chromeRunning = turn.live && turn.work.some((item) =>
     item.kind === "tool" && item.state === "running" && /^mcp__claude-in-chrome__(navigate|browser_batch)$/.test(item.name)
   );
@@ -1111,6 +1118,7 @@ export function TurnView(props: Props) {
         <div className="work" aria-live={turn.live ? undefined : "off"}>
           {parts.map((part, index) => {
             if (part.kind === "note") return <Note key={part.key} part={part} now={working && index === lastNote} />;
+            if (part.kind === "ask") return asking(part.item);
             const item = part.item;
             const row = part;
             if (item.kind === "approval") {
@@ -1148,6 +1156,8 @@ export function TurnView(props: Props) {
       {closing.map((row, index) =>
         row.kind === "text" ? (
           <Reply key={row.key} items={row.items} sentPaths={index === replyIndex ? sentPaths : undefined} />
+        ) : row.kind === "ask" ? (
+          asking(row.items[0])
         ) : row.kind === "asked" ? (
           <AskedCards key={row.key} items={row.items} />
         ) : (

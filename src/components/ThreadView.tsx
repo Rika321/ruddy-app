@@ -16,7 +16,7 @@ import "../storage.css";
 import "../quote.css";
 import type { PictureAccess } from "../lib/pictures";
 import { BeforeRedraw, FollowContext, useFollow } from "../lib/follow";
-import { haltOf, isChange, isResume, isUnread, isWaiting, liveChecklist, pausedBy, stoppedMessage, toTurns } from "../lib/turns";
+import { haltOf, isAsking, isChange, isResume, isUnread, isWaiting, liveChecklist, openAsks, pausedBy, stoppedMessage, toTurns } from "../lib/turns";
 import type { UserItem } from "../lib/turns";
 import { readBox, type Command } from "../lib/commands";
 import type { Answer, Attachment, How, Project, Thread, ThreadSummary } from "../lib/types";
@@ -324,7 +324,10 @@ export function ThreadView(props: Props) {
   // What was sent now and the agent has not read yet shows at the end of the thread.
   const unread = thread.items.filter(isUnread);
   // A finished thread whose last reply asks something gets buttons that answer it.
-  const asking = !draft && thread.status === "idle" && unread.length === 0 ? askingReply(turns[turns.length - 1]) : null;
+  const closing = !draft && thread.status === "idle" && unread.length === 0 ? askingReply(turns[turns.length - 1]) : null;
+  // Questions Codex asked in passing have a card of their own to answer on.
+  const asking = closing && !isAsking(closing) ? closing : null;
+  const asks = useMemo(() => (draft ? undefined : openAsks(thread.items)), [draft, thread.items]);
   // What is queued for the end of the turn, or was never sent, waits over the composer.
   const waiting = draft ? [] : thread.items.filter(isWaiting);
   // Antigravity's plan waits for its answer over the box, once its turn is over, and the
@@ -608,6 +611,9 @@ export function ThreadView(props: Props) {
                     musingThread={thread.id}
                     onAnswer={props.onAnswer}
                     onAnswerQuestions={draft ? undefined : (approvalId, answers) => api.answerQuestions(thread.id, approvalId, answers)}
+                    openAsks={asks}
+                    // With another agent picked, a message would start a thread of its own.
+                    onAnswerAsk={draft || props.elsewhere ? undefined : (text) => send(text, [], false)}
                     answeredByRuddy={thread.asked?.ruddy}
                     withRuddy={withRuddy}
                     forks={asked && !draft ? forksAt[asked.id] : undefined}

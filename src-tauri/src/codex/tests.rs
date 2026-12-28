@@ -3696,6 +3696,131 @@ fn what_codex_says_shows_as_it_is_written_and_its_whole_message_takes_its_place(
     assert_eq!(texts(&thread), [(shown[0].0.clone(), "Rivers carry water to the sea.".to_string())]);
 }
 
+// ---- Questions asked in passing (request_user_input_async) ----
+
+/// A message Codex sent with `request_user_input_async`, as codex-cli 0.180.0 has it.
+fn passing(id: &str, text: &str, questions: Value) -> Value {
+    json!({ "type": "agentMessage", "moderation": null, "id": id, "text": text, "phase": null, "memoryCitation": null, "delivery": "async", "questions": questions })
+}
+
+/// What each message in the thread says, and what it asks: each question with its options.
+fn asks(thread: &Thread) -> Vec<(String, Option<Vec<(String, Vec<String>)>>)> {
+    let asked = |ask: &Ask| ask.questions.iter().map(|q| (q.question.clone(), q.options.iter().map(|o| o.label.clone()).collect())).collect();
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { text, ask, .. } => Some((text.clone(), ask.as_ref().map(asked))),
+            _ => None,
+        })
+        .collect()
+}
+
+fn question(title: &str, options: &[&str]) -> (String, Vec<String>) {
+    (title.to_string(), options.iter().map(|option| option.to_string()).collect())
+}
+
+#[test]
+fn a_question_in_passing_keeps_its_options_and_the_turn_goes_on() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    let sent = wire.lines().len();
+    let words = "Which database?\n- Postgres\n- SQLite";
+    let item = passing("q-1", words, json!([{ "title": " Which database? ", "options": ["Postgres", " SQLite ", " "] }]));
+    play(&mut run, &mut thread, &says("item/started", json!({ "threadId": "th-1", "item": item })));
+    assert_eq!(play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "th-1", "item": item }))), None);
+    assert_eq!(asks(&thread), [(words.to_string(), Some(vec![question("Which database?", &["Postgres", "SQLite"])]))]);
+    // Nothing waits on it, and Codex is sent no answer: the user's next message is that.
+    assert_eq!(thread.status, Status::Working);
+    assert!(run.pending.is_empty());
+    assert_eq!(wire.lines().len(), sent);
+}
+
+#[test]
+fn a_question_in_passing_without_options_is_answered_in_words() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    let questions = [
+        json!([{ "title": "What is it called?", "options": null }]),
+        json!([{ "title": "What is it called?", "options": [] }]),
+        json!([{ "title": "What is it called?" }]),
+    ];
+    for (at, questions) in questions.into_iter().enumerate() {
+        let item = passing(&format!("q-{at}"), "What is it called?", questions);
+        play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "th-1", "item": item })));
+    }
+    let one = ("What is it called?".to_string(), Some(vec![question("What is it called?", &[])]));
+    assert_eq!(asks(&thread), [one.clone(), one.clone(), one]);
+}
+
+#[test]
+fn several_questions_in_passing_stay_one_message() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    let questions = json!([{ "title": "Which database?", "options": ["Postgres", "SQLite"] }, { "title": "What is it called?", "options": null }]);
+    // Without words of its own, the message says what it asks.
+    let item = passing("q-1", "", questions);
+    play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "th-1", "item": item })));
+    let asked = vec![question("Which database?", &["Postgres", "SQLite"]), question("What is it called?", &[])];
+    assert_eq!(asks(&thread), [("Which database?\n- Postgres\n- SQLite\n\nWhat is it called?".to_string(), Some(asked))]);
+}
+
+#[test]
+fn a_message_that_asks_nothing_readable_is_only_words() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    let mut other = passing("m-5", "Hi", json!([{ "title": "Which?", "options": null }]));
+    other["delivery"] = json!("later");
+    let items = [
+        json!({ "type": "agentMessage", "id": "m-1", "text": "Hi" }),
+        passing("m-2", "Hi", Value::Null),
+        passing("m-3", "Hi", json!([])),
+        // One question of two has no words: the message's own text has them both.
+        passing("m-4", "Hi", json!([{ "title": "Which?", "options": ["A"] }, { "title": " ", "options": ["B"] }])),
+        other,
+    ];
+    for item in &items {
+        play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "th-1", "item": item })));
+    }
+    assert_eq!(asks(&thread), vec![("Hi".to_string(), None); items.len()]);
+}
+
+#[test]
+fn a_question_in_passing_that_streamed_in_is_the_same_message_with_its_options() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    let mut run = a_run(&wire, Opening::New, RunOptions::default(), "m");
+    opened(&mut run, &wire, &mut thread);
+    play(&mut run, &mut thread, &says("item/agentMessage/delta", json!({ "threadId": "th-1", "turnId": "t", "itemId": "q-1", "delta": "Which data" })));
+    assert_eq!(asks(&thread), [("Which data".to_string(), None)]);
+    let item = passing("q-1", "Which database?\n- Postgres", json!([{ "title": "Which database?", "options": ["Postgres"] }]));
+    play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "th-1", "item": item })));
+    assert_eq!(asks(&thread), [("Which database?\n- Postgres".to_string(), Some(vec![question("Which database?", &["Postgres"])]))]);
+}
+
+#[test]
+fn questions_in_passing_come_in_with_the_turns_brought_in_and_only_once() {
+    let (wire, mut thread) = (Wire::default(), a_thread());
+    thread.last_active_at = 1_000_000;
+    let (mut run, asked) = a_served_run(&wire, &mut thread);
+    let message = |id: &str, text: &str| json!({ "type": "userMessage", "id": id, "clientId": "406C3682", "content": [{ "type": "text", "text": text, "text_elements": [] }] });
+    let ask = |id: &str| passing(id, "Which database?\n- Postgres", json!([{ "title": "Which database?", "options": ["Postgres"] }]));
+    // Newest first. The question of the earlier turn was answered in that turn, on the phone.
+    play(&mut run, &mut thread, &json!({ "id": asked, "result": { "data": [
+        { "id": "t2", "status": "completed", "startedAt": 3000, "items": [message("u3", "Go on"), ask("q-2")] },
+        { "id": "t1", "status": "completed", "startedAt": 2000, "items": [message("u1", "Set it up"), ask("q-1"), message("u2", "Postgres")] },
+    ] } }));
+    let words = "Which database?\n- Postgres".to_string();
+    let open = Some(vec![question("Which database?", &["Postgres"])]);
+    assert_eq!(asks(&thread), [(words.clone(), None), (words.clone(), open.clone())]);
+    // The same message, told live as well, is not a second one.
+    play(&mut run, &mut thread, &says("item/completed", json!({ "threadId": "ct", "item": ask("q-2") })));
+    assert_eq!(asks(&thread), [(words.clone(), None), (words, open)]);
+}
+
 // ---- What the agent reasons ----
 
 /// The thoughts in the thread: words, how long, and whether the words were kept from Ruddy.
@@ -3844,7 +3969,7 @@ fn asked_in(id: &str, turn: Option<&str>, after: Option<&str>) -> Item {
 }
 
 fn replied(id: &str) -> Item {
-    Item::Text { id: id.into(), at: 1, text: id.into() }
+    Item::Text { id: id.into(), at: 1, text: id.into(), ask: None }
 }
 
 #[test]

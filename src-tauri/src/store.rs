@@ -638,7 +638,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         let (a0, b0, i0) = (stamp(&a), stamp(&b), stamp(&index));
         std::thread::sleep(std::time::Duration::from_millis(20));
-        store.data.threads[0].items.push(Item::Text { id: "r".into(), at: 3, text: "reply".into() });
+        store.data.threads[0].items.push(Item::Text { id: "r".into(), at: 3, text: "reply".into(), ask: None });
         store.save_thread("a");
         assert_ne!(stamp(&a), a0, "a is written");
         assert_eq!(stamp(&b), b0, "b is not");
@@ -671,7 +671,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         // Both change, only `a` is named: only `a` is written.
         for thread in &mut store.data.threads {
-            thread.items.push(Item::Text { id: "r".into(), at: 3, text: "more".into() });
+            thread.items.push(Item::Text { id: "r".into(), at: 3, text: "more".into(), ask: None });
         }
         store.save_threads(&["a".to_string(), "not-there".to_string()]);
         assert_ne!(stamp(&a), a0);

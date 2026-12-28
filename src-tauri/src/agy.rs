@@ -1606,7 +1606,7 @@ impl Run {
             });
             match known {
                 Some(shown) => *shown = text,
-                None => thread.items.push(Item::Text { id, at: now_ms(), text }),
+                None => thread.items.push(Item::Text { id, at: now_ms(), text, ask: None }),
             }
             thread.last_active_at = now_ms();
         })]
