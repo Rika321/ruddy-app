@@ -239,7 +239,8 @@
   }
 }
 
-/* Dictation: the mic grows into a recorder, and the words appear in the box as they are heard. */
+/* Dictation: the mic grows into a recorder, and the words appear in the box as they are heard. The one
+   beside the box's Send is smaller, and can wait (boxlook.css); this one is Settings › Voice's as well. */
 
 .recorder {
   display: inline-flex;
@@ -260,10 +261,6 @@
   background: var(--bad);
   border-radius: 50%;
   animation: pulse 1.2s ease-in-out infinite;
-}
-
-.rec-dot.in-entry {
-  margin-top: 18px;
 }
 
 .rec-clock {
@@ -289,18 +286,6 @@
   width: 4ch;
   margin-left: auto;
   text-align: right;
-}
-
-/* The meter disappears at this width in boxrow.css. */
-@container box (max-width: 623px) {
-  .rec-setup {
-    width: 4ch;
-    justify-content: center;
-  }
-
-  .rec-label {
-    display: none;
-  }
 }
 
 .rec-bars {

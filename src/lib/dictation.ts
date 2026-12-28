@@ -77,7 +77,8 @@ export function useVoice(): VoiceActive {
   return useSyncExternalStore(watchVoice, () => voice ?? SYSTEM_VOICE);
 }
 
-export type DictationPhase = "off" | "starting" | "preparing" | "listening" | "finishing";
+/** `paused`: the words so far are in the box, to be changed there, and Continue listens on from them. */
+export type DictationPhase = "off" | "starting" | "preparing" | "listening" | "finishing" | "paused";
 
 export interface DictationState {
   phase: DictationPhase;
@@ -89,16 +90,21 @@ export interface DictationState {
   levels: number[];
   /** When the microphone came on, for the clock. */
   since: number | null;
+  /** How long it had listened before that, in milliseconds: a pause keeps it, and Continue counts on from it. */
+  elapsed: number;
   /** Keep the preparation message separate from its optional whole percent. */
   note: { message: string; percent: number | null } | null;
 }
 
+/** Why the words come: it was stopped or paused, it ran for five minutes, or it failed after some were heard. */
+export type DictationReason = "stop" | "pause" | "limit" | "error";
+
 export interface DictationHandlers {
   /**
-   * The words heard, once listening has stopped. `limit` means it ran for five minutes. `left`: the
+   * The words heard since it was started, or since Continue, once listening has stopped. `left`: the
    * box has gone meanwhile, which only a box that finishes its takes (`finish`) is told.
    */
-  onDone(text: string, reason: "stop" | "limit", left: boolean): void;
+  onDone(text: string, reason: DictationReason, left: boolean): void;
   /** `parts` is what a cloud provider's failure comes in, for a place with room for both. */
   onError(code: string, message: string, parts?: { title: string; detail: string }): void;
 }
@@ -106,35 +112,68 @@ export interface DictationHandlers {
 /** Loudness samples kept for the meter. */
 export const LEVEL_SAMPLES = 14;
 
-const OFF: DictationState = { phase: "off", final: "", volatile: "", levels: [], since: null, note: null };
+const OFF: DictationState = { phase: "off", final: "", volatile: "", levels: [], since: null, elapsed: 0, note: null };
+
+/** How long it has listened by `now`, in milliseconds, the pauses left out. */
+export function listenedFor({ elapsed, since }: Pick<DictationState, "elapsed" | "since">, now: number): number {
+  return elapsed + (since === null ? 0 : Math.max(0, now - since));
+}
+
+/** What a take was asked to do. It only goes further: a pause can become a stop, and no stop a pause. */
+type Ask = "pause" | "stop" | null;
+
+/** How listening ended, in the app's words. */
+type End = { type: "done"; reason: "stop" | "limit" } | { type: "cancelled" } | { type: "error" };
 
 /**
- * Dictation through the app: start, stop (keep the words) and cancel. With `finish`, a box that goes
- * away stops a take rather than drop it: its words still come, to `onDone`.
+ * What is left once listening has ended. Asked to pause, it waits with its words. Cut short without
+ * being asked to stop, it goes back to the pause it went on from (`held`), whose words are still in
+ * the box; the first time there is none to go back to.
+ */
+export function settle(end: End, ask: Ask, held: boolean): { phase: "off" | "paused"; reason: DictationReason } {
+  if (end.type === "done") return ask === "pause" ? { phase: "paused", reason: "pause" } : { phase: "off", reason: end.reason };
+  return { phase: held && ask !== "stop" ? "paused" : "off", reason: "error" };
+}
+
+/** What the box's round button is for: the one thing to do next. */
+export type BoxFace = "mic" | "send" | "stop" | "resume";
+
+/** `bare`: there is nothing in the box to send, nor anything on its way in. `running` and `stopped` are the thread's agent. */
+export function faceOf({ bare, running, stopped }: { bare: boolean; running: boolean; stopped: boolean }): BoxFace {
+  if (!bare) return "send";
+  return running ? "stop" : stopped ? "resume" : "mic";
+}
+
+/**
+ * Dictation through the app: start, stop (keep the words), pause and go on, and cancel. The app knows
+ * no pause: it is told to stop, and to start anew. With `finish`, a box that goes away stops a take
+ * rather than drop it: its words still come, to `onDone`.
  */
 export function useDictation(handlers: DictationHandlers, finish = false) {
   const [state, setState] = useState<DictationState>(OFF);
   const locale = useSyncExternalStore(watchLocale, localeNow);
   // The session whose events count. Anything from an older one is ignored.
   const session = useRef<number | null>(null);
-  // Events that came while a session was being started, before its id did: one can fail at once.
-  const early = useRef<DictationEvent[] | null>(null);
+  // A session asked for whose id has not come yet. `early`: events that came before it did, as one can
+  // fail at once. `off`: it was called off meanwhile, and is cancelled as soon as it can be named.
+  const pending = useRef<{ early: DictationEvent[]; off: boolean } | null>(null);
   // Words heard before the language was switched: one take with what the new session hears.
   const carry = useRef("");
+  const asked = useRef<Ask>(null);
+  // Whether it went on from a pause, and has that to go back to.
+  const held = useRef(false);
   const now = useRef(state);
   now.current = state;
   const latest = useRef(handlers);
   latest.current = handlers;
-  // Stop pressed before the session it asked for had started: it is told as soon as it has.
-  const stopNext = useRef(false);
   // The box has gone away, and what still listens for the end of its last take.
   const gone = useRef(false);
   const unhear = useRef(() => {});
 
   const take = useRef((_event: DictationEvent) => {});
   take.current = (event) => {
-    if (early.current) {
-      early.current.push(event);
+    if (pending.current) {
+      pending.current.early.push(event);
       return;
     }
     if (event.session !== session.current) return;
@@ -152,7 +191,7 @@ export function useDictation(handlers: DictationHandlers, finish = false) {
         break;
       }
       case "listening":
-        setState((s) => ({ ...s, phase: s.phase === "finishing" ? s.phase : "listening", since: s.since ?? Date.now(), note: null }));
+        setState((s) => (s.phase === "finishing" ? s : { ...s, phase: "listening", since: s.since ?? Date.now(), note: null }));
         break;
       case "level":
         setState((s) => ({ ...s, levels: [...s.levels.slice(1 - LEVEL_SAMPLES), event.value] }));
@@ -160,25 +199,14 @@ export function useDictation(handlers: DictationHandlers, finish = false) {
       case "text":
         setState((s) => ({ ...s, final: joined(carry.current, event.final), volatile: event.volatile }));
         break;
-      case "done": {
-        const text = joined(carry.current, event.text);
-        session.current = null;
-        carry.current = "";
-        setState(OFF);
-        latest.current.onDone(text, event.reason, gone.current);
-        if (gone.current) unhear.current();
+      case "done":
+        ended(event, joined(carry.current, event.text));
         break;
-      }
       case "cancelled":
-        session.current = null;
-        carry.current = "";
-        setState(OFF);
-        if (gone.current) unhear.current();
+        ended(event, carry.current);
         break;
       case "error":
-        session.current = null;
         failed(event.code, event.message, event.title === undefined ? undefined : { title: event.title, detail: event.detail ?? "" });
-        if (gone.current) unhear.current();
         break;
     }
   };
@@ -197,45 +225,81 @@ export function useDictation(handlers: DictationHandlers, finish = false) {
       }
       unhear.current();
       if (session.current !== null) void api.cancelDictation();
+      // Between two languages nothing is listening, but something was heard before.
+      if (finish && carry.current) latest.current.onDone(carry.current, "stop", true);
     };
     // `finish` is the same for as long as the box is there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Listening is over: it is off, or paused, and the box gets the words. */
+  function ended(end: End, words: string) {
+    const { phase, reason } = settle(end, asked.current, held.current);
+    const at = Date.now();
+    session.current = null;
+    carry.current = "";
+    asked.current = null;
+    held.current = phase === "paused";
+    setState((s) => (phase === "paused" ? { ...OFF, phase, elapsed: listenedFor(s, at) } : OFF));
+    if (end.type === "done" || words) latest.current.onDone(words, reason, gone.current);
+    if (gone.current) unhear.current();
+  }
+
   // A failure keeps what was heard before a switch rather than lose it.
   function failed(code: string, message: string, parts?: { title: string; detail: string }) {
-    const kept = carry.current;
-    carry.current = "";
-    setState(OFF);
-    if (kept) latest.current.onDone(kept, "stop", gone.current);
+    ended({ type: "error" }, carry.current);
     latest.current.onError(code, message, parts);
   }
 
-  const begin = useCallback(async (language: DictationLocale, carried = "") => {
-    carry.current = carried;
-    // A switch keeps the words and the clock; a new start begins afresh.
-    setState((s) => (carried ? { ...OFF, phase: "starting", final: carried, since: s.since } : { ...OFF, phase: "starting" }));
-    early.current = [];
-    stopNext.current = false;
+  /** The microphone goes off, and the words that are still being worked out are waited for. */
+  function finishUp() {
+    const at = Date.now();
+    setState((s) => ({ ...s, phase: "finishing", elapsed: listenedFor(s, at), since: null, note: null }));
+    void api.stopDictation();
+  }
+
+  /** Lets go of the session: nothing it still says counts. */
+  function drop() {
+    if (pending.current) pending.current.off = true;
+    if (session.current !== null) void api.cancelDictation();
+    session.current = null;
+  }
+
+  const begin = useCallback(async (language: DictationLocale, from: Partial<DictationState> = {}) => {
+    const mine = { early: [] as DictationEvent[], off: false };
+    pending.current = mine;
+    asked.current = null;
+    carry.current = from.final ?? "";
+    setState({ ...OFF, ...from, phase: "starting" });
     try {
-      session.current = await api.startDictation(language);
-      const missed = early.current ?? [];
-      early.current = null;
-      if (gone.current) void api.cancelDictation();
-      else {
-        missed.forEach((event) => take.current(event));
-        if (stopNext.current && session.current !== null) void api.stopDictation();
+      const id = await api.startDictation(language);
+      // A newer one has taken its place, in the app as well.
+      if (pending.current !== mine) return;
+      pending.current = null;
+      if (mine.off || gone.current) {
+        void api.cancelDictation();
+        return;
       }
+      session.current = id;
+      mine.early.forEach((event) => take.current(event));
     } catch (err) {
-      early.current = null;
-      session.current = null;
-      failed("start", String(err));
+      if (pending.current !== mine) return;
+      pending.current = null;
+      if (!mine.off) failed("start", String(err));
     }
     // failed() reads only refs and stable setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const start = useCallback(() => begin(locale), [begin, locale]);
+  const start = useCallback(() => {
+    held.current = false;
+    return begin(locale);
+  }, [begin, locale]);
+
+  /** Goes on after a pause. What is heard now comes to `onDone` by itself: the words before it are in the box. */
+  const resume = useCallback(async () => {
+    if (now.current.phase === "paused") await begin(locale, { elapsed: now.current.elapsed });
+  }, [begin, locale]);
 
   /**
    * Listens on in another language. What was heard so far is kept as the start of the same take, so
@@ -246,29 +310,61 @@ export function useDictation(handlers: DictationHandlers, finish = false) {
     (value: DictationLocale) => {
       // Not while a session is still starting, nor once Stop has been pressed.
       if (session.current === null || now.current.phase === "finishing") return;
-      const kept = joined(now.current.final, now.current.volatile);
+      const { final, volatile, since, elapsed } = now.current;
+      const kept = joined(final, volatile);
       chooseLocale(value);
       session.current = null;
-      void begin(languageFor(value).locale, kept);
+      // The switch keeps the words and the clock.
+      void begin(languageFor(value).locale, kept ? { final: kept, since, elapsed } : { elapsed });
     },
     [begin],
   );
 
+  /**
+   * Stop and Pause. Before the microphone is on nothing is being said: the start is called off, and
+   * there is only what was heard in another language to keep. Pressed again while the words are
+   * waited for, the app is not told twice.
+   */
+  function halt(ask: "pause" | "stop") {
+    const { phase } = now.current;
+    if (phase === "finishing") {
+      if (ask === "stop") asked.current = ask;
+    } else if (phase === "listening" && session.current !== null) {
+      asked.current = ask;
+      finishUp();
+    } else if (phase === "starting" || phase === "preparing") {
+      const kept = carry.current;
+      drop();
+      asked.current = ask;
+      ended(ask === "stop" || kept ? { type: "done", reason: "stop" } : { type: "cancelled" }, kept);
+    }
+  }
+
+  // halt() reads only refs and stable setters.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const pause = useCallback(() => halt("pause"), []);
+
+  /** Ends a pause: its words are in the box already. Anything but a pause goes on as it was. */
+  const endPause = useCallback(() => {
+    if (now.current.phase !== "paused") return;
+    held.current = false;
+    setState((s) => (s.phase === "paused" ? OFF : s));
+  }, []);
+
   const stop = useCallback(() => {
-    if (session.current === null && !early.current) return;
-    if (now.current.phase === "finishing") return;
-    setState((s) => ({ ...s, phase: "finishing", note: null }));
-    if (session.current === null) stopNext.current = true;
-    else void api.stopDictation();
-  }, []);
+    endPause();
+    halt("stop");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [endPause]);
 
+  /** Drops what was heard since the start, or since Continue. What a pause put in the box is the box's to take out. */
   const cancel = useCallback(() => {
-    if (session.current === null) return;
-    session.current = null;
+    drop();
     carry.current = "";
+    asked.current = null;
+    held.current = false;
     setState(OFF);
-    void api.cancelDictation();
   }, []);
 
-  return { ...state, language: languageFor(locale), chooseLocale, relisten, active: state.phase !== "off", start, stop, cancel };
+  return { ...state, language: languageFor(locale), chooseLocale, relisten, active: state.phase !== "off", start, stop, pause, resume, endPause, cancel };
 }

@@ -143,31 +143,30 @@
   margin: 0;
 }
 
-/* The box's round button. It is Resume while the box is empty after a stop. */
+/* The box's round button is the one thing to do next. In an empty box it is the mic, Stop while the agent
+   works, or Resume after a stop; with something in the box it is Send. */
 .sr-round {
   position: relative;
 }
 
-.sr-round .i {
+/* Its icons lie on one spot, and turn into each other there. So do Pause and Continue in the recorder. */
+.sr-face {
+  display: grid;
   grid-area: 1 / 1;
+  opacity: 0;
+  transform: scale(0.4) rotate(-90deg);
   transition:
     opacity 0.18s,
     transform 0.26s cubic-bezier(0.34, 1.5, 0.6, 1);
 }
 
-.sr-round .i:nth-of-type(2) {
-  --icon-fill: currentColor;
-  opacity: 0;
-  transform: scale(0.4) rotate(-90deg);
-}
-
-.sr-round[data-face="resume"] .i:nth-of-type(1) {
-  opacity: 0;
-  transform: scale(0.4) rotate(90deg);
-}
-
-.sr-round[data-face="resume"] .i:nth-of-type(2) {
+.sr-face.on {
   opacity: 1;
+  transform: none;
+}
+
+.sr-round[data-face="resume"] .sr-face.on {
+  --icon-fill: currentColor;
   transform: translateX(1px);
 }
 
@@ -175,7 +174,9 @@ div.composer .round.send.sr-round {
   transition:
     box-shadow 0.24s,
     background 0.18s,
-    border-color 0.18s;
+    border-color 0.18s,
+    transform 0.08s ease-out,
+    filter 0.12s ease-out;
 }
 
 div.composer .round.send.sr-round[data-face="resume"] {
@@ -280,7 +281,7 @@ div.composer .round.send.halt.asked {
     animation: none;
   }
 
-  .sr-round .i,
+  .sr-face,
   .sr-tip {
     transition: none;
   }

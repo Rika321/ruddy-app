@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
 import { api, inApp } from "../lib/api";
 import type { Loaded } from "../lib/api";
 import {
@@ -18,7 +18,8 @@ import {
 } from "../lib/attachments";
 import { matchChoices, matchCommands, offNote, parseLoop, readBox } from "../lib/commands";
 import type { Command } from "../lib/commands";
-import { LEVEL_SAMPLES, useDictation, useVoice } from "../lib/dictation";
+import { faceOf, listenedFor, useDictation, useVoice } from "../lib/dictation";
+import type { BoxFace } from "../lib/dictation";
 import { useGiveWay } from "../lib/giveWay";
 import { clearDraft, getDraft, keepDraft, onDraftChange } from "../lib/drafts";
 import { addQuote, clearQuotes, formatQuotedMessage, leavesQuotes, quotesOf, removeQuote, watchQuotes } from "../lib/quotes";
@@ -32,6 +33,7 @@ import type { Attachment, AttachmentKind, DictationLocale, How, ScreenshotProble
 import { CommandMenu, SlashIcon } from "./CommandMenu";
 import type { KindPick, Stage } from "./CommandMenu";
 import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
 import { LanguageButton } from "./LangMark";
 import { placeFor, placeStyle, usePlace, wholeHeight } from "./ModelPicker";
 import type { Place } from "./ModelPicker";
@@ -186,10 +188,54 @@ function otherField(at: Element | null, box: Element): boolean {
   return at !== null && at !== box && at.matches(FIELDS);
 }
 
-/** Whether ↩ and Esc there are its own while the box listens: another field, a menu or a dialog. */
+/** Whether ↩ and Esc there are its own while the box dictates: another field, a menu or a dialog. */
 function hasOwnKeys(at: EventTarget | null): boolean {
-  return at instanceof Element && at.closest(`${FIELDS}, dialog, [role="dialog"], [role="menu"], .recorder button`) !== null;
+  return at instanceof Element && at.closest(`${FIELDS}, dialog, [role="dialog"], [role="menu"]`) !== null;
 }
+
+/** What Esc closes wherever the keyboard is: an open menu, list or dialog, and the rows picked in the projects. */
+const CLOSES_ON_ESC = '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], dialog[open], .side-row.picked';
+
+/** Whether Esc is for something else first: what it closes, or the wide review that covers the box. */
+function escIsTaken(box: Element | null): boolean {
+  const seen = (el: Element | null) => el !== null && el.getClientRects().length > 0;
+  return !seen(box) || [...document.querySelectorAll(CLOSES_ON_ESC)].some(seen);
+}
+
+/** Whether the key is still the input method's. WebKit marks the one that ends a word with the code 229 alone. */
+const composing = (event: globalThis.KeyboardEvent) => event.isComposing || event.keyCode === 229;
+
+/** The newest of the loudness samples, as many as the recorder has bars. */
+const BARS = 9;
+
+/** Icons on one spot, of which one shows: it turns into the next as the button does. */
+function Faces({ names, now }: { names: IconName[]; now: IconName }) {
+  return names.map((name) => (
+    <span key={name} className={name === now ? "sr-face on" : "sr-face"}>
+      <Icon name={name} />
+    </span>
+  ));
+}
+
+/**
+ * A button that turns into another in place. Whether a press was meant for what it was a moment ago: the
+ * second of a double click, or one on Stop just as the turn ends by itself.
+ */
+function useTurned(now: string) {
+  const turned = useRef({ now, at: -Infinity });
+  useLayoutEffect(() => {
+    if (turned.current.now !== now) turned.current = { now, at: performance.now() };
+  }, [now]);
+  return (event: ReactMouseEvent) => performance.now() - turned.current.at < (event.detail > 1 ? 600 : 250);
+}
+
+/** Keeps the keyboard, and the cursor, where they are while a button is pressed. */
+const stay = (event: ReactMouseEvent) => event.preventDefault();
+
+/** ↩ held down presses a button once: it may be another button by the time the key repeats. */
+const once = (event: KeyboardEvent<HTMLButtonElement>) => {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+};
 
 export function Composer(props: Props) {
   const { label, disabled, initialText, initialAttachments, canFork, controls, projectPath, onSend, onStop, commands, agentName, onSide, onDo } = props;
@@ -215,6 +261,8 @@ export function Composer(props: Props) {
   /** Until when a paste goes in as text: ⌘⇧V was just pressed. */
   const plainNext = useRef(0);
   const [sending, setSending] = useState(false);
+  /** A message has gone, and the agent is not known to be at work on it yet. */
+  const [sent, setSent] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // The ⌄ joined to Send while a turn runs: Send now or Queue.
   const [sendMenu, setSendMenu] = useState(false);
@@ -238,8 +286,12 @@ export function Composer(props: Props) {
   const visited = useRef<HTMLTextAreaElement | null>(null);
   /** Where dictated words go: the selection as listening began, and the draft it was made in. */
   const spot = useRef<{ text: string; start: number; end: number } | null>(null);
+  /** The box as it was before the first words of a take that was paused went in: Cancel puts it back. */
+  const before = useRef<{ text: string; start: number; end: number } | null>(null);
   /** The selection the box gets once it is back in place of the live words. */
   const caretNext = useRef<{ start: number; end: number } | null>(null);
+  /** Whether the Esc on its way is for something else first. */
+  const escTaken = useRef(false);
   const live = useRef<HTMLParagraphElement>(null);
   const liveCursor = useRef<HTMLSpanElement>(null);
   /** What was in the box when a waiting message was put there to be changed. */
@@ -272,7 +324,8 @@ export function Composer(props: Props) {
     onDone(heard, reason, left) {
       const { start, end } = speechSpot();
       const next = insertSpeech(text, start, end, heard);
-      const send = whenDone.current;
+      // Only what was heard to its end goes: not the part before a failure, nor what a pause is for.
+      const send = reason === "stop" || reason === "limit" ? whenDone.current : null;
       whenDone.current = null;
       // What was typed goes on Send, also when nothing was said after it.
       const goes = send && (heard || text.trim() || cards.length > 0 || quotes.length > 0);
@@ -283,6 +336,7 @@ export function Composer(props: Props) {
         return;
       }
       spot.current = null;
+      before.current ??= { text, start, end };
       setText(next.text);
       if (!heard && !goes) setNotice({ text: "No speech was heard." });
       else if (reason === "limit") setNotice({ text: "Listening stops after five minutes. What you said so far is in." });
@@ -305,7 +359,10 @@ export function Composer(props: Props) {
     },
   }, true);
 
-  const listening = dictation.active;
+  // Paused, the box is a box again, with the recorder beside Send. `listening` is the rest: the words come live.
+  const recording = dictation.active;
+  const paused = dictation.phase === "paused";
+  const listening = recording && !paused;
   const row = useRef<HTMLDivElement>(null);
   useGiveWay(row);
   const preparing = cards.some((card) => !card.ready);
@@ -313,14 +370,18 @@ export function Composer(props: Props) {
   const heard = joined(dictation.final, dictation.volatile);
   const canSend = !blocked && !preparing && (Boolean(text.trim()) || cards.length > 0 || quotes.length > 0 || (listening && (Boolean(heard) || dictation.phase === "listening" || dictation.phase === "finishing")));
 
+  /** Nothing in the box to send, and nothing on its way in or out. */
+  const bare = !recording && !edit && !(sent && !onStop) && !text.trim() && cards.length === 0 && quotes.length === 0;
+  const face = faceOf({ bare, running: Boolean(onStop), stopped: resume !== null });
+  const turned = useTurned(face);
   /** With nothing in it to send, the box lets a stopped thread go on. */
-  const resumes = resume !== null && !blocked && !listening && !edit && !onStop && !text.trim() && cards.length === 0 && quotes.length === 0;
+  const resumes = face === "resume" && !blocked;
 
   async function goOn() {
     if (!resumes) return;
     setSending(true);
     setNotice(null);
-    await resume.run();
+    await resume?.run();
     setSending(false);
   }
 
@@ -401,20 +462,38 @@ export function Composer(props: Props) {
   // focused, so that a long draft scrolls to it.
   useLayoutEffect(() => {
     const el = box.current;
-    const caret = caretNext.current;
-    if (listening || !el || !caret) return;
+    if (listening || !el) return;
+    // A take that was called off before a word was heard names no place: it is where its words would have gone.
+    const caret = caretNext.current ?? (spot.current && speechSpot());
     caretNext.current = null;
+    spot.current = null;
+    if (!caret) return;
+    // Put there for the user, it is where the next words go too, whether or not the box gets the keyboard.
+    visited.current = el;
     el.setSelectionRange(caret.start, caret.end);
     // Not out of a field that is being typed in meanwhile.
     if (!otherField(document.activeElement, el)) el.focus();
-  }, [text, listening]);
+  }, [text, listening, paused]);
 
   // The recorder's clock.
   useEffect(() => {
     if (dictation.phase !== "listening") return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, [dictation.phase]);
+
+  // The round button stays Send until the agent is at work, and Stop takes its place.
+  const running = Boolean(onStop);
+  useEffect(() => {
+    if (!sent) return;
+    if (running) {
+      setSent(false);
+      return;
+    }
+    const timer = setTimeout(() => setSent(false), 1500);
+    return () => clearTimeout(timer);
+  }, [sent, running]);
 
   /** The selection in the box, or the end of a draft whose box the cursor was never in. */
   function selectionNow(): { start: number; end: number } {
@@ -481,9 +560,15 @@ export function Composer(props: Props) {
     };
   }, [quoteRef, quoteKey]);
 
+  /** The words were changed by hand. Emptied, the box has nothing left of a pause to go on from. */
+  function change(next: string) {
+    setText(next);
+    if (paused && !next.trim() && cards.length === 0 && quotes.length === 0) dictation.endPause();
+  }
+
   /** Puts words in the box, with the cursor after them. */
   function setBox(next: string) {
-    setText(next);
+    change(next);
     requestAnimationFrame(() => {
       const el = box.current;
       if (!el) return;
@@ -663,6 +748,7 @@ export function Composer(props: Props) {
       // After a changed message, what was in the box before it comes back (the effect below).
       if (edit) onEditEnd?.();
       else {
+        setSent(true);
         setText("");
         setCards([]);
         // Also when the box has gone: a new thread opens in place of the project's page.
@@ -686,9 +772,11 @@ export function Composer(props: Props) {
     if (listening) {
       whenDone.current = { queue, fork, submit };
       dictation.stop();
-    } else {
-      void submit(text, fork, queue);
+      return;
     }
+    // Paused with nothing to send, it stays paused.
+    if (canSend) dictation.endPause();
+    void submit(text, fork, queue);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -725,6 +813,13 @@ export function Composer(props: Props) {
       plainNext.current = Date.now() + 1000;
       return;
     }
+    // Esc drops a take that is paused, and only then what is under it.
+    if (paused && event.key === "Escape") {
+      if (event.repeat || composing(event.nativeEvent) || escTaken.current) return;
+      event.preventDefault();
+      cancelDictation();
+      return;
+    }
     // Esc leaves a waiting message that is being changed as it was.
     if (edit && event.key === "Escape" && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -732,11 +827,12 @@ export function Composer(props: Props) {
       return;
     }
     // Enter sends; Shift+Enter breaks the line; Enter that confirms an IME word does neither.
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || composing(event.nativeEvent)) return;
     event.preventDefault();
+    // Held down since the message before, or since Pause was pressed with it, it is no new press.
+    if (event.repeat) return;
     if (resumes && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      // Held down since the message before, it is no answer to the stop.
-      if (!event.repeat) void goOn();
+      void goOn();
       return;
     }
     sendByKey(event);
@@ -925,8 +1021,11 @@ export function Composer(props: Props) {
     return () => window.removeEventListener("ruddy:mention", onMention);
   }, []);
 
+  /** Starts dictating, or goes on after a pause. The words go where the cursor is now. */
   function startDictation() {
     if (blocked || listening) return;
+    // The shortcut comes without the press that closes what the row has open: it could not be used while the box listens.
+    if (row.current?.querySelector('[aria-expanded="true"]')) document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     setMenuOpen(false);
     setNotice(null);
     if (!isMac && !cloudVoice) {
@@ -940,18 +1039,36 @@ export function Composer(props: Props) {
     spot.current = { text, ...selectionNow() };
     caretNext.current = null;
     whenDone.current = null;
+    if (paused) {
+      void dictation.resume();
+      return;
+    }
+    before.current = null;
     void dictation.start();
   }
 
-  /** Another language while listening: what was heard is kept, and listening goes on. */
+  /** Another language: what was heard is kept, and listening goes on in it, now or with Continue. */
   function switchLanguage(locale: DictationLocale) {
-    if (locale !== dictation.language.locale) dictation.relisten(locale);
+    if (locale === dictation.language.locale) return;
+    if (paused) dictation.chooseLocale(locale);
+    else dictation.relisten(locale);
   }
 
+  /** Drops all that was dictated since the mic was pressed, with what was changed in it since. */
   function cancelDictation() {
+    const was = before.current;
     whenDone.current = null;
-    caretNext.current = speechSpot();
+    caretNext.current = was ? { start: was.start, end: was.end } : speechSpot();
+    if (was) setText(was.text);
+    before.current = null;
+    spot.current = null;
     dictation.cancel();
+  }
+
+  /** Other words took the place of those in the box: a pause is over, and Cancel has nothing to put back. */
+  function leavePause() {
+    before.current = null;
+    dictation.endPause();
   }
 
   // Keep the draft during commit. A passive effect could put dictated words back after
@@ -974,6 +1091,7 @@ export function Composer(props: Props) {
         setAside.current = now;
         return;
       }
+      leavePause();
       cardsNow.current = now.cards;
       setText(now.text);
       setCards(now.cards);
@@ -987,6 +1105,7 @@ export function Composer(props: Props) {
       const back = setAside.current;
       setAside.current = null;
       if (back) {
+        leavePause();
         setText(back.text);
         setCards(back.cards);
       }
@@ -998,6 +1117,7 @@ export function Composer(props: Props) {
       setNotice({ text: "Finish dictating first." });
       return;
     }
+    leavePause();
     setAside.current ??= { text, cards: cardsNow.current };
     setText(edit.text);
     setCards(cardsOf(edit.attachments));
@@ -1009,6 +1129,10 @@ export function Composer(props: Props) {
 
   // Shortcuts that work anywhere in the window while this composer is showing.
   useEffect(() => {
+    // Looked up on the key's way down: what closes on it may be gone by the time it gets to the box.
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") escTaken.current = escIsTaken(root.current);
+    }
     function onKey(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented) return;
       const mod = event.metaKey || event.ctrlKey;
@@ -1018,7 +1142,9 @@ export function Composer(props: Props) {
         if (!event.repeat) onStop();
       } else if (mod && event.shiftKey && event.code === "Space") {
         event.preventDefault();
-        if (listening) dictation.stop();
+        // Held down, it is one press.
+        if (event.repeat) return;
+        if (listening) dictation.pause();
         else startDictation();
       } else if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "u" && !blocked) {
         event.preventDefault();
@@ -1026,16 +1152,23 @@ export function Composer(props: Props) {
       } else if (mod && !(event.metaKey && event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s" && !blocked) {
         event.preventDefault();
         void takeScreenshot();
-      } else if (listening && !hasOwnKeys(event.target) && event.key === "Escape") {
+      } else if (recording && !hasOwnKeys(event.target) && event.key === "Escape") {
+        if (event.repeat || composing(event) || escTaken.current) return;
         event.preventDefault();
         cancelDictation();
-      } else if (listening && !hasOwnKeys(event.target) && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      } else if (listening && !hasOwnKeys(event.target) && event.key === "Enter" && !event.shiftKey && !composing(event)) {
+        // On one of the recorder's buttons it presses that. Held down since the mic or Continue was pressed with it, it is no new press.
+        if (event.repeat || (event.target instanceof Element && event.target.closest(".recorder button"))) return;
         event.preventDefault();
         sendByKey(event);
       }
     }
+    window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
   });
 
   // The menu closes on a click elsewhere, and takes the keyboard while open.
@@ -1070,7 +1203,7 @@ export function Composer(props: Props) {
 
   // The send menu, like the + menu: closes on a click elsewhere, takes the keyboard while open, and
   // goes once the turn it queues behind is over.
-  const splitSend = Boolean(midTurn?.now && !edit && !queueOnly && !listening);
+  const splitSend = Boolean(midTurn?.now && !edit && !queueOnly && !recording && !bare);
   useEffect(() => {
     if (!sendMenu) return;
     if (!splitSend) {
@@ -1134,18 +1267,49 @@ export function Composer(props: Props) {
   }
 
   const openedCard = opened === null ? null : (cards.find((card) => card.id === opened) ?? null);
-  const levels = [...Array<number>(Math.max(0, LEVEL_SAMPLES - dictation.levels.length)).fill(0), ...dictation.levels];
+  const levels = [...Array<number>(BARS).fill(0), ...dictation.levels].slice(-BARS);
   const { start: from, end: to } = speechSpot();
   const said = insertSpeech(text, from, to, heard);
   // Of the words put in, the last ones may still change.
   const unsettled = heard.trim().slice(dictation.final.trim().length);
   const settled = said.inserted.slice(0, said.inserted.length - unsettled.length);
   const language = dictation.language;
-  const status =
-    dictation.phase === "listening"
+  const status = paused
+    ? "Paused"
+    : dictation.phase === "listening"
       ? "Listening"
       : (dictation.note?.message ?? (dictation.phase === "finishing" ? "Finishing" : "Starting"));
   const percent = dictation.note?.percent;
+  // Once there is a clock it stays, so that nothing moves between a pause, its last words and Continue.
+  const clocked = dictation.phase === "listening" || dictation.since !== null || dictation.elapsed > 0;
+  const toggleTurned = useTurned(paused ? "continue" : dictation.phase === "listening" ? "pause" : "wait");
+  // The round button at the end of the row, by what it is for now. The mic and Stop have buttons of their own beside it as Send.
+  const faces: Record<BoxFace, { icon: IconName; label: string; title?: string; off: boolean; press(): void }> = {
+    mic: {
+      icon: "mic",
+      label: "Dictate",
+      title: isMac || cloudVoice ? `Dictate · ${cloudVoice ? voice.name : language.label}  ${keys("⌘⇧Space")}` : "Voice typing  Win+H",
+      off: blocked,
+      press: startDictation,
+    },
+    send: {
+      icon: "send",
+      label: midTurn ? "Send now" : "Send",
+      title: midTurn ? `Send now  ${keys("↩")}` : canFork ? `Send  ${keys("↩")}     Send in a fork  ${keys("⌘⌥↩")}` : `Send  ${keys("↩")}`,
+      off: !canSend,
+      press: () => sendNow(),
+    },
+    stop: {
+      icon: "stop",
+      label: props.stopping ? "Force stop" : "Stop the agent",
+      title: props.stopping ? "Force stop" : `Stop  ${keys("⌘.")}`,
+      off: false,
+      press: () => onStop?.(),
+    },
+    // Its tip is its own (.sr-tip).
+    resume: { icon: "play", label: resume?.all ? "Resume all" : "Resume", off: blocked, press: () => void goOn() },
+  };
+  const round = faces[face];
 
   // In a long draft the words being heard stay in sight. Only the live words scroll, not the thread.
   useLayoutEffect(() => {
@@ -1161,6 +1325,7 @@ export function Composer(props: Props) {
       <div
         ref={root}
         className={dragging ? "composer dropping" : "composer"}
+        data-voice={paused ? "paused" : recording ? "listening" : undefined}
         style={place ? ({ "--cmd-room": `${place.height}px` } as CSSProperties) : undefined}
         onDragOver={onDragOver}
         onDragLeave={() => setDragging(false)}
@@ -1369,19 +1534,16 @@ export function Composer(props: Props) {
 
         <div className="entry">
           {listening ? (
-            <>
-              <span className="rec-dot in-entry" aria-hidden="true" />
-              <p ref={live} className="live" aria-live="polite">
-                {said.before}
-                {settled}
-                {unsettled && <span className="volatile">{unsettled}</span>}
-                {!text && !heard && (
-                  <span className="volatile">{dictation.phase === "listening" ? "Listening…" : dictation.phase === "finishing" ? "Writing…" : "Getting the microphone ready…"}</span>
-                )}
-                <span ref={liveCursor} className="cursor" aria-hidden="true" />
-                {said.after && <span>{said.after}</span>}
-              </p>
-            </>
+            <p ref={live} className="live" aria-live="polite">
+              {said.before}
+              {settled}
+              {unsettled && <span className="volatile">{unsettled}</span>}
+              {!text && !heard && (
+                <span className="volatile">{dictation.phase === "listening" ? "Listening…" : dictation.phase === "finishing" ? "Writing…" : "Getting the microphone ready…"}</span>
+              )}
+              <span ref={liveCursor} className="cursor" aria-hidden="true" />
+              {said.after && <span>{said.after}</span>}
+            </p>
           ) : (
             <>
               <div className="box-wrap">
@@ -1398,7 +1560,7 @@ export function Composer(props: Props) {
                     const next = event.target.value;
                     // The slash the button put in was taken out again: the words it set aside come back.
                     if (!next && stash.current) setBox(takeStash());
-                    else setText(next);
+                    else change(next);
                   }}
                   onFocus={(event) => {
                     visited.current = event.currentTarget;
@@ -1497,29 +1659,40 @@ export function Composer(props: Props) {
               }
             }
           >
-            {controls}
+            {/* They stay in sight while it listens, but the box is not to be changed under the words. */}
+            <fieldset className="ctl-set" role="presentation" disabled={listening}>
+              {controls}
+            </fieldset>
           </TeamBoxContext.Provider>
           {props.meter}
-          {listening ? (
+          {recording ? (
             <div className="recorder" role="status" aria-label={`Dictation: ${status}`}>
-              {dictation.phase === "listening" ? (
+              <button type="button" className="rec-cancel" aria-label="Cancel and drop what was heard" title="Cancel  Esc" onMouseDown={stay} onClick={cancelDictation}>
+                <Icon name="close" small />
+              </button>
+              {paused || dictation.phase === "listening" ? <span className="rec-dot" aria-hidden="true" /> : <span className="spinner small" aria-hidden="true" />}
+              {clocked ? (
                 <>
-                  <span className="rec-dot" aria-hidden="true" />
-                  <span className="rec-clock" role="timer">{clockOf(now - (dictation.since ?? now))}</span>
-                  <span className="rec-bars" aria-hidden="true">
-                    {levels.map((level, index) => (
-                      <span key={index} style={{ height: `${3 + level * 15}px` }} />
-                    ))}
+                  <span className="rec-clock" role="timer">{clockOf(listenedFor(dictation, now))}</span>
+                  <span className="rec-slot" title={paused ? undefined : status}>
+                    {paused ? (
+                      <span className="rec-word">Paused</span>
+                    ) : percent != null ? (
+                      <span className="rec-word">{percent}%</span>
+                    ) : (
+                      <span className="rec-bars" aria-hidden="true">
+                        {levels.map((level, index) => (
+                          <span key={index} style={{ height: `${3 + level * 15}px` }} />
+                        ))}
+                      </span>
+                    )}
                   </span>
                 </>
               ) : (
-                <>
-                  <span className="spinner small" aria-hidden="true" />
-                  <span className="rec-clock rec-setup" title={status} aria-hidden="true">
-                    <span className="rec-label">{dictation.note ? "Loading" : status}</span>
-                    {percent == null ? "…" : <span className="rec-percent">{percent}%</span>}
-                  </span>
-                </>
+                <span className="rec-clock rec-setup" title={status} aria-hidden="true">
+                  <span className="rec-label">{dictation.note ? "Loading" : status}</span>
+                  {percent == null ? "…" : <span className="rec-percent">{percent}%</span>}
+                </span>
               )}
               {isMac && !cloudVoice && (
                 <LanguageButton
@@ -1529,50 +1702,57 @@ export function Composer(props: Props) {
                   onPick={switchLanguage}
                 />
               )}
-              <button type="button" className="rec-cancel" aria-label="Cancel and drop what was heard" title="Cancel  Esc" onClick={cancelDictation}>
-                <Icon name="close" small />
-              </button>
               <button
                 type="button"
-                className="rec-stop"
-                aria-label="Stop listening and keep the words"
-                title={`Stop  ${keys("⌘⇧Space")}`}
-                disabled={dictation.phase === "finishing"}
-                onClick={dictation.stop}
+                className="rec-toggle"
+                data-face={paused ? "continue" : "pause"}
+                aria-label={paused ? "Continue dictating" : "Pause and keep the words"}
+                title={`${paused ? "Continue" : "Pause"}  ${keys("⌘⇧Space")}`}
+                disabled={paused ? blocked : dictation.phase !== "listening"}
+                onMouseDown={stay}
+                onKeyDown={once}
+                onClick={(event) => {
+                  if (toggleTurned(event)) return;
+                  if (paused) startDictation();
+                  else dictation.pause();
+                }}
               >
-                <span aria-hidden="true" />
+                <Faces names={["pause", "mic"]} now={paused ? "mic" : "pause"} />
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              className="round plain mic"
-              aria-label="Dictate"
-              title={isMac || cloudVoice ? `Dictate · ${cloudVoice ? voice.name : language.label}  ${keys("⌘⇧Space")}` : "Voice typing  Win+H"}
-              disabled={blocked}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={startDictation}
-            >
-              <Icon name="mic" />
-            </button>
+            face !== "mic" && (
+              <button
+                type="button"
+                className="round plain mic"
+                aria-label={faces.mic.label}
+                title={faces.mic.title}
+                disabled={faces.mic.off}
+                onMouseDown={stay}
+                onClick={faces.mic.press}
+              >
+                <Icon name="mic" />
+              </button>
+            )
           )}
-          {onStop && (
+          {onStop && face !== "stop" && !recording && (
             <button
               type="button"
               className={props.stopping ? "round send halt asked tap" : "round send halt tap"}
-              aria-label={props.stopping ? "Force stop" : "Stop the agent"}
-              title={props.stopping ? "Force stop" : `Stop  ${keys("⌘.")}`}
-              onClick={onStop}
+              aria-label={faces.stop.label}
+              title={faces.stop.title}
+              onClick={faces.stop.press}
             >
               <Icon name="stop" />
             </button>
           )}
           {edit && midTurn ? (
-            <button type="button" className="save-btn tap" title="Save it to its place in the queue  ↩" disabled={!canSend} onClick={() => sendNow()}>
+            <button key="save" type="button" className="save-btn tap" title="Save it to its place in the queue  ↩" disabled={!canSend} onClick={() => sendNow()}>
               Save
             </button>
-          ) : midTurn && (!midTurn.now || queueOnly) && !edit ? (
+          ) : midTurn && (!midTurn.now || queueOnly) && !edit && !bare ? (
             <button
+              key="queue"
               type="button"
               className="save-btn tap"
               title={queueOnly ? "Sent when this turn ends  ↩" : `Sent when this turn ends  ↩\n${midTurn.agent} takes nothing while a turn runs.`}
@@ -1583,20 +1763,24 @@ export function Composer(props: Props) {
               Queue
             </button>
           ) : (
+            // One button for the one thing to do next: dictate, send, stop the agent, or let it go on.
             <button
+              key="round"
               type="button"
-              className="round send sr-round tap"
-              data-face={resumes ? "resume" : "send"}
-              aria-label={resumes ? (resume?.all ? "Resume all" : "Resume") : midTurn ? "Send now" : "Send"}
-              title={resumes ? undefined : midTurn ? `Send now  ${keys("↩")}` : canFork ? `Send  ${keys("↩")}     Send in a fork  ${keys("⌘⌥↩")}` : `Send  ${keys("↩")}`}
-              disabled={!resumes && !canSend}
-              onClick={() => (resumes ? void goOn() : sendNow())}
+              className={["round send sr-round tap", face === "stop" && "halt", face === "stop" && props.stopping && "asked"].filter(Boolean).join(" ")}
+              data-face={face}
+              aria-label={round.label}
+              title={round.title}
+              disabled={round.off}
+              onMouseDown={face === "mic" ? stay : undefined}
+              onKeyDown={once}
+              onClick={(event) => {
+                if (!turned(event)) round.press();
+              }}
             >
-              <Icon name="send" />
-              {/* Both are there, so that one turns into the other as the first letter is typed. */}
-              <Icon name="play" />
+              <Faces names={["mic", "send", "play", "stop"]} now={round.icon} />
               <span className="sr-tip" aria-hidden="true">
-                {resume?.all ? "Resume all" : "Resume"}
+                {faces.resume.label}
                 {`  ${keys("↩")}`}
               </span>
             </button>

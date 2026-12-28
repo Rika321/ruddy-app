@@ -1,0 +1,1530 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ruddy — 录音 · 暂停 · Continue 统一键位 Mockups</title>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const dark = q.has("dark") || (!q.has("light") && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --page: #fff8e8;
+  --surface: #fffdf7;
+  --inset: #fff8e8;
+  --band2: #f8e9bf;
+  --band3: #faf1dc;
+  --active: #f8e9bf;
+  --line: #9a825f;
+  --line-soft: #decfaf;
+  --text: #33271b;
+  --text-1: #4c3d2c;
+  --text-2: #725f48;
+  --primary: #e9b949;
+  --on-primary: #33271b;
+  --good: #48905d;
+  --good-text: #2f6b42;
+  --bad: #d8523e;
+  --bad-text: #b43c2a;
+  --amber: #c98614;
+  --amber-bg: #f6e4b8;
+  --warn-bg: #f3dcab;
+  --icon-fill: #f8e9bf;
+  --box-rim: #ecdcb4;
+  --box-rim-focus: #d9c391;
+  --box-pill: color-mix(in srgb, var(--text) 4.5%, var(--inset));
+  --box-pill-hover: color-mix(in srgb, var(--text) 9%, var(--inset));
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --display: "Baloo 2", "PingFang SC", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #211c14;
+  --surface: #2d261b;
+  --inset: #211c14;
+  --band2: #332b1e;
+  --band3: #332b1e;
+  --active: #4b3c20;
+  --line: #8b7b59;
+  --line-soft: #4b3c20;
+  --text: #fbf3dd;
+  --text-1: #e3d6b9;
+  --text-2: #c8b998;
+  --good: #7ed49a;
+  --good-text: #7ed49a;
+  --bad: #f4917f;
+  --bad-text: #f4917f;
+  --amber: #f2c75c;
+  --amber-bg: #4b3c20;
+  --warn-bg: #6c5834;
+  --icon-fill: #5a4826;
+  --box-rim: #3d3220;
+  --box-rim-focus: #5a4826;
+  --box-pill: color-mix(in srgb, var(--text) 6%, var(--inset));
+  --box-pill-hover: color-mix(in srgb, var(--text) 12%, var(--inset));
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--page); color: var(--text); font-family: var(--sans); font-size: 14.5px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+button:disabled { cursor: default; }
+p, h1, h2, h3 { margin: 0; }
+
+/* ── Sticky Top Header & Global Controls ── */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  background: color-mix(in srgb, var(--page) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1.5px solid var(--line-soft);
+  padding: 12px 24px;
+}
+.topbar-in {
+  max-width: 1120px; margin: 0 auto;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+}
+.brand {
+  display: flex; align-items: center; gap: 9px; margin-right: auto;
+}
+.brand-mark {
+  width: 28px; height: 28px; border-radius: 9px;
+  background: var(--primary); border: 2px solid var(--line);
+  display: grid; place-items: center; font-weight: 800; color: var(--on-primary);
+  font-size: 14px;
+}
+.brand h1 { font-family: var(--display); font-size: 17px; font-weight: 700; line-height: 1.2; }
+.brand small { display: block; color: var(--text-2); font-size: 12px; }
+
+.seg {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px;
+  padding: 3px; background: var(--surface); border: 1.5px solid var(--line-soft); border-radius: 12px;
+}
+.seg button {
+  height: 28px; padding: 0 10px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 600; color: var(--text-1);
+  transition: background 0.14s, color 0.14s;
+  white-space: nowrap;
+}
+.seg button:hover { background: var(--box-pill-hover); color: var(--text); }
+.seg button[aria-pressed="true"] {
+  background: var(--primary); color: var(--on-primary);
+}
+
+.util-btns { display: flex; align-items: center; gap: 6px; }
+.util-btn {
+  height: 32px; padding: 0 11px; border-radius: 10px;
+  background: var(--surface); border: 1.5px solid var(--line-soft);
+  font-size: 12.5px; font-weight: 600; color: var(--text-1);
+  display: inline-flex; align-items: center; gap: 5px;
+  transition: border-color 0.14s, background 0.14s;
+}
+.util-btn:hover { border-color: var(--line); color: var(--text); }
+.util-btn[aria-pressed="true"] { background: var(--band2); border-color: var(--line); color: var(--text); }
+
+/* ── Main Layout ── */
+.wrap { max-width: 1120px; margin: 0 auto; padding: 20px 24px 64px; display: flex; flex-direction: column; gap: 20px; }
+
+.intro {
+  background: var(--surface); border: 1.5px solid var(--line-soft); border-radius: 16px;
+  padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center;
+}
+.intro-copy { flex: 1 1 360px; font-size: 13.5px; color: var(--text-1); }
+.intro-copy strong { color: var(--text); }
+.intro-tips {
+  display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--text-2);
+}
+.tip-chip {
+  padding: 3px 9px; border-radius: 999px; background: var(--band3); border: 1px solid var(--line-soft);
+  font-weight: 600; color: var(--text-1);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(490px, 1fr));
+  gap: 18px;
+}
+.wrap.narrow-preview .grid {
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+}
+@media (max-width: 560px) {
+  .grid { grid-template-columns: 1fr; }
+}
+
+/* ── Option Card ── */
+.card {
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 20px;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+  transition: border-color 0.18s;
+}
+.card:hover { border-color: var(--line); }
+.card.baseline {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--surface) 60%, var(--page));
+}
+.card.recommended {
+  border-color: var(--line);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.card-head {
+  display: flex; align-items: flex-start; gap: 10px;
+}
+.badge {
+  flex: none;
+  min-width: 26px; height: 26px; padding: 0 8px; border-radius: 8px;
+  display: grid; place-items: center;
+  font-family: var(--display); font-size: 13.5px; font-weight: 700;
+  background: var(--band2); border: 1.5px solid var(--line-soft); color: var(--text);
+}
+.card.recommended .badge { background: var(--primary); border-color: var(--line); color: var(--on-primary); }
+.card.baseline .badge { background: var(--inset); color: var(--text-2); }
+
+.card-title { flex: 1; min-width: 0; }
+.card-title h2 { font-family: var(--display); font-size: 16px; font-weight: 700; line-height: 1.25; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.card-title p { font-size: 12.5px; color: var(--text-2); margin-top: 2px; line-height: 1.4; }
+.tag {
+  font-family: var(--sans); font-size: 11px; font-weight: 700;
+  padding: 1px 7px; border-radius: 999px;
+  background: var(--band2); color: var(--text-1); border: 1px solid var(--line-soft);
+}
+.tag.rec { background: var(--primary); color: var(--on-primary); border-color: var(--line); }
+
+/* Per-card local state switcher */
+.card-states {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+}
+.st-btn {
+  height: 24px; padding: 0 8px; border-radius: 7px;
+  font-size: 11.5px; font-weight: 600; color: var(--text-2);
+  background: transparent; border: 1px solid transparent;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.st-btn:hover { background: var(--box-pill); color: var(--text); }
+.st-btn[aria-pressed="true"] {
+  background: var(--band3); border-color: var(--line-soft); color: var(--text);
+}
+.toast-note {
+  margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--good-text);
+  opacity: 0; transform: translateY(2px); transition: opacity 0.2s, transform 0.2s;
+}
+.toast-note.show { opacity: 1; transform: none; }
+
+/* Stage where the composer lives */
+.stage {
+  background: var(--page);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
+  align-items: stretch;
+}
+.wrap.narrow-preview .stage {
+  align-items: center;
+}
+.stage-inner {
+  width: 100%;
+  transition: max-width 0.24s ease;
+}
+.wrap.narrow-preview .stage-inner {
+  max-width: 430px;
+}
+
+/* Mini fake thread context strip above composer */
+.thread-hint {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 12px; color: var(--text-2); padding: 0 4px; min-height: 22px;
+}
+.thread-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--line-soft); flex: none;
+}
+.thread-dot.run { background: var(--good); animation: pulse 1.2s ease-in-out infinite; }
+.thread-dot.stop { background: var(--line); border-radius: 2px; }
+.thread-dot.rec { background: var(--bad); animation: pulse 1.1s ease-in-out infinite; }
+.thread-dot.pause { background: var(--amber); }
+
+/* ── Shared Ruddy Icons ── */
+.i {
+  width: 18px; height: 18px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2.45;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.i.sm { width: 14px; height: 14px; }
+.i.xs { width: 12px; height: 12px; }
+.i .f { fill: var(--icon-fill); }
+.is-yellow .i { --icon-fill: #f8e9bf; }
+.is-solid .i .f { fill: currentColor; }
+
+/* ── Shared Ruddy Composer Base (from boxlook.css) ── */
+.composer {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 8px 8px 10px;
+  background: var(--inset);
+  border: 1.5px solid var(--box-rim);
+  border-radius: 22px;
+  transition: border-color 0.18s ease, box-shadow 0.2s ease;
+  position: relative;
+}
+.composer:focus-within { border-color: var(--box-rim-focus); }
+.composer.state-listening {
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--box-rim-focus));
+}
+.composer.state-paused {
+  border-color: color-mix(in srgb, var(--amber) 55%, var(--box-rim-focus));
+}
+
+.entry {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 0 8px; min-height: 44px;
+}
+.entry textarea {
+  display: block; flex: 1; min-width: 0;
+  min-height: 44px; max-height: 110px;
+  padding: 10px 0; border: 0; outline: none; resize: none;
+  background: transparent; color: var(--text);
+  font-family: var(--sans); font-size: 14px; line-height: 22px;
+}
+.entry textarea::placeholder { color: color-mix(in srgb, var(--text-2) 75%, transparent); }
+
+.live-text {
+  flex: 1; min-width: 0; min-height: 44px; padding: 10px 0;
+  font-family: var(--sans); font-size: 14px; line-height: 22px;
+  white-space: pre-wrap; word-break: break-word;
+}
+.live-text .volatile { color: var(--text-2); }
+.live-cursor {
+  display: inline-block; width: 2px; height: 16px; margin-left: 2px; vertical-align: -3px;
+  background: var(--bad); border-radius: 2px; animation: blink 1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes pulse { 50% { opacity: 0.32; } }
+
+.controls {
+  display: flex; align-items: center; gap: 3px; min-height: 36px; position: relative;
+}
+.ctl-gap { flex: 1 1 0; min-width: 4px; }
+
+/* Left standard controls */
+.c-plain {
+  width: 34px; height: 34px; border-radius: 11px;
+  display: grid; place-items: center; flex: none;
+  color: var(--text-1);
+  transition: background 0.14s, opacity 0.18s;
+}
+.c-plain:hover:not(:disabled) { background: var(--box-pill-hover); color: var(--text); }
+.c-plain:disabled { opacity: 0.42; }
+
+.mp-chip {
+  height: 34px; padding: 0 9px 0 7px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  background: var(--box-pill); border: 1.5px solid var(--box-rim);
+  font-size: 12.5px; font-weight: 600; color: var(--text);
+  transition: background 0.14s, opacity 0.18s;
+  white-space: nowrap;
+}
+.mp-chip:hover { background: var(--box-pill-hover); }
+.mp-dot {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--primary); border: 1.5px solid var(--line);
+  display: grid; place-items: center; font-size: 9px; font-weight: 800; color: var(--on-primary);
+}
+.wrap.narrow-preview .mp-chip .mp-lbl { display: none; }
+.wrap.narrow-preview .composer.state-listening .c-slash,
+.wrap.narrow-preview .composer.state-paused .c-slash { display: none; }
+
+/* Mochi language mark */
+.mochi-btn {
+  height: 26px; padding: 0 5px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 3px; flex: none;
+  transition: background 0.14s;
+}
+.mochi-btn:hover { background: var(--box-pill-hover); }
+.mochi {
+  position: relative; display: grid; place-items: center;
+  width: 20px; height: 17px;
+  border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%;
+  background: #ffd8c9; color: #b8452f;
+  font-family: var(--display); font-size: 10px; font-weight: 700; line-height: 1;
+  box-shadow: inset 0 -2px 0 rgba(90, 50, 20, 0.1);
+}
+.mochi.en { background: #d3e4ff; color: #3461c1; margin-left: -6px; box-shadow: inset 0 -2px 0 rgba(90,50,20,.1), -1.5px 0 0 var(--surface); }
+
+/* Primary & Secondary round buttons */
+.rbtn {
+  width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  position: relative;
+  transition: transform 0.12s cubic-bezier(0.34, 1.5, 0.6, 1), background 0.18s, border-color 0.18s, color 0.18s, box-shadow 0.22s, width 0.22s cubic-bezier(0.32, 1.15, 0.45, 1);
+}
+.rbtn:active:not(:disabled) { transform: scale(0.93); }
+.rbtn.mic-soft { background: var(--box-pill); color: var(--text); }
+.rbtn.mic-soft:hover:not(:disabled) { background: var(--box-pill-hover); }
+.rbtn.ghost { background: transparent; color: var(--text-2); }
+.rbtn.ghost:hover:not(:disabled) { background: var(--box-pill-hover); color: var(--text); }
+.rbtn.primary {
+  background: var(--primary); border: 2px solid var(--line); color: var(--on-primary);
+}
+.rbtn.primary:hover:not(:disabled) { filter: brightness(1.04); transform: translateY(-1px); }
+.rbtn.primary:disabled {
+  background: var(--band2); border-color: var(--line-soft); color: var(--text-2);
+}
+.rbtn.primary.resume-glow {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 34%, transparent);
+}
+.rbtn.halt {
+  background: var(--surface); border: 2px solid var(--line); color: var(--text);
+}
+.rbtn.halt:hover { background: var(--band3); }
+.rbtn.ink {
+  background: var(--text); color: var(--surface);
+}
+.rbtn.ink:hover { filter: brightness(1.1); }
+.rbtn.amber {
+  background: var(--amber-bg); border: 1.5px solid color-mix(in srgb, var(--amber) 55%, var(--line)); color: var(--text);
+}
+.rbtn.danger-soft {
+  background: color-mix(in srgb, var(--bad) 13%, transparent); color: var(--bad-text);
+}
+.rbtn.danger-soft:hover { background: color-mix(in srgb, var(--bad) 22%, transparent); }
+
+/* Morphing icon stack inside unified buttons */
+.morph-icon {
+  position: relative; width: 18px; height: 18px; display: grid; place-items: center;
+}
+.morph-icon > svg {
+  grid-area: 1 / 1;
+  transition: opacity 0.18s ease, transform 0.24s cubic-bezier(0.34, 1.5, 0.6, 1);
+}
+
+/* Status dot & clock */
+.rec-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--bad); animation: pulse 1.15s ease-in-out infinite;
+}
+.rec-dot.paused {
+  background: var(--amber); animation: none;
+}
+.rec-clock {
+  font-family: var(--mono); font-size: 12.5px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--text-1); white-space: nowrap; flex: none;
+}
+
+/* Waveform bars */
+.wave {
+  display: flex; align-items: center; gap: 2.5px; height: 22px; flex: 1 1 auto; min-width: 0; overflow: hidden;
+}
+.wave span {
+  display: block; width: 2.5px; min-height: 3px; border-radius: 2px;
+  background: var(--text-1);
+  transition: height 0.09s linear, background 0.2s ease, opacity 0.2s ease;
+}
+.wave.paused span {
+  background: var(--amber); opacity: 0.55;
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   BASELINE (Current Ruddy)
+════════════════════════════════════════════════════════════════════════ */
+.base-recorder {
+  flex: 1 1 auto; min-width: 0; height: 38px;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 0 3px 0 11px;
+  background: var(--surface); border: 2px solid var(--line); border-radius: 999px;
+}
+.base-stop {
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--text); color: var(--surface);
+  display: grid; place-items: center; flex: none;
+}
+.base-stop span { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
+
+/* ════════════════════════════════════════════════════════════════════════
+   OPTION A — Claude Unified Slot
+════════════════════════════════════════════════════════════════════════ */
+.optA-rec-cluster {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 36px; padding: 0 4px 0 6px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  flex: 0 1 auto; min-width: 0;
+  animation: popIn 0.22s cubic-bezier(0.32, 1.15, 0.45, 1);
+}
+.optA-rec-cluster.is-paused {
+  background: color-mix(in srgb, var(--amber-bg) 55%, var(--surface));
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line-soft));
+}
+.optA-rec-cluster .wave {
+  width: 68px; flex: 0 1 74px;
+}
+.wrap.narrow-preview .optA-rec-cluster .wave { width: 32px; flex-basis: 32px; }
+.optA-mini {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  color: var(--text-1);
+  transition: background 0.14s, color 0.14s, transform 0.12s;
+}
+.optA-mini:hover { background: var(--box-pill-hover); color: var(--text); }
+.optA-mini:active { transform: scale(0.92); }
+.optA-mini.toggle {
+  background: var(--box-pill-hover); color: var(--text);
+}
+.optA-mini.toggle.resume-mic {
+  background: var(--primary); color: var(--on-primary);
+}
+.optA-label-paused {
+  font-size: 11.5px; font-weight: 700; color: var(--amber); white-space: nowrap; padding: 0 2px;
+}
+@keyframes popIn {
+  from { opacity: 0; transform: translateX(8px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   OPTION B — Codex Inline Dotted Wave + Fixed Dual Anchor
+════════════════════════════════════════════════════════════════════════ */
+.codex-bar {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center; gap: 9px;
+  height: 36px; padding: 0 4px 0 4px;
+  animation: fadeSlide 0.2s ease-out;
+}
+@keyframes fadeSlide {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+.codex-wave-wrap {
+  flex: 1 1 auto; min-width: 40px; height: 26px;
+  position: relative; display: flex; align-items: center;
+  overflow: hidden;
+}
+/* Codex signature dotted baseline */
+.codex-wave-wrap::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px;
+  transform: translateY(-50%);
+  background-image: radial-gradient(circle, var(--line-soft) 1px, transparent 1.2px);
+  background-size: 6px 2px;
+  background-repeat: repeat-x;
+  pointer-events: none;
+}
+.codex-wave {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; justify-content: flex-end; gap: 3px;
+  width: 100%; height: 22px; overflow: hidden;
+}
+.codex-wave span {
+  display: block; width: 2.5px; border-radius: 2px;
+  background: var(--text); flex: none;
+  transition: height 0.08s linear, opacity 0.2s, background 0.2s;
+}
+.codex-wave.paused span {
+  background: var(--amber); opacity: 0.5;
+}
+.codex-paused-pill {
+  position: relative; z-index: 2;
+  font-size: 11.5px; font-weight: 700; color: var(--amber);
+  background: var(--inset); padding: 0 8px; border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   OPTION C — Morphing Split-Pill Dock (合体弹簧药丸)
+════════════════════════════════════════════════════════════════════════ */
+.split-dock {
+  display: inline-flex; align-items: center;
+  height: 36px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.22s;
+  flex: 0 1 auto; min-width: 0;
+}
+.split-dock.is-empty {
+  border-color: var(--box-rim-focus);
+  background: var(--box-pill);
+}
+.split-dock.is-paused {
+  border-color: color-mix(in srgb, var(--amber) 65%, var(--line));
+  background: color-mix(in srgb, var(--amber-bg) 42%, var(--surface));
+}
+.split-dock.is-resume {
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.dock-btn {
+  height: 30px; min-width: 30px; padding: 0 7px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 12px; font-weight: 700; color: var(--text-1);
+  transition: background 0.14s, color 0.14s, transform 0.1s;
+  white-space: nowrap; flex: none;
+}
+.dock-btn:hover:not(:disabled) { background: var(--box-pill-hover); color: var(--text); }
+.dock-btn:active:not(:disabled) { transform: scale(0.94); }
+.dock-btn.icon-only { width: 30px; padding: 0; }
+.dock-btn.cap {
+  background: var(--primary); color: var(--on-primary);
+  padding: 0 10px;
+}
+.dock-btn.cap.round-cap { width: 30px; padding: 0; }
+.dock-btn.cap:hover:not(:disabled) { filter: brightness(1.04); }
+.dock-btn.cap:disabled { background: var(--band2); color: var(--text-2); }
+.dock-btn.cap-halt { background: var(--text); color: var(--surface); width: 30px; padding: 0; }
+.dock-btn.cap-pause { background: var(--box-pill-hover); color: var(--text); }
+.dock-btn.cap-continue { background: var(--amber-bg); color: var(--text); border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); }
+
+.dock-sep {
+  width: 1px; height: 16px; background: var(--line-soft); flex: none; margin: 0 1px;
+}
+.dock-wave {
+  display: flex; align-items: center; gap: 2px; height: 18px; width: 46px; padding: 0 2px; overflow: hidden;
+}
+.dock-wave span {
+  width: 2px; border-radius: 2px; background: var(--text-1); transition: height 0.08s linear;
+}
+.dock-wave.paused span { background: var(--amber); opacity: 0.55; }
+.wrap.narrow-preview .dock-wave { display: none; }
+
+/* ════════════════════════════════════════════════════════════════════════
+   OPTION D — Integrated Voice Ribbon + Pure Single Action Button
+════════════════════════════════════════════════════════════════════════ */
+.voice-ribbon {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 2px 4px;
+  padding: 5px 6px 5px 11px;
+  background: var(--band3);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 13px;
+  min-height: 38px;
+  animation: ribbonIn 0.22s cubic-bezier(0.32, 1.15, 0.45, 1);
+}
+.voice-ribbon.is-paused {
+  background: color-mix(in srgb, var(--amber-bg) 52%, var(--surface));
+  border-color: color-mix(in srgb, var(--amber) 50%, var(--line-soft));
+}
+@keyframes ribbonIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+.rib-pill {
+  height: 26px; padding: 0 10px 0 8px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  font-size: 12px; font-weight: 700;
+  background: var(--surface); border: 1.5px solid var(--line-soft); color: var(--text);
+  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+  white-space: nowrap;
+}
+.rib-pill:hover { border-color: var(--line); }
+.rib-pill:active { transform: scale(0.95); }
+.rib-pill.go-rec {
+  background: var(--primary); border-color: var(--line); color: var(--on-primary);
+}
+.rib-close {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  color: var(--text-2);
+}
+.rib-close:hover { background: var(--box-pill-hover); color: var(--text); }
+
+/* ── Card Footer Notes ── */
+.notes {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  font-size: 12px; color: var(--text-1);
+}
+.note-box {
+  background: var(--band3); border: 1px solid var(--line-soft); border-radius: 11px;
+  padding: 8px 10px;
+}
+.note-box b { display: block; font-size: 11.5px; color: var(--text); margin-bottom: 2px; }
+.note-box ul { margin: 0; padding-left: 15px; }
+.note-box li { margin: 1px 0; }
+
+/* ── Comparison Matrix ── */
+.matrix-card {
+  background: var(--surface); border: 1.5px solid var(--line-soft); border-radius: 20px;
+  padding: 18px 20px; overflow-x: auto;
+}
+.matrix-card h2 { font-family: var(--display); font-size: 16.5px; margin-bottom: 10px; }
+table.matrix {
+  width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 720px;
+}
+table.matrix th, table.matrix td {
+  text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top;
+}
+table.matrix th { color: var(--text-2); font-weight: 700; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; }
+table.matrix tr:last-child td { border-bottom: 0; }
+.k {
+  display: inline-block; padding: 1px 6px; border-radius: 6px;
+  background: var(--band3); border: 1px solid var(--line-soft);
+  font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--text);
+  white-space: nowrap;
+}
+.k.y { background: var(--primary); border-color: var(--line); color: var(--on-primary); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="brand-mark">R</div>
+      <div>
+        <h1>录音 · 暂停 · Continue 统一键位 Mockups</h1>
+        <small>直接点击每个方案里的 🎤 / ⏸ / ▶ / ✕ / ✓ / ↑ 体验切换流畅度</small>
+      </div>
+    </div>
+
+    <div class="seg" id="global-states" role="group" aria-label="同步切换所有方案状态">
+      <button type="button" data-state="empty">空闲</button>
+      <button type="button" data-state="typing">输入文字</button>
+      <button type="button" data-state="listening" aria-pressed="true">录音中</button>
+      <button type="button" data-state="paused">录音暂停</button>
+      <button type="button" data-state="running">AI 运行中</button>
+      <button type="button" data-state="stopped">AI 已停 · Continue</button>
+    </div>
+
+    <div class="util-btns">
+      <button type="button" class="util-btn" id="btn-base" aria-pressed="true">含现状对比</button>
+      <button type="button" class="util-btn" id="btn-narrow" aria-pressed="false">窄框预览</button>
+      <button type="button" class="util-btn" id="btn-theme">深/浅色</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" id="wrap">
+  <section class="intro">
+    <div class="intro-copy">
+      <strong>核心痛点与统一思路：</strong>现状在录音时会把左侧工具栏整排隐藏，弹出一个双边框大药丸，里面既有 <strong>✕</strong> 又有黑色方块 <strong>■</strong>（和停止 AI 的方块撞脸），外面又挂着 <strong>↑</strong>，且没有「录音暂停 → 修改文字 → 继续录音 (Continue)」的闭环。下面 4 个方案分别对标 <strong>Claude 单主位融合</strong>、<strong>Codex 无边框波形 + 固定双锚点</strong>、<strong>合体弹簧药丸</strong> 与 <strong>内置录音条 + 底部单键</strong>，把 <strong>录音 / 暂停 / Continue / 停止 / 发送</strong> 统一到稳定位置。
+    </div>
+    <div class="intro-tips">
+      <span class="tip-chip">💡 点 ⏸ 暂停录音后可直接编辑文字</span>
+      <span class="tip-chip">💡 再点 🎤/▶ 可从断点继续录音</span>
+      <span class="tip-chip">💡 点顶部状态栏可同步对比全部方案</span>
+    </div>
+  </section>
+
+  <section class="grid" id="grid"></section>
+
+  <section class="matrix-card">
+    <h2>各状态右侧键位对照表（从左到右）</h2>
+    <table class="matrix">
+      <thead>
+        <tr>
+          <th style="width:170px">方案</th>
+          <th>空闲 (Empty)</th>
+          <th>打字中 (Typing)</th>
+          <th>录音中 (Listening)</th>
+          <th>录音暂停 (Paused)</th>
+          <th>AI 运行中</th>
+          <th>AI 已停 (Continue)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>现状 Baseline</strong></td>
+          <td><span class="k">🎤</span> <span class="k">↑ 灰</span></td>
+          <td><span class="k">🎤</span> <span class="k y">↑</span></td>
+          <td><em>左侧整排消失</em><br><span class="k">[🔴 波形 ✕ ■]</span> <span class="k y">↑</span></td>
+          <td><em>不支持暂停</em></td>
+          <td><span class="k">🎤</span> <span class="k">■</span> <span class="k y">↑ ⌄</span></td>
+          <td><span class="k">🎤</span> <span class="k y">▶</span></td>
+        </tr>
+        <tr>
+          <td><strong>A · Claude 单主位融合</strong><br><small style="color:var(--text-2)">最接近 Claude 风格</small></td>
+          <td><span class="k y">🎤</span><br><small>无灰色死按钮</small></td>
+          <td><span class="k">🎤</span> <span class="k y">↑</span></td>
+          <td><em>左侧保留</em><br><span class="k">[✕ ● 波形 ⏸]</span> <span class="k y">↑</span></td>
+          <td><em>左侧保留·可编辑</em><br><span class="k">[✕ ⏸ 已暂停 🎤]</span> <span class="k y">↑</span></td>
+          <td><span class="k">🎤</span> <span class="k">■</span></td>
+          <td><span class="k">🎤</span> <span class="k y">▶</span></td>
+        </tr>
+        <tr>
+          <td><strong>B · Codex 无边框波形</strong><br><small style="color:var(--text-2)">最接近 Codex / ChatGPT</small></td>
+          <td><span class="k">🎤</span> <span class="k">↑ 灰</span></td>
+          <td><span class="k">🎤</span> <span class="k y">↑</span></td>
+          <td><em>无内框全宽波形</em><br><span class="k">✕</span> <span class="k">⏸</span> <span class="k y">✓</span></td>
+          <td><em>波形定格·可编辑</em><br><span class="k">✕</span> <span class="k">🎤</span> <span class="k y">↑</span></td>
+          <td><span class="k">🎤</span> <span class="k">■</span></td>
+          <td><span class="k">🎤</span> <span class="k y">▶</span></td>
+        </tr>
+        <tr>
+          <td><strong>C · 合体弹簧药丸</strong><br><small style="color:var(--text-2)">右侧全功能合体</small></td>
+          <td><span class="k">[ 🎤 ]</span></td>
+          <td><span class="k">[ 🎤 | <b style="color:var(--amber)">↑</b> ]</span></td>
+          <td><em>左侧完全不动</em><br><span class="k">[ ✕ ● 波形 ⏸ | <b style="color:var(--amber)">↑</b> ]</span></td>
+          <td><em>左侧完全不动</em><br><span class="k">[ ✕ ⏸ 0:06 🎤 | <b style="color:var(--amber)">↑</b> ]</span></td>
+          <td><span class="k">[ 🎤 | ■ ]</span></td>
+          <td><span class="k">[ 🎤 | <b style="color:var(--amber)">▶ Continue</b> ]</span></td>
+        </tr>
+        <tr>
+          <td><strong>D · 内置录音条 + 单键</strong><br><small style="color:var(--text-2)">最贴合 Ruddy 视觉体系</small></td>
+          <td><span class="k y">🎤</span></td>
+          <td><span class="k">🎤</span> <span class="k y">↑</span></td>
+          <td><em>上方滑出录音条</em><br>底栏单键 <span class="k y">↑</span></td>
+          <td><em>条内 ⏸→▶ 继续</em><br>底栏单键 <span class="k y">↑</span></td>
+          <td>底栏单键 <span class="k">■</span></td>
+          <td>底栏单键 <span class="k y">▶</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const ICONS = {
+  plus: `<svg class="i" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16" stroke-width="2.8"/></svg>`,
+  slash: `<svg class="i" viewBox="0 0 24 24"><path d="M15.2 4.5 8.8 19.5" stroke-width="2.6"/></svg>`,
+  shield: `<svg class="i" viewBox="0 0 24 24"><path class="f" d="M12 2.5c1.6 0 3.8 1.9 7 2.7 1 .2 1.5.9 1.5 1.9v3.5c0 5.3-3.4 8.9-7.4 10.7a2.7 2.7 0 0 1-2.2 0c-4-1.8-7.4-5.4-7.4-10.7V7.1c0-1 .5-1.7 1.5-1.9 3.2-.8 5.4-2.7 7-2.7Z"/></svg>`,
+  mic: `<svg class="i" viewBox="0 0 24 24"><rect class="f" x="8.3" y="2.3" width="7.4" height="11.3" rx="3.7" stroke-width="2.3"/><path d="M4.3 10.2a7.7 7.7 0 0 0 15.4 0M12 18v3.6" stroke-width="2.35"/></svg>`,
+  micSm: `<svg class="i sm" viewBox="0 0 24 24"><rect class="f" x="8.3" y="2.3" width="7.4" height="11.3" rx="3.7" stroke-width="2.4"/><path d="M4.3 10.2a7.7 7.7 0 0 0 15.4 0M12 18v3.6" stroke-width="2.4"/></svg>`,
+  send: `<svg class="i" viewBox="0 0 24 24"><path class="f" d="M9 18.6v-6.1H5.6c-1.7 0-2.5-1.7-1.3-3l5.8-6a2.6 2.6 0 0 1 3.8 0l5.8 6c1.2 1.3.4 3-1.3 3H15v6.1c0 1.7-1.2 2.6-3 2.6s-3-.9-3-2.6Z"/></svg>`,
+  sendSm: `<svg class="i sm" viewBox="0 0 24 24"><path class="f" d="M9 18.6v-6.1H5.6c-1.7 0-2.5-1.7-1.3-3l5.8-6a2.6 2.6 0 0 1 3.8 0l5.8 6c1.2 1.3.4 3-1.3 3H15v6.1c0 1.7-1.2 2.6-3 2.6s-3-.9-3-2.6Z"/></svg>`,
+  stop: `<svg class="i" viewBox="0 0 24 24"><rect class="f" x="5.5" y="5.5" width="13" height="13" rx="3.8" stroke-width="2.6"/></svg>`,
+  stopSm: `<svg class="i sm" viewBox="0 0 24 24"><rect class="f" x="5.5" y="5.5" width="13" height="13" rx="3.8" stroke-width="2.6"/></svg>`,
+  play: `<svg class="i" viewBox="0 0 24 24"><path class="f" d="M6.4 6.8c0-2.2 1.9-3.1 3.8-2l9 5.2c1.7 1 1.7 3 0 4l-9 5.2c-1.9 1.1-3.8.2-3.8-2Z" stroke-width="2.5"/></svg>`,
+  playSm: `<svg class="i sm" viewBox="0 0 24 24"><path class="f" d="M6.4 6.8c0-2.2 1.9-3.1 3.8-2l9 5.2c1.7 1 1.7 3 0 4l-9 5.2c-1.9 1.1-3.8.2-3.8-2Z" stroke-width="2.5"/></svg>`,
+  pause: `<svg class="i sm" viewBox="0 0 24 24"><rect class="f" x="5.4" y="4.7" width="4.5" height="14.6" rx="2.1" stroke-width="2.3"/><rect class="f" x="14.1" y="4.7" width="4.5" height="14.6" rx="2.1" stroke-width="2.3"/></svg>`,
+  close: `<svg class="i sm" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13m0-13-13 13" stroke-width="2.9"/></svg>`,
+  check: `<svg class="i" viewBox="0 0 24 24"><path d="M4 12.4 9 17.4 20 6.4" stroke-width="3"/></svg>`,
+  down: `<svg class="i xs" viewBox="0 0 24 24"><path d="m5.1 8.8 5.5 5.4q1.4 1.4 2.8 0l5.5-5.4" stroke-width="2.9"/></svg>`,
+};
+
+const DICTATION_CHUNKS_1 = [
+  "帮我把", "录音、", "暂停和 ", "continue ", "这几个键的", "位置统一一下，", "切换起来", "更丝滑一点。"
+];
+const DICTATION_CHUNKS_2 = [
+  " 顺便参考一下 ", "Claude 和 ", "Codex 的", "交互手感。"
+];
+
+const OPTIONS = [
+  {
+    id: "baseline",
+    badge: "现状",
+    title: "当前 Ruddy 实现（对照基准）",
+    tag: "Before",
+    desc: "录音时左侧按钮整排消失，弹出双边框长药丸，里面有 ✕ 和黑色方块 ■，外面再挂黄色 ↑，无暂停/继续。",
+    pros: ["波形显示区域宽", "直接支持说话时点 ↑ 立即发送"],
+    cons: ["整排工具栏突然消失，视觉跳动大", "■ 停止录音 与 ■ 停止 AI 图标重复", "没有「暂停 → 编辑 → 继续录音」"],
+    baseline: true,
+  },
+  {
+    id: "A",
+    badge: "A",
+    title: "Claude 单主位融合（Unified Action Slot）",
+    tag: "推荐 · Claude 风格",
+    recommended: true,
+    desc: "最右侧 36×36 主位统一承载 🎤(空) / ↑(发送) / ■(停止) / ▶(Continue)。录音时右侧就地长出轻量胶囊：[✕ · 波形 · ⏸/🎤] 紧贴主位 ↑，左侧工具不消失。",
+    pros: ["空闲时不出现无用的灰色 Send 键", "⏸ 暂停后输入框立刻可编辑，同位变 🎤 继续录音", "左侧模型/模式始终可见，零整排跳动"],
+    cons: ["极窄窗口下波形会压缩为紧凑 7 柱（仍可读）"],
+  },
+  {
+    id: "B",
+    badge: "B",
+    title: "Codex 无边框波形 + 固定双锚点",
+    tag: "Codex / ChatGPT 风格",
+    desc: "去掉双层药丸框！录音时底栏平滑切换为 Codex 标志性的虚线底轴全宽波形，右侧两颗按钮原地变身为 ⏸/🎤 与 ✓(确认落字 → 原地变 ↑ 发送)。",
+    pros: ["零「框中框」冗余边框，视觉极清爽", "右侧两颗锚点像素级对齐，肌肉记忆极稳", "先 ✓ 确认落字再 ↑ 发送（或暂停后直接 ↑），容错高"],
+    cons: ["录音期间左侧按钮仍需暂时淡出给波形让位"],
+  },
+  {
+    id: "C",
+    badge: "C",
+    title: "合体弹簧药丸（Morphing Split-Pill Dock）",
+    tag: "紧凑合体",
+    desc: "把右侧所有动作物理融合成一颗连续的弹簧药丸：空闲是单圆 [🎤]，打字变成 [🎤|↑]，录音展开成 [✕ ● 波形 ⏸ | ↑]，暂停变 [✕ ⏸ 🎤 | ↑]，停止后变 [🎤 | ▶ Continue]。",
+    pros: ["所有语音/暂停/继续/发送键物理合体，秩序感最强", "左侧 + / mode / 模型在任何状态下都纹丝不动", "AI 停止时 [▶ Continue] 一目了然"],
+    cons: ["药丸内部元素较紧凑，需要细腻的圆角与间距打磨"],
+  },
+  {
+    id: "D",
+    badge: "D",
+    title: "内置录音条 + 底部单键极简（Ribbon + Single Slot）",
+    tag: "Ruddy 原生体系",
+    desc: "复用 Ruddy 现有的编辑条/检查点条视觉语言：录音时在输入框与底栏间滑出一根独立录音条（全宽波形 + 明确文字按钮「暂停 / 继续」+ ✕），底栏最右永远只留 1 颗主按钮。",
+    pros: ["底部主按钮在 6 种状态下永远是同一颗 36px 圆键", "波形全宽 + 明确「暂停 / 继续」标签，零理解成本", "完全不挤占底栏，窄屏表现最好"],
+    cons: ["录音时输入框高度会轻微增加 42px（平滑过渡）"],
+  },
+];
+
+// Per-card interactive state
+const stateMap = {};
+for (const opt of OPTIONS) {
+  stateMap[opt.id] = {
+    mode: "listening", // empty | typing | listening | paused | running | stopped
+    text: "",
+    dictated: "帮我把录音、暂停和 continue 这几个键的位置统一一下，",
+    volatile: "切换起来更丝滑一点",
+    seconds: 6,
+    chunkIdx: 6,
+    round2: false,
+    lang: "both", // both | zh | en
+    levels: Array.from({ length: 28 }, (_, i) => 0.18 + Math.abs(Math.sin(i * 0.7)) * 0.55),
+    toast: "",
+    toastTimer: null,
+  };
+}
+
+let showBaseline = true;
+let narrowPreview = false;
+
+function fmtClock(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function esc(str) {
+  return str.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function showToast(id, msg) {
+  const st = stateMap[id];
+  st.toast = msg;
+  clearTimeout(st.toastTimer);
+  const el = document.querySelector(`[data-toast="${id}"]`);
+  if (el) { el.textContent = msg; el.classList.add("show"); }
+  st.toastTimer = setTimeout(() => {
+    st.toast = "";
+    const el2 = document.querySelector(`[data-toast="${id}"]`);
+    if (el2) el2.classList.remove("show");
+  }, 1900);
+}
+
+function applyMode(id, mode, fromGlobal = false) {
+  const st = stateMap[id];
+  if (id === "baseline" && mode === "paused") {
+    // Baseline doesn't support pause; show listening with a helpful toast when clicked locally
+    st.mode = "listening";
+    if (!fromGlobal) showToast(id, "现状不支持暂停录音");
+    renderCard(id);
+    return;
+  }
+  st.mode = mode;
+  if (mode === "empty") {
+    st.text = ""; st.dictated = ""; st.volatile = ""; st.seconds = 0;
+  } else if (mode === "typing") {
+    st.text = "把录音、暂停和 continue 的按钮合并到右侧同一套节奏里。";
+    st.dictated = ""; st.volatile = "";
+  } else if (mode === "listening") {
+    if (!st.dictated) {
+      st.dictated = "帮我把录音、暂停和 continue 这几个键的位置统一一下，";
+      st.volatile = "切换起来更丝滑一点";
+      st.seconds = 6;
+      st.chunkIdx = 6;
+      st.round2 = false;
+    }
+  } else if (mode === "paused") {
+    const merged = (st.text ? st.text + " " : "") + st.dictated + st.volatile;
+    st.text = merged.trim() || "帮我把录音、暂停和 continue 这几个键的位置统一一下，切换起来更丝滑一点。";
+    st.dictated = st.text;
+    st.volatile = "";
+    if (!st.seconds) st.seconds = 6;
+  } else if (mode === "running") {
+    st.text = ""; st.dictated = ""; st.volatile = "";
+  } else if (mode === "stopped") {
+    st.text = ""; st.dictated = ""; st.volatile = "";
+  }
+  renderCard(id);
+}
+
+function startMic(id) {
+  const st = stateMap[id];
+  const wasPaused = st.mode === "paused";
+  if (wasPaused) {
+    st.mode = "listening";
+    st.dictated = st.text || st.dictated;
+    st.volatile = "";
+    st.round2 = true;
+    st.chunkIdx = 0;
+    showToast(id, "已从断点继续录音 (Continue)");
+  } else {
+    st.mode = "listening";
+    st.dictated = st.text ? st.text + " " : "";
+    st.volatile = DICTATION_CHUNKS_1[0];
+    st.seconds = 0;
+    st.chunkIdx = 0;
+    st.round2 = false;
+    showToast(id, "开始录音…");
+  }
+  renderCard(id);
+}
+
+function pauseMic(id) {
+  const st = stateMap[id];
+  st.text = (st.dictated + st.volatile).trim();
+  st.dictated = st.text;
+  st.volatile = "";
+  st.mode = "paused";
+  showToast(id, "已暂停 · 文字可直接编辑，或点继续");
+  renderCard(id);
+}
+
+function cancelMic(id) {
+  const st = stateMap[id];
+  st.text = "";
+  st.dictated = "";
+  st.volatile = "";
+  st.seconds = 0;
+  st.mode = "empty";
+  showToast(id, "已取消并丢弃本次录音");
+  renderCard(id);
+}
+
+function confirmMic(id) {
+  const st = stateMap[id];
+  st.text = (st.dictated + st.volatile).trim() || "帮我把录音、暂停和 continue 这几个键的位置统一一下。";
+  st.dictated = "";
+  st.volatile = "";
+  st.mode = "typing";
+  showToast(id, "已落字到输入框 · ✓ 原地变为 ↑ 发送");
+  renderCard(id);
+}
+
+function sendMsg(id) {
+  const st = stateMap[id];
+  st.text = "";
+  st.dictated = "";
+  st.volatile = "";
+  st.seconds = 0;
+  st.mode = "running";
+  showToast(id, "已发送 → AI 开始运行");
+  renderCard(id);
+}
+
+function stopAgent(id) {
+  const st = stateMap[id];
+  st.mode = "stopped";
+  showToast(id, "已停止 AI · 主位切换为 ▶ Continue");
+  renderCard(id);
+}
+
+function resumeAgent(id) {
+  const st = stateMap[id];
+  st.mode = "running";
+  showToast(id, "已继续 (Continue) AI 任务");
+  renderCard(id);
+}
+
+function cycleLang(id) {
+  const st = stateMap[id];
+  st.lang = st.lang === "both" ? "zh" : st.lang === "zh" ? "en" : "both";
+  renderCard(id);
+}
+
+function renderLangMark(lang) {
+  if (lang === "zh") return `<span class="mochi">中</span>`;
+  if (lang === "en") return `<span class="mochi en" style="margin-left:0;box-shadow:none">EN</span>`;
+  return `<span class="mochi">中</span><span class="mochi en">EN</span>`;
+}
+
+function renderWave(levels, count, paused, cls = "wave") {
+  const slice = levels.slice(-count);
+  return `<span class="${cls}${paused ? " paused" : ""}" data-wave-count="${count}">${slice.map((v) => {
+    const h = paused ? 3 + Math.round(v * 4) : 3 + Math.round(v * 15);
+    return `<span style="height:${h}px"></span>`;
+  }).join("")}</span>`;
+}
+
+function renderLeftControls(disabled = false) {
+  return `
+    <button type="button" class="c-plain" title="Add" ${disabled ? "disabled" : ""}>${ICONS.plus}</button>
+    <button type="button" class="c-plain c-slash" title="Commands /" ${disabled ? "disabled" : ""}>${ICONS.slash}</button>
+    <button type="button" class="c-plain" title="Approval mode" ${disabled ? "disabled" : ""}>${ICONS.shield}</button>
+    <button type="button" class="mp-chip" title="Model & Swarm">
+      <span class="mp-dot">R</span>
+      <span class="mp-lbl">Claude Opus</span>
+      ${ICONS.down}
+    </button>
+  `;
+}
+
+function renderThreadHint(st, optId) {
+  if (st.mode === "listening") return `<span class="thread-dot rec"></span><span>正在收音 · 实时转写中${optId === "baseline" ? "（点击 ■ 结束并保留，点击 ↑ 直接发送）" : "（点击 ⏸ 暂停，或直接点发送/确认）"}</span>`;
+  if (st.mode === "paused") return `<span class="thread-dot pause"></span><span>录音已暂停 (${fmtClock(st.seconds)}) · 可修改上方文字，或点同位继续录音</span>`;
+  if (st.mode === "running") return `<span class="thread-dot run"></span><span>Agent 正在回复中 · 点击 ■ 可随时停止</span>`;
+  if (st.mode === "stopped") return `<span class="thread-dot stop"></span><span>上一轮已暂停于检查点 · 空输入框时可直接点 ▶ Continue 续跑</span>`;
+  if (st.mode === "typing") return `<span class="thread-dot"></span><span>草稿已就绪 · 可按 ↑ 发送或点 🎤 继续语音补充</span>`;
+  return `<span class="thread-dot"></span><span>空闲状态 · 点击 🎤 开始说话，或直接打字</span>`;
+}
+
+function renderComposerBody(opt, st) {
+  const isListening = st.mode === "listening";
+  const isPaused = st.mode === "paused";
+  const hasText = Boolean(st.text.trim());
+  const stateCls = isListening ? "state-listening" : isPaused ? "state-paused" : "";
+
+  // Entry area: listening shows live streaming text; paused & others show editable textarea!
+  const entryHtml = isListening
+    ? `<div class="entry">
+         <div class="live-text">${esc(st.dictated)}<span class="volatile">${esc(st.volatile)}</span><span class="live-cursor"></span></div>
+       </div>`
+    : `<div class="entry">
+         <textarea rows="2" data-input="${opt.id}" placeholder="${st.mode === "stopped" ? "输入新指令，或直接点右侧 ▶ Continue 续跑…" : st.mode === "running" ? "输入内容可排队或插队发送…" : "说点什么，或者打字…"}">${esc(st.text)}</textarea>
+       </div>`;
+
+  let ribbonHtml = "";
+  let controlsHtml = "";
+
+  // ── BASELINE ──
+  if (opt.id === "baseline") {
+    if (isListening) {
+      controlsHtml = `
+        <div class="base-recorder">
+          <span class="rec-dot"></span>
+          <span class="rec-clock" data-clock="baseline">${fmtClock(st.seconds)}</span>
+          ${renderWave(st.levels, 18, false)}
+          <button type="button" class="mochi-btn" data-act="lang" title="切换语言">${renderLangMark(st.lang)}</button>
+          <button type="button" class="optA-mini" data-act="cancel" title="取消丢弃 Esc">${ICONS.close}</button>
+          <button type="button" class="base-stop" data-act="confirm" title="停止并保留文字"><span></span></button>
+        </div>
+        <button type="button" class="rbtn primary is-yellow" data-act="send" title="停止并立即发送">${ICONS.send}</button>
+      `;
+    } else if (st.mode === "running") {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn mic-soft" data-act="mic" title="语音输入">${ICONS.mic}</button>
+        <button type="button" class="rbtn halt is-solid" data-act="stop-agent" title="停止 AI">${ICONS.stop}</button>
+        <button type="button" class="rbtn primary is-yellow" data-act="send" ${hasText ? "" : "disabled"} title="发送">${ICONS.send}</button>
+      `;
+    } else if (st.mode === "stopped" && !hasText) {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn mic-soft" data-act="mic" title="语音输入">${ICONS.mic}</button>
+        <button type="button" class="rbtn primary is-yellow is-solid resume-glow" data-act="resume-agent" title="Continue / 续跑">${ICONS.play}</button>
+      `;
+    } else {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn mic-soft" data-act="mic" title="语音输入">${ICONS.mic}</button>
+        <button type="button" class="rbtn primary is-yellow" data-act="send" ${hasText ? "" : "disabled"} title="发送">${ICONS.send}</button>
+      `;
+    }
+  }
+
+  // ── OPTION A: Claude Unified Slot ──
+  if (opt.id === "A") {
+    if (isListening || isPaused) {
+      controlsHtml = `
+        ${renderLeftControls(isListening)}
+        <span class="ctl-gap"></span>
+        <div class="optA-rec-cluster${isPaused ? " is-paused" : ""}">
+          <button type="button" class="optA-mini" data-act="cancel" title="取消丢弃 Esc">${ICONS.close}</button>
+          <span class="rec-dot${isPaused ? " paused" : ""}"></span>
+          <span class="rec-clock" data-clock="A">${fmtClock(st.seconds)}</span>
+          ${isPaused ? `<span class="optA-label-paused">已暂停</span>` : renderWave(st.levels, 11, false)}
+          <button type="button" class="mochi-btn" data-act="lang" title="切换语言">${renderLangMark(st.lang)}</button>
+          ${isPaused
+            ? `<button type="button" class="optA-mini toggle resume-mic is-yellow" data-act="mic" title="继续录音 (Continue)">${ICONS.micSm}</button>`
+            : `<button type="button" class="optA-mini toggle" data-act="pause" title="暂停录音（可编辑文字）">${ICONS.pause}</button>`
+          }
+        </div>
+        <button type="button" class="rbtn primary is-yellow" data-act="send" title="发送">${ICONS.send}</button>
+      `;
+    } else if (st.mode === "running") {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn ghost" data-act="mic" title="语音输入">${ICONS.mic}</button>
+        ${hasText
+          ? `<button type="button" class="rbtn halt is-solid" data-act="stop-agent" title="停止 AI">${ICONS.stop}</button>
+             <button type="button" class="rbtn primary is-yellow" data-act="send" title="发送">${ICONS.send}</button>`
+          : `<button type="button" class="rbtn halt is-solid" data-act="stop-agent" title="停止 AI（主位融合）">${ICONS.stop}</button>`
+        }
+      `;
+    } else if (st.mode === "stopped" && !hasText) {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn ghost" data-act="mic" title="语音输入">${ICONS.mic}</button>
+        <button type="button" class="rbtn primary is-yellow is-solid resume-glow" data-act="resume-agent" title="Continue 续跑（主位融合）">${ICONS.play}</button>
+      `;
+    } else if (hasText) {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn ghost" data-act="mic" title="继续语音补充">${ICONS.mic}</button>
+        <button type="button" class="rbtn primary is-yellow" data-act="send" title="发送（主位融合）">${ICONS.send}</button>
+      `;
+    } else {
+      // Empty: Mic IS the primary far-right button (Claude style!)
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn primary is-yellow" data-act="mic" title="语音输入（空框主位融合，无死按钮）">${ICONS.mic}</button>
+      `;
+    }
+  }
+
+  // ── OPTION B: Codex Inline Dotted Wave + Fixed Dual Anchor ──
+  if (opt.id === "B") {
+    if (isListening || isPaused) {
+      controlsHtml = `
+        <div class="codex-bar">
+          <button type="button" class="mochi-btn" data-act="lang" title="切换语言">${renderLangMark(st.lang)}</button>
+          <span class="rec-dot${isPaused ? " paused" : ""}"></span>
+          <span class="rec-clock" data-clock="B">${fmtClock(st.seconds)}</span>
+          <div class="codex-wave-wrap">
+            ${isPaused
+              ? `<span class="codex-paused-pill">已暂停 · 可修改文字</span>`
+              : renderWave(st.levels, 26, false, "codex-wave")
+            }
+          </div>
+          <button type="button" class="rbtn ghost" data-act="cancel" title="取消丢弃 Esc">${ICONS.close}</button>
+          ${isPaused
+            ? `<button type="button" class="rbtn amber" data-act="mic" title="继续录音 (Continue)">${ICONS.mic}</button>
+               <button type="button" class="rbtn primary is-yellow" data-act="send" title="直接发送">${ICONS.send}</button>`
+            : `<button type="button" class="rbtn mic-soft" data-act="pause" title="暂停录音">${ICONS.pause}</button>
+               <button type="button" class="rbtn primary is-yellow" data-act="confirm" title="确认落字（✓ 原地变 ↑）">${ICONS.check}</button>`
+          }
+        </div>
+      `;
+    } else if (st.mode === "running") {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn mic-soft" data-act="mic" title="语音输入（固定副锚点）">${ICONS.mic}</button>
+        <button type="button" class="rbtn halt is-solid" data-act="stop-agent" title="停止 AI（固定主锚点）">${ICONS.stop}</button>
+      `;
+    } else if (st.mode === "stopped" && !hasText) {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn mic-soft" data-act="mic" title="语音输入（固定副锚点）">${ICONS.mic}</button>
+        <button type="button" class="rbtn primary is-yellow is-solid resume-glow" data-act="resume-agent" title="Continue 续跑（固定主锚点）">${ICONS.play}</button>
+      `;
+    } else {
+      controlsHtml = `
+        ${renderLeftControls()}
+        <span class="ctl-gap"></span>
+        <button type="button" class="rbtn mic-soft" data-act="mic" title="语音输入（固定副锚点）">${ICONS.mic}</button>
+        <button type="button" class="rbtn primary is-yellow" data-act="send" ${hasText ? "" : "disabled"} title="发送（固定主锚点）">${ICONS.send}</button>
+      `;
+    }
+  }
+
+  // ── OPTION C: Morphing Split-Pill Dock ──
+  if (opt.id === "C") {
+    let dockInner = "";
+    let dockCls = "split-dock";
+    if (isListening) {
+      dockInner = `
+        <button type="button" class="dock-btn icon-only" data-act="cancel" title="取消丢弃">${ICONS.close}</button>
+        <span class="rec-dot" style="margin-left:2px"></span>
+        <span class="rec-clock" data-clock="C">${fmtClock(st.seconds)}</span>
+        ${renderWave(st.levels, 10, false, "dock-wave")}
+        <button type="button" class="dock-btn icon-only cap-pause" data-act="pause" title="暂停录音">${ICONS.pause}</button>
+        <span class="dock-sep"></span>
+        <button type="button" class="dock-btn cap round-cap is-yellow" data-act="send" title="停止并发送">${ICONS.sendSm}</button>
+      `;
+    } else if (isPaused) {
+      dockCls += " is-paused";
+      dockInner = `
+        <button type="button" class="dock-btn icon-only" data-act="cancel" title="取消丢弃">${ICONS.close}</button>
+        <span class="rec-dot paused" style="margin-left:2px"></span>
+        <span class="rec-clock" data-clock="C">${fmtClock(st.seconds)}</span>
+        <button type="button" class="dock-btn cap-continue" data-act="mic" title="继续录音">${ICONS.micSm}<span>继续</span></button>
+        <span class="dock-sep"></span>
+        <button type="button" class="dock-btn cap round-cap is-yellow" data-act="send" title="直接发送">${ICONS.sendSm}</button>
+      `;
+    } else if (st.mode === "running") {
+      dockInner = `
+        <button type="button" class="dock-btn icon-only" data-act="mic" title="语音输入">${ICONS.micSm}</button>
+        <span class="dock-sep"></span>
+        <button type="button" class="dock-btn cap-halt is-solid" data-act="stop-agent" title="停止 AI">${ICONS.stopSm}</button>
+      `;
+    } else if (st.mode === "stopped" && !hasText) {
+      dockCls += " is-resume";
+      dockInner = `
+        <button type="button" class="dock-btn icon-only" data-act="mic" title="语音输入">${ICONS.micSm}</button>
+        <span class="dock-sep"></span>
+        <button type="button" class="dock-btn cap is-yellow is-solid" data-act="resume-agent" title="Continue 续跑">${ICONS.playSm}<span>Continue</span></button>
+      `;
+    } else if (hasText) {
+      dockInner = `
+        <button type="button" class="dock-btn icon-only" data-act="mic" title="语音补充">${ICONS.micSm}</button>
+        <span class="dock-sep"></span>
+        <button type="button" class="dock-btn cap round-cap is-yellow" data-act="send" title="发送">${ICONS.sendSm}</button>
+      `;
+    } else {
+      dockCls += " is-empty";
+      dockInner = `
+        <button type="button" class="dock-btn icon-only" data-act="mic" title="点击开始录音">${ICONS.micSm}</button>
+      `;
+    }
+    controlsHtml = `
+      ${renderLeftControls(isListening)}
+      <span class="ctl-gap"></span>
+      <div class="${dockCls}">${dockInner}</div>
+    `;
+  }
+
+  // ── OPTION D: Integrated Voice Ribbon + Pure Single Action Button ──
+  if (opt.id === "D") {
+    if (isListening || isPaused) {
+      ribbonHtml = `
+        <div class="voice-ribbon${isPaused ? " is-paused" : ""}">
+          <span class="rec-dot${isPaused ? " paused" : ""}"></span>
+          <span class="rec-clock" data-clock="D">${fmtClock(st.seconds)}</span>
+          ${isPaused
+            ? `<span style="font-size:12px;font-weight:600;color:var(--amber);flex:1">已暂停 · 可直接修改上方文字</span>`
+            : renderWave(st.levels, 22, false)
+          }
+          <button type="button" class="mochi-btn" data-act="lang" title="切换语言">${renderLangMark(st.lang)}</button>
+          ${isPaused
+            ? `<button type="button" class="rib-pill go-rec is-yellow is-solid" data-act="mic" title="继续录音">${ICONS.playSm}<span>继续</span></button>`
+            : `<button type="button" class="rib-pill" data-act="pause" title="暂停录音">${ICONS.pause}<span>暂停</span></button>`
+          }
+          <button type="button" class="rib-close" data-act="cancel" title="取消丢弃 Esc">${ICONS.close}</button>
+        </div>
+      `;
+    }
+
+    // Bottom-right: ALWAYS ONE single primary button!
+    let singleBtn = "";
+    if (isListening || isPaused || hasText) {
+      singleBtn = `<button type="button" class="rbtn primary is-yellow" data-act="send" title="发送（底栏唯一主位）">${ICONS.send}</button>`;
+    } else if (st.mode === "running") {
+      singleBtn = `<button type="button" class="rbtn halt is-solid" data-act="stop-agent" title="停止 AI（底栏唯一主位）">${ICONS.stop}</button>`;
+    } else if (st.mode === "stopped") {
+      singleBtn = `<button type="button" class="rbtn primary is-yellow is-solid resume-glow" data-act="resume-agent" title="Continue 续跑（底栏唯一主位）">${ICONS.play}</button>`;
+    } else {
+      singleBtn = `<button type="button" class="rbtn primary is-yellow" data-act="mic" title="语音输入（底栏唯一主位）">${ICONS.mic}</button>`;
+    }
+
+    const extraMic = hasText && !isListening && !isPaused
+      ? `<button type="button" class="rbtn ghost" data-act="mic" title="继续语音补充">${ICONS.mic}</button>`
+      : "";
+
+    controlsHtml = `
+      ${renderLeftControls(isListening)}
+      <span class="ctl-gap"></span>
+      ${extraMic}
+      ${singleBtn}
+    `;
+  }
+
+  return `
+    <div class="composer ${stateCls}">
+      ${entryHtml}
+      ${ribbonHtml}
+      <div class="controls">${controlsHtml}</div>
+    </div>
+  `;
+}
+
+function renderCardHtml(opt) {
+  const st = stateMap[opt.id];
+  const states = [
+    ["empty", "空闲"],
+    ["typing", "打字"],
+    ["listening", "录音中"],
+    ["paused", opt.id === "baseline" ? "暂停(无)" : "暂停"],
+    ["running", "运行中"],
+    ["stopped", "Continue"],
+  ];
+  return `
+    <article class="card${opt.baseline ? " baseline" : ""}${opt.recommended ? " recommended" : ""}" data-card="${opt.id}">
+      <div class="card-head">
+        <div class="badge">${opt.badge}</div>
+        <div class="card-title">
+          <h2>${opt.title} <span class="tag${opt.recommended ? " rec" : ""}">${opt.tag}</span></h2>
+          <p>${opt.desc}</p>
+        </div>
+      </div>
+
+      <div class="card-states">
+        ${states.map(([k, lbl]) => `<button type="button" class="st-btn" data-local-state="${k}" aria-pressed="${st.mode === k}">${lbl}</button>`).join("")}
+        <span class="toast-note${st.toast ? " show" : ""}" data-toast="${opt.id}">${esc(st.toast)}</span>
+      </div>
+
+      <div class="stage">
+        <div class="stage-inner">
+          <div class="thread-hint">${renderThreadHint(st, opt.id)}</div>
+          ${renderComposerBody(opt, st)}
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note-box">
+          <b>优点</b>
+          <ul>${opt.pros.map((p) => `<li>${p}</li>`).join("")}</ul>
+        </div>
+        <div class="note-box">
+          <b>取舍</b>
+          <ul>${opt.cons.map((c) => `<li>${c}</li>`).join("")}</ul>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderAll() {
+  const grid = document.getElementById("grid");
+  const visible = OPTIONS.filter((o) => showBaseline || !o.baseline);
+  grid.innerHTML = visible.map(renderCardHtml).join("");
+  bindGridEvents();
+}
+
+function renderCard(id) {
+  const opt = OPTIONS.find((o) => o.id === id);
+  const existing = document.querySelector(`[data-card="${id}"]`);
+  if (!opt || !existing) return;
+  const tpl = document.createElement("template");
+  tpl.innerHTML = renderCardHtml(opt).trim();
+  existing.replaceWith(tpl.content.firstElementChild);
+  bindCardEvents(document.querySelector(`[data-card="${id}"]`));
+}
+
+function bindCardEvents(card) {
+  if (!card) return;
+  const id = card.dataset.card;
+
+  card.querySelectorAll("[data-local-state]").forEach((btn) => {
+    btn.addEventListener("click", () => applyMode(id, btn.dataset.localState));
+  });
+
+  card.querySelectorAll("[data-act]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const act = btn.dataset.act;
+      if (act === "mic") startMic(id);
+      else if (act === "pause") pauseMic(id);
+      else if (act === "cancel") cancelMic(id);
+      else if (act === "confirm") confirmMic(id);
+      else if (act === "send") sendMsg(id);
+      else if (act === "stop-agent") stopAgent(id);
+      else if (act === "resume-agent") resumeAgent(id);
+      else if (act === "lang") cycleLang(id);
+    });
+  });
+
+  const ta = card.querySelector(`[data-input="${id}"]`);
+  if (ta) {
+    ta.addEventListener("input", () => {
+      const st = stateMap[id];
+      const wasEmpty = !st.text.trim();
+      st.text = ta.value;
+      const isEmpty = !st.text.trim();
+      if (st.mode !== "paused" && st.mode !== "running") {
+        if (wasEmpty && !isEmpty) {
+          st.mode = "typing";
+          const pos = ta.selectionStart;
+          renderCard(id);
+          const nextTa = document.querySelector(`[data-input="${id}"]`);
+          if (nextTa) { nextTa.focus(); nextTa.setSelectionRange(pos, pos); }
+        } else if (!wasEmpty && isEmpty && st.mode === "typing") {
+          st.mode = "empty";
+          renderCard(id);
+          const nextTa = document.querySelector(`[data-input="${id}"]`);
+          if (nextTa) nextTa.focus();
+        }
+      } else if (st.mode === "running" && wasEmpty !== isEmpty) {
+        const pos = ta.selectionStart;
+        renderCard(id);
+        const nextTa = document.querySelector(`[data-input="${id}"]`);
+        if (nextTa) { nextTa.focus(); nextTa.setSelectionRange(pos, pos); }
+      }
+    });
+  }
+}
+
+function bindGridEvents() {
+  document.querySelectorAll("[data-card]").forEach(bindCardEvents);
+}
+
+// Global controls
+document.getElementById("global-states").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-state]");
+  if (!btn) return;
+  const mode = btn.dataset.state;
+  document.querySelectorAll("#global-states button").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b === btn));
+  });
+  for (const opt of OPTIONS) applyMode(opt.id, mode, true);
+});
+
+document.getElementById("btn-base").addEventListener("click", (e) => {
+  showBaseline = !showBaseline;
+  e.currentTarget.setAttribute("aria-pressed", String(showBaseline));
+  renderAll();
+});
+
+document.getElementById("btn-narrow").addEventListener("click", (e) => {
+  narrowPreview = !narrowPreview;
+  e.currentTarget.setAttribute("aria-pressed", String(narrowPreview));
+  document.getElementById("wrap").classList.toggle("narrow-preview", narrowPreview);
+});
+
+document.getElementById("btn-theme").addEventListener("click", () => {
+  const cur = document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+});
+
+// Live 60fps-feel audio waveform animation & timer tick
+let tick = 0;
+setInterval(() => {
+  tick += 1;
+  for (const opt of OPTIONS) {
+    const st = stateMap[opt.id];
+    if (st.mode !== "listening") continue;
+
+    // Realistic speech envelope (bursts + tiny breath gaps)
+    const phrase = Math.sin(tick * 0.22 + opt.id.charCodeAt(0)) * 0.5 + 0.5;
+    const sample = Math.max(0.06, Math.min(1, phrase * (0.35 + Math.random() * 0.65)));
+    st.levels.push(sample);
+    if (st.levels.length > 32) st.levels.shift();
+
+    // Update DOM bars smoothly without full re-render
+    const card = document.querySelector(`[data-card="${opt.id}"]`);
+    if (card) {
+      card.querySelectorAll("[data-wave-count]").forEach((waveEl) => {
+        const count = Number(waveEl.dataset.waveCount);
+        const slice = st.levels.slice(-count);
+        const spans = waveEl.children;
+        for (let i = 0; i < spans.length; i++) {
+          spans[i].style.height = `${3 + Math.round((slice[i] ?? 0.1) * 15)}px`;
+        }
+      });
+    }
+  }
+}, 95);
+
+// 1-second timer + simulated streaming words
+setInterval(() => {
+  for (const opt of OPTIONS) {
+    const st = stateMap[opt.id];
+    if (st.mode !== "listening") continue;
+    st.seconds += 1;
+    const clockEl = document.querySelector(`[data-clock="${opt.id}"]`);
+    if (clockEl) clockEl.textContent = fmtClock(st.seconds);
+
+    // Stream remaining chunks gently when freshly started or resumed
+    const chunks = st.round2 ? DICTATION_CHUNKS_2 : DICTATION_CHUNKS_1;
+    if (st.chunkIdx < chunks.length) {
+      if (st.volatile) st.dictated += st.volatile;
+      st.chunkIdx += 1;
+      st.volatile = chunks[st.chunkIdx] ?? "";
+      const card = document.querySelector(`[data-card="${opt.id}"]`);
+      const liveEl = card?.querySelector(".live-text");
+      if (liveEl) {
+        liveEl.innerHTML = `${esc(st.dictated)}<span class="volatile">${esc(st.volatile)}</span><span class="live-cursor"></span>`;
+      }
+    }
+  }
+}, 1000);
+
+renderAll();
+</script>
+</body>
+</html>

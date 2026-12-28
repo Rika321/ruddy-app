@@ -8,18 +8,28 @@
   --box-rim-focus: #d9c391;
   --box-pill: color-mix(in srgb, var(--text) 4%, var(--inset));
   --box-pill-hover: color-mix(in srgb, var(--text) 8%, var(--inset));
+  /* Dictation that waits. The word is darker than the dot, to be read on the tint. */
+  --rec-wait: #c98614;
+  --rec-wait-text: #8a5200;
+  --rec-wait-bg: #f6e4b8;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --box-rim: #3d3220;
     --box-rim-focus: #5a4826;
+    --rec-wait: #f2c75c;
+    --rec-wait-text: #f2c75c;
+    --rec-wait-bg: #4b3c20;
   }
 }
 
 :root[data-theme="dark"] {
   --box-rim: #3d3220;
   --box-rim-focus: #5a4826;
+  --rec-wait: #f2c75c;
+  --rec-wait-text: #f2c75c;
+  --rec-wait-bg: #4b3c20;
 }
 
 div.composer {
@@ -28,10 +38,20 @@ div.composer {
   background: var(--inset);
   border: 1.5px solid var(--box-rim);
   border-radius: 22px;
+  transition: border-color 0.18s;
 }
 
 div.composer:focus-within {
   border-color: var(--box-rim-focus);
+}
+
+/* Dictating, the rim is a little red while it listens, and amber while it waits. */
+div.composer[data-voice="listening"] {
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--box-rim-focus));
+}
+
+div.composer[data-voice="paused"] {
+  border-color: color-mix(in srgb, var(--rec-wait) 55%, var(--box-rim-focus));
 }
 
 div.composer .entry {
@@ -69,17 +89,18 @@ div.composer .add[aria-expanded="true"] {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
-/* The mic: Send's round partner at the right, a soft disc of the same size. */
+/* The mic beside Send, Stop or Resume: quiet, and as large. In an empty box it is the round button (stopresume.css). */
 div.composer .round.plain.mic {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--box-pill);
-  color: var(--text);
+  color: var(--text-2);
+  animation: rec-in 0.18s ease-out;
 }
 
 div.composer .round.plain.mic:hover:not(:disabled) {
   background: var(--box-pill-hover);
+  color: var(--text);
 }
 
 /* The mode: its icon alone, its name in the tooltip (red while it may do anything). */
@@ -173,29 +194,200 @@ div.composer .save-btn {
   border-radius: 11px;
 }
 
-/* While dictating, the recorder has the row to itself, with Send at the end (1 of the dictation
-   mocks): the left group, the ring, Queue and the agent's Stop step aside until listening ends, so
-   nothing is cut short and only one stop square shows. ⌘. still stops the agent. A Queue that is
-   the only way to send (.save-btn) stays. */
-div.composer .controls.controls:has(> .recorder) {
-  flex-wrap: nowrap;
+/* The mode and the model stay in sight while the box listens, switched off as one (a disabled fieldset). */
+.ctl-set {
+  display: contents;
 }
 
-div.composer .controls:has(> .recorder) > :is(.add, .slash, .mode-wrap, .mp-wrap, .ctl-gap, .ctx-ring, .queue-btn, .send-more, .send.halt) {
+.ctl-set:disabled {
+  pointer-events: none;
+}
+
+div.composer .controls :is(.round.plain, .mode-btn, .mp-chip, .st-fold) {
+  transition: opacity 0.18s;
+}
+
+div.composer .controls :is(.mp-chip, .st-fold):disabled {
+  opacity: 0.45;
+}
+
+/* Dictation (A of the dictation-controls mocks): a small capsule beside Send, from the first word to the
+   last. Cancel, how long it has listened, the language, and Pause, which turns into Continue where it is.
+   Its middle keeps its width whatever it shows, so nothing moves under the pointer. The agent's Stop and
+   the ⌄ of Send wait until it is over (⌘. still stops the agent); a Queue that is the only way to send
+   (.save-btn) stays. */
+div.composer .recorder {
+  flex: none;
+  gap: 5px;
+  height: 36px;
+  margin-right: 3px;
+  padding: 0 3px;
+  border: 1.5px solid var(--line-soft);
+  animation: rec-in 0.22s cubic-bezier(0.32, 1.15, 0.45, 1);
+  transition:
+    background 0.18s,
+    border-color 0.18s;
+}
+
+div.composer[data-voice="paused"] .recorder {
+  background: color-mix(in srgb, var(--rec-wait-bg) 55%, var(--surface));
+  border-color: color-mix(in srgb, var(--rec-wait) 45%, var(--line-soft));
+}
+
+@keyframes rec-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px) scale(0.96);
+  }
+}
+
+div.composer .rec-cancel,
+div.composer .rec-toggle {
+  width: 28px;
+  height: 28px;
+}
+
+div.composer .rec-cancel {
+  margin-right: -2px;
+}
+
+div.composer .rec-dot {
+  width: 8px;
+  height: 8px;
+}
+
+div.composer .recorder .spinner.small {
+  width: 12px;
+  height: 12px;
+  margin-inline: -4px 0; /* in the 8px dot's space, and as far from the words */
+}
+
+div.composer[data-voice="paused"] .rec-dot {
+  background: var(--rec-wait);
+  animation: none;
+}
+
+/* Past ten minutes it takes the room it needs. */
+div.composer .rec-clock {
+  width: auto;
+  min-width: 4ch;
+  font-size: 12.5px;
+  color: var(--text-1);
+}
+
+div.composer .rec-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 44px;
+}
+
+/* Before there is a clock, the words that take its place and the slot's: 4ch of the clock's face, a gap and the slot. */
+div.composer .rec-setup {
+  width: 79px;
+  font: 600 11px/1 var(--sans); /* "Loading 100%" just fits */
+}
+
+div.composer .rec-percent {
+  width: auto;
+}
+
+div.composer .rec-bars {
+  gap: 2.5px;
+  opacity: 0.4;
+  transition: opacity 0.18s;
+}
+
+div.composer .rec-dot ~ .rec-slot .rec-bars {
+  opacity: 1;
+}
+
+/* The mark alone: there is no room to spare for its arrow. */
+div.composer .rec-lang {
+  gap: 0;
+  padding: 0 4px;
+}
+
+div.composer .rec-lang > .i {
   display: none;
 }
 
-div.composer .controls > .recorder {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-left: 0;
+div.composer .rec-word {
+  color: var(--text-1);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-div.composer .controls > .recorder .rec-bars {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
+div.composer[data-voice="paused"] .rec-word {
+  color: var(--rec-wait-text);
+}
+
+div.composer .rec-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  background: var(--box-pill-hover);
+  border: 0;
+  border-radius: 50%;
+  color: var(--text);
+  transition:
+    background 0.18s,
+    color 0.18s,
+    opacity 0.18s;
+}
+
+div.composer .rec-toggle .i {
+  width: 14px;
+  height: 14px;
+}
+
+div.composer .rec-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 14%, var(--inset));
+}
+
+div.composer .rec-toggle:disabled {
+  opacity: 0.45;
+}
+
+div.composer .rec-toggle[data-face="continue"] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* On yellow the icon keeps its light paper in the dark theme too, as Send's does. */
+div.composer .rec-toggle[data-face="continue"] .i {
+  --icon-fill: #f8e9bf;
+}
+
+div.composer .rec-toggle[data-face="continue"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 88%, var(--text));
+}
+
+/* In a narrow box the recorder keeps its clock and its buttons. The wave goes before the model's name
+   does, and with it the words, which the spinner and the amber say too. */
+@container box (max-width: 433px) {
+  div.composer .rec-slot,
+  div.composer .rec-label {
+    display: none;
+  }
+
+  div.composer .rec-setup {
+    justify-content: center;
+    width: 30px;
+  }
+
+  div.composer .rec-percent {
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  div.composer .round.plain.mic,
+  div.composer .recorder {
+    animation: none;
+  }
 }
 
 /* While a turn runs, Queue is no button of its own but a ⌄ joined to Send (2 of the Queue mocks):
