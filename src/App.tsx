@@ -34,12 +34,26 @@ import { buildCommands, commandWords, withProjectCommands } from "./lib/commands
 import { ownStatus } from "./lib/report";
 import { canCompact, contextOf, tokensShort } from "./lib/context";
 import { discardDraft, flushDrafts, getDraft, loadDrafts, restoreDraft, threadDraft } from "./lib/drafts";
-import { api, inApp, openLink } from "./lib/api";
+import { api, inApp, onAgentChanged, openLink } from "./lib/api";
 import { showSidebarInMenu } from "./lib/chrome";
 import { AGENT_NAMES, isBusy } from "./lib/format";
 import { askedPicksMended, keepLevel, levelFor, markAskedPicksMended, storeHomePicks, storeThreadPicks, storedHomePicks, storedThreadPicks, threadOptions } from "./lib/keep";
 import type { Kept } from "./lib/keep";
-import { NOTHING_PICKED, fit, modelName, storeAgent, storeOptions, storeRuddy, storedAgent, storedOptions, storedRuddy } from "./lib/options";
+import {
+  NOTHING_PICKED,
+  fit,
+  forgetListed,
+  keepListed,
+  listedBefore,
+  lists,
+  modelName,
+  storeAgent,
+  storeOptions,
+  storeRuddy,
+  storedAgent,
+  storedOptions,
+  storedRuddy,
+} from "./lib/options";
 import { isNative, isPreview, newestPublished, onShowPage, pagesOf, setShowing, showPage, withPreview } from "./lib/pages";
 import type { PageTarget } from "./lib/pages";
 import { NARROW, REVIEW as REVIEW_PANEL, SIDEBAR as SIDEBAR_PANEL } from "./lib/panels";
@@ -134,31 +148,65 @@ function byId(threads: ThreadSummary[]): Record<string, ThreadSummary> {
   return Object.fromEntries(threads.map((t) => [t.id, t]));
 }
 
+/** Every agent Ruddy knows, in the order it lists them. */
+const AGENT_IDS = Object.keys(AGENT_NAMES);
+
+/** The agents with what one of them said now, in their order. The same list where it said nothing new. */
+function withStatus(agents: AgentStatus[] | null, status: AgentStatus): AgentStatus[] {
+  const before = agents?.find((a) => a.id === status.id);
+  if (agents && JSON.stringify(before) === JSON.stringify(status)) return agents;
+  const place = (a: AgentStatus) => (AGENT_IDS.includes(a.id) ? AGENT_IDS.indexOf(a.id) : AGENT_IDS.length);
+  return [...(agents ?? []).filter((a) => a !== before), status].sort((a, b) => place(a) - place(b));
+}
+
+/** Takes one agent's entry out of what is kept by agent. */
+function without<T>(agent: string): (all: Record<string, T>) => Record<string, T> {
+  return (all) => {
+    if (!(agent in all)) return all;
+    const { [agent]: _gone, ...left } = all;
+    return left;
+  };
+}
+
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [summaries, setSummaries] = useState<Record<string, ThreadSummary>>({});
   const [agents, setAgents] = useState<AgentStatus[] | null>(null);
-  /** When the agents last said who is signed in, and whether they are being asked now. */
+  /**
+   * When the agents last said who is signed in, and whether they are being asked now, as they are from
+   * the start. Until the first check is done, `agents` has only those that have answered it.
+   */
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState(true);
   /** Agents switched off in Settings: they stay out of the model picker. */
   const [agentsOff, setAgentsOff] = useState<string[]>(storedOff);
   /** Settings takes the card, in place of the project's home or a thread. */
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** The page of Settings on show. It stays as it was left, unless Settings is opened at a page. */
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("agents");
-  /** What the pickers can offer for each agent, once it has listed it. Null for one that did not answer. */
-  const [offered, setOffered] = useState<Record<string, AgentOptions | null>>({});
+  /**
+   * What the pickers can offer for each agent: what it listed last, from before this launch until it
+   * has listed it again. Null for one that did not answer.
+   */
+  const [offered, setOffered] = useState<Record<string, AgentOptions | null>>(() =>
+    Object.fromEntries(Object.entries(listedBefore()).map(([agent, last]) => [agent, last.options])),
+  );
+  /** The agents that have listed it since this launch, and those that are asked for it now. */
+  const [answered, setAnswered] = useState<Record<string, boolean>>({});
+  const [loadingOptions, setLoadingOptions] = useState<Record<string, boolean>>({});
   /** The commands each agent has in each project, by `agent project`, for the ones that were on screen. */
   const [projectCommands, setProjectCommands] = useState<Record<string, CommandOption[]>>({});
   /** Each agent's model, thinking level and mode for the next message, in any project. */
-  const [picks, setPicks] = useState<Record<string, RunOptions>>(() => ({
-    claude: storedOptions("claude"),
-    codex: storedOptions("codex"),
-    agy: storedOptions("agy"),
-    dsh: storedOptions("dsh"),
-    pi: storedOptions("pi"),
-  }));
+  const [picks, setPicks] = useState<Record<string, RunOptions>>(() =>
+    Object.fromEntries(
+      AGENT_IDS.map((agent) => {
+        const last = storedOptions(agent);
+        const theirs = offered[agent];
+        // Where the list from before this launch lacks the model, the agent may still offer it: it says so soon.
+        return [agent, lists(theirs, last.model) ? fit(last, theirs) : last];
+      }),
+    ),
+  );
   /** The agent whose model was picked last. A new thread starts on it. */
   const [agentPicked, setAgentPicked] = useState<string>(storedAgent);
   /** Whether that model was picked for Ruddy to lead with. A new thread starts the same way. */
@@ -272,31 +320,110 @@ export default function App() {
 
   const fail = useCallback((err: unknown) => setError(message(err)), []);
 
-  /** Asks the agents again. `fresh` (Check again) asks the login shell for its PATH again too. */
-  const refreshAgents = useCallback((fresh = false) => {
-    setChecking(true);
-    api
-      .agentsStatus(fresh)
-      .then((next) => {
-        setAgents(next);
-        setCheckedAt(Date.now());
-      })
-      .catch(fail)
-      .finally(() => setChecking(false));
-  }, [fail]);
+  /** The checks of the agents: the last one's number, how many are under way, and whether the window was left since the last began. */
+  const checks = useRef({ last: 0, running: 0, left: false });
+  /**
+   * What each agent said last, and in which check; one from before that says nothing of it now. After
+   * a sign-in, a sign-out or another command that is the next check's to say, and `status` is null.
+   */
+  const heard = useRef(new Map<string, { check: number; status: AgentStatus | null }>());
 
   const askingOptions = useRef(new Map<string, Promise<AgentOptions>>());
+  /** What each agent has listed since this launch, as `offered` has it. */
+  const listedNow = useRef(new Map<string, AgentOptions>());
+  /** The agents whose list was let go of: Ruddy may hold the old one a while yet, so they are asked themselves. */
+  const askAnew = useRef(new Set<string>());
   const refreshOptions = useCallback(async (agent: string, fresh = false) => {
     if (!fresh && askingOptions.current.has(agent)) return;
-    const request = api.agentOptions(agent, fresh);
+    const command = heard.current.get(agent)?.status?.path;
+    const request = api.agentOptions(agent, fresh || askAnew.current.has(agent));
     askingOptions.current.set(agent, request);
+    setLoadingOptions((was) => ({ ...was, [agent]: true }));
     const next = await request.catch(() => null);
     // An answer from before Check again or a server switch must not replace the new models.
     if (askingOptions.current.get(agent) !== request) return;
     askingOptions.current.delete(agent);
-    setOffered((was) => ({ ...was, [agent]: next }));
-    if (next) setPicks((was) => ({ ...was, [agent]: fit(was[agent] ?? NOTHING_PICKED, next) }));
+    setLoadingOptions((was) => ({ ...was, [agent]: false }));
+    // Without an answer, what it listed before stays. No models are no answer.
+    const listed = next?.models.length ? next : null;
+    setOffered((was) => (listed || !was[agent] ? { ...was, [agent]: listed } : was));
+    if (!listed) return;
+    askAnew.current.delete(agent);
+    listedNow.current.set(agent, listed);
+    setAnswered((was) => ({ ...was, [agent]: true }));
+    setPicks((was) => ({ ...was, [agent]: fit(was[agent] ?? NOTHING_PICKED, listed) }));
+    // Kept for the next launch, unless it may be signed out by now: `hear` keeps it once a check says it is not.
+    const now = heard.current.get(agent);
+    if (!now || (now.status && now.status.signedIn !== false)) keepListed(agent, listed, command ?? now?.status?.path ?? null);
   }, []);
+  const retryOptions = useCallback((agent: string) => void refreshOptions(agent, true), [refreshOptions]);
+
+  /** Lets go of what an agent listed, here and for the next launch. With `asking`, also of the answer it is still to give. */
+  const forgetOptions = useCallback((agent: string, asking: boolean) => {
+    forgetListed(agent);
+    listedNow.current.delete(agent);
+    askAnew.current.add(agent);
+    setOffered(without(agent));
+    setAnswered(without(agent));
+    if (!asking) return;
+    askingOptions.current.delete(agent);
+    setLoadingOptions(without(agent));
+  }, []);
+
+  /** Takes in what one agent said in a check: by itself, as soon as it has answered, and once more with all the others. */
+  const hear = useCallback((status: AgentStatus, check: number) => {
+    const agent = status.id;
+    const before = heard.current.get(agent);
+    if (check < (before?.check ?? 0)) return;
+    heard.current.set(agent, { check, status });
+    setAgents((was) => withStatus(was, status));
+    const { path } = status;
+    const listed = listedNow.current.get(agent);
+    const command = listedBefore()[agent]?.command;
+    if (status.signedIn === false) forgetOptions(agent, true);
+    else if (path && command && command !== path) {
+      // Another copy of the agent is found now. One that is being asked already is this one.
+      forgetOptions(agent, false);
+      void refreshOptions(agent);
+    } else if (listed) {
+      if (path && !command) keepListed(agent, listed, path);
+    } else if (before?.status === null && status.installed && status.supported) {
+      // Signed in or given another command just now: asked, also where it had listed nothing before.
+      void refreshOptions(agent);
+    }
+  }, [forgetOptions, refreshOptions]);
+
+  /** Asks the agents again. `fresh` (Check again) asks the login shell for its PATH again too. */
+  const refreshAgents = useCallback((fresh = false) => {
+    const check = ++checks.current.last;
+    checks.current.running += 1;
+    checks.current.left = false;
+    setChecking(true);
+    api
+      .agentsStatus(fresh, check)
+      .then((all) => {
+        for (const status of all) hear(status, check);
+        setCheckedAt(Date.now());
+      })
+      .catch(fail)
+      .finally(() => {
+        checks.current.running -= 1;
+        if (checks.current.running) return;
+        setChecking(false);
+        // The window was left and looked at again meanwhile, which asked nothing: what was done elsewhere shows now.
+        if (checks.current.left && document.hasFocus()) refreshAgents();
+      });
+  }, [fail, hear]);
+
+  /** An agent was signed in or out, or given another command: what it says and lists from now on is what counts. */
+  const startOver = useCallback((agent: string) => {
+    heard.current.set(agent, { check: checks.current.last + 1, status: null });
+    forgetOptions(agent, true);
+  }, [forgetOptions]);
+  useEffect(() => onAgentChanged(startOver), [startOver]);
+
+  // Before the effect that asks them first, so that none is missed.
+  useEffect(() => api.onAgentStatus?.((status, check) => hear(status, check ?? checks.current.last)), [hear]);
 
   const refreshReview = useCallback(() => {
     const id = projectIdRef.current;
@@ -331,7 +458,8 @@ export default function App() {
       })
       .catch(fail);
     refreshAgents();
-    // Claude Code is asked at once. Any other agent is asked once it is known to be signed in.
+    // Claude Code is asked at once, as is the agent in use (`unheard`, below). Any other agent is asked
+    // once it is known to be signed in.
     refreshOptions("claude");
   }, [fail, refreshAgents, refreshOptions]);
 
@@ -364,15 +492,19 @@ export default function App() {
     // Ruddy's Auto-delete removed threads at a tidy: the window lets go of them as if deleted here.
     const offDeleted = api.onThreadsDeleted((ids) => forgetRef.current(ids.filter((id) => id in summariesRef.current)));
     const onFocus = () => {
-      refreshAgents();
+      // One look at a time: a slow agent would otherwise be asked again before it has answered.
+      if (!checks.current.running) refreshAgents();
       refreshReview();
     };
+    const onBlur = () => void (checks.current.left = true);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
     return () => {
       offFiles();
       offThread();
       offDeleted();
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
       window.clearTimeout(reviewTimer.current);
       reviewTimer.current = undefined;
     };
@@ -497,14 +629,16 @@ export default function App() {
     [fail],
   );
 
-  // A sign-in that ends, well or not, changes what that agent says: ask it again.
+  // A sign-in that ends, well or not, changes what that agent says: ask it again. What it listed
+  // a moment ago, which Ruddy keeps for a while, may be another account's.
   useEffect(
     () =>
-      onSignInDone((agent) => {
+      onSignInDone((agent, ok) => {
+        if (ok) startOver(agent);
         refreshAgents();
-        refreshOptions(agent);
+        refreshOptions(agent, true);
       }),
-    [refreshAgents, refreshOptions],
+    [startOver, refreshAgents, refreshOptions],
   );
 
   // An updated command may be another version with other models: both are asked again.
@@ -522,7 +656,7 @@ export default function App() {
     () =>
       onPiChanged(() => {
         refreshAgents();
-        refreshOptions("pi");
+        refreshOptions("pi", true);
       }),
     [refreshAgents, refreshOptions],
   );
@@ -1320,12 +1454,30 @@ export default function App() {
   const [, setSpanAgain] = useState(0);
   const threadAsked = openSummary?.asked ?? openLoaded?.asked;
 
-  /** Whether a message can go to this agent now. Until the agents have answered it is taken to be there; the backend says so if not. */
+  /**
+   * Every agent, for what a message can go to: one that has not answered the first check yet is taken
+   * to be there; the backend says so if not. Settings and the sidebar say only what is known.
+   */
+  const known = useMemo<AgentStatus[]>(
+    () =>
+      checkedAt !== null && agents
+        ? agents
+        : AGENT_IDS.map((id) => agents?.find((a) => a.id === id) ?? { id, name: AGENT_NAMES[id], installed: true, supported: true, signedIn: null, hint: null }),
+    [agents, checkedAt],
+  );
+  /** Whether a message can go to this agent now. */
   const canUse = (id: string) => {
     if (agentsOff.includes(id)) return false;
-    if (agents === null) return true;
-    const status = agents.find((a) => a.id === id);
+    const status = known.find((a) => a.id === id);
     return Boolean(status?.supported && status.installed && status.signedIn !== false);
+  };
+  /**
+   * What an agent lists, to fit a pick to. A list from before this launch counts only where the model
+   * picked is on it: where it is not, the agent may offer it by now, and the pick stays as it is.
+   */
+  const listFor = (id: string, model: string | null | undefined) => {
+    const theirs = offered[id];
+    return answered[id] || model === undefined || lists(theirs, model) ? theirs : null;
   };
   // A project's home starts from its newest thread of its own, Ruddy's workers left out: its agent,
   // whether Ruddy leads, its model, level and mode (the user, 2026-12-18). A pick made at the home
@@ -1334,10 +1486,11 @@ export default function App() {
     ? allThreads.filter((t) => t.projectId === projectId && !t.asked).reduce<ThreadSummary | null>((a, t) => (!a || t.createdAt > a.createdAt ? t : a), null)
     : null;
   const newestKept = newestHere ? threadPicks[newestHere.id] : undefined;
+  const newestList = newestKept ? listFor(newestKept.agent, newestKept.model) : null;
   const homeStart: (Kept & { thread: string }) | null =
     newestHere && newestKept && projectId && homePicked[projectId] !== newestHere.id && canUse(newestKept.agent)
       ? {
-          ...(offered[newestKept.agent] ? fit(newestKept, offered[newestKept.agent]!) : newestKept),
+          ...(newestList ? fit(newestKept, newestList) : newestKept),
           agent: newestKept.agent,
           ruddy: Boolean(newestKept.ruddy || newestHere.ruddy),
           thread: newestHere.id,
@@ -1346,7 +1499,7 @@ export default function App() {
   // The agent the next message goes to. In a thread it is the thread's own, unless a model of
   // another agent was picked for it. At a project's home it is the newest thread's, else the one
   // picked last, or one that is ready when that one is not.
-  const homeAgent = homeStart?.agent ?? (canUse(agentPicked) ? agentPicked : (agents?.find((a) => canUse(a.id))?.id ?? agentPicked));
+  const homeAgent = homeStart?.agent ?? (canUse(agentPicked) ? agentPicked : (known.find((a) => canUse(a.id))?.id ?? agentPicked));
   const picked = threadId && elsewhere?.threadId === threadId ? elsewhere.agent : null;
   const agent = threadId ? (picked ?? threadAgent ?? homeAgent) : homeAgent;
   /** Ruddy leads the open thread. */
@@ -1371,7 +1524,7 @@ export default function App() {
           threadAgent,
           openSummary?.model ?? openLoaded?.model,
           picks[threadAgent] ?? NOTHING_PICKED,
-          offered[threadAgent],
+          listFor(threadAgent, threadPick?.agent === threadAgent ? threadPick.model : threadAsked?.options?.model),
           threadAsked?.options,
         )
       : null;
@@ -1384,7 +1537,7 @@ export default function App() {
   useEffect(() => storeThreadPicks(threadPicks), [threadPicks]);
 
   // A thread opened for the first time keeps what it shows, so picks made elsewhere later leave it as it is.
-  const keepShown = threadId && threadAgent && ownPicks && !threadPicks[threadId] && offered[threadAgent] ? threadId : null;
+  const keepShown = threadId && threadAgent && ownPicks && !threadPicks[threadId] && answered[threadAgent] ? threadId : null;
   useEffect(() => {
     if (!keepShown || !threadAgent || !ownPicks) return;
     keepThread(keepShown, { ...ownPicks, agent: threadAgent, ...(threadLed ? { ruddy: true } : {}) });
@@ -1415,25 +1568,59 @@ export default function App() {
   const codexState = phone?.codex ? phone.codexState : "off";
   const codexServerVersion = phone?.codex ? phone.serverVersion : null;
   const codexReady = agents?.some((agent) => agent.id === "codex" && agent.supported && agent.signedIn === true);
-  useEffect(() => {
-    if (codexReady) void refreshOptions("codex", true);
-  }, [codexReady, codexState, codexServerVersion, refreshOptions]);
+  const codexListed = Boolean(answered.codex);
+  const codexServer = `${codexState} ${codexServerVersion}`;
+  /** How that stood when Codex was last asked for its models. */
+  const codexAskedOn = useRef(codexServer);
+  // This and the next one before paint, so the picker never says for a frame that an agent about to be asked did not answer.
+  useLayoutEffect(() => {
+    if (!codexReady) return;
+    const moved = codexServer !== codexAskedOn.current;
+    codexAskedOn.current = codexServer;
+    if (moved || !codexListed) void refreshOptions("codex", moved);
+  }, [codexReady, codexListed, codexServer, refreshOptions]);
 
   // An agent that is signed in and has not listed its models is asked for them. This is how an
   // agent other than Claude Code gets asked at all, and how signing in outside Ruddy (in a
   // terminal, say) brings the models back when the window is next looked at.
+  // What it listed before this launch is shown meanwhile, and asked for again all the same.
   const lacking = (agents ?? [])
-    .filter((a) => a.id !== "codex" && a.supported && a.signedIn === true && !offered[a.id])
+    .filter((a) => a.id !== "codex" && a.supported && a.signedIn === true && !answered[a.id])
+    .map((a) => a.id)
+    .join(" ");
+  /** Those that were lacking already: one that did not answer is not asked again because another one did. */
+  const lacked = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const now = lacking.split(" ").filter(Boolean);
+    const since = now.filter((id) => !lacked.current.includes(id));
+    lacked.current = now;
+    for (const id of since) void refreshOptions(id);
+  }, [lacking, refreshOptions]);
+
+  // The agent in use is asked without waiting to hear that it is signed in.
+  const unheard = loaded && checkedAt === null && !agentStatus && !answered[agent] && !agentsOff.includes(agent) ? agent : null;
+  useEffect(() => {
+    if (unheard) void refreshOptions(unheard);
+  }, [unheard, refreshOptions]);
+
+  // One that did not answer goes on lacking, which asks nothing more of it. So each agent that could
+  // be used and has listed nothing yet is asked again whenever the window is looked at.
+  const unlisted = (askable(agents, agentsOff) ?? [])
+    .filter((a) => !answered[a.id])
     .map((a) => a.id)
     .join(" ");
   useEffect(() => {
-    for (const id of lacking.split(" ").filter(Boolean)) refreshOptions(id);
-  }, [lacking, refreshOptions]);
+    const ask = () => {
+      for (const id of unlisted.split(" ").filter(Boolean)) refreshOptions(id);
+    };
+    window.addEventListener("focus", ask);
+    return () => window.removeEventListener("focus", ask);
+  }, [unlisted, refreshOptions]);
 
   // The agent in use is asked what it has in this project: as either changes, as a turn starts or
   // ends (the agent may have written a skill), when the window is looked at again, and when a run
   // was told of others. Its models are not listed again for it.
-  const offersHere = Boolean(offered[agent]);
+  const offersHere = Boolean(answered[agent]);
   const openAtWork = Boolean(openSummary && isBusy(openSummary));
   useEffect(() => {
     if (!projectId || !offersHere || !api.projectCommands) return;
@@ -1651,6 +1838,12 @@ export default function App() {
     )
   );
 
+  /** The agents whose models are on their way: asked for them now, or still to answer the first check, and asked then. */
+  const modelsComing = {
+    ...loadingOptions,
+    ...(checking && checkedAt === null ? Object.fromEntries(known.filter((a) => !agents?.includes(a)).map((a) => [a.id, true])) : {}),
+  };
+
   // An agent switched off stays out of the picker; with the agent in use off there is nothing to pick.
   // In the box's row (C of the mic-and-agents mocks): the mode and the model with its team at the left
   // after + and /, then a gap, then the ring, the mic and send at the right: who answers on one side,
@@ -1662,14 +1855,17 @@ export default function App() {
         picked={shownPicks[agent] ?? NOTHING_PICKED}
         agentName={agentName}
         onMode={(mode) => {
-          const theirs = offered[agent];
-          if (theirs) pick(agent, fit({ ...(shownPicks[agent] ?? NOTHING_PICKED), mode }, theirs), false);
+          const next = { ...(shownPicks[agent] ?? NOTHING_PICKED), mode };
+          const theirs = listFor(agent, next.model);
+          pick(agent, theirs ? fit(next, theirs) : next, false);
         }}
       />
       <ModelPicker
         // An agent Ruddy cannot run yet has no switch; its tab stays, to say why.
-        agents={agents?.filter((a) => !a.supported || !agentsOff.includes(a.id)) ?? null}
+        agents={known.filter((a) => !a.supported || !agentsOff.includes(a.id))}
         offered={offered}
+        loadingOptions={modelsComing}
+        onRetryOptions={retryOptions}
         picks={shownPicks}
         agent={agent}
         threadAgent={threadAgent}
@@ -1716,7 +1912,7 @@ export default function App() {
           }),
           carried: !inThread && carried?.project === projectId ? carried.team : null,
           words: teamWords,
-          agents: askable(agents, agentsOff),
+          agents: askable(known, agentsOff),
           offered,
           onUsual: saveUsual,
           // Keep a newly selected team's edits for the next run while a follow-up joins the current run.
@@ -1731,7 +1927,7 @@ export default function App() {
       ? buildCommands({
           agent,
           agentName,
-          offered: offeredHere(agent),
+          offered: listFor(agent, (shownPicks[agent] ?? NOTHING_PICKED).model) ? offeredHere(agent) : null,
           picked: shownPicks[agent] ?? NOTHING_PICKED,
           inThread,
           canCopy: Boolean(openLoaded?.items.some((item) => item.kind === "text")),
@@ -1897,7 +2093,8 @@ export default function App() {
   if (settingsOpen) {
     main = (
       <Settings
-        agents={agents}
+        // The swarm's page has a row for every agent there may be; the agents' own says how each one is.
+        agents={settingsPage === "team" ? known : agents}
         checkedAt={checkedAt}
         checking={checking}
         off={agentsOff}
@@ -2175,7 +2372,8 @@ export default function App() {
             threads={allThreads}
             activeId={projectId}
             threadId={threadId}
-            agents={agents}
+            // Until all have answered, its foot names those that are ready, and not the first one that is not.
+            agents={checkedAt !== null || agents?.some((a) => a.supported && a.signedIn === true && !agentsOff.includes(a.id)) ? agents : null}
             off={agentsOff}
             theme={theme}
             settingsOpen={settingsOpen}

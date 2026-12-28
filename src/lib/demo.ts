@@ -2466,6 +2466,15 @@ if (demoDsh && dshAt === "missing") Object.assign(demoDsh, NOT_FOUND);
 if (demoDsh && dshAt === "gone") {
   Object.assign(demoDsh, NOT_FOUND, { chosen: "~/tools/dsh/bin/dsh", problem: "Nothing is at this path now. Ruddy won’t run another copy in its place." });
 }
+/**
+ * The preview's agents answer at once. With `?models=slow` they take their time, Claude Code as long
+ * as on a Mac whose smartcard it waits for; with `?models=fail` one lists its models only when asked
+ * afresh, as Retry does (and Codex's phone server as it connects).
+ */
+const modelsAt = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("models");
+/** How long an agent takes to say how it is. It lists its models a moment later. */
+const demoTakes = (agent: string) => (modelsAt === "slow" && agent === "claude" ? 9000 : 400 + 150 * demoAgents.findIndex((a) => a.id === agent));
+const statusHearers = new Set<(status: AgentStatus, check?: number) => void>();
 /** What the preview found for each agent before a command was chosen, to go back to. */
 const demoFound = new Map(demoAgents.map((a) => [a.id, structuredClone(a)]));
 
@@ -2670,9 +2679,11 @@ export const demoApi: Api = {
     const newest = threads.filter((t) => t.projectId === project && t.team).sort((a, b) => b.createdAt - a.createdAt)[0];
     return newest?.team?.own ? structuredClone(newest.team.own) : null;
   },
-  async agentOptions(agent = "claude", _fresh = false) {
+  async agentOptions(agent = "claude", fresh = false) {
+    if (modelsAt) await pause(demoTakes(agent) + 1000);
     // As in the app: an agent that is signed out lists nothing.
     if (demoAgents.find((a) => a.id === agent)?.signedIn === false) throw "That agent is not signed in.";
+    if (modelsAt === "fail" && !fresh) throw "That agent did not list its models.";
     return offeredBy[agent] ?? offered;
   },
   browserStatus: async () => demoBrowserStatus(),
@@ -2838,7 +2849,20 @@ export const demoApi: Api = {
     alwaysListeners.add(handler);
     return () => alwaysListeners.delete(handler);
   },
-  agentsStatus: async () => structuredClone(demoAgents),
+  agentsStatus: (_fresh, check) =>
+    // As in the app: each agent is heard of once it has answered, and all of them once the last has.
+    Promise.all(
+      demoAgents.map(async (agent) => {
+        if (modelsAt) await pause(demoTakes(agent.id));
+        const status = structuredClone(agent);
+        statusHearers.forEach((hear) => hear(status, check));
+        return status;
+      }),
+    ),
+  onAgentStatus(handler) {
+    statusHearers.add(handler);
+    return () => statusHearers.delete(handler);
+  },
   setAgentCommand: async (agent, path) => demoChoose(agent, path),
   async testAgentCommand(agent) {
     const status = demoAgents.find((a) => a.id === agent);

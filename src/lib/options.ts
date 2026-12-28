@@ -1,5 +1,5 @@
 import type { AgentOptions, ModeOption, ModelOption, RunOptions } from "./types";
-import { prefs } from "./prefs";
+import { keepModels, keptModels, prefs } from "./prefs";
 
 const KEY = "ruddy:run-options";
 const AGENT_KEY = "ruddy:agent";
@@ -86,6 +86,88 @@ export function storeRuddy(on: boolean) {
   } catch {
     // As above.
   }
+}
+
+/** What an agent listed in an earlier run, or earlier in this one, as models.json keeps it. */
+export interface ListedBefore {
+  /** Its models and modes. Its commands are not kept: it says them for the open project each time. */
+  options: AgentOptions;
+  /** The command that listed them, as the agent's status writes its path. Null when that was not known yet. */
+  command?: string | null;
+  savedAt: number;
+}
+
+/** The form models.json is in. One in another form is not read: the agents are asked, as on a first launch. */
+const LISTED_FORM = 1;
+
+/** What models.json holds, once read. */
+let listedLast: Record<string, ListedBefore> | null = null;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isText = (value: unknown) => typeof value === "string";
+const isTextOrNone = (value: unknown) => value == null || isText(value);
+
+/** Whether what was kept can be offered as it is: a file cut short, or changed by hand, must not take the pickers down. */
+function canOffer(value: unknown): value is AgentOptions {
+  if (!isRecord(value) || !Array.isArray(value.models) || !value.models.length || !Array.isArray(value.modes)) return false;
+  const isModel = (m: unknown) =>
+    isRecord(m) &&
+    isText(m.name) &&
+    isText(m.description) &&
+    (m.value === null || isText(m.value)) &&
+    [m.resolved, m.group].every(isTextOrNone) &&
+    Array.isArray(m.efforts) &&
+    m.efforts.every(isText);
+  const isMode = (m: unknown) => isRecord(m) && [m.value, m.name, m.description].every(isText);
+  return (
+    value.models.every(isModel) &&
+    value.modes.every(isMode) &&
+    [value.defaultMode, value.defaultModel, value.defaultEffort, value.defaultSource].every(isTextOrNone)
+  );
+}
+
+function readListed(kept: unknown): Record<string, ListedBefore> {
+  if (!isRecord(kept) || kept.v !== LISTED_FORM || !isRecord(kept.agents)) return {};
+  const all: Record<string, ListedBefore> = {};
+  for (const [agent, last] of Object.entries(kept.agents)) {
+    if (!isRecord(last) || !canOffer(last.options)) continue;
+    all[agent] = {
+      options: withoutCommands(last.options),
+      command: typeof last.command === "string" ? last.command : null,
+      savedAt: typeof last.savedAt === "number" ? last.savedAt : 0,
+    };
+  }
+  return all;
+}
+
+function withoutCommands({ commands: _commands, ...options }: AgentOptions): AgentOptions {
+  return options;
+}
+
+function keepAllListed(all: Record<string, ListedBefore>) {
+  listedLast = all;
+  keepModels({ v: LISTED_FORM, agents: all });
+}
+
+/** What each agent listed last, by its id: what the pickers offer from the first paint, until it lists it again. */
+export function listedBefore(): Record<string, ListedBefore> {
+  return (listedLast ??= readListed(keptModels()));
+}
+
+/** Keeps what an agent listed, and the command that listed it, for the next launch. */
+export function keepListed(agent: string, options: AgentOptions, command: string | null) {
+  if (options.models.length) keepAllListed({ ...listedBefore(), [agent]: { options: withoutCommands(options), command, savedAt: Date.now() } });
+}
+
+/** Lets go of what an agent listed: another account, or another command, may offer other models. */
+export function forgetListed(agent: string) {
+  const { [agent]: gone, ...left } = listedBefore();
+  if (gone) keepAllListed(left);
+}
+
+/** Whether a model, or (null) the agent's Default, is on its list. */
+export function lists(offered: AgentOptions | null | undefined, model: string | null): offered is AgentOptions {
+  return Boolean(offered?.models.some((m) => m.value === model));
 }
 
 export function pickedModel(picked: RunOptions, offered: AgentOptions): ModelOption | undefined {

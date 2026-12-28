@@ -1154,11 +1154,6 @@
 
 /* ── Narrow: a composer under 572 fills it; names give way only where it is really short ── */
 
-.mp.m2 {
-  container-type: inline-size;
-  container-name: m2;
-}
-
 .mp.m2.narrow .m2-chip {
   max-width: 168px;
 }
@@ -1167,7 +1162,10 @@
   max-width: 120px;
 }
 
-@container m2 (max-width: 470px) {
+/* The composer's width is asked (14 px less than the panel's), not the panel's own: a panel placed
+   absolutely that is a size container is left blank by Chromium when the mode button comes in before
+   it while its rows change, as they do when an agent's first list arrives with the panel open. */
+@container box (max-width: 456px) {
   .m2-seg [role="tab"] {
     padding: 0 9px;
   }
@@ -1420,6 +1418,7 @@
 }
 
 .m2-ftab {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -1443,6 +1442,111 @@
   background: var(--active);
   border-color: var(--line);
   color: var(--text) !important;
+}
+
+.m2-ftab.off .agent-logo {
+  opacity: 0.45;
+}
+
+/* An agent that is still listing its models: its mark breathes on the rail and over the manager's list,
+   a line says so there, and on the chip a dot does. Kept still, they are only paler. */
+.m2-rail-btn.coming .agent-logo,
+.m2-ftab.coming .agent-logo,
+.m2-coming .agent-logo {
+  opacity: 0.7;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.m2-coming,
+.m2-silent {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 10px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+/* In its place where the agent did not answer, with Retry. */
+.m2-silent .agent-logo {
+  opacity: 0.45;
+}
+
+.m2-silent span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m2-again {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.m2-again:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* The rows its models will take. */
+.m2-bone {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+}
+
+.m2-bone span {
+  height: 10px;
+  background: var(--line-soft);
+  border-radius: 5px;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.m2-bone:nth-child(odd) span {
+  animation-delay: 0.2s;
+}
+
+.mp-coming {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--text-2);
+  border-radius: 50%;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+/* Under why an agent has no models: Retry beside Open Settings, or one button alone. */
+.m2-blocked-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.m2-blocked-acts:empty {
+  display: none;
+}
+
+/* The rail's dot, as much smaller as the mark is here. */
+.m2-ftab .m2-unavailable {
+  right: 3px;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  background: var(--surface);
 }
 
 .m2-lead .mp-sec + .m2-filter {

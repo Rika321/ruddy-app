@@ -92,8 +92,13 @@ export interface Api {
   teamCarried(project: string): Promise<import("./types").Team | null>;
   /** Puts a team in force for the turn under way in a thread Ruddy leads, and tells Ruddy (`team.rs` `team_apply`). False where that turn had ended: nothing was changed. */
   teamApply(threadId: string, team: import("./types").Team, scope: string, note: string[], shown: import("./types").TeamShown[], workers: { thread: string; to: string }[]): Promise<boolean>;
-  /** Every agent and where its command is. `fresh` asks the login shell for its PATH again. */
-  agentsStatus(fresh?: boolean): Promise<AgentStatus[]>;
+  /**
+   * Every agent and where its command is. `fresh` asks the login shell for its PATH again. It takes as
+   * long as the slowest agent does; `onAgentStatus` has each one before that, with this `check`'s number.
+   */
+  agentsStatus(fresh?: boolean, check?: number): Promise<AgentStatus[]>;
+  /** One agent has answered a check: its status, and the number `agentsStatus` was given for the check. */
+  onAgentStatus?(handler: (status: AgentStatus, check?: number) => void): () => void;
   /** Keeps the command chosen for an agent, or (null) goes back to finding it. Refuses a path it cannot run. */
   setAgentCommand(agent: string, path: string | null): Promise<void>;
   /** Runs the agent's command with `--version`: the version it says. Rejects with why it said none. */
@@ -427,7 +432,9 @@ const tauriApi: Api = {
   setTeam: (team, project) => invoke("team_set", { team, project: project ?? null }),
   teamCarried: (project) => invoke("team_carried", { project }),
   teamApply: (threadId, team, scope, note, shown, workers) => invoke("team_apply", { threadId, team, scope, note, shown, workers }),
-  agentsStatus: (fresh) => invoke("agents_status", { fresh: fresh ?? false }),
+  agentsStatus: (fresh, check) => invoke("agents_status", { fresh: fresh ?? false, check: check ?? null }),
+  onAgentStatus: (handler) =>
+    subscribe<AgentStatus & { check: number | null }>("ruddy:agent-status", ({ check, ...status }) => handler(status, check ?? undefined)),
   setAgentCommand: (agent, path) => invoke("agent_command_set", { agent, path }),
   testAgentCommand: (agent) => invoke("agent_command_test", { agent }),
   async pickCommand(name, near) {
@@ -632,7 +639,25 @@ const tauriApi: Api = {
 /** False when the page is opened in a plain browser (`npm run dev`), where sample data stands in. */
 export const inApp = isTauri();
 
-export const api: Api = inApp ? tauriApi : demoApi;
+const changedHandlers = new Set<(agent: string) => void>();
+
+/** Calls `handler` once an agent was signed out, or given another command: what it said and listed until then is no longer its own. */
+export function onAgentChanged(handler: (agent: string) => void): () => void {
+  changedHandlers.add(handler);
+  return () => void changedHandlers.delete(handler);
+}
+
+function agentChanged(agent: string) {
+  changedHandlers.forEach((handler) => handler(agent));
+}
+
+const ours: Api = inApp ? tauriApi : demoApi;
+
+export const api: Api = {
+  ...ours,
+  signOut: (agent) => ours.signOut(agent).then(() => agentChanged(agent)),
+  setAgentCommand: (agent, path) => ours.setAgentCommand(agent, path).then(() => agentChanged(agent)),
+};
 
 /** Opens a web or mail address in the user's browser. Anything else is ignored. */
 export function openExternal(url: string): void {

@@ -62,15 +62,36 @@ pub fn child_path() -> OsString {
 }
 
 /// Every agent, and where its command is. `fresh` asks the login shell for its PATH again first.
-pub fn status(fresh: bool) -> Vec<AgentStatus> {
+/// `heard` has each agent as soon as it has answered, so that none waits for a slower one.
+pub fn status(fresh: bool, heard: impl Fn(&AgentStatus) + Sync) -> Vec<AgentStatus> {
     if fresh {
         find::ask_shell_again();
     }
-    let mut all = vec![claude_status(), codex_status(), crate::agy::status(), crate::dsh::status(), crate::pi::status()];
-    for agent in &mut all {
+    as_they_come([claude_status, codex_status, crate::agy::status, crate::dsh::status, crate::pi::status], |agent| {
         where_from(agent);
-    }
-    all
+        heard(agent);
+    })
+}
+
+/// `all_at_once`, with each answer handed to `then` as it comes, on the thread that asked.
+fn as_they_come<const N: usize>(asks: [fn() -> AgentStatus; N], then: impl Fn(&mut AgentStatus) + Sync) -> Vec<AgentStatus> {
+    let then = &then;
+    all_at_once(asks.map(|ask| {
+        move || {
+            let mut agent = ask();
+            then(&mut agent);
+            agent
+        }
+    }))
+}
+
+/// Asks each agent on a thread of its own, so that all of them take as long as the slowest does.
+/// Their answers are in the order given.
+fn all_at_once<A: FnOnce() -> AgentStatus + Send, const N: usize>(asks: [A; N]) -> Vec<AgentStatus> {
+    thread::scope(|scope| {
+        let asked = asks.map(|ask| scope.spawn(ask));
+        asked.into_iter().filter_map(|asked| asked.join().ok()).collect()
+    })
 }
 
 /// Says in the status where the agent's command came from, or why the chosen one cannot run.
@@ -414,8 +435,49 @@ pub const MODES: [(&str, &str, &str, bool); 5] = [
     ("bypassPermissions", "Full access", "changes files and runs commands without asking", true),
 ];
 
-/// The models Claude Code listed for Auto. Check again replaces them before the ten minutes are up.
-static AUTO_MODELS: Mutex<Option<(Instant, Vec<ModelOption>)>> = Mutex::new(None);
+/// How long Claude Code may take to list what it offers. With a smartcard's token (PIV) on a Mac it
+/// waits for the keychain before it starts: on one, that took from 35 to 93 s.
+const PATIENCE: Duration = Duration::from_secs(180);
+/// The same, to learn whether a model has Auto: a change to a swarm at work asks that with the
+/// threads locked, and the window waits for it.
+const AUTO_PATIENCE: Duration = Duration::from_secs(20);
+
+/// What Claude Code listed last: the command that listed it, when it was asked, and its answer.
+struct Listed(Mutex<Option<(PathBuf, Instant, Options)>>);
+
+/// For the pickers, and for whether a model has Auto.
+static LISTED: Listed = Listed::new();
+
+impl Listed {
+    /// How long a list is believed. Check again asks before that.
+    const KEPT_FOR: Duration = Duration::from_secs(600);
+
+    const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    /// What `bin` listed, if it was asked no longer than `age` ago.
+    fn within(&self, bin: &Path, age: Duration) -> Option<Options> {
+        let kept = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        kept.as_ref().filter(|(by, at, _)| by == bin && at.elapsed() < age).map(|(.., options)| options.clone())
+    }
+
+    /// What `bin` listed lately, or what `ask` says now: always that when `fresh`. An answer that
+    /// never came is not kept, and takes nothing away. The list can be read while `ask` waits.
+    fn get(&self, bin: &Path, fresh: bool, ask: impl FnOnce() -> Result<Options, String>) -> Result<Options, String> {
+        if !fresh && let Some(options) = self.within(bin, Self::KEPT_FOR) {
+            return Ok(options);
+        }
+        let at = Instant::now();
+        let options = ask()?;
+        let mut kept = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        // One that was asked for later has the newer answer.
+        if kept.as_ref().is_none_or(|(_, newest, _)| *newest <= at) {
+            *kept = Some((bin.to_path_buf(), at, options.clone()));
+        }
+        Ok(options)
+    }
+}
 
 /// Whether Claude Code offers Auto with a model, by the name a run is given (`opus`; None for its
 /// default). A model not on the list, or no answer, is taken to have none. Tests take every model
@@ -424,35 +486,28 @@ pub fn auto_mode(model: Option<&str>) -> bool {
     if cfg!(test) {
         return true;
     }
-    let mut known = AUTO_MODELS.lock().unwrap_or_else(|err| err.into_inner());
-    if !known.as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(600)) {
-        match ask_claude() {
-            Ok(listed) => *known = Some((Instant::now(), listed.models)),
-            Err(_) => return false,
-        }
-    }
-    known.as_ref().is_some_and(|(_, models)| {
-        models
+    let Some(bin) = find_bin("claude") else { return false };
+    // Where Claude Code starts too slowly to say it again here, what it listed before still holds.
+    let listed = LISTED.get(&bin, false, || ask_claude(&bin, AUTO_PATIENCE)).ok().or_else(|| LISTED.within(&bin, Duration::MAX));
+    listed.is_some_and(|listed| {
+        listed
+            .models
             .iter()
             .find(|m| m.value.as_deref() == model || (model.is_some() && m.resolved.as_deref() == model))
             .is_some_and(|m| m.auto_mode)
     })
 }
 
-/// The pickers always ask Claude Code. Check again also updates the list used for Auto.
+/// The models, commands and modes to offer, as Claude Code lists them. Check again asks it even if
+/// the list is recent.
 pub fn options(fresh: bool) -> Result<Options, String> {
-    let listed = ask_claude();
-    if fresh {
-        let mut known = AUTO_MODELS.lock().unwrap_or_else(|err| err.into_inner());
-        *known = listed.as_ref().ok().map(|options| (Instant::now(), options.models.clone()));
-    }
-    listed
+    let bin = find_bin("claude").ok_or("Claude Code is not installed.")?;
+    LISTED.get(&bin, fresh, || ask_claude(&bin, PATIENCE))
 }
 
 /// Asks Claude Code what it can run on. No prompt is sent, so this uses none
-/// of the user's allowance. Takes a second or two.
-fn ask_claude() -> Result<Options, String> {
-    let bin = find_bin("claude").ok_or("Claude Code is not installed.")?;
+/// of the user's allowance. Takes a second or two, or as long as `PATIENCE` tells of.
+fn ask_claude(bin: &Path, patience: Duration) -> Result<Options, String> {
     let mut child = crate::sys::command(bin)
         .current_dir(env::temp_dir())
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
@@ -488,7 +543,7 @@ fn ask_claude() -> Result<Options, String> {
         }
     });
     let answer = match asked {
-        Ok(()) => answer.recv_timeout(Duration::from_secs(20)).ok(),
+        Ok(()) => answer.recv_timeout(patience).ok(),
         Err(_) => None,
     };
     drop(stdin);
@@ -926,11 +981,116 @@ mod tests {
         assert_eq!(ask("a", Ok(one("y"))), Ok(one("y")));
     }
 
+    #[test]
+    fn a_slow_agent_holds_up_no_other_and_keeps_its_place() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static LAST_ASKED: AtomicBool = AtomicBool::new(false);
+        fn agent(id: &str) -> AgentStatus {
+            AgentStatus { id: id.into(), ..Default::default() }
+        }
+        // It answers once the last is asked, which never happens one after the other.
+        fn slow() -> AgentStatus {
+            let until = Instant::now() + Duration::from_secs(20);
+            while !LAST_ASKED.load(Ordering::SeqCst) {
+                if Instant::now() > until {
+                    return agent("asked one after the other");
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            agent("slow")
+        }
+        fn last() -> AgentStatus {
+            LAST_ASKED.store(true, Ordering::SeqCst);
+            agent("last")
+        }
+        let all = all_at_once([slow, || agent("between"), last]);
+        assert_eq!(all.iter().map(|agent| agent.id.as_str()).collect::<Vec<_>>(), ["slow", "between", "last"]);
+    }
+
+    #[test]
+    fn each_agent_is_told_of_while_a_slower_one_is_still_asked() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static TOLD: AtomicUsize = AtomicUsize::new(0);
+        fn agent(id: &str) -> AgentStatus {
+            AgentStatus { id: id.into(), ..Default::default() }
+        }
+        // It answers once both others have been told of, which never happens if they wait for it.
+        fn slow() -> AgentStatus {
+            let until = Instant::now() + Duration::from_secs(20);
+            while TOLD.load(Ordering::SeqCst) < 2 {
+                if Instant::now() > until {
+                    return agent("told of only together");
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            agent("slow")
+        }
+        let told = Mutex::new(Vec::new());
+        let all = as_they_come([slow, || agent("quick"), || agent("quick too")], |agent| {
+            // What is added to an answer is told, and is in what they all come to.
+            agent.hint = Some(format!("{} was heard", agent.id));
+            told.lock().unwrap().push(agent.id.clone());
+            TOLD.fetch_add(1, Ordering::SeqCst);
+        });
+        let told = told.into_inner().unwrap();
+        assert_eq!((told.len(), told.last().map(String::as_str)), (3, Some("slow")));
+        assert_eq!(all.iter().map(|agent| agent.id.as_str()).collect::<Vec<_>>(), ["slow", "quick", "quick too"]);
+        assert!(all.iter().all(|agent| agent.hint == Some(format!("{} was heard", agent.id))));
+    }
+
+    #[test]
+    fn what_claude_code_listed_is_kept_a_while() {
+        let listed = Listed::new();
+        let (bin, other) = (Path::new("/one/claude"), Path::new("/other/claude"));
+        let list = |mode: &str| parse_options(&json!({ "current_permission_mode": mode }), &Value::Null, "");
+        let get = |bin: &Path, fresh: bool, said: Result<Options, String>| listed.get(bin, fresh, || said);
+        let none = || Err("no answer".to_string());
+        // No answer is not kept as one.
+        assert_eq!(get(bin, false, none()), none());
+        assert_eq!(get(bin, false, Ok(list("plan"))), Ok(list("plan")));
+        assert_eq!(get(bin, false, Ok(list("auto"))), Ok(list("plan")), "not asked again");
+        // Check again asks. Where no answer comes, the list from before still holds.
+        assert_eq!(get(bin, true, Ok(list("auto"))), Ok(list("auto")));
+        assert_eq!(get(bin, true, none()), none());
+        assert_eq!(get(bin, false, none()), Ok(list("auto")));
+        // Past its time it is asked for again, and is there for Auto all the same.
+        assert_eq!(listed.within(bin, Duration::ZERO), None);
+        assert_eq!(listed.within(bin, Duration::MAX), Some(list("auto")));
+        // Another command chosen in Settings has a list of its own.
+        assert_eq!(listed.within(other, Duration::MAX), None);
+        assert_eq!(get(other, false, Ok(list("default"))), Ok(list("default")));
+        // While one is asked the list can be read and replaced, and an answer that was asked for
+        // before the one kept does not take its place.
+        let late = listed.get(other, true, || {
+            assert_eq!(listed.within(other, Duration::MAX), Some(list("default")));
+            thread::sleep(Duration::from_millis(2));
+            assert_eq!(get(other, true, Ok(list("auto"))), Ok(list("auto")));
+            Ok(list("plan"))
+        });
+        assert_eq!((late, get(other, false, none())), (Ok(list("plan")), Ok(list("auto"))));
+    }
+
+    // Its stand-in is a shell script.
+    #[cfg(unix)]
+    #[test]
+    fn claude_code_is_waited_for_as_long_as_it_may_take() {
+        use std::os::unix::fs::PermissionsExt;
+        let place = Place::new();
+        // It is asked, takes a second to start, and answers as Claude Code does.
+        let answer = r#"{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"big","displayName":"Big 1"}]}}}"#;
+        place.write("claude", &format!("#!/bin/sh\nread -r asked\nsleep 1\necho '{answer}'\nread -r more\n"));
+        let bin = place.0.join("claude");
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(ask_claude(&bin, Duration::from_millis(200)), Err("Claude Code did not list its models.".into()));
+        let listed = ask_claude(&bin, Duration::from_secs(20)).expect("it answers in time");
+        assert_eq!(listed.models.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Default", "Big 1"]);
+    }
+
     /// Reads what this machine's own agents report. Changes nothing.
     #[test]
     #[ignore]
     fn status_on_this_machine() {
-        for agent in status(false) {
+        for agent in status(false, |_| {}) {
             // Who is signed in stays out of the test's output.
             println!(
                 "{}: installed {}, signed in {:?}, version {:?}, path {:?}, found in {:?}, plan {:?}, email known {}, key from {:?}",

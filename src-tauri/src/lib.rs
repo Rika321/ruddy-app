@@ -756,10 +756,23 @@ fn load(state: tauri::State<AppState>) -> AppData {
     }
 }
 
+/// One agent, as the window hears of it (`ruddy:agent-status`) before the slower ones have answered.
+#[derive(Clone, Serialize)]
+struct AgentHeard<'a> {
+    #[serde(flatten)]
+    status: &'a agents::AgentStatus,
+    /// The window's own number for the check this comes from.
+    check: Option<u32>,
+}
+
 /// Every agent and where its command is. `fresh` (Check again) asks the login shell for its PATH again.
+/// Each agent goes to the window as soon as it has answered, too, with the window's number for this check.
 #[tauri::command(async)]
-fn agents_status(fresh: Option<bool>) -> Vec<agents::AgentStatus> {
-    agents::status(fresh.unwrap_or(false))
+fn agents_status(app: AppHandle, fresh: Option<bool>, check: Option<u32>) -> Vec<agents::AgentStatus> {
+    agents::status(fresh.unwrap_or(false), |status| {
+        // To the main window only: it says who is signed in.
+        let _ = app.emit_to("main", "ruddy:agent-status", AgentHeard { status, check });
+    })
 }
 
 /// Keeps the command chosen for an agent in Settings, or (no path) goes back to finding it.

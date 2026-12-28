@@ -12,6 +12,7 @@ import {
   pickTitle,
   resolvePick,
   isOlder,
+  lists,
   modelKey,
   modesFor,
   pickedModel,
@@ -21,7 +22,7 @@ import {
 import { levelFor } from "../lib/keep";
 import { useEdges } from "../lib/scrollEdges";
 import { openPiProviders } from "../lib/pi";
-import { ANSWERS_TITLE, answersOf, memberOf, sameTeam, startingTeam } from "../lib/team";
+import { ANSWERS_TITLE, answersOf, askable, memberOf, sameTeam, startingTeam } from "../lib/team";
 import {
   addStarredSetup,
   defaultSetupName,
@@ -55,9 +56,13 @@ interface Props {
   agents: AgentStatus[] | null;
   /** What each agent offers, by its id. An agent has no entry until it has listed its models. */
   offered: Record<string, AgentOptions | null | undefined>;
+  /** The agents that are being asked for their models. One that has none, and is not among them, did not list them. */
+  loadingOptions?: Record<string, boolean>;
+  /** Asks an agent for its models once more. */
+  onRetryOptions?(agent: string): void;
   /** What is picked for each agent. Every agent keeps its own model, reasoning, speed and access. */
   picks: Record<string, RunOptions>;
-  /** The agent the next message goes to. Nothing is shown until it has listed what it offers. */
+  /** The agent the next message goes to. Until it has listed its models, the chip says what is picked. */
   agent: string;
   /** In a thread, the agent it runs on: a model of another agent starts a thread of its own. */
   threadAgent?: string | null;
@@ -324,7 +329,7 @@ export function usePlace(open: boolean, at: RefObject<HTMLElement | null>, find:
  * Team, Ruddy's manager over the workers it may ask. Every chip in it opens a pull-down beside it,
  * never in place of what is shown, so nothing in the frame moves.
  */
-export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy, threadRuddy, startsNewThread, onPick, onStay, onSettings }: Props) {
+export function ModelPicker({ agents, offered, loadingOptions, onRetryOptions, picks, agent, threadAgent, ruddy, threadRuddy, startsNewThread, onPick, onStay, onSettings }: Props) {
   const teamBox = useContext(TeamBoxContext);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<string>(agent);
@@ -332,7 +337,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const [olderOpen, setOlderOpen] = useState(false);
   /** The pull-down open over the panel, if any. */
   const [pop, setPop] = useState<Pop | null>(null);
-  const [cursor, setCursor] = useState<number | null>(null);
+  /** The row the arrows are on, by its key: it stays on it when an agent lists its models while the panel is open. */
+  const [cursor, setCursor] = useState<string | null>(null);
   const [starred, setStarred] = useState<string[]>(starredModels);
   /** Starred Manager setups (B of the starred-manager mocks): a Manager with its Workers, kept as they were. */
   const [setups, setSetups] = useState<StarredSetup[]>(starredSetups);
@@ -411,39 +417,46 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   }, [kept]);
 
   const q = query.trim().toLowerCase();
-  const active = cursor ?? (q ? 0 : null);
 
-  useEffect(() => {
-    if (active === null) return;
-    list.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  // Everything beside and below the list (reasoning, speed, access) is the agent in use's own.
-  const mine = offered[agent] ?? null;
-  if (!mine) return null;
+  // Everything beside and below the list (reasoning, speed, access) is the agent in use's own. It is
+  // not known until the agent has listed the model picked: until then the chip says what is picked,
+  // and nothing here changes it.
   const picked = picks[agent] ?? NOTHING_PICKED;
-  const model = pickedModel(picked, mine);
-  if (!model) return null;
+  const theirList = offered[agent] ?? null;
+  const model = theirList && (picked.model === null || lists(theirList, picked.model)) ? pickedModel(picked, theirList) : undefined;
+  const mine = model ? theirList : null;
+  const waiting = !mine && Boolean(loadingOptions?.[agent]);
+  const modelValue = model ? model.value : picked.model;
 
   const agentList = agents?.length ? agents : FALLBACK_AGENTS;
   const nameOf = (id: string) => agentList.find((a) => a.id === id)?.name ?? AGENT_NAMES[id] ?? id;
   const modelsOf = (id: string): ModelOption[] => offered[id]?.models ?? [];
-  const usable = (a: AgentStatus) => a.supported && a.installed && a.signedIn !== false && modelsOf(a.id).length > 0;
-  const inUse = (agentId: string, m: ModelOption) => agentId === agent && m.value === model.value;
+  const mayRun = (a: AgentStatus) => a.supported && a.installed && a.signedIn !== false;
+  const usable = (a: AgentStatus) => mayRun(a) && modelsOf(a.id).length > 0;
+  /** It has listed nothing yet, and is being asked. */
+  const coming = (a: AgentStatus) => mayRun(a) && !usable(a) && Boolean(loadingOptions?.[a.id]);
+  const inUse = (agentId: string, m: ModelOption) => agentId === agent && m.value === modelValue;
   const leading = Boolean(ruddy);
   /** The Team side is showing: a model picked from the manager's list is one that leads. */
   const leads = tab === RUDDY;
   const team = teamBox ? (teamBox.draft ?? startingTeam(teamBox.setup)) : null;
   /** The workers Ruddy may ask, and whether they are not the usual ones: the chip shows both while Ruddy leads. */
   const workers = team && teamBox ? (teamBox.setup.agents ?? []).filter((a) => memberOf(team, a.id).on) : [];
+  /** On the chip, one that may turn out not to be on this Mac waits until it is known. */
+  const chipWorkers = workers.filter((a) => a.signedIn !== null || !coming(a));
   const teamChanged = Boolean(team && teamBox && !sameTeam(team, teamBox.setup.usual));
   const askableIds = teamBox ? (teamBox.setup.agents ?? []).map((a) => a.id) : [];
   /** The Starred list shows the Manager setups over the models, where a message can take a team. */
   const shownSetups = tab === "starred" && !q && teamBox ? setups : [];
   const setupCount = shownSetups.length;
-  /** The agents whose models can lead, for the manager's list's filter; one no longer ready shows them all. */
+  /** The agents whose models can lead. */
   const leadAgents = agentList.filter(usable);
-  const filterOn = leads && leadAgents.some((a) => a.id === leadFilter) ? leadFilter : "all";
+  /**
+   * The agents in the manager's list's filter: every one that could be a worker, so that one which
+   * has listed no models yet says so there. With one that is no longer among them, all are shown.
+   */
+  const leadTabs = askable(agentList, []) ?? [];
+  const filterOn = leads && leadTabs.some((a) => a.id === leadFilter) ? leadFilter : "all";
   const row = (agentId: string, m: ModelOption, opts: { older?: boolean; logo?: boolean; sub?: string } = {}): Row => ({
     key: modelKey(agentId, m.value),
     agentId,
@@ -457,8 +470,13 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
 
   // What the list shows: search results, starred models, one agent's models, or (Team) the models that can lead.
   const sections: Section[] = [];
-  let blocked: AgentStatus | null = null;
+  /** The one agent the list is of, where it has no models to list; and, in a list of several, those still to come. */
+  let empty: AgentStatus | null = null;
+  let toCome: AgentStatus[] = [];
+  /** Those that could lead, and listed nothing when asked. */
+  let silent: AgentStatus[] = [];
   if (q && !leads) {
+    toCome = agentList.filter(coming);
     for (const a of agentList) {
       if (!usable(a)) continue;
       const all = modelsOf(a.id);
@@ -476,6 +494,12 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       }
     }
   } else if (leads) {
+    // An agent picked in the filter that has listed nothing says why, as it does on Solo.
+    empty = leadTabs.find((a) => a.id === filterOn && !usable(a)) ?? null;
+    if (filterOn === "all") {
+      toCome = leadTabs.filter(coming);
+      silent = leadTabs.filter((a) => !usable(a) && !coming(a));
+    }
     // The models that can lead: those of every agent that is ready, each with its agent's mark.
     // Older versions fold away as they do in an agent's own list.
     const rows: Row[] = [];
@@ -514,11 +538,12 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     if (rows.length) {
       sections.push({ id: "starred", title: setupCount ? "Models" : null, count: String(rows.length), logo: null, rows, fold: null });
     }
+    toCome = agentList.filter((a) => coming(a) && starred.some((key) => key.startsWith(modelKey(a.id, null))));
   } else {
     const a = agentList.find((one) => one.id === tab) ?? agentList[0];
     const all = modelsOf(a.id);
     if (!usable(a) || !all.length) {
-      blocked = a;
+      empty = a;
     } else if (all.some((m) => m.group)) {
       // An agent whose models come from several places lists them under each: Pi's providers.
       const groups = new Map<string, ModelOption[]>();
@@ -548,28 +573,33 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       });
     }
   }
+  /** That agent did not list its models, or cannot be used: a card says which, and what to do. */
+  const blocked = empty && !coming(empty) ? empty : null;
   const flat = sections.flatMap((s) => s.rows);
   const indexOf = new Map(flat.map((r, i) => [r, i]));
 
-  const levels = model.efforts;
-  const effort = picked.effort && levels.includes(picked.effort) ? picked.effort : null;
-  const fast = picked.speed === "fast" && model.fast;
-  const modes = modesFor(model, mine);
-  const mode = modes.find((m) => m.value === (picked.mode ?? mine.defaultMode)) ?? modes[0];
+  const levels = model?.efforts ?? [];
+  const effort = picked.effort && (!mine || levels.includes(picked.effort)) ? picked.effort : null;
+  const fast = picked.speed === "fast" && (!model || model.fast);
+  const modes = mine ? modesFor(model, mine) : [];
+  const mode = modes.find((m) => m.value === (picked.mode ?? mine?.defaultMode)) ?? modes[0];
   const risky = Boolean(mode?.risky);
   // The model and level it runs on, named also on Default (the chip is quiet then, crisp when picked).
   const resolved = resolvePick(picked, mine);
   const follows = resolved?.follows ?? (picked.model === null && !effort);
-  const modelLabel = resolved?.name ?? (model.value === null ? "Default model" : model.name);
-  const shownLevel = resolved ? resolved.effortName : effort ? levelName(effort) : null;
+  const modelLabel =
+    resolved?.name ?? (model ? (model.value === null ? "Default model" : model.name) : (picked.model ?? (waiting ? "Loading…" : nameOf(agent))));
+  const shownLevel = resolved ? resolved.effortName : effort && picked.model ? levelName(effort) : null;
   const usualLevel = defaultEffortName(picked, mine);
   const usualLevelWords = defaultEffortWords({ id: agent, name: nameOf(agent) }, picked, mine);
   const effortText = effort ? levelName(effort) : usualLevel ? `Default (${usualLevel})` : "Default";
   const chipText = shownLevel ? `${modelLabel} · ${shownLevel}` : modelLabel;
-  const pickTip = pickTitle(nameOf(agent), picked, mine);
+  const pickTip = waiting ? `Loading ${nameOf(agent)} models…` : pickTitle(nameOf(agent), picked, mine);
+  /** In the place of the levels: the model takes none, or they are not known. */
+  const noLevels = mine ? "None" : waiting ? "Loading…" : "Not listed";
   /** Back to the agent's own model and level, where it has a Default to go back to. */
   const usualWords = cliDefault(mine)?.words ?? null;
-  const hasDefault = Boolean(usualWords) && mine.models.some((m) => m.value === null);
+  const hasDefault = Boolean(usualWords) && lists(mine, null);
   // Always in its place, quiet while there is nothing to go back from, so nothing moves.
   const resetButton = (where: "column" | "lead") =>
     hasDefault && (
@@ -590,7 +620,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     leading ? "Ruddy" : null,
     chipText,
     fast ? "fast" : null,
-    leading && teamBox ? `workers: ${workers.length ? workers.map((a) => a.name).join(", ") : "none"}` : null,
+    waiting && picked.model ? "loading" : null,
+    leading && teamBox ? `workers: ${chipWorkers.length ? chipWorkers.map((a) => a.name).join(", ") : "none"}` : null,
     leading && teamChanged ? "not the usual ones" : null,
   ]
     .filter(Boolean)
@@ -602,10 +633,10 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   const working = Boolean(teamBox?.setup.onApply && teamBox.onApply);
 
   /** The Manager as it is now, as a starred setup keeps it. */
-  const nowLead: SetupLead = { agent, model: model.value, effort, speed: fast ? "fast" : null, mode: mode?.value ?? null };
+  const nowLead: SetupLead = { agent, model: modelValue, effort, speed: fast ? "fast" : null, mode: mode?.value ?? picked.mode };
   const matching = leading && team ? (setups.find((one) => sameSetup(one, nowLead, team, askableIds)) ?? null) : null;
   /** The manager in use, as a pin keeps it. */
-  const nowPin: PinnedManager = { agent, model: model.value, effort };
+  const nowPin: PinnedManager = { agent, model: modelValue, effort };
   /** A pin can be used while its agent is ready, still offers its model, and still supports its level. */
   const pinReady = (p: PinnedManager) => {
     const a = agentList.find((x) => x.id === p.agent);
@@ -622,14 +653,28 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
   /** Rows before the models: the Starred list's setups or the manager's list's pins (never both). */
   const before = setupCount + pinCount;
   /** Rows as the arrows and ⌘1–9 count them: setups first, then the models. */
-  const total = before + flat.length;
+  const rowKeys = [...shownSetups.map((one) => one.id), ...shownPins.map((p) => modelKey(p.agent, p.model)), ...flat.map((r) => r.key)];
+  const total = rowKeys.length;
+  const cursorAt = cursor === null ? -1 : rowKeys.indexOf(cursor);
+  const active = cursorAt >= 0 ? cursorAt : q && total ? 0 : null;
+
+  useEffect(() => {
+    if (active === null) return;
+    list.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  // The first match is what Enter picks, and stays so when another agent's matches come in above it.
+  const firstMatch = q && cursorAt < 0 ? (rowKeys[0] ?? null) : null;
+  useEffect(() => {
+    if (firstMatch) setCursor(firstMatch);
+  }, [firstMatch]);
   /** A setup can be used while its Manager's agent is ready and has listed its models. */
   const setupReady = (one: StarredSetup) => {
     const a = agentList.find((x) => x.id === one.lead.agent);
     return Boolean(a && usable(a) && offered[one.lead.agent]);
   };
 
-  const change = (next: Partial<RunOptions>) => onPick(agent, fit({ ...picked, ...next }, mine), false);
+  const change = (next: Partial<RunOptions>) => mine && onPick(agent, fit({ ...picked, ...next }, mine), false);
 
   /** Picks a model. Its agent keeps the reasoning, speed and access it had, where they still fit. */
   function choose(target: Row, byKeyboard: boolean) {
@@ -643,7 +688,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
 
   /** Stars the Manager and Workers as they are, or unstars the setup they already are. */
   function starSetup() {
-    if (!leading || !team) return;
+    if (!leading || !team || !mine) return;
     if (matching) {
       setSetups(removeStarredSetup(matching.id));
       setKept(null);
@@ -706,7 +751,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
 
   /** The level a model row's star pins with: the one in use on the model in use, else the level last kept for it, else Default. */
   function pinFor(r: Row): PinnedManager {
-    if (r.agentId === agent && r.model.value === model?.value) return nowPin;
+    if (inUse(r.agentId, r.model)) return nowPin;
     const was = picks[r.agentId];
     const keptLevel = was?.model === r.model.value ? was.effort : levelFor(r.agentId, r.model.value);
     const level = keptLevel && r.model.efforts.includes(keptLevel) ? keptLevel : null;
@@ -781,7 +826,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       const from = active ?? (step > 0 ? -1 : total);
-      setCursor((from + step + total) % total);
+      setCursor(rowKeys[(from + step + total) % total]);
       return;
     }
     // Enter picks the highlighted row while typing; on a button it presses that button as usual.
@@ -805,7 +850,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           // A group of radio buttons is one stop for Tab; the arrows move within it.
           tabIndex={where === "menu" || on ? undefined : -1}
           className={where === "column" ? "m2-lvl" : "m2-mm-item"}
-          title={level ? undefined : `${usualLevelWords?.title ?? `Uses your own setting in ${nameOf(agent)}`}${mine.defaultSource ? `\n${mine.defaultSource}` : ""}`}
+          title={level ? undefined : `${usualLevelWords?.title ?? `Uses your own setting in ${nameOf(agent)}`}${mine?.defaultSource ? `\n${mine.defaultSource}` : ""}`}
           onClick={() => {
             change({ effort: level });
             if (where === "menu") {
@@ -827,8 +872,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       );
     });
 
-  /** Why an agent's models are not listed, and the button that leads to putting it right in Settings. */
-  const blockedText = (a: AgentStatus): { title: string; body: string; action: string | null } => {
+  /** Why an agent's models are not listed, and the buttons: one that asks it again, one that leads to putting it right in Settings. */
+  const blockedText = (a: AgentStatus): { title: string; body: string; action: string | null; retry?: boolean } => {
     if (!a.installed) return { title: `Ruddy can’t find ${a.name}`, body: "Install it, or choose its command in Settings.", action: "Open Settings" };
     if (!a.supported) {
       return {
@@ -843,13 +888,81 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     if (a.signedIn === false) {
       return { title: `${a.name} is not signed in`, body: "Sign in once and its models show up here.", action: "Sign in" };
     }
-    // Signed in, and still nothing listed: it is being asked, or it did not answer.
-    return {
-      title: `${a.name} has not listed its models yet`,
-      body: "Ruddy asks when it starts. Check again from Settings if they do not show up.",
-      action: "Open Settings",
-    };
+    // It may be used, and has listed nothing: it did not answer.
+    return { title: `${a.name} did not list its models`, body: "Try again, or check it in Settings.", action: "Open Settings", retry: true };
   };
+
+  /** Asks an agent again. What said that it listed nothing goes meanwhile, so the keys move on to the panel, or to its pull-down. */
+  const retryButton = (a: AgentStatus, className: string) =>
+    onRetryOptions && (
+      <button
+        type="button"
+        className={className}
+        aria-label={`Retry ${a.name}`}
+        onClick={(event) => {
+          (event.currentTarget.closest<HTMLElement>(".m2-float") ?? search.current)?.focus();
+          onRetryOptions(a.id);
+        }}
+      >
+        Retry
+      </button>
+    );
+
+  /** What stands in the place of the models an agent has not listed: on Solo, and in the manager's list. */
+  const blockedCard = (a: AgentStatus) => {
+    const { title, body, action, retry } = blockedText(a);
+    return (
+      <div className="mp-blocked">
+        <h3>{title}</h3>
+        <p>{body}</p>
+        <div className="m2-blocked-acts">
+          {retry && retryButton(a, "set-btn primary tap")}
+          {action && onSettings && (
+            <button
+              type="button"
+              className={retry ? "set-btn tap" : "set-btn primary tap"}
+              onClick={() => {
+                close(false);
+                // An agent that runs on providers is put right on their page.
+                if (a.providers && a.installed) openPiProviders();
+                onSettings();
+              }}
+            >
+              {action}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  /** Says that an agent's models are on their way: over the rows they will take, or a line among the models of others. */
+  const comingLine = (a: AgentStatus) => (
+    <p className="m2-coming" role="status" key={a.id}>
+      <AgentLogo agent={a.id} size={13} />
+      Loading {a.name} models…
+    </p>
+  );
+  /** In the manager's list of all, where that line was: an agent that did not answer would else just be missing. */
+  const silentLine = (a: AgentStatus) => (
+    <p className="m2-silent" key={a.id}>
+      <AgentLogo agent={a.id} size={13} />
+      <span title={`No ${a.name} models`}>No {a.name} models</span>
+      {retryButton(a, "m2-again")}
+    </p>
+  );
+  const comingRows = (a: AgentStatus) => (
+    <div className="mp-sec">
+      {comingLine(a)}
+      {["58%", "42%", "66%", "50%"].map((width) => (
+        <div className="m2-bone" key={width} aria-hidden="true">
+          <span style={{ width }} />
+        </div>
+      ))}
+    </div>
+  );
+  /** In the place of the one agent's models, where it has none to list. */
+  const emptyList = empty && (blocked ? blockedCard(empty) : comingRows(empty));
 
   /** A pin's model name and level, as its pill and row show them. */
   const pinLabel = (p: PinnedManager) => {
@@ -866,7 +979,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       data-picked={leading}
       aria-haspopup="dialog"
       aria-expanded={pop === "lead"}
-      aria-label={`The manager’s model and reasoning: ${leading ? `${follows ? "Default, " : ""}${chipText}` : "none picked"}${leading && fast ? ", fast" : ""}`}
+      aria-label={`The manager’s model and reasoning: ${leading ? `${follows && !waiting ? "Default, " : ""}${chipText}` : "none picked"}${leading && fast ? ", fast" : ""}`}
       title={leading && pickTip ? pickTip : "The manager’s model and reasoning"}
       onClick={() => setPop(pop === "lead" ? null : "lead")}
     >
@@ -875,6 +988,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         {leading ? modelLabel : "Choose a model"}
         {leading && shownLevel && <span className="m2-eff"> · {shownLevel}</span>}
       </span>
+      {leading && waiting && <span className="mp-coming" aria-hidden="true" />}
       {leading && fast && <Glyph name="bolt" size={12} filled />}
       <Icon name="down" small />
     </button>
@@ -908,8 +1022,12 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
     </PillStrip>
   );
 
-  /** Over the manager's models: All, then the mark of each agent that can lead. */
-  const filterTabs = leadAgents.length > 1 && (
+  /** How an agent's mark stands on Solo's rail and over the manager's models: as it is, waiting for its models, or without any. */
+  const standing = (a: AgentStatus) => (usable(a) ? "" : coming(a) ? "coming" : "off");
+  const standingWords = (a: AgentStatus) => (usable(a) ? a.name : `${a.name}, ${coming(a) ? "loading" : "not available"}`);
+
+  /** Over the manager's models: All, then the mark of each agent, dimmed as on Solo's rail while it has none to lead with. */
+  const filterTabs = (leadTabs.length > 1 || leadTabs.length > leadAgents.length) && (
     <div className="m2-filter" role="group" aria-label="Show models of">
       <button
         type="button"
@@ -922,13 +1040,13 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
       >
         All
       </button>
-      {leadAgents.map((a) => (
+      {leadTabs.map((a) => (
         <button
           key={a.id}
           type="button"
-          className="m2-ftab"
+          className={`m2-ftab ${standing(a)}`}
           aria-pressed={filterOn === a.id}
-          aria-label={a.name}
+          aria-label={standingWords(a)}
           title={a.name}
           onClick={() => {
             setLeadFilter(a.id);
@@ -937,6 +1055,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           }}
         >
           <AgentLogo agent={a.id} size={13} />
+          {standing(a) === "off" && <span className="m2-unavailable" aria-hidden="true" />}
         </button>
       ))}
     </div>
@@ -1056,7 +1175,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                 aria-label={`${one.name}: Ruddy with ${leadName}${one.lead.effort ? ` ${levelName(one.lead.effort)}` : ""}${
                   one.lead.speed === "fast" ? ", fast" : ""
                 }; workers: ${asked.length ? asked.map(nameOf).join(", ") : "none"}; answers requests ${answers ? "on" : "off"}`}
-                title={ready ? undefined : `${nameOf(one.lead.agent)} is not available`}
+                title={ready ? undefined : loadingOptions?.[one.lead.agent] ? `Loading ${nameOf(one.lead.agent)} models…` : `${nameOf(one.lead.agent)} is not available`}
                 onClick={() => pickAt(i, false)}
                 onDoubleClick={() => setRenaming(one.id)}
               >
@@ -1240,8 +1359,12 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           <div className="m2-mm-col" role="group" aria-label="The manager’s model" ref={edges}>
             {pinSection}
             {filterTabs}
+            {/* Over the others' models: under so many they would not be seen, and their agent looked for in vain. */}
+            {silent.map(silentLine)}
+            {toCome.map(comingLine)}
             {sectionRows(true)}
-            {!flat.length && <p className="m2-mm-none">No agent is ready to lead.</p>}
+            {emptyList}
+            {!empty && !toCome.length && !silent.length && !flat.length && <p className="m2-mm-none">No agent is ready to lead.</p>}
           </div>
         </div>
         <div className="m2-mm-box side">
@@ -1255,16 +1378,16 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
             ) : levels.length > 0 ? (
               levelChoices("lead")
             ) : (
-              <p className="m2-mm-none">None</p>
+              <p className="m2-mm-none">{noLevels}</p>
             )}
           </div>
         </div>
       </div>
       <div className="m2-mm-end">
         {leading && resetButton("lead")}
-        {(Boolean(leading && model.fast) || teamBox) && (
+        {(Boolean(leading && model?.fast) || teamBox) && (
           <div className="m2-mm-foot">
-            {leading && model.fast && (
+            {leading && model?.fast && (
               <button type="button" role="switch" className="m2-toggle" aria-checked={fast} onClick={() => change({ speed: fast ? null : "fast" })}>
                 <span className="m2-sw" aria-hidden="true" />
                 <Glyph name="bolt" size={12} filled />
@@ -1339,8 +1462,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         role="menuitem"
         data-item=""
         className="m2-li"
-        disabled={!leading}
-        title={!leading ? "Choose the manager’s model first" : matching ? `Unstar “${matching.name}”` : "Keep this manager and its workers in Starred"}
+        disabled={!leading || !mine}
+        title={!leading ? "Choose the manager’s model first" : !mine ? pickTip : matching ? `Unstar “${matching.name}”` : "Keep this manager and its workers in Starred"}
         onClick={() => {
           starSetup();
           setPop(null);
@@ -1437,14 +1560,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           <button
             key={a.id}
             type="button"
-            className={usable(a) ? "m2-rail-btn" : "m2-rail-btn off"}
+            className={`m2-rail-btn ${standing(a)}`}
             aria-pressed={!q && tab === a.id}
-            aria-label={usable(a) ? a.name : `${a.name}, not available`}
+            aria-label={standingWords(a)}
             title={a.name}
             onClick={() => showTab(a.id)}
           >
             <AgentLogo agent={a.id} size={17} />
-            {!usable(a) && <span className="m2-unavailable" aria-hidden="true" />}
+            {standing(a) === "off" && <span className="m2-unavailable" aria-hidden="true" />}
           </button>
         ))}
       </nav>
@@ -1479,29 +1602,11 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           )}
         </label>
         <div className="mp-list m2-models" ref={list}>
-          {blocked && (
-            <div className="mp-blocked">
-              <h3>{blockedText(blocked).title}</h3>
-              <p>{blockedText(blocked).body}</p>
-              {blockedText(blocked).action && onSettings && (
-                <button
-                  type="button"
-                  className="set-btn primary tap"
-                  onClick={() => {
-                    close(false);
-                    // An agent that runs on providers is put right on their page.
-                    if (blocked?.providers && blocked.installed) openPiProviders();
-                    onSettings();
-                  }}
-                >
-                  {blockedText(blocked).action}
-                </button>
-              )}
-            </div>
-          )}
+          {emptyList}
           {setupSection}
           {sectionRows(false)}
-          {!q && !blocked && onSettings && agentList.find((one) => one.id === tab)?.providers && (
+          {toCome.map(comingLine)}
+          {!q && !empty && onSettings && agentList.find((one) => one.id === tab)?.providers && (
             <button
               type="button"
               className="mp-fold"
@@ -1515,7 +1620,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
               Add a provider
             </button>
           )}
-          {!blocked && !flat.length && !setupCount && (
+          {!empty && !toCome.length && !flat.length && !setupCount && (
             <p className="mp-empty">
               {q ? `No models match “${query.trim()}”.` : teamBox ? "Star a model, or a setup from Swarm’s ⋯." : "Star a model to keep it here."}
             </p>
@@ -1530,7 +1635,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
             {!leading && resetButton("column")}
           </div>
           <div className="m2-levels-list" role="radiogroup" aria-label={`Reasoning for ${modelLabel}`} ref={edges}>
-            {levels.length > 0 ? levelChoices("column") : <p className="m2-mm-none">None</p>}
+            {levels.length > 0 ? levelChoices("column") : <p className="m2-mm-none">{noLevels}</p>}
           </div>
         </div>
       )}
@@ -1561,7 +1666,8 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
         className={`mp-chip rd ${follows ? "follow" : "own"}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Model and reasoning: ${follows ? "Default, " : ""}${chipLabel}`}
+        aria-busy={waiting || undefined}
+        aria-label={`Model and reasoning: ${follows && !waiting ? "Default, " : ""}${chipLabel}`}
         title={pickTip ? `${chipLabel}\n${pickTip}` : chipLabel}
         onClick={toggle}
       >
@@ -1571,13 +1677,14 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
           {modelLabel}
           {shownLevel && <span className="level">{shownLevel}</span>}
         </span>
+        {waiting && <span className="mp-coming" aria-hidden="true" />}
         {fast && <Glyph name="bolt" size={14} filled />}
-        {leading && teamBox && workers.length > 0 && (
+        {leading && teamBox && chipWorkers.length > 0 && (
           <span className="mp-marks" aria-hidden="true">
-            {workers.map((a) => (
+            {chipWorkers.map((a) => (
               <AgentLogo key={a.id} agent={a.id} size={13} />
             ))}
-            {workers.length > 1 && <span className="mp-count">+{workers.length - 1}</span>}
+            {chipWorkers.length > 1 && <span className="mp-count">+{chipWorkers.length - 1}</span>}
           </span>
         )}
         {leading && teamChanged && <span className="team-dot" />}
@@ -1662,7 +1769,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
                     {!pillStrip && <span className="m2-fill" />}
                   </>
                 }
-                lead={leading ? { agent, model: model.value, name: modelLabel, mode: picked.mode } : null}
+                lead={leading ? { agent, model: modelValue, name: modelLabel, mode: picked.mode } : null}
                 message={teamBox.message ?? ""}
                 head={headBox}
                 narrow={narrow}
@@ -1684,7 +1791,7 @@ export function ModelPicker({ agents, offered, picks, agent, threadAgent, ruddy,
 
           <footer className="m2-foot">
             {/* Fast is the manager's on the Team side, the agent's on Solo; shown where the model has a fast output. */}
-            {model.fast && (!teamMode || leading) && (
+            {model?.fast && (!teamMode || leading) && (
               <button type="button" className="m2-ibtn outlined m2-fast" aria-pressed={fast} title={fast ? "Fast output: on" : "Fast output"} onClick={() => change({ speed: fast ? null : "fast" })}>
                 <Glyph name="bolt" size={13} filled={fast} />
                 Fast

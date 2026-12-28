@@ -1,13 +1,14 @@
 //! What the window keeps between runs, as files in Ruddy's folder (`~/.ruddy`): `window.json`,
-//! what it would otherwise keep in its own storage, and `kinds.json`, the kinds of work you kept.
-//! Ruddy reads neither: it keeps them for the window, as the window wrote them.
+//! what it would otherwise keep in its own storage, `kinds.json`, the kinds of work you kept, and
+//! `models.json`, what each agent listed last, so the pickers are there before it lists them again.
+//! Ruddy reads none of them: it keeps them for the window, as the window wrote them.
 
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The files the window may keep, and nothing else.
-const NAMES: [&str; 2] = ["window", "kinds"];
+const NAMES: [&str; 3] = ["window", "kinds", "models"];
 
 fn file(dir: &Path, name: &str) -> Result<PathBuf, String> {
     if NAMES.contains(&name) {
@@ -66,6 +67,32 @@ mod tests {
         assert_eq!(kept["window"]["ruddy:theme"], "dark");
         assert!(save_in(&dir, "../state", &Value::Null).is_err());
         assert!(!dir.join("state.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_models_listed_last_are_replaced_whole_and_a_torn_file_reads_as_none() {
+        let dir = std::env::temp_dir().join(format!("ruddy-kept-models-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(load_in(&dir)["models"], Value::Null);
+        let listed = |agents: Value| serde_json::json!({ "v": 1, "agents": agents });
+        let first = listed(serde_json::json!({
+            "claude": { "options": { "models": [{ "value": "opus" }] }, "command": "~/.local/bin/claude", "savedAt": 1 },
+            "codex": { "options": { "models": [{ "value": null }] }, "command": null, "savedAt": 2 },
+        }));
+        save_in(&dir, "models", &first).unwrap();
+        assert_eq!(load_in(&dir)["models"], first);
+        // An agent signed out of is gone from it, and nothing is left of how it was written.
+        let second = listed(serde_json::json!({ "claude": first["agents"]["claude"] }));
+        save_in(&dir, "models", &second).unwrap();
+        assert_eq!(load_in(&dir)["models"], second);
+        let files: Vec<_> = fs::read_dir(&dir).unwrap().map(|file| file.unwrap().file_name()).collect();
+        assert_eq!(files, ["models.json"]);
+        // A crash while the next one is written leaves this one whole.
+        fs::write(dir.join("models.json.tmp"), "{ \"v\": 1, \"age").unwrap();
+        assert_eq!(load_in(&dir)["models"], second);
+        fs::write(dir.join("models.json"), "{ \"v\": 1, \"age").unwrap();
+        assert_eq!(load_in(&dir)["models"], Value::Null);
         let _ = fs::remove_dir_all(&dir);
     }
 }
