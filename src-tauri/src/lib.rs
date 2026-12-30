@@ -14,6 +14,7 @@ mod details;
 mod dictation;
 mod drafts;
 mod agy;
+mod draft_prompts;
 mod dsh;
 mod export;
 mod find;
@@ -561,7 +562,7 @@ fn dispatch_as<R: Runtime>(
         // stands where that one stood.
         let place = how.replaces.as_deref().and_then(|old| thread.take_waiting(old));
         // The first message of a fork Ruddy leads: the conversation it was given is another thread's.
-        let fork_note = if follow_up { None } else { team::fork_note(thread) };
+        let fork_agents = if follow_up { None } else { team::fork_agents(thread) };
         let item = Item::User {
             id: message_id.clone(),
             at: now,
@@ -627,7 +628,7 @@ fn dispatch_as<R: Runtime>(
                     told = Some(format!(
                         "{}{}{}{words}",
                         team::preamble(&turn, &team::call(lead, &agent)),
-                        fork_note.as_deref().unwrap_or_default(),
+                        fork_agents.as_deref().map(|agents| team::fork_note(&turn, agents)).unwrap_or_default(),
                         held_reports.as_deref().unwrap_or_default()
                     ));
                 }
@@ -1924,6 +1925,7 @@ pub fn run() {
             team::team_carried,
             team::team_apply,
             assemble::team_assemble,
+            draft_prompts::team_draft_prompts,
             side::side_ask,
             side::side_chats,
             side::side_clear,

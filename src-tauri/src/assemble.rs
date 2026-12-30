@@ -3,7 +3,7 @@
 //! look at the project and what each worker offers. The answer is checked here against those
 //! offers; the window puts it on the team as a draft, as it does a ready-made team.
 
-use crate::{agents, model::new_id, runner::is_model_name, AppState};
+use crate::{agents, model::new_id, runner::is_model_name, team, AppState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
@@ -47,6 +47,9 @@ pub struct Ask {
     /// The words in the box.
     #[serde(default)]
     pub message: String,
+    /// The picker's own prompt that the kind of work keeps, if it does.
+    #[serde(default)]
+    pub system: Option<String>,
     /// The workers that can be asked now, as the team has them.
     pub workers: Vec<Offer>,
 }
@@ -110,7 +113,8 @@ pub struct Assembled {
     pub ms: u64,
 }
 
-const SYSTEM: &str = "You are Ruddy, a manager. You do not do the work yourself: you hand parts of it to coding agents, your workers. \
+/// What the manager is told, unless the user wrote their own (`Team::assemble_system`).
+pub const SYSTEM: &str = "You are Ruddy, a manager. You do not do the work yourself: you hand parts of it to coding agents, your workers. \
 Pick the workers for the task: which ones to ask, what each is asked for, and the model, reasoning level and speed each runs on.
 
 Rules:
@@ -126,8 +130,10 @@ Rules:
 - Keep what is there now where it still fits.
 Answer with the JSON only.";
 
-fn system() -> String {
-    SYSTEM.replace("{LISTED}", &LISTED.join(", "))
+/// The rules with the listed tags in their place: the kind of work's, else the usual team's, else Ruddy's own.
+fn system(kind: Option<&str>, usual: &team::Team) -> String {
+    let kind = kind.map(|said| said.trim().chars().take(team::ASSEMBLE_MOST).collect::<String>());
+    team::said_or(&kind, team::said_or(&usual.assemble_system, SYSTEM)).replace("{LISTED}", &LISTED.join(", "))
 }
 
 /// The answer's shape, for the agents that hold their answer to one.
@@ -159,7 +165,7 @@ fn schema(ids: &[String]) -> Value {
 }
 
 /// A short look at a project: its top folder, the start of its readme, its recent threads.
-fn project_look(path: &Path, titles: &[String]) -> String {
+pub(crate) fn project_look(path: &Path, titles: &[String]) -> String {
     let mut entries: Vec<String> = fs::read_dir(path)
         .map(|dir| {
             dir.flatten()
@@ -311,7 +317,12 @@ pub(crate) fn json_in(text: &str) -> Option<Value> {
 
 /// Runs a command to its end, with `input` on stdin, and gives back what it wrote. It is stopped
 /// at the deadline.
-pub(crate) fn run(mut command: Command, input: &str, who: &str) -> Result<String, String> {
+pub(crate) fn run(command: Command, input: &str, who: &str) -> Result<String, String> {
+    run_for(command, input, who, PATIENCE)
+}
+
+/// The same, stopped after `patience`.
+pub(crate) fn run_for(mut command: Command, input: &str, who: &str, patience: Duration) -> Result<String, String> {
     let mut child: Child = command
         .env("PATH", agents::child_path())
         .stdin(Stdio::piped())
@@ -338,7 +349,7 @@ pub(crate) fn run(mut command: Command, input: &str, who: &str) -> Result<String
         let _ = stderr.read_to_string(&mut text);
         let _ = moaned.send(text);
     });
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Instant::now() + patience;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -360,7 +371,7 @@ pub(crate) fn run(mut command: Command, input: &str, who: &str) -> Result<String
 }
 
 /// Asks the manager, and gives back its answer as JSON.
-fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], text: &str) -> Result<Value, String> {
+fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], system: &str, text: &str) -> Result<Value, String> {
     let model = model.filter(|m| is_model_name(m));
     match agent {
         "codex" => {
@@ -376,7 +387,7 @@ fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], tex
                 command.args(["-m", model]);
             }
             command.args(["-c", "model_reasoning_effort=\"low\""]).arg("--output-schema").arg(&shape).arg("-o").arg(&last).arg("-");
-            let ran = run(command, &format!("{}\n\n{text}", system()), "Codex");
+            let ran = run(command, &format!("{system}\n\n{text}"), "Codex");
             let said = fs::read_to_string(&last).unwrap_or_default();
             let _ = fs::remove_dir_all(&dir);
             if said.trim().is_empty() {
@@ -388,7 +399,7 @@ fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], tex
         "pi" => {
             let bin = crate::pi::find().ok_or("Pi is not installed.")?;
             // Pi has no answer shape of its own: the shape goes with the rules.
-            let rules = format!("{}\n\nAnswer with one JSON object of this JSON Schema and nothing else:\n{}", system(), schema(ids));
+            let rules = format!("{}\n\nAnswer with one JSON object of this JSON Schema and nothing else:\n{}", system, schema(ids));
             let mut command = crate::sys::command(bin);
             command.current_dir(cwd).args(["-p", "--no-tools", "--no-session", "--thinking", "low"]);
             if let Some(model) = model {
@@ -408,7 +419,7 @@ fn ask_manager(agent: &str, model: Option<&str>, cwd: &Path, ids: &[String], tex
             }
             command
                 .args(["--effort", "low", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--system-prompt"])
-                .arg(system());
+                .arg(system);
             let said = run(command, text, "Claude Code")?;
             let out: Value = serde_json::from_str(said.trim()).map_err(|_| "Claude Code’s answer could not be read.".to_string())?;
             if out["is_error"].as_bool() == Some(true) {
@@ -455,8 +466,10 @@ fn assemble<R: Runtime>(app: &AppHandle<R>, ask: &Ask) -> Result<Assembled, Stri
     let text = prompt(ask, thread_title.as_deref(), &project_look(&cwd, &titles));
     let ids: Vec<String> = ask.workers.iter().map(|w| w.id.clone()).collect();
     let agent = ask.lead_agent.as_deref().unwrap_or("claude");
+    let usual = team::usual_for(&app.state::<AppState>().store.lock().unwrap().data, Some(&ask.project_id));
+    let system = system(ask.system.as_deref(), &usual);
     let started = Instant::now();
-    let answer = ask_manager(agent, ask.lead_model.as_deref(), &cwd, &ids, &text)?;
+    let answer = ask_manager(agent, ask.lead_model.as_deref(), &cwd, &ids, &system, &text)?;
     let (workers, problems) = check(&answer, &ask.workers);
     if workers.is_empty() {
         return Err("The manager gave no worker anything.".into());
@@ -560,6 +573,7 @@ mod tests {
             thread_id: None,
             kind: Some("game maker".into()),
             message: "Add music.".into(),
+            system: None,
             workers: offers(),
         };
         let text = prompt(&ask, Some("Duck Dash"), "Project: duck-dash");
@@ -567,7 +581,15 @@ mod tests {
         assert!(text.contains("- claude (Claude Code). Now: asked for writes code, on sonnet high."));
         assert!(text.contains("- codex (Codex). Now: not asked."));
         assert!(text.contains("    - opus (OPUS) levels low/medium/high/xhigh/max, fast"));
-        assert!(system().contains("writes code, fixes bugs"));
+    }
+
+    #[test]
+    fn the_rules_are_the_kind_s_then_the_usual_team_s_then_ruddy_s() {
+        let usual = team::Team { assemble_system: Some("Pick two. Tags: {LISTED}.".into()), ..Default::default() };
+        assert!(system(None, &team::Team::default()).starts_with("You are Ruddy, a manager.") && system(None, &team::Team::default()).contains("one fits: writes code, fixes bugs"));
+        assert!(system(None, &usual).starts_with("Pick two. Tags: writes code, fixes bugs"));
+        assert!(system(Some("  "), &usual).starts_with("Pick two."));
+        assert_eq!(system(Some(" Pick one. "), &usual), "Pick one.");
     }
 
     #[test]
@@ -603,11 +625,12 @@ mod tests {
             thread_id: None,
             kind: Some("game maker".into()),
             message: "Add music and sound effects.".into(),
+            system: None,
             workers: offers(),
         };
         let text = prompt(&ask, None, &project_look(&dir, &[]));
         let ids: Vec<String> = ask.workers.iter().map(|w| w.id.clone()).collect();
-        let answer = ask_manager(&agent, ask.lead_model.as_deref(), &dir, &ids, &text).unwrap();
+        let answer = ask_manager(&agent, ask.lead_model.as_deref(), &dir, &ids, &system(None, &team::Team::default()), &text).unwrap();
         let (picks, problems) = check(&answer, &ask.workers);
         eprintln!("{picks:#?}\n{problems:?}");
         assert!(!picks.is_empty());

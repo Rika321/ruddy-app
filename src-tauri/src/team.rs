@@ -58,10 +58,15 @@ pub const INSTRUCTIONS: &str = "Do the work yourself unless the swarm list gives
 /// team. It is Ruddy's words to the agent, not the user's message, and starts no turn by itself.
 pub const CHANGE: &str = "change";
 
-/// What Ruddy is told about answering for its team, where the user lets it.
-const ANSWERING: &str = " When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. \
+/// What Ruddy is told about answering for its team, where the user lets it, unless the user wrote their own.
+pub const ANSWERING: &str = "When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. \
 While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. \
 Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it.";
+
+/// What the first message of a fork that Ruddy leads is given, unless the user wrote their own.
+/// `{agents}` is where the agents asked in the thread it was forked from are named, if any were.
+pub const FORK_NOTE: &str = "[This thread is a fork. The conversation before this message was copied from the thread it was forked from, which goes on by itself.]\n{agents}\
+Work asked for there and not finished is being done there: leave it. Do what the user's message below asks, and ask agents only for that.";
 
 /// What is put before a brief, unless the user wrote their own.
 pub fn brief_start(agent: &str) -> &'static str {
@@ -106,6 +111,15 @@ pub struct Team {
     /// only that is kept, so a team saved before this was the usual answers too.
     #[serde(skip_serializing_if = "is_yes")]
     pub answers: bool,
+    /// What Ruddy is told about answering for its team, when the user changed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answering: Option<String>,
+    /// What the manager is told when it picks the workers (`assemble.rs`), when the user changed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assemble_system: Option<String>,
+    /// What a fork's first message is given, when the user changed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fork_note: Option<String>,
 }
 
 /// One agent as a message's team had it, to show with the message: whether it was asked, for
@@ -126,7 +140,7 @@ pub struct Shown {
 
 impl Default for Team {
     fn default() -> Self {
-        Team { members: BTreeMap::new(), instructions: None, answers: true }
+        Team { members: BTreeMap::new(), instructions: None, answers: true, answering: None, assemble_system: None, fork_note: None }
     }
 }
 
@@ -139,13 +153,31 @@ fn is_yes(on: &bool) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct Words {
     pub instructions: String,
+    pub answering: String,
+    /// With `{LISTED}` where the listed tags go.
+    pub assemble_system: String,
+    /// With `{agents}` where the agents asked in the other thread are named.
+    pub fork_note: String,
     pub briefs: BTreeMap<String, String>,
+    /// The whole of what is put before a message, for Settings to show around those texts: with
+    /// `{instructions}`, `{swarm}`, `{answering}` and `{call}` where each goes.
+    pub message: String,
+    /// The same where Ruddy does not answer requests.
+    pub message_quiet: String,
+    /// The whole of what a worker is given, with `{title}`, `{start}` and `{brief}`.
+    pub handoff: String,
 }
 
 pub fn words() -> Words {
     Words {
         instructions: INSTRUCTIONS.to_string(),
+        answering: ANSWERING.to_string(),
+        assemble_system: crate::assemble::SYSTEM.to_string(),
+        fork_note: FORK_NOTE.to_string(),
         briefs: AGENTS.iter().map(|(id, _)| (id.to_string(), brief_start(id).to_string())).collect(),
+        message: message_of("{instructions}", "{swarm}", Some("{answering}"), "{call}"),
+        message_quiet: message_of("{instructions}", "{swarm}", None, "{call}"),
+        handoff: handoff_of("{title}", "{start}", "{brief}"),
     }
 }
 
@@ -162,7 +194,7 @@ pub fn starter() -> Team {
     );
     members.insert(crate::dsh::ID.to_string(), member(&["writes code"]));
     members.insert(crate::pi::ID.to_string(), Member::default());
-    Team { members, instructions: None, answers: true }
+    Team { members, ..Default::default() }
 }
 
 /// Gives a usual team the starter's word on each agent it does not name: one saved before that
@@ -315,8 +347,14 @@ const MOST_TAGS: usize = 40;
 
 /// The most lines a message's team note keeps: all a team can differ by. For each agent, asked
 /// or not, every tag gained and lost, its model, and its two texts; for Ruddy, how long the change
-/// lasts, who answers requests, and its instructions.
-const NOTE_MOST: usize = AGENTS.len() * (1 + 2 * MOST_TAGS + 4) + 3;
+/// lasts, who answers requests, and its four texts.
+const NOTE_MOST: usize = AGENTS.len() * (1 + 2 * MOST_TAGS + 4) + 6;
+
+/// The most characters each of the user's texts keeps, in Rust's `char`s.
+pub const TEXT_MOST: usize = 2000;
+pub const ASSEMBLE_MOST: usize = 4000;
+pub const FORK_MOST: usize = 1000;
+pub const READS_MOST: usize = 300;
 
 /// A team as the window sent it, kept within bounds: nothing in it is passed on unchecked.
 pub fn clean(team: Team) -> Team {
@@ -338,15 +376,22 @@ pub fn clean(team: Team) -> Team {
                 tags,
                 model: member.model.filter(|model| crate::runner::is_model_name(model)),
                 effort: member.effort.filter(|effort| !effort.is_empty() && effort.len() <= 20 && effort.chars().all(|c| c.is_ascii_alphanumeric())),
-                reads: text(member.reads, 300).map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")),
-                brief: text(member.brief, 2000),
+                reads: text(member.reads, READS_MOST).map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")),
+                brief: text(member.brief, TEXT_MOST),
                 full: member.full,
                 speed: member.speed.filter(|speed| speed == "fast"),
             };
             (id, member)
         })
         .collect();
-    Team { members, instructions: text(team.instructions, 2000), answers: team.answers }
+    Team {
+        members,
+        instructions: text(team.instructions, TEXT_MOST),
+        answers: team.answers,
+        answering: text(team.answering, TEXT_MOST),
+        assemble_system: text(team.assemble_system, ASSEMBLE_MOST),
+        fork_note: text(team.fork_note, FORK_MOST),
+    }
 }
 
 /// What differed about a turn's team, as the window worded it: short lines to show, every one of them.
@@ -496,17 +541,25 @@ pub fn is_command(text: &str) -> bool {
         .is_some_and(crate::agents::is_command_name)
 }
 
+/// A text of the team's: the user's, or Ruddy's own where they wrote none.
+pub fn said_or<'a>(theirs: &'a Option<String>, own: &'a str) -> &'a str {
+    theirs.as_deref().map(str::trim).filter(|said| !said.is_empty()).unwrap_or(own)
+}
+
 /// What a message that starts a turn is given first, in a thread Ruddy leads.
 pub fn preamble(team: &Team, call: &str) -> String {
-    let instructions = team.instructions.as_deref().map(str::trim).filter(|said| !said.is_empty()).unwrap_or(INSTRUCTIONS);
-    let (verbs, rule) = if team.answers {
-        (format!("{call} allow <name>\n{call} deny <name> '<why>'\n"), ANSWERING)
-    } else {
-        (String::new(), "")
+    message_of(said_or(&team.instructions, INSTRUCTIONS), &list_of(team), team.answers.then(|| said_or(&team.answering, ANSWERING)), call)
+}
+
+/// That message's words around the user's texts. `answering` is there where Ruddy may answer requests.
+fn message_of(instructions: &str, swarm: &str, answering: Option<&str>, call: &str) -> String {
+    let (verbs, rule) = match answering {
+        Some(said) => (format!("{call} allow <name>\n{call} deny <name> '<why>'\n"), format!(" {said}")),
+        None => (String::new(), String::new()),
     };
     format!(
         "[From Ruddy, the app this thread runs in. The user's message follows.]\n{instructions}\n\n\
-         The swarm for this turn:\n{}\n\n\
+         The swarm for this turn:\n{swarm}\n\n\
          The command, one call each time, with the brief or message in single quotes and nothing else on the line:\n\
          {call} agents\n\
          {call} spawn --agent <id> --name <short-name> '<brief>'\n\
@@ -517,19 +570,18 @@ pub fn preamble(team: &Team, call: &str) -> String {
          {call} stop <name>\n\
          {verbs}\
          `spawn` returns at once: the agent works in a thread of its own, in this folder, and its report reaches you as a message when its turn ends. \
-         Workers with different names can run in parallel on the same agent.{rule}\n\n",
-        list_of(team),
+         Workers with different names can run in parallel on the same agent.{rule}\n\n"
     )
 }
 
 /// At most this many of the agents a fork's conversation asked are named to it.
 const FORK_NAMES: usize = 12;
 
-/// What the first message of a fork that Ruddy leads is given after the team's words: the
-/// conversation above it was copied from the thread it was forked from, and the agents asked
-/// there and the work left open there are that thread's. None for a later message, and for a
-/// thread Ruddy does not lead, which is given the user's words alone.
-pub fn fork_note(thread: &Thread) -> Option<String> {
+/// The words that name the agents asked in the thread this one was forked from, empty where none
+/// was: what the message about to be sent is told of them (`fork_note`), where it is the first of a
+/// fork Ruddy leads. None for a later message, and for a thread Ruddy does not lead, which is given
+/// the user's words alone. Asked before the message joins the thread.
+pub fn fork_agents(thread: &Thread) -> Option<String> {
     if thread.parent_id.is_none() || thread.carried == 0 || thread.team.is_none() {
         return None;
     }
@@ -547,7 +599,7 @@ pub fn fork_note(thread: &Thread) -> Option<String> {
             }
         }
     }
-    let agents = match names.len() {
+    Some(match names.len() {
         0 => String::new(),
         n => {
             let mut list = names.iter().take(FORK_NAMES).copied().collect::<Vec<_>>().join(", ");
@@ -556,16 +608,23 @@ pub fn fork_note(thread: &Thread) -> Option<String> {
             }
             format!("The agents asked there ({list}) work for that thread: you cannot reach them, and their reports go there. ")
         }
-    };
-    Some(format!(
-        "[This thread is a fork. The conversation before this message was copied from the thread it was forked from, which goes on by itself.]\n{agents}\
-         Work asked for there and not finished is being done there: leave it. Do what the user's message below asks, and ask agents only for that.\n\n"
-    ))
+    })
+}
+
+/// What the first message of a fork that Ruddy leads is given after the team's words: the
+/// conversation above it was copied from the thread it was forked from, and the agents asked
+/// there and the work left open there are that thread's. The user's words, where they wrote some.
+pub fn fork_note(team: &Team, agents: &str) -> String {
+    format!("{}\n\n", said_or(&team.fork_note, FORK_NOTE).replace("{agents}", agents))
 }
 
 /// What an asked agent is given: the brief, with what is put before every brief for it.
 pub fn brief_for(team: &Team, agent: &str, brief: &str, title: &str) -> String {
-    let start = team.members.get(agent).and_then(|m| m.brief.as_deref()).map(str::trim).filter(|said| !said.is_empty()).unwrap_or_else(|| brief_start(agent));
+    let start = team.members.get(agent).map_or(brief_start(agent), |member| said_or(&member.brief, brief_start(agent)));
+    handoff_of(title, start, brief)
+}
+
+fn handoff_of(title: &str, start: &str, brief: &str) -> String {
     format!("[Asked by Ruddy, for the thread “{title}”. Other agents may be at work in this folder.]\n{start}\n\n{brief}")
 }
 
@@ -1865,16 +1924,19 @@ fn change_words(was: &Team, now: &Team, call: &str, workers: &[String]) -> Strin
         "[From Ruddy: the user changed your swarm while you work. It is in force now: every hand-off from here on is checked against it.]\nThe swarm now:\n{}\n",
         list_of(now)
     );
-    let instructions = |team: &Team| team.instructions.as_deref().map(str::trim).filter(|said| !said.is_empty()).unwrap_or(INSTRUCTIONS).to_string();
-    if instructions(was) != instructions(now) {
-        said.push_str(&format!("\nYour instructions now:\n{}\n", instructions(now)));
+    let instructions = said_or(&now.instructions, INSTRUCTIONS);
+    if said_or(&was.instructions, INSTRUCTIONS) != instructions {
+        said.push_str(&format!("\nYour instructions now:\n{instructions}\n"));
     }
+    let answering = said_or(&now.answering, ANSWERING);
     if was.answers != now.answers {
         if now.answers {
-            said.push_str(&format!("\nYou may answer for the swarm now:\n{call} allow <name>\n{call} deny <name> '<why>'\n{}\n", ANSWERING.trim()));
+            said.push_str(&format!("\nYou may answer for the swarm now:\n{call} allow <name>\n{call} deny <name> '<why>'\n{answering}\n"));
         } else {
             said.push_str("\nThe user answers what the swarm asks to be allowed from now on: leave every request to them.\n");
         }
+    } else if now.answers && said_or(&was.answering, ANSWERING) != answering {
+        said.push_str(&format!("\nHow you answer for the swarm now:\n{answering}\n"));
     }
     if !workers.is_empty() {
         said.push_str(&format!("\nAt work: {}\n", workers.join(" ")));
@@ -2190,13 +2252,48 @@ fn wait<R: Runtime>(app: &AppHandle<R>, lead: &str, answers: bool, args: &[Strin
     }
 }
 
-/// The usual team for a project: its own, or the one for every project, or the starter.
+/// The usual team for a project: its own, or the one for every project, or the starter. A text the
+/// project's own team leaves out is every project's.
 pub fn usual_for(data: &crate::store::Data, project: Option<&str>) -> Team {
-    project
-        .and_then(|id| data.project_teams.get(id))
-        .or(data.team.as_ref())
-        .cloned()
-        .unwrap_or_else(starter)
+    let every = data.team.clone().unwrap_or_else(starter);
+    match project.and_then(|id| data.project_teams.get(id)) {
+        Some(own) => with_texts_of(own.clone(), &every),
+        None => every,
+    }
+}
+
+/// Each text of a team beside the same one of another, for `every` to be followed or let go.
+fn each_text(team: &mut Team, every: &Team, mut each: impl FnMut(&mut Option<String>, &Option<String>)) {
+    each(&mut team.instructions, &every.instructions);
+    each(&mut team.answering, &every.answering);
+    each(&mut team.assemble_system, &every.assemble_system);
+    each(&mut team.fork_note, &every.fork_note);
+    for (id, member) in &mut team.members {
+        if let Some(theirs) = every.members.get(id) {
+            each(&mut member.brief, &theirs.brief);
+            each(&mut member.reads, &theirs.reads);
+        }
+    }
+}
+
+/// A project's team with every project's texts where it has none of its own.
+fn with_texts_of(mut team: Team, every: &Team) -> Team {
+    each_text(&mut team, every, |own, theirs| {
+        if own.is_none() {
+            own.clone_from(theirs);
+        }
+    });
+    team
+}
+
+/// A project's team without the texts that are every project's: those it follows as they change.
+fn without_texts_of(mut team: Team, every: &Team) -> Team {
+    each_text(&mut team, every, |own, theirs| {
+        if own == theirs {
+            *own = None;
+        }
+    });
+    team
 }
 
 /// Keeps a usual team: for every project, or (`project`) for one. None for a project takes its
@@ -2207,7 +2304,7 @@ pub fn set_usual(data: &mut crate::store::Data, team: Option<Team>, project: Opt
         None => data.team = team,
         Some(id) => {
             let every = data.team.clone().unwrap_or_else(starter);
-            match team.filter(|team| *team != every) {
+            match team.map(|team| without_texts_of(team, &every)).filter(|team| with_texts_of(team.clone(), &every) != every) {
                 Some(team) => {
                     data.project_teams.insert(id.to_string(), team);
                 }
@@ -2339,6 +2436,8 @@ mod tests {
             a_thread(json!({ "id": "f", "parentId": "lead", "carried": 5, "items": items, "team": if led { json!({ "pass": "abc" }) } else { Value::Null } }))
         };
 
+        // As the thread's team has nothing of the user's own to say.
+        let fork_note = |thread: &Thread| fork_agents(thread).map(|agents| fork_note(&Team::default(), &agents));
         let note = fork_note(&fork(copied.clone(), true)).expect("a fork Ruddy leads, before its first message");
         assert!(note.starts_with("[This thread is a fork.") && note.ends_with("\n\n"), "{note}");
         assert!(note.contains("The agents asked there (sf-a, sf-b) work for that thread"), "named once each: {note}");
@@ -2537,6 +2636,115 @@ mod tests {
         team.instructions = Some("Always ask Codex first.".into());
         assert!(preamble(&team, "x").contains("Always ask Codex first.") && !preamble(&team, "x").contains(INSTRUCTIONS));
         assert!(preamble(&Team::default(), "x").contains("nobody: do the work yourself."));
+    }
+
+    /// The default message is word for word what it was before its texts could be changed.
+    #[test]
+    fn the_user_s_permission_rules_take_the_place_of_ruddy_s() {
+        let mut team = starter();
+        assert!(preamble(&team, "x").ends_with("on the same agent. When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it.\n\n"));
+        team.answering = Some("Deny every push.".into());
+        let said = preamble(&team, "x");
+        assert!(said.ends_with("on the same agent. Deny every push.\n\n") && !said.contains(ANSWERING), "{said}");
+        team.answering = Some("  ".into());
+        assert!(preamble(&team, "x").contains(ANSWERING), "an emptied text is Ruddy's");
+        team.answering = Some("Deny every push.".into());
+        team.answers = false;
+        assert!(!preamble(&team, "x").contains("Deny every push."), "said only where Ruddy answers");
+
+        // A manager at work is told of new rules, also where nothing else changed.
+        team.answers = true;
+        let told = change_words(&starter(), &team, "x", &[]);
+        assert!(told.contains("How you answer for the swarm now:\nDeny every push."), "{told}");
+        let mut quiet = starter();
+        quiet.answers = false;
+        assert!(change_words(&quiet, &team, "x", &[]).contains("deny <name> '<why>'\nDeny every push."));
+        assert!(!change_words(&starter(), &starter(), "x", &[]).contains("How you answer"));
+    }
+
+    #[test]
+    fn the_user_s_fork_note_names_the_agents_where_it_says() {
+        let agents = "The agents asked there (art) work for that thread. ";
+        let team = Team { fork_note: Some("A fork. {agents}Start fresh.".into()), ..Default::default() };
+        assert_eq!(fork_note(&team, agents), "A fork. The agents asked there (art) work for that thread. Start fresh.\n\n");
+        assert_eq!(fork_note(&team, ""), "A fork. Start fresh.\n\n");
+        let plain = Team { fork_note: Some("Start fresh.".into()), ..Default::default() };
+        assert_eq!(fork_note(&plain, agents), "Start fresh.\n\n");
+        assert!(fork_note(&Team::default(), agents).contains("goes on by itself.]\nThe agents asked there (art) work for that thread. Work asked for there"));
+    }
+
+    #[test]
+    fn a_team_without_the_newer_texts_reads_and_is_kept_as_before() {
+        let old = json!({ "members": {}, "instructions": "Mine." });
+        let team: Team = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!((&team.answering, &team.assemble_system, &team.fork_note), (&None, &None, &None));
+        assert_eq!(serde_json::to_value(&team).unwrap(), old, "nothing is added to it");
+        let new = json!({ "members": {}, "instructions": null, "answering": "a", "assembleSystem": "b", "forkNote": "c" });
+        let team: Team = serde_json::from_value(new.clone()).unwrap();
+        assert_eq!((team.answering.as_deref(), team.assemble_system.as_deref(), team.fork_note.as_deref()), (Some("a"), Some("b"), Some("c")));
+        assert_eq!(serde_json::to_value(&team).unwrap(), new);
+    }
+
+    #[test]
+    fn the_newer_texts_are_kept_within_bounds() {
+        let long = || Some(format!("  {}  ", "é".repeat(9000)));
+        let team = clean(Team { answering: long(), assemble_system: long(), fork_note: long(), ..Default::default() });
+        let count = |text: &Option<String>| text.as_deref().map(|t| t.chars().count());
+        assert_eq!((count(&team.answering), count(&team.assemble_system), count(&team.fork_note)), (Some(2000), Some(4000), Some(1000)));
+        let blank = || Some(" \n ".to_string());
+        assert_eq!(clean(Team { answering: blank(), assemble_system: blank(), fork_note: blank(), ..Default::default() }), Team::default());
+    }
+
+    /// Ruddy's own words are within the bounds the user's are held to, and the frames shown in
+    /// Settings are what is sent.
+    #[test]
+    fn the_window_is_told_the_words_and_the_frames_they_stand_in() {
+        let words = words();
+        assert!(words.assemble_system.contains("{LISTED}") && words.fork_note.contains("{agents}"));
+        for (text, most) in [(&words.instructions, TEXT_MOST), (&words.answering, TEXT_MOST), (&words.assemble_system, ASSEMBLE_MOST), (&words.fork_note, FORK_MOST)] {
+            assert!(text.chars().count() <= most && text.trim() == text, "{text}");
+        }
+        assert_eq!(words.briefs.len(), AGENTS.len());
+        // By the names the window reads them under (types.ts `TeamWords`).
+        let told = serde_json::to_value(&words).unwrap();
+        let names: Vec<&str> = told.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(names.len(), 8);
+        assert!(["instructions", "answering", "assembleSystem", "forkNote", "briefs", "message", "messageQuiet", "handoff"].iter().all(|name| names.contains(name)), "{names:?}");
+        let team = starter();
+        let filled = words.message.replace("{instructions}", INSTRUCTIONS).replace("{swarm}", &list_of(&team)).replace("{answering}", ANSWERING).replace("{call}", "run");
+        assert_eq!(filled, preamble(&team, "run"));
+        assert!(!words.message_quiet.contains("{answering}") && !words.message_quiet.contains("allow <name>"));
+        let handed = words.handoff.replace("{title}", "T").replace("{start}", brief_start("codex")).replace("{brief}", "Draw.");
+        assert_eq!(handed, brief_for(&team, "codex", "Draw.", "T"));
+    }
+
+    #[test]
+    fn a_project_follows_every_project_s_texts_but_its_own() {
+        let mut data = crate::store::Data::default();
+        let mut every = starter();
+        every.instructions = Some("Everywhere.".into());
+        every.members.get_mut("codex").unwrap().brief = Some("Draw small.".into());
+        set_usual(&mut data, Some(every.clone()), None);
+        // Saved with the texts it was shown: only the one that is its own is kept.
+        let mut game = every.clone();
+        game.answering = Some("Allow the game.".into());
+        set_usual(&mut data, Some(game), Some("p"));
+        let kept = &data.project_teams["p"];
+        assert_eq!((&kept.instructions, &kept.members["codex"].brief, kept.answering.as_deref()), (&None, &None, Some("Allow the game.")));
+        // Every project's texts change, and the project's with them.
+        every.instructions = Some("Everywhere, now.".into());
+        set_usual(&mut data, Some(every.clone()), None);
+        let now = usual_for(&data, Some("p"));
+        assert_eq!((now.instructions.as_deref(), now.answering.as_deref()), (Some("Everywhere, now."), Some("Allow the game.")));
+        assert_eq!(now.members["codex"].brief.as_deref(), Some("Draw small."));
+        // Ruddy's own words can be a project's where every project has others.
+        let mut plain = every.clone();
+        plain.instructions = Some(INSTRUCTIONS.into());
+        set_usual(&mut data, Some(plain), Some("q"));
+        assert_eq!(usual_for(&data, Some("q")).instructions.as_deref(), Some(INSTRUCTIONS));
+        // The last of its own taken away: the project has no team of its own.
+        set_usual(&mut data, Some(Team { instructions: None, ..every.clone() }), Some("q"));
+        assert!(!data.project_teams.contains_key("q"));
     }
 
     #[test]

@@ -13,7 +13,7 @@ import type { Theme } from "../lib/theme";
 import { resetWords } from "../lib/report";
 import { SETTINGS_PAGES, onFindSetting } from "../lib/settingsPages";
 import type { SettingsPage } from "../lib/settingsPages";
-import type { AgentOptions, AgentStatus, AgyQuota, BrowserSwitches, CliUpdate, Team } from "../lib/types";
+import type { AgentOptions, AgentStatus, AgyQuota, BrowserSwitches, CliUpdate, Team, TeamWords } from "../lib/types";
 import {
   canRunCliUpdate,
   cancelCliUpdate,
@@ -34,6 +34,7 @@ import { Icon } from "./Icon";
 import { PhoneSettings } from "./PhoneSettings";
 import { PiProviders } from "./PiProviders";
 import { StorageSettings } from "./StorageSettings";
+import { SystemPromptsStudio } from "./SystemPromptsStudio";
 import { UpdateSettings } from "./Updates";
 import { VoiceSettings } from "./VoiceSettings";
 import { WhoDoesWhat } from "./WhoDoesWhat";
@@ -59,6 +60,11 @@ interface Props {
   onTeam?(team: Team): void;
   /** What each agent has listed, for the model and reasoning it is given on the team. */
   offered?: Record<string, AgentOptions | null | undefined>;
+  /** Ruddy's own words: what each prompt is until the user writes one. Null until they have loaded. */
+  teamWords?: TeamWords | null;
+  /** The agents whose models are on their way, and the way to ask one again. */
+  loadingOptions?: Record<string, boolean>;
+  onRetryOptions?(agent: string): void;
   /** The project open behind Settings, and its own usual team where it has one. */
   project?: { id: string; name: string } | null;
   projectTeam?: Team | null;
@@ -1243,6 +1249,9 @@ export function Settings({
   team,
   onTeam,
   offered,
+  teamWords,
+  loadingOptions,
+  onRetryOptions,
   project,
   projectTeam,
   onProjectTeam,
@@ -1311,27 +1320,59 @@ export function Settings({
 
   if (providersOpen) return <PiProviders />;
 
+  const tabBar = tabs && (
+    <div className="set-tabs">
+      <div className="set-seg" role="radiogroup" aria-label="Settings pages" ref={tabList}>
+        {SETTINGS_PAGES.map((p) => (
+          <button key={p.id} type="button" role="radio" aria-checked={p.id === page} onClick={() => onPage(p.id)}>
+            {p.name}
+            {p.id === "agents" && toUpdate.length > 0 && (
+              <>
+                <span className="set-tab-dot" aria-hidden="true" />
+                <span className="sr-only">, updates available</span>
+              </>
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  // The prompts take the whole card; every other page is a lane down its middle.
+  if (page === "prompts") {
+    return (
+      <main className="col main settings" aria-label="Settings">
+        <div className="set-wide" ref={scroller}>
+          {tabBar}
+          {agents && team && teamWords && onTeam ? (
+            <SystemPromptsStudio
+              agents={agents}
+              off={off}
+              words={teamWords}
+              team={team}
+              onTeam={onTeam}
+              offered={offered ?? {}}
+              loadingOptions={loadingOptions}
+              onRetryOptions={onRetryOptions}
+              project={project ?? null}
+              projectTeam={projectTeam ?? null}
+              onProjectTeam={(next) => onProjectTeam?.(next)}
+            />
+          ) : (
+            <div className="set-row">
+              <Dots />
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="col main settings" aria-label="Settings">
       <div className="scroll" ref={scroller}>
         <div className={page === "voice" ? "set-lane set-page vo" : "set-lane set-page"} data-page={page}>
-          {tabs && (
-            <div className="set-tabs">
-              <div className="set-seg" role="radiogroup" aria-label="Settings pages" ref={tabList}>
-                {SETTINGS_PAGES.map((p) => (
-                  <button key={p.id} type="button" role="radio" aria-checked={p.id === page} onClick={() => onPage(p.id)}>
-                    {p.name}
-                    {p.id === "agents" && toUpdate.length > 0 && (
-                      <>
-                        <span className="set-tab-dot" aria-hidden="true" />
-                        <span className="sr-only">, updates available</span>
-                      </>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {tabBar}
 
           {page === "agents" && (
             <section className="set-sec" aria-labelledby="set-agents">

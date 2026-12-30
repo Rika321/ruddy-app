@@ -4,8 +4,8 @@
 // project; a kind with no team yet keeps the manager's pick as its own. Save keeps the team you
 // have in a kind (yours over a ready-made one), in ~/.ruddy/kinds.json.
 
-import { PRESETS, memberOf, modelsFor, sameTeam, sameWorkers, withPreset } from "./team";
-import type { Offered, Preset } from "./team";
+import { PRESETS, TEAM_TEXTS, memberOf, modelsFor, resolvedTeam, sameTeam, sameWorkers, withPreset, written } from "./team";
+import type { Offered, Preset, TeamTextKey } from "./team";
 import type { Team, TeamMember } from "./types";
 import { keepKinds, keptKinds, prefs } from "./prefs";
 
@@ -17,6 +17,8 @@ export interface AssembleAsk {
   threadId: string | null;
   kind: string | null;
   message: string;
+  /** The kind of work's or team's own picker prompt, if set. */
+  system?: string | null;
   workers: AssembleOffer[];
 }
 
@@ -59,11 +61,11 @@ export interface Lead {
   name: string;
 }
 
-/** What a kind of work keeps of a worker: whether it is asked, for what and on what. Its texts stay the team's. */
-export type KindMember = Pick<TeamMember, "on" | "tags" | "model" | "effort" | "full" | "speed">;
+/** What a kind of work keeps of a worker: whether it is asked, for what and on what, and the texts written for the kind. */
+export type KindMember = Pick<TeamMember, "on" | "tags" | "model" | "effort" | "full" | "speed" | "brief" | "reads">;
 
-/** The team a kind keeps. */
-export interface KindTeam {
+/** The team a kind keeps. A text it leaves out is the usual team's. */
+export interface KindTeam extends Partial<Record<TeamTextKey, string>> {
   members: Record<string, KindMember>;
 }
 
@@ -119,13 +121,93 @@ function keep(kinds: Kinds): Kinds {
   return next;
 }
 
+/** The usual teams now, every project's first: a text that is theirs is not a kind's own. */
+let usuals: Team[] = [];
+
+/** Told by the app as they change: every project's team, and the open project's own over it. */
+export function knowUsual(every: Team | null, project: Team | null): void {
+  usuals = every ? (project ? [every, resolvedTeam(project, every)] : [every]) : [];
+}
+
+/** A text written for the kind: one that is no usual team's. */
+function kindText(text: string | null | undefined, usual: (team: Team) => string | null | undefined): string | null {
+  const own = written(text);
+  return own && !usuals.some((team) => written(usual(team)) === own) ? own : null;
+}
+
 /** The team as a kind keeps it. */
 export function kindTeamOf(team: Team): KindTeam {
   const members: Record<string, KindMember> = {};
   for (const [id, m] of Object.entries(team.members)) {
-    members[id] = { on: m.on, tags: [...m.tags], model: m.model ?? null, effort: m.effort ?? null, full: Boolean(m.full), speed: m.speed ?? null };
+    const brief = kindText(m.brief, (usual) => usual.members[id]?.brief);
+    const reads = kindText(m.reads, (usual) => usual.members[id]?.reads);
+    members[id] = {
+      on: m.on,
+      tags: [...m.tags],
+      model: m.model ?? null,
+      effort: m.effort ?? null,
+      full: Boolean(m.full),
+      speed: m.speed ?? null,
+      ...(brief && { brief }),
+      ...(reads && { reads }),
+    };
   }
-  return { members };
+  const kept: KindTeam = { members };
+  for (const { key } of TEAM_TEXTS) {
+    const own = kindText(team[key], (usual) => usual[key]);
+    if (own) kept[key] = own;
+  }
+  return kept;
+}
+
+/** The texts to write for a kind, by key; null takes one away, and the usual team's is in force again. */
+export interface KindTexts {
+  team?: Partial<Record<TeamTextKey, string | null>>;
+  members?: Record<string, { brief?: string | null; reads?: string | null }>;
+}
+
+/**
+ * Writes texts for a kind that has a team, yours or ready-made: a ready-made one keeps its workers
+ * as they are with them, and is Ruddy's again once the last is taken away.
+ */
+export function writeKindTexts(name: string, texts: KindTexts, base: Team, ids: string[], offered: Offered): Kinds {
+  const kinds = readKinds();
+  const preset = presetNamed(name);
+  const had = keptTeam(name, kinds);
+  const ready = preset ? withPreset(base, preset, ids, offered) : null;
+  const was = had ?? (ready && kindTeamOf({ members: ready.members }));
+  if (!was) return kinds;
+  const next: KindTeam = { ...was, members: { ...was.members } };
+  for (const { key } of TEAM_TEXTS) {
+    const text = texts.team?.[key];
+    if (text === undefined) continue;
+    if (written(text)) next[key] = text as string;
+    else delete next[key];
+  }
+  for (const [id, change] of Object.entries(texts.members ?? {})) {
+    const member: KindMember = { ...(next.members[id] ?? { on: false, tags: [], model: null, effort: null, full: false, speed: null }) };
+    for (const key of ["brief", "reads"] as const) {
+      const text = change[key];
+      if (text === undefined) continue;
+      if (written(text)) member[key] = text;
+      else delete member[key];
+    }
+    next.members[id] = member;
+  }
+  if (preset) {
+    if (!hasTexts(next) && ready && sameWorkers(withKept(base, next, ids), ready, ids)) return forgetMine(preset);
+    return keep({ ...kinds, mine: { ...kinds.mine, [preset.id]: next } });
+  }
+  return keep({ ...kinds, own: kinds.own.map((k) => (sameName(k.name, name) ? { ...k, team: next } : k)) });
+}
+
+function hasTexts(team: KindTeam): boolean {
+  return TEAM_TEXTS.some(({ key }) => written(team[key])) || Object.values(team.members).some((m) => written(m.brief) || written(m.reads));
+}
+
+/** What the manager is told as it picks for a kind, where the kind has its own words for it. */
+export function assembleSystemFor(kind: string | null): string | null {
+  return kind ? written(keptTeam(kind, readKinds())?.assembleSystem) : null;
 }
 
 /** Keeps a kind you wrote, first in the list, with the team given (or, with none, the one it had). */
@@ -232,14 +314,43 @@ export function keptTeam(name: string, kinds: Kinds): KindTeam | null {
   return kinds.own.find((k) => sameName(k.name, name))?.team ?? null;
 }
 
-/** A kept team over the team as it is: each worker keeps its texts. An agent the kind never knew is not asked. */
+/** The team without a text another kind left on it as it was picked before: the usual one is there again. */
+function withoutKinds(team: Team, kinds: Kinds): Team {
+  const usual = usuals[usuals.length - 1];
+  const kept = [...Object.values(kinds.mine), ...kinds.own.flatMap((k) => (k.team ? [k.team] : []))];
+  const next = { ...team };
+  for (const { key } of TEAM_TEXTS) {
+    const now = written(team[key]);
+    if (now && kept.some((kind) => kind[key] === now)) next[key] = written(usual?.[key]);
+  }
+  const members = { ...team.members };
+  for (const [id, member] of Object.entries(members)) {
+    const usualMember = usual?.members[id];
+    let changed = false;
+    const nextMember = { ...member };
+    for (const field of ["brief", "reads"] as const) {
+      const now = written(member[field]);
+      if (now && kept.some((kind) => written(kind.members[id]?.[field]) === now)) {
+        nextMember[field] = written(usualMember?.[field]);
+        changed = true;
+      }
+    }
+    if (changed) members[id] = nextMember;
+  }
+  next.members = members;
+  return next;
+}
+
+/** A kept team over the team as it is: a text the kind has none of stays. An agent the kind never knew is not asked. */
 function withKept(team: Team, kept: KindTeam, ids: string[]): Team {
   const members = { ...team.members };
   for (const id of new Set([...ids, ...Object.keys(kept.members)])) {
     const wants = kept.members[id];
     members[id] = wants ? { ...memberOf(team, id), ...wants, tags: [...wants.tags] } : { ...memberOf(team, id), on: false, full: false };
   }
-  return { ...team, members };
+  const next: Team = { ...team, members };
+  for (const { key } of TEAM_TEXTS) if (written(kept[key])) next[key] = kept[key];
+  return next;
 }
 
 /**
@@ -248,9 +359,10 @@ function withKept(team: Team, kept: KindTeam, ids: string[]): Team {
  */
 export function kindTeam(name: string, team: Team, ids: string[], offered: Offered, kinds: Kinds): Team | null {
   const kept = keptTeam(name, kinds);
-  if (kept) return withKept(team, kept, ids);
+  const base = withoutKinds(team, kinds);
+  if (kept) return withKept(base, kept, ids);
   const preset = presetNamed(name);
-  return preset ? withPreset(team, preset, ids, offered) : null;
+  return preset ? withPreset(base, preset, ids, offered) : null;
 }
 
 /** The kind the workers are, yours before Ruddy's: what Start from is named after when none was picked. */

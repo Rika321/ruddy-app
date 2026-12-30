@@ -376,6 +376,12 @@ export interface Team {
   members: Record<string, TeamMember>;
   /** What Ruddy is told about handing work off, when the user changed it. */
   instructions?: string | null;
+  /** What Ruddy is told about answering its workers' requests, when the user changed it. */
+  answering?: string | null;
+  /** What the manager is told when it picks the workers, when the user changed it. */
+  assembleSystem?: string | null;
+  /** What a fork's first message is given, when the user changed it. */
+  forkNote?: string | null;
   /** Ruddy may answer what the agents it asked want allowed. It may unless this says false. */
   answers?: boolean;
 }
@@ -383,8 +389,39 @@ export interface Team {
 /** Ruddy's usual words, for the Advanced view: what a text is when the user has not written one. */
 export interface TeamWords {
   instructions: string;
+  answering: string;
+  /** With `{LISTED}` where the listed tags go. */
+  assembleSystem: string;
+  /** With `{agents}` where the agents asked in the other thread are named. */
+  forkNote: string;
+  /** All that is put before a message to Ruddy, around `{instructions}`, `{swarm}`, `{answering}` and `{call}`. */
+  message: string;
+  /** The same where Ruddy does not answer requests. */
+  messageQuiet: string;
+  /** All a worker is given, around `{title}`, `{start}` and `{brief}`. */
+  handoff: string;
   /** By agent: what is put before a brief. */
   briefs: Record<string, string>;
+}
+
+/** What an agent is asked to draft of Ruddy's prompts, as `team_draft_prompts` takes it. */
+export interface DraftAsk {
+  agent: string;
+  /** Null leaves the agent on its own. */
+  model: string | null;
+  effort: string | null;
+  fast: boolean;
+  /** The project the prompts are for, where they are for one: the agent is given a short look at it. */
+  projectId: string | null;
+  /** The prompts it may write, by key: `instructions`, `codex-brief`. */
+  keys: string[];
+  /** The goal, the rules and what the prompts say now. */
+  text: string;
+}
+
+export interface Drafted {
+  drafts: { key: string; text: string; why: string }[];
+  ms: number;
 }
 
 /** What the Thread menu in the menu bar is told of the open thread. */

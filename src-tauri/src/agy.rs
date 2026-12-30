@@ -2889,6 +2889,76 @@ pub fn goal_do<R: Runtime>(app: &AppHandle<R>, thread_id: &str, action: &str) ->
     }
 }
 
+/// What `agy` is told for one question outside any thread. A level goes only where one was picked:
+/// a model that takes none refuses the flag.
+fn once_args(model: Option<&str>, effort: Option<&str>, schema: &str, text: &str) -> Result<Vec<String>, String> {
+    let options = RunOptions { model: model.map(str::to_string), effort: effort.map(str::to_string), ..Default::default() };
+    let settings = Settings::from(&options)?;
+    let mut args: Vec<String> = ["--output-format", "json", "--disable-slash-commands", "--json-schema", schema].map(str::to_string).to_vec();
+    for (flag, value) in [("--model", settings.model), ("--effort", settings.effort)] {
+        args.extend(value.into_iter().flat_map(|value| [flag.to_string(), value]));
+    }
+    // Print mode takes the words here alone: with none it reads nothing from its input.
+    args.extend(["-p".to_string(), text.to_string()]);
+    Ok(args)
+}
+
+/// The answer in what print mode printed, and the conversation it was given in.
+fn once_answer(printed: &str) -> (Option<String>, Result<Value, String>) {
+    let Ok(out) = serde_json::from_str::<Value>(printed.trim()) else {
+        return (None, Err("Antigravity’s answer could not be read.".into()));
+    };
+    let conversation = out["conversation_id"].as_str().filter(|id| side::whole_id(id)).map(str::to_string);
+    let answer = match out["error"].as_str().and_then(|why| why.lines().next()).filter(|why| !why.is_empty()) {
+        Some(why) => Err(format!("Antigravity: {why}")),
+        None if out["structured_output"].is_object() => Ok(out["structured_output"].clone()),
+        None => out["response"].as_str().and_then(crate::assemble::json_in).ok_or_else(|| "Antigravity’s answer could not be read.".into()),
+    };
+    (conversation, answer)
+}
+
+/// Asks one question outside any thread, in print mode, and gives back its answer as JSON of the
+/// shape `schema`. A step it wants to take is refused, as nobody is there to allow it. The
+/// conversation it makes for that is deleted.
+pub fn once(cwd: &Path, model: Option<&str>, effort: Option<&str>, schema: &str, text: &str, patience: Duration) -> Result<Value, String> {
+    let bin = find().ok_or("Antigravity is not installed.")?;
+    let mut command = crate::sys::command(&bin);
+    command.current_dir(cwd).args(once_args(model, effort, schema, text)?);
+    let (conversation, answer) = once_answer(&crate::assemble::run_for(command, "", NAME, patience)?);
+    if let Some(conversation) = conversation {
+        let _ = ask_agy(&bin, &["conversations", "clean", "--yes", &conversation]);
+    }
+    answer
+}
+
+#[cfg(test)]
+mod once_tests {
+    use super::*;
+
+    #[test]
+    fn a_question_outside_a_thread_goes_on_the_model_and_level_picked() {
+        let args = once_args(Some("gemini-4-neon"), Some("high"), "{}", "Say so.").unwrap();
+        assert_eq!(args[args.len() - 6..], ["--model", "gemini-4-neon", "--effort", "high", "-p", "Say so."]);
+        let own = once_args(None, None, "{}", "Say so.").unwrap();
+        assert!(!own.iter().any(|arg| arg == "--model" || arg == "--effort"));
+        assert!(!args.iter().any(|arg| arg == SKIPS_ASKING));
+        assert!(once_args(Some("--model"), None, "{}", "x").is_err() && once_args(None, Some("warp"), "{}", "x").is_err());
+    }
+
+    /// As agy 1.5.31 printed them.
+    #[test]
+    fn print_mode_s_answer_is_read() {
+        let id = "36915c6c-9ca0-4f29-b84d-f5d9a61633a8";
+        let ok = json!({ "conversation_id": id, "status": "SUCCESS", "response": "{\"prompts\":[1]}\n", "structured_output": { "prompts": [] } });
+        assert_eq!(once_answer(&ok.to_string()), (Some(id.to_string()), Ok(json!({ "prompts": [] }))));
+        let loose = json!({ "conversation_id": "", "response": "{\"prompts\":[1]}\n" });
+        assert_eq!(once_answer(&loose.to_string()), (None, Ok(json!({ "prompts": [1] }))));
+        let bad = json!({ "conversation_id": "", "status": "ERROR", "error": "invalid model selection\nAvailable models:" });
+        assert_eq!(once_answer(&bad.to_string()), (None, Err("Antigravity: invalid model selection".into())));
+        assert!(once_answer("oops").1.is_err());
+    }
+}
+
 pub mod phone;
 pub mod side;
 

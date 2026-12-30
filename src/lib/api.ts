@@ -11,6 +11,7 @@ import type { LinkApp, LinkFile, Opened } from "./links";
 import { nativePages, showPage, targetOfLink } from "./pages";
 import type { NativeTarget, PageEvent, PageShown, PreviewSource, Rect } from "./pages";
 import type { PiHow, PiListed, PiSignInEvent } from "./piTypes";
+import { assembleSystemFor } from "./assemble";
 import type { AssembleAsk, Assembled } from "./assemble";
 import type { SideChat } from "./side";
 import type {
@@ -28,6 +29,8 @@ import type {
   CodexComputerUseStatus,
   ComputerApp,
   DictationEvent,
+  DraftAsk,
+  Drafted,
   DictationLocale,
   VoiceActive,
   VoiceView,
@@ -228,6 +231,8 @@ export interface Api {
   onSide(handler: (chat: SideChat) => void): () => void;
   /** Has the manager pick the workers again, for a kind of work and the message in the box (`assemble.rs`). */
   teamAssemble(ask: AssembleAsk): Promise<Assembled>;
+  /** Has the agent and model picked draft some of Ruddy's prompts (`draft_prompts.rs`). */
+  draftPrompts(ask: DraftAsk): Promise<Drafted>;
   /**
    * What the agent says of itself and of a thread: its status, or what has been used. No message
    * is sent and nothing joins the thread. With no thread, the agent picked at a project's home is asked.
@@ -521,7 +526,9 @@ const tauriApi: Api = {
   sideChats: () => invoke("side_chats"),
   sideClear: (threadId) => invoke("side_clear", { threadId }),
   onSide: (handler) => subscribe("ruddy:side", handler),
-  teamAssemble: (ask) => invoke("team_assemble", { ask }),
+  // A kind of work can keep its own words for the manager that picks.
+  teamAssemble: (ask) => invoke("team_assemble", { ask: { ...ask, system: assembleSystemFor(ask.kind) } }),
+  draftPrompts: (ask) => invoke("team_draft_prompts", { ask }),
   report: (kind, projectId, agent, threadId, model) => invoke("report", { kind, projectId, agent, threadId, model }),
   setAgyAutoCompact: (threadId, value) => invoke("set_agy_auto_compact", { threadId, value }),
   setCodexAutoCompact: (threadId, value) => invoke("set_codex_auto_compact", { threadId, value }),

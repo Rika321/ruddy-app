@@ -586,13 +586,15 @@ fn hello() -> Value {
     })
 }
 
-/// A short exchange with the harness that starts no turn: a question at a time, each waited for.
+/// A short exchange with the harness outside any thread: a question at a time, each waited for.
 struct Talk {
     child: Child,
     stdin: Option<ChildStdin>,
     answers: mpsc::Receiver<Value>,
     next: u64,
     deadline: Instant,
+    /// What the agent said meanwhile.
+    words: String,
 }
 
 impl Talk {
@@ -608,14 +610,13 @@ impl Talk {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
                 if let Ok(message) = serde_json::from_str::<Value>(&line) {
-                    // Answers have an id and no method of their own.
-                    if message["method"].is_null() && !message["id"].is_null() && found.send(message).is_err() {
+                    if found.send(message).is_err() {
                         break;
                     }
                 }
             }
         });
-        Ok(Self { child, stdin: Some(stdin), answers, next: 1, deadline: Instant::now() + PATIENCE })
+        Ok(Self { child, stdin: Some(stdin), answers, next: 1, deadline: Instant::now() + PATIENCE, words: String::new() })
     }
 
     fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -627,12 +628,27 @@ impl Talk {
         if !params.is_null() {
             asked["params"] = params;
         }
-        writeln!(stdin, "{asked}")
-            .and_then(|()| stdin.flush())
-            .map_err(|err| format!("Could not reach DeepSeek Harness: {err}"))?;
+        let mut say = |message: &Value| {
+            writeln!(stdin, "{message}").and_then(|()| stdin.flush()).map_err(|err| format!("Could not reach DeepSeek Harness: {err}"))
+        };
+        say(&asked)?;
         loop {
             let left = self.deadline.saturating_duration_since(Instant::now());
             let message = self.answers.recv_timeout(left).map_err(|_| "DeepSeek Harness did not answer.".to_string())?;
+            // An answer has an id and no method of its own.
+            if let Some(method) = message["method"].as_str() {
+                let update = &message["params"]["update"];
+                if method == "session/update" && update["sessionUpdate"] == "agent_message_chunk" {
+                    self.words.push_str(update["content"]["text"].as_str().unwrap_or_default());
+                } else if !message["id"].is_null() {
+                    // It asks to take a step, or something of Ruddy: neither is done here.
+                    say(&match method {
+                        "session/request_permission" => json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "outcome": { "outcome": "cancelled" } } }),
+                        _ => json!({ "jsonrpc": "2.0", "id": message["id"], "error": { "code": -32601, "message": "Ruddy does not do that here." } }),
+                    })?;
+                }
+                continue;
+            }
             if message["id"].as_u64() == Some(id) {
                 return match message.get("error").filter(|error| !error.is_null()) {
                     Some(error) => Err(error_text(error)),
@@ -651,6 +667,102 @@ impl Talk {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Asks one question outside any thread, on a session of its own that can only read, and returns
+/// what the agent said. The session's folder is taken away afterwards.
+pub fn once(model: Option<&str>, effort: Option<&str>, text: &str, patience: Duration) -> Result<String, String> {
+    let folder = work_dir().join("once");
+    std::fs::create_dir_all(&folder).map_err(|err| format!("Could not make {}: {err}", folder.display()))?;
+    // The harness knows a folder by where it really is.
+    let folder = folder.real_path().unwrap_or(folder);
+    once_in(&Launch::found()?, &folder, model, effort, text, patience)
+}
+
+fn once_in(launch: &Launch, folder: &Path, model: Option<&str>, effort: Option<&str>, text: &str, patience: Duration) -> Result<String, String> {
+    let options = RunOptions { model: model.map(str::to_string), effort: effort.map(str::to_string), ..Default::default() };
+    let settings = Settings::from(&options, launch.model.clone().or_else(usual_model))?;
+    let patches = settings.route.iter().map(route_patch).collect::<Result<Vec<_>, _>>()?;
+    let mut command = launch.command("acp", folder, &patches);
+    command.env("DSH_PERMISSION_MODE", PLANS_IN);
+    let mut talk = Talk::start(command)?;
+    talk.deadline = Instant::now() + patience;
+    let mut opened = None;
+    let answer = (|| {
+        talk.ask("initialize", hello())?;
+        let made = talk.ask("session/new", json!({ "cwd": folder, "mcpServers": [] }))?;
+        let session = made["sessionId"].as_str().ok_or("DeepSeek Harness did not say which session it opened.")?.to_string();
+        opened = Some(session.clone());
+        let mut now = state(&made["configOptions"]);
+        let set = |option: &str, value: &str| json!({ "sessionId": session, "configId": option, "value": value });
+        // The model first: the levels are its own.
+        if let Some(route) = settings.route.as_ref().filter(|route| now.route.as_ref() != Some(*route)) {
+            now = state(&talk.ask("session/set_config_option", set("model", &route.wire()))?["configOptions"]);
+        }
+        if let Some(effort) = settings.effort.as_deref().filter(|effort| now.effort.as_deref() != Some(*effort)) {
+            talk.ask("session/set_config_option", set("reasoning_effort", effort))?;
+        }
+        talk.words.clear();
+        talk.ask("session/prompt", json!({ "sessionId": session, "prompt": [text_block(text)] }))?;
+        let _ = talk.ask("session/close", json!({ "sessionId": session }));
+        let words = talk.words.trim().to_string();
+        if words.is_empty() { Err("DeepSeek Harness had no answer.".to_string()) } else { Ok(words) }
+    })();
+    talk.end();
+    // Only the session made here, by the id the harness gave it.
+    if let Some(made) = opened.and_then(|session| record::folder(&launch.home()?, &session)) {
+        let _ = std::fs::remove_dir_all(made);
+    }
+    answer
+}
+
+#[cfg(all(test, unix))]
+mod once_tests {
+    use super::*;
+
+    /// A stand-in harness: it writes down what it is told, asks for a step before it answers, and
+    /// says its words in two pieces.
+    const STAND_IN: &str = r#"#!/bin/sh
+echo "args $* mode $DSH_PERMISSION_MODE" >> "$DSH_HOME/told"
+while IFS= read -r line; do
+  echo "$line" >> "$DSH_HOME/told"
+  id=$(printf '%s' "$line" | sed -E 's/.*"id":([0-9]+).*/\1/')
+  case "$line" in
+    *'"method":"session/new"'*)
+      mkdir -p "$DSH_HOME/sessions/here/s-1" "$DSH_HOME/sessions/here/s-2"
+      echo '{"id":'"$id"',"result":{"sessionId":"s-1","configOptions":[{"id":"model","currentValue":"[\"deepseek-account\",\"deepseek-flash\"]"},{"id":"reasoning_effort","currentValue":"low"}]}}' ;;
+    *'"method":"session/prompt"'*)
+      echo '{"id":'"$id"',"method":"session/request_permission","params":{}}'
+      IFS= read -r refused; echo "$refused" >> "$DSH_HOME/told"
+      echo '{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"{\"prompts\":"}}}}'
+      echo '{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"[]}"}}}}'
+      echo '{"id":'"$id"',"result":{"stopReason":"end_turn"}}' ;;
+    *'"method"'*) echo '{"id":'"$id"',"result":{}}' ;;
+  esac
+done
+"#;
+
+    #[test]
+    fn a_question_outside_a_thread_runs_on_the_harness_itself() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("ruddy-dsh-once-{}", new_id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let bin = home.join("dsh");
+        std::fs::write(&bin, STAND_IN).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let launch = Launch { bin, env: vec![("DSH_HOME".into(), home.to_string_lossy().into_owned())], patches: Vec::new(), model: None };
+        let said = once_in(&launch, &home, Some("deepseek-account/deepseek-v4-pro"), Some("max"), "Write.", Duration::from_secs(20));
+        assert_eq!(said.as_deref(), Ok("{\"prompts\":[]}"));
+        let told = std::fs::read_to_string(home.join("told")).unwrap();
+        assert!(told.starts_with("args --profile acp --patch ") && told.contains("mode read-only"), "{told}");
+        assert!(told.contains(r#""value":"[\"deepseek-account\",\"deepseek-v4-pro\"]""#), "the model picked: {told}");
+        assert!(told.contains(r#""configId":"reasoning_effort""#) && told.contains(r#""value":"max""#), "the level picked: {told}");
+        assert!(told.contains(r#""outcome":"cancelled""#), "a step is refused: {told}");
+        // Its own session is taken away, and no other.
+        assert!(!home.join("sessions/here/s-1").exists() && home.join("sessions/here/s-2").exists());
+        assert!(once_in(&launch, &home, Some("flash"), None, "x", Duration::from_secs(5)).is_err(), "no model of the harness");
+        let _ = std::fs::remove_dir_all(home);
     }
 }
 

@@ -41,6 +41,7 @@ fn main() {
             "team_carried",
             "team_apply",
             "team_assemble",
+            "team_draft_prompts",
             "side_ask",
             "side_chats",
             "side_clear",

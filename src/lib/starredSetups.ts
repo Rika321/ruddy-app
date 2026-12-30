@@ -24,6 +24,8 @@ export interface StarredSetup {
   team: Team;
 }
 
+const TEXTS = ["instructions", "answering", "assembleSystem", "forkNote"] as const;
+
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
 function memberFrom(raw: unknown): TeamMember | null {
@@ -53,7 +55,7 @@ function teamFrom(raw: unknown): Team | null {
     }
   }
   const team: Team = { members };
-  if (text(t.instructions)) team.instructions = text(t.instructions);
+  for (const key of TEXTS) if (text(t[key])) team[key] = text(t[key]);
   if (t.answers === false) team.answers = false;
   return team;
 }
@@ -167,7 +169,7 @@ function sameAsked(a: TeamMember, b: TeamMember): boolean {
 /**
  * Whether the Manager and team now are the setup kept: the same lead, the same workers switched on
  * for the same work (of the agents `askableIds`, and any other the setup switched on), the same
- * instructions and Answers requests.
+ * texts of its own and Answers requests.
  */
 export function sameSetup(setup: StarredSetup, lead: SetupLead, team: Team, askableIds: string[]): boolean {
   const l = setup.lead;
@@ -182,5 +184,5 @@ export function sameSetup(setup: StarredSetup, lead: SetupLead, team: Team, aska
   }
   const ids = new Set([...askableIds, ...Object.keys(setup.team.members).filter((id) => setup.team.members[id]?.on)]);
   for (const id of ids) if (!sameAsked(setup.team.members[id] ?? OFF, team.members[id] ?? OFF)) return false;
-  return written(setup.team.instructions) === written(team.instructions) && (setup.team.answers !== false) === (team.answers !== false);
+  return TEXTS.every((key) => written(setup.team[key]) === written(team[key])) && (setup.team.answers !== false) === (team.answers !== false);
 }

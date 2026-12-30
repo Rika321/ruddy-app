@@ -392,8 +392,66 @@ export function tagOf(words: string): string {
 }
 
 /** A text the user wrote, or null for one left as it comes: an emptied field is left as it comes. */
-function written(text: string | null | undefined): string | null {
+export function written(text: string | null | undefined): string | null {
   return text && text.trim() ? text : null;
+}
+
+/** The team's own texts, and what a message's note calls each: `ruddy:instructions`. */
+export const TEAM_TEXTS = [
+  { key: "instructions", note: "instructions" },
+  { key: "answering", note: "permission rules" },
+  { key: "assembleSystem", note: "worker picker prompt" },
+  { key: "forkNote", note: "fork note" },
+] as const;
+
+export type TeamTextKey = (typeof TEAM_TEXTS)[number]["key"];
+
+function sameText(a: Team, b: Team, key: TeamTextKey): boolean {
+  return written(a[key]) === written(b[key]);
+}
+
+/** A project's own team with every project's texts where it has none of its own, as `team.rs` `usual_for` has it. */
+export function resolvedTeam(own: Team | null | undefined, every: Team): Team {
+  if (!own) return every;
+  const team: Team = { ...own, members: { ...own.members } };
+  for (const { key } of TEAM_TEXTS) team[key] = written(own[key]) ?? written(every[key]);
+  for (const [id, member] of Object.entries(own.members)) {
+    const theirs = every.members[id];
+    if (theirs) team.members[id] = { ...member, brief: written(member.brief) ?? written(theirs.brief), reads: written(member.reads) ?? written(theirs.reads) };
+  }
+  return team;
+}
+
+/**
+ * A project's team as it is kept: a text that is every project's is left out, so it follows that
+ * one as it changes. Null where nothing of its own is left. `team.rs` `set_usual` does the same.
+ */
+export function ownTeam(team: Team, every: Team): Team | null {
+  const own: Team = { ...team, members: { ...team.members } };
+  for (const { key } of TEAM_TEXTS) own[key] = sameText(team, every, key) ? null : written(team[key]);
+  for (const [id, member] of Object.entries(team.members)) {
+    const theirs = every.members[id];
+    if (!theirs) continue;
+    own.members[id] = {
+      ...member,
+      brief: written(member.brief) === written(theirs.brief) ? null : written(member.brief),
+      reads: written(member.reads) === written(theirs.reads) ? null : written(member.reads),
+    };
+  }
+  return sameTeam(resolvedTeam(own, every), every) ? null : own;
+}
+
+/**
+ * A thread's team, to be kept as a project's. A thread that leaves a text out has Ruddy's words
+ * there; a project that does has every project's. So Ruddy's words are written out where they differ.
+ */
+export function asProjectTeam(team: Team, every: Team, words: TeamWords): Team {
+  const out: Team = { ...team, members: { ...team.members } };
+  for (const { key } of TEAM_TEXTS) if (!written(team[key]) && written(every[key])) out[key] = words[key];
+  for (const [id, member] of Object.entries(team.members)) {
+    if (!written(member.brief) && written(every.members[id]?.brief)) out.members[id] = { ...member, brief: words.briefs[id] ?? null };
+  }
+  return out;
 }
 
 function sameTags(a: string[], b: string[]): boolean {
@@ -436,7 +494,7 @@ export function sameWorkers(a: Team, b: Team, ids: string[]): boolean {
 export function sameTeam(a: Team, b: Team): boolean {
   const ids = new Set([...Object.keys(a.members), ...Object.keys(b.members)]);
   for (const id of ids) if (!sameMember(memberOf(a, id), memberOf(b, id))) return false;
-  return written(a.instructions) === written(b.instructions) && answersOf(a) === answersOf(b);
+  return TEAM_TEXTS.every(({ key }) => sameText(a, b, key)) && answersOf(a) === answersOf(b);
 }
 
 /** A team as it is sent and saved: emptied texts are left out. */
@@ -452,7 +510,8 @@ function tidy(team: Team): Team {
     };
   }
   // Said only where it is not so, as the app keeps it.
-  return { ...team, members, instructions: written(team.instructions), answers: answersOf(team) ? undefined : false };
+  const texts = Object.fromEntries(TEAM_TEXTS.map(({ key }) => [key, written(team[key])]));
+  return { ...team, members, ...texts, answers: answersOf(team) ? undefined : false };
 }
 
 /** A team with only these agents on it. What is kept of the others stays, switched off. */
@@ -593,7 +652,7 @@ export function teamNote(edited: Team, base: Team, ids: string[], offered: Offer
     if (written(now.reads) !== written(was.reads)) out.push(`${id}:reads`);
     if (written(now.brief) !== written(was.brief)) out.push(`${id}:brief`);
   }
-  if (written(edited.instructions) !== written(base.instructions)) out.push("ruddy:instructions");
+  for (const { key, note } of TEAM_TEXTS) if (!sameText(edited, base, key)) out.push(`ruddy:${note}`);
   return out;
 }
 
@@ -628,11 +687,11 @@ export function startingTeam(setup: Pick<TeamSetup, "now" | "own" | "carried" | 
 
 /**
  * How many changes a draft makes to the team in force, as the bar that applies them counts them:
- * an agent each, and one each for Ruddy's instructions and for whether it answers requests.
+ * an agent each, and one each for Ruddy's own texts and for whether it answers requests.
  */
 export function changeCount(draft: Team, base: Team, ids: string[]): number {
   const agents = ids.filter((id) => !sameMember(memberOf(draft, id), memberOf(base, id))).length;
-  return agents + Number(written(draft.instructions) !== written(base.instructions)) + Number(answersOf(draft) !== answersOf(base));
+  return agents + TEAM_TEXTS.filter(({ key }) => !sameText(draft, base, key)).length + Number(answersOf(draft) !== answersOf(base));
 }
 
 /** A worker at work for the thread Ruddy leads: its thread, the name Ruddy gave it, and what it runs on. */

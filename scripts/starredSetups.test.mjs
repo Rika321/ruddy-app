@@ -66,3 +66,14 @@ test("sameSetup compares the lead and the workers asked", () => {
   assert.ok(!s.sameSetup(added, lead, { ...team, instructions: "do it" }, ids));
   assert.ok(!s.sameSetup(added, lead, { ...team, members: { ...team.members, claude: { on: true, tags: [] } } }, ids));
 });
+
+test("a setup keeps the texts of its own", () => {
+  const texts = { instructions: "i", answering: "a", assembleSystem: "s", forkNote: "f" };
+  const { added } = s.addStarredSetup({ name: "n", lead, team: { ...team, ...texts } });
+  const kept = s.starredSetups()[0].team;
+  for (const [key, text] of Object.entries(texts)) {
+    assert.equal(kept[key], text);
+    assert.ok(!s.sameSetup(added, lead, { ...team, ...texts, [key]: null }, ["codex"]), `${key} is looked at`);
+  }
+  assert.ok(s.sameSetup(added, lead, { ...team, ...texts }, ["codex"]));
+});

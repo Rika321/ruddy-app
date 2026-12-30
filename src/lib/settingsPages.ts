@@ -2,12 +2,13 @@ import type { IconName } from "../components/Icon";
 import { isMac } from "./platform";
 
 /** The pages of Settings, one at a time in the card; their list takes the sidebar's place. */
-export type SettingsPage = "agents" | "team" | "browser" | "apps" | "phone" | "voice" | "general";
+export type SettingsPage = "agents" | "team" | "prompts" | "browser" | "apps" | "phone" | "voice" | "general";
 
 /** In the order listed; a new `group` starts after a line. */
 export const SETTINGS_PAGES: { id: SettingsPage; name: string; icon: IconName; group: number }[] = [
   { id: "agents", name: "Agents", icon: "helper", group: 0 },
   { id: "team", name: "Who does what", icon: "list", group: 0 },
+  { id: "prompts", name: "Ruddy System Prompt", icon: "compose", group: 0 },
   { id: "browser", name: "Browser", icon: "globe", group: 1 },
   { id: "apps", name: "Allowed apps", icon: "apps", group: 1 },
   { id: "phone", name: "Phone", icon: "phone", group: 1 },
@@ -29,6 +30,16 @@ export const SETTINGS_FIND: SettingsHit[] = [
   { page: "agents", find: null, name: "Model picker", words: "switch show hide off on" },
   { page: "team", find: null, name: "Who does what", words: "tags roles usual swarm team every project model reasoning" },
   { page: "team", find: "answers", name: "Ruddy answers requests", words: "permissions allow deny approve" },
+  { page: "prompts", find: null, name: "Ruddy System Prompt", words: "prompts instructions words custom default reset draft agent" },
+  { page: "prompts", find: "prompt:instructions", name: "Manager instructions", words: "system prompt ruddy hand off" },
+  { page: "prompts", find: "prompt:answering", name: "Permission rules", words: "system prompt answers requests allow deny approve" },
+  { page: "prompts", find: "prompt:assembleSystem", name: "Worker picker prompt", words: "system prompt assemble swarm pick" },
+  { page: "prompts", find: "prompt:forkNote", name: "Fork handoff note", words: "system prompt fork thread" },
+  { page: "prompts", find: "prompt:protocol", name: "Built-in commands", words: "system prompt locked protocol swarm spawn wait" },
+  ...[["claude", "Claude Code"], ["codex", "Codex"], ["agy", "Antigravity"], ["dsh", "DeepSeek Harness"], ["pi", "Pi"]].flatMap(([id, name]) => [
+    { page: "prompts" as const, find: `prompt:${id}-brief`, name: `${name} brief prefix`, words: "system prompt worker start of every brief" },
+    { page: "prompts" as const, find: `prompt:${id}-reads`, name: `${name} role description`, words: "system prompt worker reads line" },
+  ]),
   { page: "browser", find: "browser-after", name: "Close browsers when not used", words: "idle timeout memory chrome hidden" },
   { page: "browser", find: null, name: "Open browsers", words: "close unused memory chrome" },
   { page: "apps", find: null, name: "Allowed apps", words: "always computer use allow" },

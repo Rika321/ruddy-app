@@ -23,6 +23,8 @@ import type {
   ComputerApp,
   PhoneView,
   DictationEvent,
+  DraftAsk,
+  Drafted,
   DictationLocale,
   VoiceRefusal,
   VoiceView,
@@ -2614,16 +2616,59 @@ let demoTeam: import("./types").Team = {
     pi: { on: false, tags: [] },
   },
 };
+/** Word for word what `team.rs` `words` gives the window. */
 const demoTeamWords: import("./types").TeamWords = {
   instructions:
     "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.\nYou can also help workers finish the work when needed.",
+  answering:
+    "When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it.",
+  assembleSystem:
+    "You are Ruddy, a manager. You do not do the work yourself: you hand parts of it to coding agents, your workers. Pick the workers for the task: which ones to ask, what each is asked for, and the model, reasoning level and speed each runs on.\n\nRules:\n- Ask only the workers the task needs, and switch the others off. Fewer is better: one worker is fine for a small task.\n- Give each worker you ask 1 to 4 tags: short lower-case phrases saying what you will ask it for. Use these exact phrases where one fits: {LISTED}. Otherwise two or three words of your own.\n- Play to each agent's strengths. Two workers should not get the same job unless one checks the other.\n- model: a value from that worker's list, or null to leave it on its own default. effort: one of that model's levels, or null. Bigger models and higher levels for hard, long or creative work; smaller and lower for quick or routine work.\n- fast: true only where that model says fast, and only when speed matters more than cost.\n- why: at most 8 words, for the user.\n- When a kind of work is named, pick the swarm that kind of work needs here, and fit the task to it if there is one.\n- With no task and no kind of work, pick a swarm for the kind of work this project shows.\n- If the kind of work makes no sense, change nothing: answer every worker as it is now, with why \"unclear\".\n- Keep what is there now where it still fits.\nAnswer with the JSON only.",
+  forkNote:
+    "[This thread is a fork. The conversation before this message was copied from the thread it was forked from, which goes on by itself.]\n{agents}Work asked for there and not finished is being done there: leave it. Do what the user's message below asks, and ask agents only for that.",
+  message:
+    "[From Ruddy, the app this thread runs in. The user's message follows.]\n{instructions}\n\nThe swarm for this turn:\n{swarm}\n\nThe command, one call each time, with the brief or message in single quotes and nothing else on the line:\n{call} agents\n{call} spawn --agent <id> --name <short-name> '<brief>'\n{call} list\n{call} wait [--timeout <seconds>] [<name> …]\n{call} read <name>\n{call} send <name> '<message>'\n{call} stop <name>\n{call} allow <name>\n{call} deny <name> '<why>'\n`spawn` returns at once: the agent works in a thread of its own, in this folder, and its report reaches you as a message when its turn ends. Workers with different names can run in parallel on the same agent. {answering}\n\n",
+  messageQuiet:
+    "[From Ruddy, the app this thread runs in. The user's message follows.]\n{instructions}\n\nThe swarm for this turn:\n{swarm}\n\nThe command, one call each time, with the brief or message in single quotes and nothing else on the line:\n{call} agents\n{call} spawn --agent <id> --name <short-name> '<brief>'\n{call} list\n{call} wait [--timeout <seconds>] [<name> …]\n{call} read <name>\n{call} send <name> '<message>'\n{call} stop <name>\n`spawn` returns at once: the agent works in a thread of its own, in this folder, and its report reaches you as a message when its turn ends. Workers with different names can run in parallel on the same agent.\n\n",
+  handoff:
+    "[Asked by Ruddy, for the thread “{title}”. Other agents may be at work in this folder.]\n{start}\n\n{brief}",
   briefs: {
-    claude: "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
-    codex: "Keep to the files named in the brief.\nEnd with the list of files you made or changed.",
-    dsh: "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
-    pi: "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
+    claude:
+      "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
+    codex:
+      "Keep to the files named in the brief.\nEnd with the list of files you made or changed.",
+    agy:
+      "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
+    dsh:
+      "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
+    pi:
+      "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
   },
 };
+
+/**
+ * What an agent would draft: each prompt it was shown, with a line added for the goal and for each
+ * style picked. A goal with "fail" in it fails, and one with "nothing" changes nothing.
+ */
+async function demoDraftPrompts(ask: DraftAsk): Promise<Drafted> {
+  await pause(1600);
+  const goal = /^Goal: (.*)$/m.exec(ask.text)?.[1] ?? "";
+  if (/\bfail\b/i.test(goal)) throw "DeepSeek Harness did not answer.";
+  const add = goal && goal !== "none given" ? [goal] : [];
+  const styles = [...ask.text.matchAll(/^- (Strict review|Parallel coding|Concise diffs|Chinese output): (.*)$/gm)];
+  for (const [, , line] of styles) add.push(line);
+  if (!add.length) add.push("Say what you checked.");
+  const drafts = /\bnothing\b/i.test(goal)
+    ? []
+    : ask.keys.flatMap((key) => {
+        const now = new RegExp(`^### ${key}\\n[^\\n]*\\n<<<\\n([\\s\\S]*?)\\n>>>`, "m").exec(ask.text)?.[1];
+        // A role is a line: the demo leaves those, as an agent may, unless one alone was asked for.
+        if (now === undefined || (ask.keys.length > 1 && (key === "forkNote" || key.endsWith("-reads")))) return [];
+        const text = key.endsWith("-reads") ? `${now} · ${add.join(" · ")}` : `${now}\n${add.join("\n")}`;
+        return [{ key, text, why: styles[0]?.[1] ?? "From your goal" }];
+      });
+  return { drafts, ms: 1600 };
+}
 
 const DEMO_DRAFTS = "ruddy:demo-drafts";
 
@@ -3219,6 +3264,7 @@ export const demoApi: Api = {
     throw PREVIEW_NOTE;
   },
   teamAssemble: demoAssemble,
+  draftPrompts: demoDraftPrompts,
   async sideAsk(threadId, question) {
     const target = find(threadId);
     // As in the app: only some agents can be asked on the side.

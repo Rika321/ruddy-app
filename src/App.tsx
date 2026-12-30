@@ -61,7 +61,7 @@ import { usePhone } from "./lib/phone";
 import { onPiChanged, openPiProviders } from "./lib/pi";
 import { onSignInDone } from "./lib/signin";
 import { answering, asMessage, canAnswerAside, unseen, useSideChats, useSideSeen } from "./lib/side";
-import { askable, atWorkFor, sameTeam, withRuddy } from "./lib/team";
+import { asProjectTeam, askable, atWorkFor, ownTeam, resolvedTeam, withRuddy } from "./lib/team";
 import type { TeamSetup } from "./lib/team";
 import { useTheme } from "./lib/theme";
 import { onCliUpdateDone, setCliBusy, setUpdateBusy, startCliUpdateChecks, startUpdateChecks } from "./lib/updates";
@@ -85,7 +85,7 @@ import type {
 } from "./lib/types";
 import { isMac, keys, menuKeyOf } from "./lib/platform";
 import { prefs } from "./lib/prefs";
-import { kindAt, setKindAt } from "./lib/assemble";
+import { kindAt, knowUsual, setKindAt } from "./lib/assemble";
 import "./seam.css";
 import "./edges.css";
 import { ThreadConfirmDialog, expandWithAsked } from "./components/ThreadConfirmDialog";
@@ -770,15 +770,16 @@ export default function App() {
   /** Keeps a project's own usual team, or (null) takes it away: the project follows every project's again. */
   async function saveProjectTeam(id: string, next: Team | null) {
     const before = projectTeams;
+    // One the same as every project's is not kept, nor a text that is, as the app does not keep them either.
+    const own = next && team ? ownTeam(next, team) : next;
     setProjectTeams((was) => {
       const now = { ...was };
-      // One the same as every project's is not kept, as the app does not keep it either.
-      if (next && !(team && sameTeam(next, team))) now[id] = next;
+      if (own) now[id] = own;
       else delete now[id];
       return now;
     });
     try {
-      await api.setTeam(next, id);
+      await api.setTeam(own, id);
     } catch (err) {
       setProjectTeams(before);
       throw err;
@@ -788,7 +789,7 @@ export default function App() {
   /** Save as usual in the Team panel: for this project, or for every project (this one included). */
   async function saveUsual(next: Team, where: "project" | "every") {
     try {
-      if (where === "project" && projectId) await saveProjectTeam(projectId, next);
+      if (where === "project" && projectId) await saveProjectTeam(projectId, team && teamWords ? asProjectTeam(next, team, teamWords) : next);
       else {
         await saveTeam(next);
         if (projectId && projectTeams[projectId]) await saveProjectTeam(projectId, null);
@@ -1896,13 +1897,16 @@ export default function App() {
   // the model picker's Ruddy tab also before Ruddy leads, and goes with a message only once it does.
   // While Ruddy works in the thread, a change can be put in force at once, for its next hand-offs.
   const ruddyWorks = Boolean(inThread && threadId && threadLed && hasActiveRun);
+  // A kind of work keeps only the texts that are not the usual teams' own.
+  knowUsual(team, (projectId && projectTeams[projectId]) || null);
   const teamSetup: TeamSetup | null =
     ready && team && teamWords && !draft
       ? {
           // The box's place: picking a model for Ruddy to lead with, here or for a thread of its
           // own, keeps what was set before it.
           key: threadId ? threadId : `new:${projectId}`,
-          usual: (projectId ? projectTeams[projectId] : undefined) ?? team,
+          // A text the project's own team leaves out is every project's.
+          usual: resolvedTeam(projectId ? projectTeams[projectId] : null, team),
           project: project ? { id: project.id, name: project.name } : null,
           own: inThread ? (openLoaded?.team?.own ?? null) : null,
           ...(ruddyWorks && threadId && {
@@ -2094,7 +2098,7 @@ export default function App() {
     main = (
       <Settings
         // The swarm's page has a row for every agent there may be; the agents' own says how each one is.
-        agents={settingsPage === "team" ? known : agents}
+        agents={settingsPage === "team" || settingsPage === "prompts" ? known : agents}
         checkedAt={checkedAt}
         checking={checking}
         off={agentsOff}
@@ -2104,6 +2108,9 @@ export default function App() {
         team={team}
         onTeam={(next) => void saveTeam(next).catch(fail)}
         offered={offered}
+        teamWords={teamWords}
+        loadingOptions={modelsComing}
+        onRetryOptions={retryOptions}
         project={project ? { id: project.id, name: project.name } : null}
         projectTeam={project ? (projectTeams[project.id] ?? null) : null}
         onProjectTeam={(next) => {

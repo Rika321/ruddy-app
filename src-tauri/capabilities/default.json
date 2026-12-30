@@ -46,6 +46,7 @@
     "allow-team-carried",
     "allow-team-apply",
     "allow-team-assemble",
+    "allow-team-draft-prompts",
     "allow-side-ask",
     "allow-side-chats",
     "allow-side-clear",

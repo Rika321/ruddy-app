@@ -1020,6 +1020,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
           threadId: key.startsWith("new:") ? null : key,
           kind: forKind,
           message: message.trim(),
+          system: (forKind ? keptTeam(forKind, readKinds())?.assembleSystem : null) ?? before.assembleSystem ?? null,
           workers: offersOf(before, agents, setup.offered),
         }),
       );
