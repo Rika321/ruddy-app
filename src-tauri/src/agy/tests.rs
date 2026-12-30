@@ -1419,7 +1419,7 @@ fn a_walkthrough_opens_in_the_page_tab_and_a_plan_waits_for_its_answer() {
     assert_eq!(thread.status, Status::Waiting);
     assert!(plan_waits(&thread.id));
 
-    // Approved, it is carried out in the plan's session, in Ask first, and the user's words are no message.
+    // Approved, it is carried out in the plan's session, in the run's own mode, and what Antigravity is told is no message of the user's.
     let planned = take_plan(&thread.id, Some(&approval)).expect("its card answers it");
     assert!(!plan_waits(&thread.id));
     let args = carrying_out(&thread.id, planned);
@@ -1435,6 +1435,41 @@ fn a_walkthrough_opens_in_the_page_tab_and_a_plan_waits_for_its_answer() {
     set_plan_aside(&mut thread);
     assert!(!plan_waits(&thread.id));
     assert!(waiting(&thread).is_none_or(|(id, ..)| id == approval), "the second plan is set aside");
+}
+
+/// The note on the card of a plan that a run on `options` ended on, and the run that carries it out.
+fn a_plan_approved(options: RunOptions) -> (Option<String>, StartArgs) {
+    let mut run = a_run(&Wire::default(), Opening::Resume("s1".into()), options);
+    run.session = Some("s1".into());
+    run.plan = Some(PlanMade { title: "Antigravity has a plan".into(), text: "1. Do it".into() });
+    let mut thread = a_thread();
+    leave_plan(&mut thread, &mut run, true);
+    let Some(Item::Approval { id, note, plan: true, .. }) = thread.items.last() else { panic!("no plan waits: {thread:#?}") };
+    let planned = take_plan(&thread.id, Some(id)).expect("its card answers it");
+    (note.clone(), carrying_out(&thread.id, planned))
+}
+
+#[test]
+fn a_plan_made_in_plan_is_carried_out_in_ask_first() {
+    let (note, args) = a_plan_approved(on("gemini-4-carbon", "low", PLAN_MODE));
+    assert_eq!(note.as_deref(), Some(CARRIES_OUT_NOTE));
+    assert_eq!(args.options.mode.as_deref(), Some(CARRIES_OUT));
+    assert_eq!((args.resume.as_deref(), args.options.model.as_deref()), (Some("s1"), Some("gemini-4-carbon")));
+}
+
+/// Antigravity may stop on a plan in any mode. Approving it does not take away what the user let it do.
+#[test]
+fn a_plan_made_in_another_mode_is_carried_out_in_that_mode() {
+    for mode in [Some(FULL_ACCESS), Some("auto"), Some("accept-edits"), Some("default"), None] {
+        let options = RunOptions { mode: mode.map(str::to_string), ..on("gemini-4-carbon", "low", "default") };
+        let (note, args) = a_plan_approved(options);
+        assert_eq!(note, None, "{mode:?}: the mode does not change, so the card names none");
+        assert_eq!(args.options.mode.as_deref(), mode);
+        assert_eq!((args.resume.as_deref(), args.options.model.as_deref()), (Some("s1"), Some("gemini-4-carbon")), "{mode:?}");
+        let settings = Settings::from(&args.options).unwrap();
+        assert_eq!(settings.skips_asking, mode == Some(FULL_ACCESS), "{mode:?}");
+        assert_eq!(settings.args().contains(&"--dangerously-skip-permissions"), mode == Some(FULL_ACCESS), "{mode:?}");
+    }
 }
 
 #[test]

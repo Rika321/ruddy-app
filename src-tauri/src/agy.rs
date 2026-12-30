@@ -58,7 +58,7 @@ pub const MODES: [(&str, &str, &str, bool); 5] = [
     ("default", "Ask first", "asks before edits and commands", false),
     ("accept-edits", "Accept edits", "edits files without asking, asks before commands", false),
     ("auto", "Auto", "edits and runs safe commands, asks before what can’t be undone", false),
-    ("plan", "Plan", "plans first, asks before edits and commands", false),
+    (PLAN_MODE, "Plan", "plans first, asks before edits and commands", false),
     (FULL_ACCESS, "Full access", "edits files and runs commands without asking, as Antigravity’s Turbo", true),
 ];
 
@@ -72,6 +72,9 @@ const FULL_ACCESS_IN: &str = "auto";
 
 /// The mode a run gets when none was picked: Antigravity's own.
 pub const USUAL_MODE: &str = "default";
+
+/// The mode Antigravity only plans in, until its plan is approved.
+const PLAN_MODE: &str = "plan";
 
 /// The thinking levels Antigravity names, lowest first. A model takes some of them.
 const LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -986,8 +989,9 @@ static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Default::defa
 /// plan: it ends its turn, and approving is the next message.
 const CARRY_OUT: &str = "Approved. Go ahead.";
 
-/// The mode an approved plan is carried out in. While a plan is made the picker says Plan, so
-/// it cannot say this as well: the plan's answer does.
+/// The mode a plan made in `PLAN_MODE` is carried out in once approved. The picker says Plan
+/// then, so it cannot say this as well: the plan's answer does. Antigravity may stop on a plan in
+/// any other mode too, and that one is carried out in the mode it was made in.
 const CARRIES_OUT: &str = "default";
 const CARRIES_OUT_NOTE: &str = "Approved, Antigravity carries it out in Ask first.";
 
@@ -1001,7 +1005,7 @@ struct Planned {
     session: String,
     cwd: String,
     /// What the run that planned was started with. The run that carries the plan out gets the
-    /// same, but for its mode.
+    /// same, but for the mode of one made in `PLAN_MODE`.
     options: RunOptions,
 }
 
@@ -2243,14 +2247,15 @@ fn settle_approval(thread: &mut Thread, approval: &str, now: ApprovalState) {
 fn leave_plan(thread: &mut Thread, run: &mut Run, went_well: bool) {
     let plan = run.plan.take().filter(|_| went_well);
     if let (Some(plan), Some(session)) = (plan, run.session.clone().or_else(|| thread.session_id.clone())) {
-        let approval = present(thread, plan);
+        let approval = present(thread, plan, run.options.mode.as_deref());
         PLANS.lock().unwrap().insert(thread.id.clone(), Planned { approval, session, cwd: run.cwd.clone(), options: run.options.clone() });
     }
 }
 
 /// Puts the plan the turn ended on at the end of the thread, as a card that waits for the
-/// user's answer, and the thread waits with it. Returns the card's id.
-fn present(thread: &mut Thread, plan: PlanMade) -> String {
+/// user's answer, and the thread waits with it. The card says which mode the plan is carried out
+/// in only where that is not the `mode` it was made in. Returns the card's id.
+fn present(thread: &mut Thread, plan: PlanMade, mode: Option<&str>) -> String {
     let id = new_id();
     thread.items.push(Item::Approval {
         id: id.clone(),
@@ -2262,7 +2267,7 @@ fn present(thread: &mut Thread, plan: PlanMade) -> String {
         plan: true,
         always_label: None,
         always_note: None,
-        note: Some(CARRIES_OUT_NOTE.into()),
+        note: (mode == Some(PLAN_MODE)).then(|| CARRIES_OUT_NOTE.into()),
         app: None,
         ask: None,
         state: ApprovalState::Pending,
@@ -2314,10 +2319,15 @@ fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned
     between.over(app);
 }
 
-/// The run that carries an approved plan out: the plan's session, told to go ahead, in Ask
-/// first. What Ruddy says to Antigravity here is not something the user wrote, so it is no
-/// message in the thread: the steps follow the plan's card, in the turn it was made in.
+/// The run that carries an approved plan out: the plan's session, told to go ahead. One
+/// made in Plan goes on in Ask first, any other in the mode it was made in. What Ruddy says to
+/// Antigravity here is not something the user wrote, so it is no message in the thread: the steps
+/// follow the plan's card, in the turn it was made in.
 fn carrying_out(thread_id: &str, planned: Planned) -> StartArgs {
+    let mut options = planned.options;
+    if options.mode.as_deref() == Some(PLAN_MODE) {
+        options.mode = Some(CARRIES_OUT.into());
+    }
     StartArgs {
         thread_id: thread_id.to_string(),
         cwd: planned.cwd,
@@ -2325,7 +2335,7 @@ fn carrying_out(thread_id: &str, planned: Planned) -> StartArgs {
         resume: Some(planned.session),
         fork: false,
         fork_at: None,
-        options: RunOptions { mode: Some(CARRIES_OUT.into()), ..planned.options },
+        options,
     }
 }
 
