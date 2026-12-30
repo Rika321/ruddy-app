@@ -35,6 +35,20 @@ const SHAPES: Record<string, ReactNode> = {
       <path d="M12.8 3q.9-1.5 1.9-.9.6.4.4 1.5l-1.2 5.6h2.2q2.1 0 1.1 1.9l-6 9.9q-.9 1.5-1.9.9-.6-.4-.4-1.5l1.2-5.6H7.9q-2.1 0-1.1-1.9Z" fill="currentColor" stroke="none" />
     </>
   ),
+  "builds frontends": (
+    <>
+      <path d="M2.4 8.4q0-5 5-5h9.2q5 0 5 5v7.2q0 5-5 5H7.4q-5 0-5-5Z" strokeWidth="2.55" className="f" />
+      <path d="M2.6 8.6h18.8" strokeWidth="2.3" />
+      <path d="m9.4 12-2.6 2.6 2.6 2.6m5.2-5.2 2.6 2.6-2.6 2.6" strokeWidth="2.2" />
+    </>
+  ),
+  "automates tasks": (
+    <>
+      <path d="M20.6 9.4A9.2 9.2 0 0 0 4 7.2m-.6 7.4A9.2 9.2 0 0 0 20 16.8" strokeWidth="2.6" />
+      <path d="M3.6 2.8v4.6h4.6m12.2 13.8v-4.6h-4.6" strokeWidth="2.5" />
+      <path d="M9.7 8.9q0-1.3 1.1-.6l4.3 2.8q1.2.9 0 1.8l-4.3 2.8q-1.1.7-1.1-.6Z" fill="currentColor" stroke="none" />
+    </>
+  ),
   "reviews video": (
     <>
       <path d="m2.8 10.1-.6-2.2q-.5-1.9 1.4-2.4l13.8-3.4q2.1-.5 2.6 1.5l.5 1.9Z" strokeWidth="2.3" className="f" />
@@ -73,7 +87,7 @@ const SHAPES: Record<string, ReactNode> = {
       <path d="M2 14.1h6.6q-.5 3.7-3.3 3.7T2 14.1Zm13.4 0H22q-.5 3.7-3.3 3.7t-3.3-3.7Z" strokeWidth="2.15" className="f" />
     </>
   ),
-  "spots poison": (
+  "spots sabotage": (
     <>
       <path d="M8.9 5.9v2.3c-3.4.9-5.9 3.3-5.9 6.8 0 4.2 2.9 6.6 7.5 6.6h3c4.6 0 7.5-2.4 7.5-6.6 0-3.5-2.5-5.9-5.9-6.8V5.9Z" strokeWidth="2.5" className="f" />
       <path d="m8.5 5.9-.6-2.1q-.4-1.8 1.5-1.8h5.2q1.9 0 1.5 1.8l-.6 2.1Z" strokeWidth="2.2" className="f" />
@@ -85,6 +99,19 @@ const SHAPES: Record<string, ReactNode> = {
     <>
       <path d="m8.6 8.4 12.7 11.3q-.4-2-2.7-3.8Zm0 7.2L21.3 4.3q-.4 2-2.7 3.8Z" strokeWidth="2.4" fill="currentColor" />
       <path d="M2.4 6a3.6 3.6 0 1 0 7.2 0a3.6 3.6 0 1 0 -7.2 0Zm0 12a3.6 3.6 0 1 0 7.2 0a3.6 3.6 0 1 0 -7.2 0Z" strokeWidth="2.6" className="f" />
+    </>
+  ),
+  "audits security": (
+    <>
+      <path d="M6.6 10.4V7.8a5.4 5.4 0 0 1 10.8 0v2.6" strokeWidth="2.6" />
+      <path d="M3.4 14.4q0-4.2 4.2-4.2h8.8q4.2 0 4.2 4.2v3q0 4.2-4.2 4.2H7.6q-4.2 0-4.2-4.2Z" strokeWidth="2.5" className="f" />
+      <path d="m8.4 15.9 2.5 2.4 4.8-4.7" strokeWidth="2.4" />
+    </>
+  ),
+  "reviews copy": (
+    <>
+      <path d="M2.4 8q0-5 5-5h9.2q5 0 5 5v4.6q0 5-5 5h-4.4l-4.6 3.9v-3.9q-5.2 0-5.2-5Z" strokeWidth="2.5" className="f" />
+      <path d="m8 10.4 2.8 2.7 5.3-5.3" strokeWidth="2.5" />
     </>
   ),
   "makes pictures": (
@@ -123,6 +150,34 @@ const SHAPES: Record<string, ReactNode> = {
     <>
       <path d="M8.6 17.8V7.7q0-2.4 2.2-2.9l7.4-1.7q2-.5 2 1.7v10.5" strokeWidth="2.8" />
       <path d="M1.9 17.9a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM13.6 15.5a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "makes SVGs": (
+    <>
+      <path d="M5.4 16.2C5.4 9.6 9 6 18.6 5.8" strokeWidth="2.5" />
+      <path d="M2.4 17.4q0-1.4 1.4-1.4h3.2q1.4 0 1.4 1.4v2.8q0 1.4-1.4 1.4H3.8q-1.4 0-1.4-1.4ZM15.6 3.8q0-1.4 1.4-1.4h3.2q1.4 0 1.4 1.4v2.8q0 1.4-1.4 1.4H17q-1.4 0-1.4-1.4Z" strokeWidth="2.3" className="f" />
+      <path d="M5.4 5.2h5.2m3.8 13.6h4.2" strokeWidth="2.1" />
+      <path d="M2.2 5.2a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0ZM17.6 18.8a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "makes animations": (
+    <>
+      <path d="M2.2 8.2h3.6M2.2 13h2.4m-2.4 4.8h3.6" strokeWidth="2.4" />
+      <path d="M7.8 13a6.9 6.9 0 1 0 13.8 0a6.9 6.9 0 1 0 -13.8 0Z" strokeWidth="2.55" className="f" />
+      <path d="M12.8 10.7q0-1.2 1-.6l3.6 2.2q1.1.7 0 1.4l-3.6 2.2q-1 .6-1-.6Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "makes slides": (
+    <>
+      <path d="M3.4 3.4h17.2v8.8q0 4.2-4.2 4.2H7.6q-4.2 0-4.2-4.2Z" strokeWidth="2.5" className="f" />
+      <path d="M2 3.4h20M12 16.4v2m-4 3.2 4-3.2 4 3.2" strokeWidth="2.5" />
+      <path d="M7.6 8h8.8m-8.8 4h4.8" strokeWidth="2.1" />
+    </>
+  ),
+  "makes charts": (
+    <>
+      <path d="M10.6 4.6a8.5 8.5 0 1 0 8.8 8.8h-8.8Z" strokeWidth="2.5" className="f" />
+      <path d="M14.6 2.4a7.2 7.2 0 0 1 7 7h-7Z" strokeWidth="2.3" fill="currentColor" />
     </>
   ),
   "searches the web": (
@@ -221,6 +276,20 @@ const SHAPES: Record<string, ReactNode> = {
       <path d="M8.6 17.1c0-3.3-3-3.9-3-8a6.4 6.4 0 1 1 12.8 0c0 4.1-3 4.7-3 8Z" strokeWidth="2.5" className="f" />
       <path d="M10 21.3h4" strokeWidth="2.65" />
       <path d="m1.9 6.3.8.4m18.6 0 .8-.4M2.2 14l1-.5m17.6 0 1 .5" strokeWidth="2.2" />
+    </>
+  ),
+  "writes copy": (
+    <>
+      <path d="M16.6 4.2v13.2L9.2 14H6.6q-4.2 0-4.2-3.2t4.2-3.2h2.6Z" strokeWidth="2.5" className="f" />
+      <path d="m6.8 14.2 1 5q.3 1.6 1.8 1.6t1.4-1.6l-.6-4.4" strokeWidth="2.4" />
+      <path d="M19.8 8.2q2.6 2.6 0 5.2" strokeWidth="2.4" />
+    </>
+  ),
+  "writes specs": (
+    <>
+      <path d="M3.6 7.4q0-5 5-5h6.8q5 0 5 5v9.2q0 5-5 5H8.6q-5 0-5-5Z" strokeWidth="2.5" className="f" />
+      <path d="M12.2 7.6h4m-4 4.6h4m-4 4.6h4" strokeWidth="2.2" />
+      <path d="M6.6 7.6a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0ZM6.6 12.2a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0ZM6.6 16.8a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0Z" fill="currentColor" stroke="none" />
     </>
   ),
   fast: <path d="M14 2.8C14.8 2 16 2.4 15.7 4l-1.4 6h4.5q2 0 .7 1.7L10 21.2c-.9.9-2 .4-1.7-1l1.4-6.3H5.1q-2 0-.6-1.7Z" strokeWidth="2.55" className="f" />,

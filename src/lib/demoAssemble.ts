@@ -44,6 +44,42 @@ const SAID: Record<string, Record<string, Said>> = {
     codex: { on: true, tags: ["reviews code"], model: "terra", effort: "medium", why: "Checks trailer and sound hookup" },
     dsh: { on: false, tags: [], why: "Not needed for review" },
   },
+  "svg & icons": {
+    claude: { on: true, tags: ["makes SVGs", "writes code"], model: "opus", effort: "high", why: "Draws the sound and music icons" },
+    agy: { on: true, tags: ["makes SVGs", "creative"], model: "neon", effort: "high", why: "Sketches other icon ideas" },
+    codex: { on: true, tags: ["reviews visuals", "takes screenshots"], model: "astra", effort: "medium", why: "Checks icons at small sizes" },
+    dsh: { on: false, tags: [], why: "Not needed for icons" },
+  },
+  "ui & frontend": {
+    claude: { on: true, tags: ["builds frontends", "designs UI"], model: "opus", effort: "high", why: "Builds the sound settings screen" },
+    agy: { on: true, tags: ["designs UI", "creative"], model: "neon", effort: "medium", why: "Tries layouts for the controls" },
+    codex: { on: true, tags: ["tests the app", "uses a browser"], model: "astra", effort: "high", why: "Tries the controls in a browser" },
+    dsh: { on: true, tags: ["writes tests"], model: "flash", effort: "low", why: "Tests the sound settings, cheaply" },
+  },
+  animation: {
+    claude: { on: true, tags: ["makes animations", "makes video", "makes sound"], model: "opus", effort: "max", why: "Animates and scores the trailer" },
+    agy: { on: true, tags: ["makes pictures", "plans the work"], model: "neon", effort: "high", why: "Storyboards and draws the frames" },
+    codex: { on: true, tags: ["reviews video", "takes screenshots"], model: "astra", effort: "high", why: "Checks timing frame by frame" },
+    dsh: { on: false, tags: [], why: "Not needed for animation" },
+  },
+  "slides & deck": {
+    claude: { on: true, tags: ["makes slides", "makes charts"], model: "opus", effort: "high", why: "Builds the deck about the trailer" },
+    agy: { on: true, tags: ["writes copy", "plans the work"], model: "neon", effort: "high", why: "Outlines and words each slide" },
+    codex: { on: true, tags: ["makes pictures", "reviews visuals"], model: "astra", effort: "medium", why: "Draws pictures, checks the slides" },
+    dsh: { on: false, tags: [], why: "Not needed for slides" },
+  },
+  "data & viz": {
+    claude: { on: true, tags: ["makes charts", "writes docs"], model: "opus", effort: "high", why: "Charts and explains the numbers" },
+    agy: { on: true, tags: ["reads long files", "fact-checks"], model: "neon", effort: "high", why: "Reads the logs, checks figures" },
+    codex: { on: false, tags: [], why: "Not needed for the charts" },
+    dsh: { on: true, tags: ["analyses data", "writes code"], model: "pro", effort: "max", why: "Works through the play data" },
+  },
+  "bug hunt & qa": {
+    claude: { on: true, tags: ["explores codebases", "fixes bugs"], model: "opus", effort: "xhigh", why: "Traces audio bugs to their cause" },
+    agy: { on: false, tags: [], why: "Not needed for the bug hunt" },
+    codex: { on: true, tags: ["tests the app", "uses a browser", "takes screenshots"], model: "astra", effort: "xhigh", why: "Plays it and catches sound bugs" },
+    dsh: { on: true, tags: ["writes tests", "fast"], model: "pro", effort: "high", why: "Tests for each bug found" },
+  },
   playtester: {
     claude: { on: true, tags: ["fixes bugs"], model: "sonnet", effort: "high", why: "Fixes bugs the playtester finds" },
     codex: { on: true, tags: ["uses a browser", "takes screenshots", "clicks and types"], model: "terra", effort: "medium", why: "Plays it in a browser" },

@@ -198,7 +198,7 @@ export function modelName(id: string | null, offered: AgentOptions | null): stri
 export const AUTO_LEVEL = "auto";
 
 /** Every level any agent lists, lowest first, for finding the nearest one a model takes. */
-const LEVEL_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
+export const LEVEL_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
 
 /** What a pick runs on, as far as Ruddy can tell: the model and level, and whether each is picked or the agent's own. */
 export interface ResolvedPick {

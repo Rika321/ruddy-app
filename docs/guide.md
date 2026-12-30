@@ -752,10 +752,16 @@ own, in the same folder, and reports back.
   ends just before you press **Apply now**, nothing is changed and the change
   stays in the picker for your next message.
 - **Ready-made swarms**, under Start from at the top of the Swarm panel: Code,
-  Game maker, Movie maker, Research, Review. Movie maker asks Claude Code on
-  Opus 5.5 at Max for the code, the video and the sound, and Codex on
-  GPT-6.2-Astra at Max for the pictures, with full control; DeepSeek Harness is
-  not asked. A model a ready-made swarm names is given where the agent lists it.
+  SVG & Icons, UI & Frontend, Game maker, Animation, Movie maker, Slides & Deck,
+  Writing, Research, Data & Viz, Bug Hunt & QA, Review. Each names a model and
+  reasoning for the agents it asks: Opus (`opus`) on Claude Code, GPT-6.3-Astra
+  (`gpt-6.3-astra`, else `gpt-6.2-astra`) on Codex, Gemini 4 Neon
+  (`gemini-4-neon`, else `gemini-4-carbon`) on Antigravity, and DeepSeek-V4-Pro
+  or Flash on DeepSeek Harness. The first the agent lists is given, at the
+  reasoning named or the nearest lower one it takes; where it lists none, the
+  agent keeps its own. Movie maker asks Claude Code at Max for the code, the
+  video and the sound, Codex at Max for the pictures, with full control, and
+  Antigravity for the words; DeepSeek Harness is not asked.
 - **Full control**, at the foot of an agent's model menu: the agent works in its
   own Full access whatever the leading thread's mode, and a Codex agent starts
   with every app on the computer allowed, so its steps in apps never ask (its

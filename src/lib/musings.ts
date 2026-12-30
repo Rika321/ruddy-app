@@ -77,16 +77,28 @@ const PRESET_KINDS: Record<string, MusingKind> = {
   writing: "writing",
   research: "research",
   review: "review",
+  svg: "craft",
+  "svg & icons": "craft",
+  ui: "code",
+  "ui & frontend": "code",
+  animation: "movie",
+  slides: "writing",
+  "slides & deck": "writing",
+  data: "research",
+  "data & viz": "research",
+  qa: "review",
+  "bug hunt & qa": "review",
 };
 
 /** A kind you wrote, by the words in its name. The first that matches wins: "Code review" is review. */
 const KIND_WORDS: [RegExp, MusingKind][] = [
-  [/\b(movies?|films?|videos?|cinema)\b/, "movie"],
+  [/\b(movies?|films?|videos?|cinema|animations?)\b/, "movie"],
   [/\b(games?|play|plays|playing)\b/, "game"],
-  [/\b(write|writes|writing|articles?|docs?|documents?|documentation|story|stories|books?)\b/, "writing"],
-  [/\b(research|study|studies|data|search|searches)\b/, "research"],
+  [/\b(write|writes|writing|articles?|docs?|documents?|documentation|story|stories|books?|slides?|decks?)\b/, "writing"],
+  [/\b(research|study|studies|data|viz|charts?|search|searches)\b/, "research"],
   [/\b(review|reviews|audit|audits|check|checks|qa)\b/, "review"],
-  [/\b(code|coding|dev|build|builds|fix|fixes|bugs?)\b/, "code"],
+  [/\b(code|coding|dev|build|builds|fix|fixes|bugs?|ui|frontends?)\b/, "code"],
+  [/\b(svgs?|icons?)\b/, "craft"],
 ];
 
 const count = (tags: Map<string, number>, ...names: string[]) => names.reduce((n, name) => n + (tags.get(name) ?? 0), 0);
@@ -104,12 +116,15 @@ function kindOfTeam(team: Team): MusingKind | null {
   if (tags.size === 0) return null;
   if (count(tags, "makes video", "reviews video")) return "movie";
   if (count(tags, "playtests") || (count(tags, "makes sound") && count(tags, "makes pictures"))) return "game";
+  // After games, whose workers animate too.
+  if (count(tags, "makes animations")) return "movie";
   // Writers often search too, and coders often review: whichever the team does most, the first of those that tie.
   const work: [MusingKind, number][] = [
-    ["writing", count(tags, "writes articles", "writes docs", "edits writing")],
-    ["research", count(tags, "searches the web", "reads long files", "analyses data", "explores codebases", "watches video")],
-    ["code", count(tags, "writes code", "fixes bugs", "writes tests", "refactors", "designs systems", "optimizes code")],
-    ["review", count(tags, "reviews code", "reviews visuals", "tests the app", "fact-checks", "spots poison", "trims bloat")],
+    ["writing", count(tags, "writes articles", "writes docs", "edits writing", "writes copy", "writes specs", "makes slides")],
+    ["research", count(tags, "searches the web", "reads long files", "analyses data", "explores codebases", "watches video", "makes charts")],
+    ["code", count(tags, "writes code", "fixes bugs", "writes tests", "refactors", "designs systems", "optimizes code", "builds frontends", "automates tasks")],
+    ["review", count(tags, "reviews code", "reviews visuals", "tests the app", "fact-checks", "spots sabotage", "spots poison", "trims bloat", "audits security", "reviews copy")],
+    ["craft", count(tags, "makes svgs")],
   ];
   const [kind, most] = work.reduce((top, one) => (one[1] > top[1] ? one : top));
   return most ? kind : null;

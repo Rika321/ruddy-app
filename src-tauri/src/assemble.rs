@@ -20,12 +20,12 @@ const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The phrases a tag should be, where one fits (the window's `CAPABILITIES`).
 const LISTED: &[&str] = &[
-    "writes code", "fixes bugs", "writes tests", "reviews code", "refactors", "designs systems", "optimizes code",
-    "reviews video", "reviews visuals", "playtests", "tests the app", "fact-checks", "spots poison", "trims bloat",
-    "makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models", "designs UI",
+    "writes code", "fixes bugs", "writes tests", "reviews code", "refactors", "designs systems", "optimizes code", "builds frontends", "automates tasks",
+    "reviews video", "reviews visuals", "playtests", "tests the app", "fact-checks", "spots sabotage", "trims bloat", "audits security", "reviews copy",
+    "makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models", "designs UI", "makes SVGs", "makes animations", "makes slides", "makes charts",
     "searches the web", "reads long files", "analyses data", "explores codebases", "watches video",
     "uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types", "records screen",
-    "writes articles", "writes docs", "plans the work", "translates", "edits writing", "brainstorms",
+    "writes articles", "writes docs", "plans the work", "translates", "edits writing", "brainstorms", "writes copy", "writes specs",
     "fast", "cheap", "careful", "creative",
 ];
 
@@ -504,7 +504,7 @@ mod tests {
                 tags: vec![],
                 model: None,
                 effort: None,
-                models: vec![model("gpt-6.2-astra", &["low", "medium", "high", "xhigh"], false)],
+                models: vec![model("gpt-6.3-astra", &["low", "medium", "high", "xhigh"], false)],
                 default_efforts: vec!["low".into(), "medium".into(), "high".into()],
                 default_fast: false,
             },
@@ -515,7 +515,7 @@ mod tests {
     fn an_answer_is_held_to_what_each_worker_offers() {
         let answer = json!({ "workers": [
             { "agent": "claude", "on": true, "tags": ["Writes  Code", "writes code", "plans the work", "a", "b", "c"], "model": "claude-sonnet-5-5", "effort": "max", "fast": true, "why": "Keeps the code" },
-            { "agent": "codex", "on": true, "tags": ["makes sound", "Designs ui"], "model": "gpt-6.2-astra", "effort": "ultra", "fast": true, "why": "Music" },
+            { "agent": "codex", "on": true, "tags": ["makes sound", "Designs ui", "makes svgs", "Spots Sabotage"], "model": "gpt-6.3-astra", "effort": "ultra", "fast": true, "why": "Music" },
             { "agent": "codex", "on": false, "tags": [], "model": null, "effort": null, "fast": false, "why": "again" },
             { "agent": "dsh", "on": true, "tags": ["writes tests"], "model": null, "effort": null, "fast": false, "why": "not here" }
         ]});
@@ -527,9 +527,9 @@ mod tests {
         assert_eq!(picks[0].tags, vec!["writes code", "plans the work", "a", "b"]);
         assert!(!picks[0].fast, "sonnet has no fast output");
         // A listed tag is kept as it is spelled.
-        assert_eq!(picks[1].tags, vec!["makes sound", "designs UI"]);
+        assert_eq!(picks[1].tags, vec!["makes sound", "designs UI", "makes SVGs", "spots sabotage"]);
         // A level the model lacks is dropped.
-        assert_eq!(picks[1].model.as_deref(), Some("gpt-6.2-astra"));
+        assert_eq!(picks[1].model.as_deref(), Some("gpt-6.3-astra"));
         assert_eq!(picks[1].effort, None);
         assert!(problems.iter().any(|p| p.starts_with("codex: answered twice")));
         assert!(problems.iter().any(|p| p.starts_with("dsh: not a worker")));

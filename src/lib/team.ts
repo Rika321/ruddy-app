@@ -2,7 +2,7 @@
 // project or for one. A thread keeps the one it was last given, and a message can carry one for
 // its turn alone.
 
-import { EFFORT_NAMES, SECTION_AT, isOlder, resolvePick } from "./options";
+import { EFFORT_NAMES, LEVEL_ORDER, SECTION_AT, isOlder, resolvePick } from "./options";
 import type { AgentOptions, AgentStatus, How, ModelOption, RunOptions, Team, TeamMember, TeamShown, TeamWords, ThreadSummary } from "./types";
 
 /** Whether the request a thread waits on is with Ruddy: it was asked to answer for its agents. */
@@ -17,12 +17,12 @@ export function needsYou(thread: Pick<ThreadSummary, "status" | "wants">): boole
 
 /** What an agent can be asked for, in the groups the Team panel's "+" lists them in. */
 export const CAPABILITIES: { name: string; caps: string[] }[] = [
-  { name: "Code", caps: ["writes code", "fixes bugs", "writes tests", "reviews code", "refactors", "designs systems", "optimizes code"] },
-  { name: "Check", caps: ["reviews video", "reviews visuals", "playtests", "tests the app", "fact-checks", "spots poison", "trims bloat"] },
-  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models", "designs UI"] },
+  { name: "Code", caps: ["writes code", "fixes bugs", "writes tests", "reviews code", "refactors", "designs systems", "optimizes code", "builds frontends", "automates tasks"] },
+  { name: "Check", caps: ["reviews video", "reviews visuals", "playtests", "tests the app", "fact-checks", "spots sabotage", "trims bloat", "audits security", "reviews copy"] },
+  { name: "Make", caps: ["makes pictures", "makes diagrams", "makes video", "makes sound", "makes 3D models", "designs UI", "makes SVGs", "makes animations", "makes slides", "makes charts"] },
   { name: "Look up", caps: ["searches the web", "reads long files", "analyses data", "explores codebases", "watches video"] },
   { name: "Computer", caps: ["uses the computer", "uses apps", "uses a browser", "takes screenshots", "clicks and types", "records screen"] },
-  { name: "Words", caps: ["writes articles", "writes docs", "plans the work", "translates", "edits writing", "brainstorms"] },
+  { name: "Words", caps: ["writes articles", "writes docs", "plans the work", "translates", "edits writing", "brainstorms", "writes copy", "writes specs"] },
   { name: "Manner", caps: ["fast", "cheap", "careful", "creative"] },
 ];
 
@@ -44,8 +44,12 @@ export type UsualFor = "project" | "every";
 /** What a ready-made team asks of one agent, and on what. */
 export interface PresetMember {
   tags: string[];
-  /** A model and reasoning it is given, where the agent lists that model. Left out, it keeps its own. */
-  model?: string;
+  /**
+   * The model it is given, or several, newest first: the first the agent lists. Left out, or with none
+   * listed, it keeps its own.
+   */
+  model?: string | string[];
+  /** The reasoning for it, or the nearest lower level the model takes. */
   effort?: string;
   /** Full control: its own Full access, and on Codex any app without asking. */
   full?: boolean;
@@ -61,9 +65,15 @@ export interface Preset {
   members: Record<string, PresetMember>;
 }
 
+/** What the ready-made teams run each agent on, the one to take first. */
+const CODEX_TOP = ["gpt-6.3-astra", "gpt-6.2-astra"];
+const AGY_TOP = ["gemini-4-neon", "gemini-4-carbon"];
+const DSH_PRO = ["deepseek-account/deepseek-v4-pro", "deepseek-account/deepseek-flash"];
+const DSH_FLASH = ["deepseek-account/deepseek-flash", "deepseek-account/deepseek-v4-pro"];
+
 /**
  * The Team panel's Start from row. A tag only says whom Ruddy asks: it gives no agent a power it
- * lacks. One that names a model gives it; the others keep each agent's model, reasoning and words.
+ * lacks. It gives the model it names where the agent lists it; each agent keeps its own words.
  * Full control is the preset's to say, so picking another takes it away.
  */
 export const PRESETS: Preset[] = [
@@ -72,10 +82,31 @@ export const PRESETS: Preset[] = [
     name: "Code",
     icon: "M9 7 4 12l5 5M15 7l5 5-5 5",
     members: {
-      claude: { tags: ["writes code", "reviews code"] },
-      codex: { tags: ["writes code", "fixes bugs"] },
-      agy: { tags: ["writes code", "reviews code"] },
-      dsh: { tags: ["writes tests"] },
+      claude: { tags: ["writes code", "designs systems", "reviews code"], model: "opus", effort: "xhigh" },
+      codex: { tags: ["writes code", "fixes bugs", "refactors"], model: CODEX_TOP, effort: "high" },
+      agy: { tags: ["writes code", "explores codebases", "reviews code"], model: AGY_TOP, effort: "high" },
+      dsh: { tags: ["writes tests", "fast"], model: DSH_PRO, effort: "high" },
+    },
+  },
+  {
+    id: "svg",
+    name: "SVG & Icons",
+    icon: "M12 21 6.5 12.5 9 5h6l2.5 7.5zM12 21v-7M12 12.4v.1M8.5 2.5h7",
+    members: {
+      claude: { tags: ["makes SVGs", "designs UI", "writes code"], model: "opus", effort: "xhigh" },
+      agy: { tags: ["makes SVGs", "makes diagrams", "creative"], model: AGY_TOP, effort: "high" },
+      codex: { tags: ["reviews visuals", "takes screenshots", "uses a browser"], model: CODEX_TOP, effort: "high" },
+    },
+  },
+  {
+    id: "ui",
+    name: "UI & Frontend",
+    icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 9h18M9 9v11",
+    members: {
+      claude: { tags: ["builds frontends", "designs UI", "makes SVGs"], model: "opus", effort: "xhigh" },
+      agy: { tags: ["designs UI", "makes pictures", "creative"], model: AGY_TOP, effort: "high" },
+      codex: { tags: ["uses a browser", "tests the app", "reviews visuals"], model: CODEX_TOP, effort: "high" },
+      dsh: { tags: ["writes tests", "optimizes code"], model: DSH_FLASH, effort: "high" },
     },
   },
   {
@@ -83,32 +114,53 @@ export const PRESETS: Preset[] = [
     name: "Game maker",
     icon: "M7 8h10a4 4 0 0 1 4 4v1.5a2.5 2.5 0 0 1-4.6 1.4L15 13H9l-1.4 1.9A2.5 2.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4zM8 10.5v3M6.5 12h3M15.5 11.2v.1M17.5 12.8v.1",
     members: {
-      claude: { tags: ["writes code", "plans the work"] },
-      codex: { tags: ["makes pictures", "makes sound"] },
-      agy: { tags: ["makes pictures", "uses a browser"] },
-      dsh: { tags: ["writes tests"] },
+      claude: { tags: ["writes code", "plans the work", "makes sound"], model: "opus", effort: "xhigh" },
+      codex: { tags: ["makes pictures", "playtests", "reviews visuals"], model: CODEX_TOP, effort: "high" },
+      agy: { tags: ["makes pictures", "makes animations", "uses a browser"], model: AGY_TOP, effort: "high" },
+      dsh: { tags: ["writes tests", "fixes bugs"], model: DSH_FLASH, effort: "high" },
+    },
+  },
+  {
+    id: "animation",
+    name: "Animation",
+    icon: "M9 8h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM3 15V6a2 2 0 0 1 2-2h11M12.5 11.5v5l4-2.5z",
+    members: {
+      claude: { tags: ["makes animations", "writes code", "makes video", "makes sound"], model: "opus", effort: "max" },
+      agy: { tags: ["makes pictures", "makes SVGs", "plans the work", "creative"], model: AGY_TOP, effort: "high" },
+      codex: { tags: ["reviews visuals", "reviews video", "takes screenshots"], model: CODEX_TOP, effort: "high" },
     },
   },
   {
     // Claude Code writes the code, cuts the video and the rest; Codex draws, with the computer to
-    // itself. DeepSeek Harness is not asked.
+    // itself; Antigravity writes the words. DeepSeek Harness is not asked.
     id: "movie",
     name: "Movie maker",
     icon: "M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 10l-.6-3.4a1 1 0 0 1 .8-1.2l13.8-2.4a1 1 0 0 1 1.2.8L19.6 6zM8.6 4.6l2 4M13.6 3.7l2 4",
     members: {
       claude: { tags: ["writes code", "makes video", "makes sound", "plans the work"], model: "opus", effort: "max" },
-      codex: { tags: ["makes pictures", "uses the computer", "uses apps"], model: "gpt-6.2-astra", effort: "max", full: true },
+      codex: { tags: ["makes pictures", "uses the computer", "uses apps", "reviews video"], model: CODEX_TOP, effort: "max", full: true },
+      agy: { tags: ["writes articles", "makes pictures", "searches the web"], model: AGY_TOP, effort: "high" },
     },
   },
   {
-    // Antigravity writes; Claude Code edits it; Codex draws for it.
+    id: "slides",
+    name: "Slides & Deck",
+    icon: "M3 4h18M4.5 4v10a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V4M12 15.5V18M8 21l4-3 4 3M8.5 11.5l2.5-2.5 2 2 2.5-3",
+    members: {
+      agy: { tags: ["plans the work", "writes copy", "searches the web"], model: AGY_TOP, effort: "high" },
+      claude: { tags: ["makes slides", "makes SVGs", "makes charts"], model: "opus", effort: "high" },
+      codex: { tags: ["makes pictures", "reviews visuals", "fact-checks"], model: CODEX_TOP, effort: "high" },
+    },
+  },
+  {
+    // Antigravity writes; Claude Code edits it; Codex draws for it and checks the facts.
     id: "writing",
     name: "Writing",
     icon: "M4 20l4-1 11-11-3-3L5 16zM14 7l3 3M4 20h16",
     members: {
-      agy: { tags: ["writes articles", "searches the web", "plans the work"] },
-      claude: { tags: ["writes docs", "careful"] },
-      codex: { tags: ["makes pictures"] },
+      agy: { tags: ["writes articles", "searches the web", "plans the work"], model: AGY_TOP, effort: "high" },
+      claude: { tags: ["writes docs", "edits writing", "careful"], model: "opus", effort: "high" },
+      codex: { tags: ["makes pictures", "makes diagrams", "fact-checks"], model: CODEX_TOP, effort: "high" },
     },
   },
   {
@@ -116,29 +168,65 @@ export const PRESETS: Preset[] = [
     name: "Research",
     icon: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20",
     members: {
-      claude: { tags: ["searches the web", "reads long files"] },
-      agy: { tags: ["searches the web", "reads long files", "writes articles"] },
-      dsh: { tags: ["analyses data"] },
+      claude: { tags: ["searches the web", "reads long files", "fact-checks"], model: "opus", effort: "high" },
+      agy: { tags: ["searches the web", "reads long files", "writes articles"], model: AGY_TOP, effort: "xhigh" },
+      dsh: { tags: ["analyses data", "makes charts"], model: DSH_PRO, effort: "max" },
+    },
+  },
+  {
+    id: "data",
+    name: "Data & Viz",
+    icon: "M4 4v14a2 2 0 0 0 2 2h14M9 16v-4M13.5 16V7M18 16v-6",
+    members: {
+      dsh: { tags: ["analyses data", "writes code", "optimizes code"], model: DSH_PRO, effort: "max" },
+      claude: { tags: ["makes charts", "makes diagrams", "writes docs"], model: "opus", effort: "high" },
+      agy: { tags: ["reads long files", "searches the web", "fact-checks"], model: AGY_TOP, effort: "high" },
+    },
+  },
+  {
+    id: "qa",
+    name: "Bug Hunt & QA",
+    icon: "M12 8a5 5 0 0 1 5 5v2a5 5 0 0 1-10 0v-2a5 5 0 0 1 5-5zM9 8.5a3 3 0 0 1 6 0M12 12v8M8.5 3l1.6 2.6M15.5 3l-1.6 2.6M7 14H3M21 14h-4M7.5 10.5 4.5 8.5M16.5 10.5l3-2M7.8 17.5 5 20M16.2 17.5 19 20",
+    members: {
+      codex: { tags: ["fixes bugs", "uses a browser", "tests the app", "takes screenshots"], model: CODEX_TOP, effort: "xhigh" },
+      claude: { tags: ["explores codebases", "fixes bugs", "audits security"], model: "opus", effort: "xhigh" },
+      dsh: { tags: ["writes tests", "fast"], model: DSH_PRO, effort: "high" },
     },
   },
   {
     id: "review",
     name: "Review",
     icon: "M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6zM9 12l2.2 2.2L15.5 10",
-    members: { claude: { tags: ["reviews code", "careful"] }, codex: { tags: ["reviews code"] }, agy: { tags: ["reviews code"] } },
+    members: {
+      claude: { tags: ["reviews code", "audits security", "careful"], model: "opus", effort: "xhigh" },
+      codex: { tags: ["reviews code", "fixes bugs", "trims bloat"], model: CODEX_TOP, effort: "xhigh" },
+      agy: { tags: ["reviews code", "reviews visuals", "fact-checks"], model: AGY_TOP, effort: "high" },
+    },
   },
 ];
 
+/** The level itself where the model takes it, else the nearest lower one, else its first. Null where it takes none. */
+function levelFor(wanted: string, levels: string[]): string | null {
+  if (levels.includes(wanted)) return wanted;
+  const lower = LEVEL_ORDER.slice(0, Math.max(0, LEVEL_ORDER.indexOf(wanted))).reverse();
+  return lower.find((level) => levels.includes(level)) ?? levels[0] ?? null;
+}
+
 /**
- * The model and reasoning a preset gives an agent: the one it names, where the agent lists it (or
- * has not said yet), at the level it names where the model takes it. Nothing, where it names none.
+ * The model and reasoning a preset gives an agent: the first it names that the agent lists (or its
+ * first, where the agent has not said yet), at the level it names or the nearest lower one the model
+ * takes. Nothing, where it names none or the agent lists none of them.
  */
-function presetModel(wants: PresetMember, offered: AgentOptions | null | undefined): Partial<TeamMember> {
-  if (!wants.model) return {};
-  const model = offered ? modelsFor(offered).find((one) => one.value === wants.model) : undefined;
-  if (offered && !model) return {};
-  const effort = wants.effort && (!model || model.efforts.includes(wants.effort)) ? wants.effort : null;
-  return { model: wants.model, effort };
+export function presetModel(wants: PresetMember, offered: AgentOptions | null | undefined): Partial<TeamMember> {
+  const named = typeof wants.model === "string" ? [wants.model] : (wants.model ?? []);
+  if (!named.length) return {};
+  if (!offered) return { model: named[0], effort: wants.effort ?? null };
+  const listed = modelsFor(offered);
+  for (const value of named) {
+    const model = listed.find((one) => one.value === value);
+    if (model) return { model: value, effort: wants.effort ? levelFor(wants.effort, model.efforts) : null };
+  }
+  return {};
 }
 
 /** A team made a ready-made one, over the agents `ids` and the ones it names. */

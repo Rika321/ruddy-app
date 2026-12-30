@@ -2312,17 +2312,19 @@ const offered: AgentOptions = {
 };
 
 const CODEX_LEVELS = [...LEVELS, "ultra"];
+const ASTRA_LEVELS = [...CODEX_LEVELS, "persistent"];
 
 function codexModel(value: string, name: string, description: string, efforts = CODEX_LEVELS) {
   return { value, name, description, resolved: value, efforts, autoMode: true, fast: true };
 }
 
-/** Copied from what Codex 0.171.0 listed on 2026-11-27. */
+/** Copied from what Codex 0.171.0 listed on 2026-11-27, with GPT-6.3-Astra put before them. */
 const codexOffered: AgentOptions = {
   models: [
-    { value: null, name: "Default", description: "your Codex setting", resolved: null, efforts: CODEX_LEVELS, autoMode: true, fast: true },
+    { value: null, name: "Default", description: "your Codex setting", resolved: null, efforts: ASTRA_LEVELS, autoMode: true, fast: true },
+    codexModel("gpt-6.3-astra", "GPT-6.3-Astra", "Our most capable model for complex coding and professional work.", ASTRA_LEVELS),
     codexModel("gpt-6.2-sol", "GPT-6.2-Sol", "Fast, go-to model for coding and everyday work."),
-    codexModel("gpt-6.2-astra", "GPT-6.2-Astra", "Our most capable model for complex coding and professional work."),
+    codexModel("gpt-6.2-astra", "GPT-6.2-Astra", "Previous generation model for complex coding and professional work."),
     codexModel("gpt-6.1-terra", "GPT-6.1 Terra", "Efficient model that excels at visual understanding and computer use."),
     codexModel("gpt-6.1-sol", "GPT-6.1-Sol", "Previous generation model for coding and everyday work."),
     codexModel("gpt-6-astra", "GPT-6-Astra", "Previous generation model for complex coding and professional work."),
@@ -2339,7 +2341,7 @@ const codexOffered: AgentOptions = {
     { value: "full-access", name: "Full access", description: "unrestricted file and network access. Risky commands and computer use may still ask", risky: true },
   ],
   defaultMode: "auto",
-  defaultModel: "gpt-6.2-astra",
+  defaultModel: "gpt-6.3-astra",
   defaultEffort: "xhigh",
   defaultSource: "~/.codex/config.toml",
   // Codex lists its skills, and a message asks for one with a dollar sign.

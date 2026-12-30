@@ -1020,27 +1020,48 @@
 
 :root {
   --preset-code: #3f6fc4;
+  --preset-svg: #7a52c4;
+  --preset-ui: #1a7596;
   --preset-game: #b8620f;
+  --preset-animation: #b93b66;
   --preset-movie: #a24684;
+  --preset-slides: #856300;
+  --preset-writing: #7d6249;
   --preset-research: #2b8273;
+  --preset-data: #37783d;
+  --preset-qa: #b5402f;
   --preset-review: #5f7322;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --preset-code: #8fb0f0;
+    --preset-svg: #b9a0f4;
+    --preset-ui: #7accea;
     --preset-game: #f0a860;
+    --preset-animation: #f596b2;
     --preset-movie: #e79acb;
+    --preset-slides: #e6c65a;
+    --preset-writing: #d3b597;
     --preset-research: #7fd0c0;
+    --preset-data: #8ed694;
+    --preset-qa: #f5978a;
     --preset-review: #bcd47a;
   }
 }
 
 :root[data-theme="dark"] {
   --preset-code: #8fb0f0;
+  --preset-svg: #b9a0f4;
+  --preset-ui: #7accea;
   --preset-game: #f0a860;
+  --preset-animation: #f596b2;
   --preset-movie: #e79acb;
+  --preset-slides: #e6c65a;
+  --preset-writing: #d3b597;
   --preset-research: #7fd0c0;
+  --preset-data: #8ed694;
+  --preset-qa: #f5978a;
   --preset-review: #bcd47a;
 }
 
@@ -1225,16 +1246,44 @@
   --preset: var(--preset-code);
 }
 
+[data-preset="svg"] {
+  --preset: var(--preset-svg);
+}
+
+[data-preset="ui"] {
+  --preset: var(--preset-ui);
+}
+
 [data-preset="game"] {
   --preset: var(--preset-game);
+}
+
+[data-preset="animation"] {
+  --preset: var(--preset-animation);
 }
 
 [data-preset="movie"] {
   --preset: var(--preset-movie);
 }
 
+[data-preset="slides"] {
+  --preset: var(--preset-slides);
+}
+
+[data-preset="writing"] {
+  --preset: var(--preset-writing);
+}
+
 [data-preset="research"] {
   --preset: var(--preset-research);
+}
+
+[data-preset="data"] {
+  --preset: var(--preset-data);
+}
+
+[data-preset="qa"] {
+  --preset: var(--preset-qa);
 }
 
 [data-preset="review"] {

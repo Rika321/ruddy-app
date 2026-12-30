@@ -307,6 +307,18 @@ test("ready-made kinds, by id or name", () => {
   assert.equal(musingKindFor("Writing"), "writing");
   assert.equal(musingKindFor("research"), "research");
   assert.equal(musingKindFor("Review"), "review");
+  const newer = {
+    svg: ["SVG & Icons", "craft"],
+    ui: ["UI & Frontend", "code"],
+    animation: ["Animation", "movie"],
+    slides: ["Slides & Deck", "writing"],
+    data: ["Data & Viz", "research"],
+    qa: ["Bug Hunt & QA", "review"],
+  };
+  for (const [id, [name, kind]] of Object.entries(newer)) {
+    assert.equal(musingKindFor(id), kind, id);
+    assert.equal(musingKindFor(name), kind, name);
+  }
 });
 
 test("a kind you wrote, by its words", () => {
@@ -318,6 +330,12 @@ test("a kind you wrote, by its words", () => {
   assert.equal(musingKindFor("Security audit"), "review");
   assert.equal(musingKindFor("Code review"), "review");
   assert.equal(musingKindFor("Bug fixing"), "code");
+  assert.equal(musingKindFor("Logo animations"), "movie");
+  assert.equal(musingKindFor("Pitch deck"), "writing");
+  assert.equal(musingKindFor("Sales charts"), "research");
+  assert.equal(musingKindFor("New frontend"), "code");
+  assert.equal(musingKindFor("UI review"), "review");
+  assert.equal(musingKindFor("App icons"), "craft");
   // A word inside another is not it: "update" is not data, "display" not play.
   assert.equal(musingKindFor("Update display"), "craft");
 });
@@ -339,19 +357,24 @@ test("a team of no kind, by what its workers are asked for", () => {
 
 test("a team of no kind, by the newer capabilities", () => {
   const kinds = {
-    movie: ["reviews video"],
+    movie: ["reviews video", "makes animations"],
     game: ["playtests"],
-    review: ["reviews visuals", "tests the app", "fact-checks", "spots poison", "trims bloat"],
-    writing: ["edits writing"],
-    research: ["explores codebases", "watches video"],
-    code: ["designs systems", "optimizes code"],
+    review: ["reviews visuals", "tests the app", "fact-checks", "spots sabotage", "trims bloat", "audits security", "reviews copy"],
+    writing: ["edits writing", "writes copy", "writes specs", "makes slides"],
+    research: ["explores codebases", "watches video", "makes charts"],
+    code: ["designs systems", "optimizes code", "builds frontends", "automates tasks"],
+    craft: ["makes SVGs"],
   };
   for (const [kind, tags] of Object.entries(kinds)) for (const tag of tags) assert.equal(musingKindFor(null, team({ claude: [tag] })), kind, tag);
   // Coders who also check, or look round the code first, are still at code.
-  assert.equal(musingKindFor(null, team({ claude: ["writes code", "reviews code", "spots poison"], codex: ["fixes bugs", "optimizes code", "tests the app"], dsh: ["writes tests"] })), "code");
+  assert.equal(musingKindFor(null, team({ claude: ["writes code", "reviews code", "spots sabotage"], codex: ["fixes bugs", "optimizes code", "tests the app"], dsh: ["writes tests"] })), "code");
   assert.equal(musingKindFor(null, team({ claude: ["writes code", "explores codebases"], codex: ["writes code"] })), "code");
+  // A game's workers animate too.
+  assert.equal(musingKindFor(null, team({ claude: ["writes code", "makes sound"], agy: ["makes pictures", "makes animations"] })), "game");
+  // A team kept with the tag's older name reads the same.
+  assert.equal(musingKindFor(null, team({ claude: ["spots poison"] })), "review");
   // Asked to check more than to write: review.
-  assert.equal(musingKindFor(null, team({ claude: ["reviews code", "spots poison"], codex: ["writes code"] })), "review");
+  assert.equal(musingKindFor(null, team({ claude: ["reviews code", "spots sabotage"], codex: ["writes code"] })), "review");
 });
 
 test("nothing to go by: the old crafts", () => {
