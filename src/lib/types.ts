@@ -789,6 +789,56 @@ export interface AgyQuota {
   hoursResetsAt: number | null;
 }
 
+/** One limit of an agent's plan (usage.rs). */
+export interface UsageWindow {
+  /** In a row: `5h`, `7d Opus`, `Gemini 5h`. */
+  label: string;
+  /** In full: `5-hour window`, `This week · Opus`. */
+  name: string;
+  /** The model or the family of models it is for, where it is not for all of them. */
+  group: string | null;
+  /** 0 to 100, whichever way the agent counts. */
+  usedPercent: number;
+  /** How long it is. Null where that is not known, or not always the same. */
+  windowMins: number | null;
+  /** When it starts again from nothing, in milliseconds since 1970. */
+  resetsAt: number | null;
+}
+
+/** What is used beside the plan: Claude Code's extra usage this month, or Codex's credits. */
+export interface UsageCredits {
+  /** Money used this month, and the most that may be. */
+  used: number | null;
+  limit: number | null;
+  /** The currency of both, e.g. `USD`. */
+  currency: string | null;
+  /** Credits that are left. */
+  balance: number | null;
+  unlimited: boolean;
+}
+
+/** One agent's plan, as it said it last. */
+export interface AgentUsage {
+  agentId: string;
+  status: "ok" | "no_plan" | "signed_out" | "error";
+  /** `Max`, `Pro`. */
+  planLabel: string | null;
+  windows: UsageWindow[];
+  credits: UsageCredits | null;
+  /** When it said so, in milliseconds since 1970. */
+  fetchedAt: number | null;
+  /** Why it did not say when it was asked last. The windows are then those from before. */
+  error: string | null;
+}
+
+/** Every plan that is known, and the agents being asked now. */
+export interface UsageView {
+  /** Goes up with every change: of two views, the one with the higher number is the newer. */
+  seq: number;
+  agents: AgentUsage[];
+  asking: string[];
+}
+
 export interface AgentStatus {
   id: string;
   name: string;

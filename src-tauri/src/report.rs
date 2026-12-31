@@ -82,7 +82,7 @@ fn percent(part: u64, whole: u64) -> u8 {
 }
 
 /// A name the agent writes for itself, as words: `weekly_scoped` is "Weekly scoped".
-fn words(name: &str) -> String {
+pub(crate) fn words(name: &str) -> String {
     let spaced = name.replace(['_', '-'], " ");
     let mut letters = spaced.chars();
     match letters.next() {
@@ -114,7 +114,7 @@ fn grouped(number: u64) -> String {
 }
 
 /// Milliseconds since 1970 for a time written as `2026-12-04T17:00:00.394331+00:00`.
-fn epoch_ms(written: &str) -> Option<u64> {
+pub(crate) fn epoch_ms(written: &str) -> Option<u64> {
     let (date, time) = written.trim().split_once('T')?;
     let mut parts = date.split('-').map(|part| part.parse::<i64>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
@@ -452,7 +452,7 @@ fn dsh_status(about: &agents::AgentStatus, thread: Option<&Thread>) -> Vec<Secti
 }
 
 /// What a limit's window is called, from how long it is.
-fn window_name(minutes: Option<u64>) -> String {
+pub(crate) fn window_name(minutes: Option<u64>) -> String {
     match minutes {
         Some(300) => "5-hour window".into(),
         Some(1440) => "Today".into(),
@@ -562,7 +562,7 @@ const KEY_STARTS: [&str; 22] = [
 /// The first line of an agent's words about an MCP server or its settings, without what could be
 /// a secret: addresses, keys and tokens, the values of settings, and pieces of a broken file. The
 /// card shows it, and Copy takes it along.
-fn safe_words(said: &str, most: usize) -> String {
+pub(crate) fn safe_words(said: &str, most: usize) -> String {
     // A complaint about broken JSON quotes the file, over many lines and with its quotes unclosed:
     // only the file's name and that it is broken are kept.
     let quotes = said.char_indices().any(|(at, c)| matches!(c, '"' | '`' | '{') || c == '\'' && !said[..at].ends_with(char::is_alphanumeric));

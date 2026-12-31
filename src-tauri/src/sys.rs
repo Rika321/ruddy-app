@@ -392,6 +392,7 @@ pub fn menu_key(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'static
         (false, false, 0x4E) => Some("new-thread"),    // N
         (false, false, 0x42) => Some("sidebar"),       // B
         (false, false, 0xBA) => Some("side-chat"),     // ;
+        (false, false, 0x4C) => Some("usage"),         // L
         (false, false, 0xBC) => Some("settings"),      // ,
         (false, false, 0xBE) => Some("stop"),          // .
         (true, false, 0x55) => Some("unread-thread"),  // U
@@ -515,6 +516,14 @@ mod tests {
         let out = command("/bin/echo").arg("here").output().unwrap();
         assert!(out.status.success());
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "here");
+    }
+
+    #[test]
+    fn windows_menu_key_maps_ctrl_l_to_usage() {
+        assert_eq!(menu_key(0x4C, true, false, false), Some("usage"));
+        assert_eq!(menu_key(0x4C, true, true, false), None);
+        assert_eq!(menu_key(0x4C, true, false, true), None);
+        assert_eq!(menu_key(0x4C, false, false, false), None);
     }
 
     #[test]

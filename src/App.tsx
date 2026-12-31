@@ -66,6 +66,7 @@ import type { TeamSetup } from "./lib/team";
 import { useTheme } from "./lib/theme";
 import { onCliUpdateDone, setCliBusy, setUpdateBusy, startCliUpdateChecks, startUpdateChecks } from "./lib/updates";
 import { UpdateDot } from "./components/Updates";
+import { UsagePopover, useUsage } from "./components/UsageLine";
 import type { How } from "./lib/types";
 import type {
   AgentOptions,
@@ -415,11 +416,18 @@ export default function App() {
       });
   }, [fail, hear]);
 
+  /** How much of each agent's plan is used, for the Usage line and its popover (⌘L), and whether that is open. */
+  const usage = useUsage(agents, agentsOff, checkedAt);
+  const { startOver: forgetUsage, turnEnded: usageAfterTurn } = usage;
+  const [usageOpen, setUsageOpen] = useState(false);
+  const closeUsage = useCallback(() => setUsageOpen(false), []);
+
   /** An agent was signed in or out, or given another command: what it says and lists from now on is what counts. */
   const startOver = useCallback((agent: string) => {
     heard.current.set(agent, { check: checks.current.last + 1, status: null });
     forgetOptions(agent, true);
-  }, [forgetOptions]);
+    forgetUsage(agent);
+  }, [forgetOptions, forgetUsage]);
   useEffect(() => onAgentChanged(startOver), [startOver]);
 
   // Before the effect that asks them first, so that none is missed.
@@ -488,6 +496,7 @@ export default function App() {
       if (ended && !ownDoing && !seen && !summary.unread) api.markUnread([summary.id], true).catch(() => {});
       if (next.id === threadIdRef.current) setThread(next);
       if (summary.projectId === projectIdRef.current) soon();
+      if (ended) usageAfterTurn(summary.agent);
     });
     // Ruddy's Auto-delete removed threads at a tidy: the window lets go of them as if deleted here.
     const offDeleted = api.onThreadsDeleted((ids) => forgetRef.current(ids.filter((id) => id in summariesRef.current)));
@@ -508,7 +517,7 @@ export default function App() {
       window.clearTimeout(reviewTimer.current);
       reviewTimer.current = undefined;
     };
-  }, [refreshAgents, refreshReview]);
+  }, [refreshAgents, refreshReview, usageAfterTurn]);
 
   useEffect(() => {
     setReview(null);
@@ -608,6 +617,8 @@ export default function App() {
         if (id === "stop" && open && (status === "working" || status === "waiting")) actions.current.askStop(open).catch(fail);
         if (id === "settings") setSettingsOpen(true);
         if (id === "sidebar") toggleSidebar();
+        // View › Usage (⌘L): on a project's home and in Settings too.
+        if (id === "usage") setUsageOpen((was) => !was);
         // View › Side Chat (⌘;): the open thread's side chat.
         if (id === "side-chat") actions.current.toggleSide();
         // Thread › New Thread (⌘N) and Fork Thread.
@@ -1014,7 +1025,8 @@ export default function App() {
       const menuItem = inApp && !isMac ? menuKeyOf(event) : null;
       if (menuItem) {
         event.preventDefault();
-        menuChoice.current(menuItem);
+        // Held down, ⌘L would open and close it again and again.
+        if (!(event.repeat && menuItem === "usage")) menuChoice.current(menuItem);
         return;
       }
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
@@ -1024,11 +1036,14 @@ export default function App() {
         toggleSidebar();
       } else if (event.key === "[") stepRef.current(-1);
       else if (event.key === "]") stepRef.current(1);
-      // In the app ⌘, and ⌘B are the menu's; these are for the browser preview.
+      // In the app ⌘, ⌘B and ⌘L are the menu's; these are for the browser preview.
       else if (event.key === ",") setSettingsOpen(true);
       else if (key === "b" && !inApp) toggleSidebar();
       else if (key === "n" && !inApp) actions.current.newThread();
       else if (event.key === ";" && !inApp) actions.current.toggleSide();
+      else if (key === "l" && !inApp) {
+        if (!event.repeat) setUsageOpen((was) => !was);
+      }
       else return;
       event.preventDefault();
     };
@@ -2352,6 +2367,18 @@ export default function App() {
           )}
         </div>
       )}
+      {usageOpen && (
+        <UsagePopover
+          usage={usage}
+          beside={sidebarOpen || Boolean(sidebarDrag)}
+          onClose={closeUsage}
+          onSettings={() => {
+            closeUsage();
+            setSettingsPage("agents");
+            setSettingsOpen(true);
+          }}
+        />
+      )}
       <button
         type="button"
         className="rb side-toggle"
@@ -2401,6 +2428,9 @@ export default function App() {
             onRowAction={(action, ids) => void rowAction(action, ids)}
             onRename={(id, title) => void api.renameThread(id, title).catch(fail)}
             onDiscardDraft={discardDraftAt}
+            usage={usage}
+            usageOpen={usageOpen}
+            onUsage={() => setUsageOpen((was) => !was)}
             sideMarks={sideMarks}
             showing={sidebarShowing}
           />

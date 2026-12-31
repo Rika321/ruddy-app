@@ -22,6 +22,8 @@ import { SettingsNav } from "./SettingsNav";
 import type { SettingsPage } from "../lib/settingsPages";
 import type { Line, RowAction } from "./RowMenu";
 import type { Showing } from "./ResizeHandle";
+import { UsageLine } from "./UsageLine";
+import type { Usage } from "./UsageLine";
 import "../sections.css";
 import "../drafts.css";
 import "../phone.css";
@@ -69,6 +71,10 @@ interface Props {
   onDiscardDraft(key: string): void;
   /** A drag of the sidebar's edge can take it out of sight, and close it. */
   showing: Showing;
+  /** How much of each plan is used, for the line over the foot, and whether its popover is open. */
+  usage?: Usage;
+  usageOpen?: boolean;
+  onUsage?(): void;
   /** Threads whose side chat is answering, or has an answer that was not seen yet. */
   sideMarks?: Record<string, SideMark>;
 }
@@ -1246,6 +1252,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
 
       <UpdatePill />
       <BrowsersLine />
+      {props.usage && <UsageLine usage={props.usage} open={Boolean(props.usageOpen)} onToggle={() => props.onUsage?.()} />}
       <footer className="side-foot">
         <Status agents={agents} off={off ?? []} onOpen={props.onSettings} />
         {phoneOn && (

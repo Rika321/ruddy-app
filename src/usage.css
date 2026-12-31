@@ -1,0 +1,509 @@
+/* How much of each plan is used: the line over the projects' foot, and the popover it opens
+   (components/UsageLine.tsx). Candidate A of mockups/agent-usage. Amber and red are the context
+   ring's (context.css), by what is used; the tick on a meter is the time gone. */
+
+.us-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: 4px 10px 0 8px;
+  padding: 0 12px 0 11px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 14%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.us-line > .i {
+  color: var(--text-2);
+}
+
+.us-line:hover {
+  border-color: color-mix(in srgb, var(--line) 50%, var(--line-soft));
+}
+
+.us-line[aria-expanded="true"] {
+  border-color: var(--line);
+}
+
+/* Faces that do not fit wrap out of sight whole. */
+.us-line .faces {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  min-width: 0;
+  height: 22px;
+  margin-left: 2px;
+  overflow: hidden;
+}
+
+.us-line > .us-pc {
+  display: inline-flex;
+  flex: none;
+  font-size: 12.5px;
+}
+
+.us-line > .us-pc.calm {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.us-face {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.us-face > svg:first-child {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.us-face .t {
+  stroke: var(--line-soft);
+}
+
+.us-face.none .t {
+  stroke-dasharray: 2.2 2.8;
+}
+
+.us-face .a {
+  stroke: var(--good);
+  stroke-linecap: round;
+}
+
+.us-face.warn .a {
+  stroke: var(--ctx-warn);
+}
+
+.us-face.full .a {
+  stroke: var(--bad);
+}
+
+.us-face.stale .a {
+  opacity: 0.45;
+}
+
+.us-face .er {
+  position: absolute;
+  right: -1px;
+  bottom: 0;
+  width: 7px;
+  height: 7px;
+  background: var(--bad);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+
+.us-pc {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.us-pc.warn {
+  color: var(--ctx-warn);
+}
+
+.us-pc.full {
+  color: var(--ctx-full);
+}
+
+.us-pop {
+  position: fixed;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  width: min(446px, calc(100vw - 16px));
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 20px;
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--line) 18%, transparent),
+    0 22px 44px -22px rgb(51 39 27 / 0.42),
+    0 4px 12px -8px rgb(51 39 27 / 0.42);
+  color: var(--text);
+  animation: us-up 0.14s ease-out;
+}
+
+.us-pop:focus {
+  outline: none;
+}
+
+@keyframes us-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.us-pop .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.us-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+}
+
+.us-head strong {
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.us-age {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.us-age.bad {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+.us-mode {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bub);
+  border-radius: 999px;
+}
+
+.us-mode button {
+  height: 22px;
+  padding: 0 9px;
+  background: transparent;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.us-mode button:hover {
+  color: var(--text);
+}
+
+.us-mode button[aria-checked="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.us-refresh {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-1);
+}
+
+.us-refresh:not(:disabled):hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.us-refresh > span {
+  display: grid;
+}
+
+.us-refresh .spin {
+  animation: us-turn 0.9s linear infinite;
+}
+
+@keyframes us-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.us-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.us-agent {
+  flex: none;
+  padding: 9px 12px 10px;
+  border-radius: 13px;
+}
+
+.us-agent:hover {
+  --us-back: var(--band3);
+  background: var(--band3);
+}
+
+.us-agent-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.us-agent-head > .agent-logo {
+  flex: none;
+  width: 17px;
+}
+
+.us-agent-head b {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.us-badge {
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 999px;
+  color: var(--text-1);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.us-badge.bad {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad-text);
+}
+
+/* One limit: name, meter, percent, time to its reset. */
+.us-limit {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 42px 64px;
+  align-items: center;
+  gap: 0 10px;
+  margin-left: 25px;
+  font-size: 12.5px;
+  line-height: 21px;
+}
+
+.us-agent-head + .us-limit {
+  margin-top: 5px;
+}
+
+.us-limit .n {
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.us-limit .us-pc,
+.us-limit .rs {
+  text-align: right;
+}
+
+.us-limit .rs {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.us-limit .wide {
+  grid-column: 2 / -1;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.us-meter {
+  position: relative;
+  display: block;
+  height: 6px;
+  background: var(--line-soft);
+  border-radius: 9px;
+}
+
+.us-meter > i {
+  display: block;
+  height: 100%;
+  background: var(--good);
+  border-radius: 9px;
+  transition: width 0.4s ease;
+}
+
+.us-meter.warn > i {
+  background: var(--ctx-warn);
+}
+
+.us-meter.full > i {
+  background: var(--bad);
+}
+
+.us-meter > b,
+.us-key::before {
+  width: 2px;
+  background: var(--text);
+  border-radius: 2px;
+}
+
+.us-meter > b {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  margin-left: -1px;
+  box-shadow: 0 0 0 1.5px var(--us-back, var(--surface));
+}
+
+/* Being asked again; or what was said before, where it did not answer or has started again since. */
+.us-agent.busy .us-meter > i,
+.us-agent.busy .us-pc {
+  animation: us-pulse 1s ease-in-out infinite;
+}
+
+.us-agent.stale .us-meter > i,
+.us-agent.stale .us-pc,
+.us-limit.over .us-meter > i,
+.us-limit.over .us-pc {
+  opacity: 0.5;
+}
+
+@keyframes us-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.us-error {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 0 2px 25px;
+  color: var(--bad-text);
+  font-size: 12.5px;
+}
+
+.us-error span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.us-none {
+  margin: 3px 0 0 25px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.us-none.alone {
+  margin: 0;
+  padding: 26px;
+  text-align: center;
+}
+
+.us-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.us-btn:hover {
+  border-color: var(--line);
+}
+
+.us-btn.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-1);
+}
+
+.us-btn.quiet:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.us-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  margin: 4px 2px 0;
+  padding: 7px 6px 1px 8px;
+  border-top: 1px solid var(--line-soft);
+}
+
+/* What the tick on a meter is. */
+.us-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.us-key::before {
+  height: 11px;
+  content: "";
+}
+
+.us-foot kbd {
+  flex: none;
+  padding: 1px 6px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text-2);
+  font: 600 11px/15px var(--sans);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .us-pop,
+  .us-refresh .spin,
+  .us-agent.busy .us-meter > i,
+  .us-agent.busy .us-pc {
+    animation: none;
+  }
+
+  .us-meter > i {
+    transition: none;
+  }
+}

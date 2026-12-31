@@ -38,6 +38,9 @@ import type {
   Review,
   SignInEvent,
   CliUpdate,
+  AgentUsage,
+  UsageView,
+  UsageWindow,
   CliUpdateEvent,
   Thread,
   ThreadEvent,
@@ -2508,6 +2511,100 @@ function demoChoose(agent: string, path: string | null) {
     hint: found?.hint ?? "sign in",
   });
 }
+// How much of each plan is used. `?usage=near` has two close to their ends, `?usage=error` has
+// Antigravity not answer the first time and `?usage=slow` has each take its time, `?usage=first`
+// has nothing kept from before, and `?usage=mixed` has Claude Code on an API key and Antigravity
+// signed out.
+const usageAt = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("usage");
+if (usageAt === "mixed") {
+  Object.assign(demoAgents.find((a) => a.id === "claude") ?? {}, { plan: "API key", email: null, keySource: "ANTHROPIC_API_KEY" });
+  Object.assign(demoAgents.find((a) => a.id === "agy") ?? {}, SIGNED_OUT);
+}
+const usageHearers = new Set<(view: UsageView) => void>();
+const usageAsked = new Map<string, number>();
+let usageFails = usageAt === "error" ? 1 : 0;
+
+/** What an agent's plan would say now. `left` is in minutes: null is a limit that has not begun. */
+function demoUsage(id: string, fetchedAt: number): AgentUsage {
+  const near = usageAt === "near";
+  const limit = (long: boolean, usedPercent: number, left: number | null, group: string | null = null): UsageWindow => {
+    const length = long ? "7d" : "5h";
+    const name = long ? "This week" : "5-hour window";
+    const family = id === "agy" && group;
+    return {
+      label: family ? `${group?.replace(" and ", "/")} ${length}` : group ? `${length} ${group}` : length,
+      name: family ? `${group} · ${name}` : group ? `${name} · ${group}` : name,
+      group,
+      usedPercent,
+      windowMins: long ? 10_080 : 300,
+      resetsAt: left === null ? null : Date.now() + left * MIN,
+    };
+  };
+  const said = (planLabel: string | null, windows: UsageWindow[], credits: Partial<AgentUsage["credits"]> = null): AgentUsage => ({
+    agentId: id,
+    status: "ok",
+    planLabel,
+    windows,
+    credits: credits && { used: null, limit: null, currency: null, balance: null, unlimited: false, ...credits },
+    fetchedAt,
+    error: null,
+  });
+  if (id === "claude")
+    return said(
+      "Max",
+      near
+        ? [limit(false, 92, 48), limit(true, 78, 4334), limit(true, 86, 4334, "Opus"), limit(true, 31, 4334, "Sonnet")]
+        : [limit(false, 38, 134), limit(true, 42, 4334), limit(true, 51, 4334, "Opus"), limit(true, 12, 4334, "Sonnet")],
+      { used: near ? 41.6 : 4.2, limit: 50, currency: "USD" },
+    );
+  if (id === "codex") return said("Pro", near ? [limit(false, 64, 95), limit(true, 88, 3024)] : [limit(false, 21, 190), limit(true, 48, 5520)], { balance: near ? 120 : 1240 });
+  return said(null, [
+    limit(false, near ? 8 : 12, 170, "Gemini"),
+    limit(true, near ? 19 : 26, 3830, "Gemini"),
+    limit(false, near ? 76 : 0, near ? 214 : null, "Claude and GPT"),
+    limit(true, near ? 89 : 45, near ? 2890 : 3830, "Claude and GPT"),
+  ]);
+}
+
+let usageNow: UsageView = {
+  seq: 1,
+  agents: usageAt === "first" ? [] : ["claude", "codex", "agy"].map((id) => demoUsage(id, Date.now() - 12 * MIN)),
+  asking: [],
+};
+
+/** Changes what is known, and gives the view the window is told. */
+function usageBecomes(next: Partial<UsageView>): UsageView {
+  usageNow = { ...usageNow, ...next, seq: usageNow.seq + 1 };
+  return usageNow;
+}
+
+const demoUsageApi: Pick<Api, "usageCached" | "usageRefresh" | "onUsage"> = {
+  usageCached: async () => usageNow,
+  async usageRefresh(agents, force, forget = []) {
+    forget.forEach((id) => usageAsked.delete(id));
+    if (forget.length) usageBecomes({ agents: usageNow.agents.filter((one) => !forget.includes(one.agentId)) });
+    for (const id of agents) {
+      if (usageNow.asking.includes(id) || (!force && Date.now() - (usageAsked.get(id) ?? 0) < 90_000)) continue;
+      usageAsked.set(id, Date.now());
+      usageBecomes({ asking: [...usageNow.asking, id] });
+      const takes = { claude: 800, codex: 1700, agy: 2900 }[id] ?? 1000;
+      window.setTimeout(() => {
+        const before = usageNow.agents.find((one) => one.agentId === id);
+        const failed = id === "agy" && usageFails-- > 0;
+        const next: AgentUsage = failed
+          ? { ...(before ?? { ...demoUsage(id, 0), windows: [], credits: null, fetchedAt: null }), status: "error", error: "Antigravity did not say what is left." }
+          : demoUsage(id, Date.now());
+        const view = usageBecomes({ agents: [...usageNow.agents.filter((one) => one !== before), next], asking: usageNow.asking.filter((one) => one !== id) });
+        usageHearers.forEach((hear) => hear(view));
+      }, usageAt === "slow" ? takes * 4 : takes);
+    }
+    return usageNow;
+  },
+  onUsage(handler) {
+    usageHearers.add(handler);
+    return () => usageHearers.delete(handler);
+  },
+};
 const signInHearers = new Set<(event: SignInEvent) => void>();
 const demoSignIns = new Map<string, { session: number; timers: number[] }>();
 let demoSession = 0;
@@ -2707,6 +2804,7 @@ async function demoKeep(file: File): Promise<Attachment> {
 export const demoApi: Api = {
   ...demoPiApi,
   ...demoAgyApi,
+  ...demoUsageApi,
   // ?start opens on the start screen: no projects yet.
   load: async () => (startEmpty ? { projects: [...added], threads: [], team: demoTeam, projectTeams: {}, teamWords: demoTeamWords } : { projects, threads: threads.map(summarize), team: demoTeam, projectTeams: { ...demoProjectTeams }, teamWords: demoTeamWords }),
   async setTeam(team, project) {

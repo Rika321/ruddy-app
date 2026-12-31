@@ -43,13 +43,13 @@ export function addsToPick(event: { metaKey: boolean; ctrlKey: boolean }): boole
 
 /**
  * The menu item a key press stands for, as the menu's keys are on Windows (the window reads them
- * there): Ctrl+N, Ctrl+B, Ctrl+;, Ctrl+, and Ctrl+. ; Ctrl+Shift+U; Ctrl+Alt+A. Null for any other.
+ * there): Ctrl+N, Ctrl+B, Ctrl+;, Ctrl+L, Ctrl+, and Ctrl+. ; Ctrl+Shift+U; Ctrl+Alt+A. Null for any other.
  */
 export function menuKeyOf(event: { key: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }): string | null {
   if (!event.ctrlKey || event.metaKey) return null;
   const key = event.key.toLowerCase();
   if (!event.altKey && !event.shiftKey) {
-    const plain: Record<string, string> = { n: "new-thread", b: "sidebar", ";": "side-chat", ",": "settings", ".": "stop" };
+    const plain: Record<string, string> = { n: "new-thread", b: "sidebar", ";": "side-chat", l: "usage", ",": "settings", ".": "stop" };
     return plain[key] ?? null;
   }
   if (event.shiftKey && !event.altKey && key === "u") return "unread-thread";

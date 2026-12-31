@@ -47,6 +47,7 @@ mod sys;
 mod threads;
 mod titlebar;
 mod touched;
+mod usage;
 mod voice;
 mod watch;
 
@@ -1623,7 +1624,7 @@ const SIDEBAR_ITEM: &str = "sidebar";
 const PASTE_TEXT_ITEM: &str = "paste-text";
 
 /// The standard menu, plus the Thread menu (`threads::submenu`), Settings…,
-/// View › Hide Sidebar and View › Side Chat.
+/// View › Hide Sidebar, View › Side Chat and View › Usage.
 /// With pages living beside it in the window, the interface no longer hears ⌘.
 /// as a key press (macOS takes it as Cancel), so the shortcut has to be a menu
 /// item. ⌘B is one too, so it works while a page has the keys.
@@ -1647,6 +1648,8 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let sidebar = sys::menu_item(SIDEBAR_ITEM, "Hide Sidebar", Some("CmdOrCtrl+B")).build(app)?;
     // The open thread's side chat (`side.rs`), on the key Claude gives it.
     let side_chat = sys::menu_item("side-chat", "Side Chat", Some("CmdOrCtrl+;")).build(app)?;
+    // How much of each agent's plan is used (`usage.rs`), over the projects' foot.
+    let usage = sys::menu_item("usage", "Usage", Some("CmdOrCtrl+L")).build(app)?;
     let view = menu.items()?.into_iter().find_map(|item| {
         item.as_submenu().filter(|sub| sub.text().is_ok_and(|text| text == "View")).cloned()
     });
@@ -1654,9 +1657,10 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         Some(view) => {
             view.insert(&sidebar, 0)?;
             view.insert(&side_chat, 1)?;
-            view.insert(&PredefinedMenuItem::separator(app)?, 2)?;
+            view.insert(&usage, 2)?;
+            view.insert(&PredefinedMenuItem::separator(app)?, 3)?;
         }
-        None => menu.append(&SubmenuBuilder::new(app, "View").item(&sidebar).item(&side_chat).build()?)?,
+        None => menu.append(&SubmenuBuilder::new(app, "View").item(&sidebar).item(&side_chat).item(&usage).build()?)?,
     }
     // Edit › Paste as Text (⌘⇧V) puts a long paste in the box as it is, where ⌘V
     // makes it a card. A page cannot read the clipboard without asking, so the text
@@ -1814,6 +1818,8 @@ pub fn run() {
                 pane: Default::default(),
                 browser: Default::default(),
             });
+            // What each plan said last, for the window's first look.
+            app.manage(usage::Usage::at(data.join("usage-cache.json")));
             {
                 let state = app.state::<AppState>();
                 let mut store = state.store.lock().unwrap();
@@ -1901,6 +1907,8 @@ pub fn run() {
             agent_command_test,
             agent_options,
             agy::agy_usage,
+            usage::usage_cached,
+            usage::usage_refresh,
             browser_status,
             browser::browser_switches,
             browser::browser_switch,

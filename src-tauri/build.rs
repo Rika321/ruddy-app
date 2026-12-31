@@ -17,6 +17,8 @@ fn main() {
             "agent_command_test",
             "agent_options",
             "agy_usage",
+            "usage_cached",
+            "usage_refresh",
             "browser_status",
             "browser_switches",
             "browser_switch",

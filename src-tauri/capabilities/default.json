@@ -22,6 +22,8 @@
     "allow-agent-command-test",
     "allow-agent-options",
     "allow-agy-usage",
+    "allow-usage-cached",
+    "allow-usage-refresh",
     "allow-browser-status",
     "allow-browser-switches",
     "allow-browser-switch",

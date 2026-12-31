@@ -58,6 +58,7 @@ import type {
   CleanResult,
   Thread,
   ThreadEvent,
+  UsageView,
 } from "./types";
 
 /** A box's words and cards as they were kept: `key` is `thread:<id>`, or `new:<project id>` for a project's new thread. */
@@ -136,6 +137,15 @@ export interface Api {
   onPiSignIn(handler: (event: PiSignInEvent) => void): () => void;
   /** What is left of Antigravity's plan, by family of models. Takes a few seconds. */
   agyUsage(): Promise<AgyQuota[]>;
+  /** How much of each plan is used, as it was said last. Nobody is asked. */
+  usageCached(): Promise<UsageView>;
+  /**
+   * Asks these agents how much of their plans is used, and does not wait: `onUsage` has each as it
+   * answers. One asked a moment ago is left alone unless `force`. What `forget` names is let go of
+   * first: its account changed.
+   */
+  usageRefresh(agents: string[], force?: boolean, forget?: string[]): Promise<UsageView>;
+  onUsage(handler: (view: UsageView) => void): () => void;
   /** The models, thinking levels and modes one agent offers. Claude Code's, when none is named. `fresh` asks the agent again. */
   agentOptions(agent?: string, fresh?: boolean): Promise<AgentOptions>;
   /**
@@ -466,6 +476,9 @@ const tauriApi: Api = {
   piSignOut: (provider) => invoke("pi_provider_sign_out", { provider }),
   onPiSignIn: (handler) => subscribe("ruddy:pi-sign-in", handler),
   agyUsage: () => invoke("agy_usage"),
+  usageCached: () => invoke("usage_cached"),
+  usageRefresh: (agents, force, forget) => invoke("usage_refresh", { agents, force: force ?? false, forget: forget ?? [] }),
+  onUsage: (handler) => subscribe("ruddy:usage", handler),
   agentOptions: (agent, fresh) => invoke("agent_options", { agent: agent ?? null, fresh: fresh ?? false }),
   projectCommands: (agent, projectId) => invoke<AgentOptions>("agent_options", { agent, projectId }).then((there) => there.commands ?? []),
   onProjectCommands: (handler) => subscribe("ruddy:commands", handler),
