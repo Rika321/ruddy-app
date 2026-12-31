@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import "../context.css";
 import { CommandIcon } from "./CommandMenu";
@@ -80,6 +80,17 @@ function ContextPop(props: { ring: RefObject<HTMLElement | null>; button: RefObj
   );
 }
 
+/** How far the tip reaches past the ring on the right (context.css). */
+const TIP_OUT = 6;
+
+/** How far right the tip moves so that it starts inside the box: in a narrow pane its left side is cut off otherwise. */
+function tipShift(ring: HTMLElement | null, tip: HTMLElement | null): number {
+  const box = ring?.closest(".composer");
+  if (!ring || !tip || !box) return 0;
+  const left = ring.getBoundingClientRect().right + TIP_OUT - tip.getBoundingClientRect().width;
+  return Math.max(0, Math.ceil(box.getBoundingClientRect().left - left));
+}
+
 /** Compact on the ring, near the end: now, or (while the agent works) queued for the end of the turn. */
 export interface RingCompact {
   busy: boolean;
@@ -98,6 +109,10 @@ export function ContextRing(props: { count: ContextCount; agentName: string; nam
   const { count, compact } = props;
   const ring = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [shift, setShift] = useState(0);
+  // Found as the tip is asked for: the buttons beside the ring come and go, and move it.
+  const placeTip = () => setShift(tipShift(ring.current, tip.current));
   const written = !count.recounting && count.percent >= WARN_AT;
   const nearEnd = Boolean(compact) && !count.recounting && count.percent >= FULL_AT;
   const lines = tipLines(count, props.agentName);
@@ -109,7 +124,12 @@ export function ContextRing(props: { count: ContextCount; agentName: string; nam
           {props.card}
         </ContextPop>
       )}
-      <span ref={ring} className={`ctx-ring ${count.tone}${count.recounting ? " recounting" : ""}${props.open ? " open" : ""}${nearEnd ? " near-end" : ""}`}>
+      <span
+        ref={ring}
+        className={`ctx-ring ${count.tone}${count.recounting ? " recounting" : ""}${props.open ? " open" : ""}${nearEnd ? " near-end" : ""}`}
+        onPointerEnter={placeTip}
+        onFocus={placeTip}
+      >
         <button
           ref={button}
           type="button"
@@ -135,7 +155,7 @@ export function ContextRing(props: { count: ContextCount; agentName: string; nam
             <span className="ctx-ring-compact-word">{compact.queued ? "Queued" : "Compact"}</span>
           </button>
         )}
-        <span className="ctx-tip" aria-hidden="true">
+        <span ref={tip} className="ctx-tip" style={shift ? { right: -TIP_OUT - shift } : undefined} aria-hidden="true">
           <strong>{lines[0]}</strong>
           {lines.slice(1).map((line) => (
             <span key={line} className="ctx-tip-line">
