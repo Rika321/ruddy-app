@@ -61,11 +61,11 @@ interface Props {
 }
 
 /** What the open thread is doing, when there is something to say: the dot on its mark, and words in its menu. */
-function stateOf(status: Status, withRuddy?: boolean): { tone: "good" | "bad"; dot: string; words: string; tip?: string } | null {
+function stateOf(status: Status, withRuddy?: boolean): { tone: "good" | "need" | "bad"; dot: string; words: string; tip?: string } | null {
   if (status === "waiting" && withRuddy)
     return { tone: "good", dot: "dot good live", words: "with Ruddy", tip: "Ruddy may allow or deny this. You can answer first." };
   if (status === "working") return { tone: "good", dot: "dot good live", words: "working" };
-  if (status === "waiting") return { tone: "bad", dot: "dot bad live", words: "waiting on you" };
+  if (status === "waiting") return { tone: "need", dot: "dot bad live", words: "waiting on you" };
   if (status === "failed") return { tone: "bad", dot: "dot bad failed", words: "stopped with an error" };
   return null;
 }

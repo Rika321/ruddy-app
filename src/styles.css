@@ -497,6 +497,10 @@ button.title-btn[aria-expanded="true"] {
   color: var(--bad-text);
 }
 
+.title-menu .state.need {
+  color: var(--need-words);
+}
+
 .title-menu .state .dot {
   width: 7px;
   height: 7px;
@@ -674,8 +678,8 @@ button.title-btn[aria-expanded="true"] {
 }
 
 /* How a thread or a service stands. A thread's state has a shape as well as a colour, so it reads
-   in grey and with motion off: a ringed dot works, a solid one waits on you (its row has the red
-   badge too), a "!" failed, a square was stopped (stopresume.css), and a hollow ring is idle. */
+   in grey and with motion off: a ringed dot works, a solid one waits on you (its row has a badge
+   in the same terracotta), a "!" failed, a square was stopped (stopresume.css), and a hollow ring is idle. */
 .dot {
   flex: none;
   width: 9px;
@@ -694,6 +698,11 @@ button.title-btn[aria-expanded="true"] {
 
 .dot.bad {
   background: var(--bad);
+}
+
+/* Only what waits on you is both bad and live. */
+.dot.bad.live {
+  background: var(--need-dot);
 }
 
 .dot.off {
@@ -976,8 +985,9 @@ button.title-btn[aria-expanded="true"] {
   place-items: center;
   min-width: 20px;
   height: 20px;
-  padding: 0 6px;
-  font-size: var(--fs-12);
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 

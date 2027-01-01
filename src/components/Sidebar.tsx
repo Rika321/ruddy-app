@@ -301,7 +301,7 @@ function DraftMark({ title, said }: { title: string; said: string }) {
 /**
  * One thread in the column: its state, its title, how long ago. A thread whose agents are
  * folded away says how many there are, and in green how many of them are at work; folded forks
- * are counted in red when one waits on you. A red count at its end says what waits on you: the
+ * are counted in terracotta when one waits on you. A badge at its end says what waits on you: the
  * thread, and its folded agents.
  * Under the pointer or the focus a ⋯ takes the place of how long ago; it, a right-click
  * and Shift+F10 open the thread's menu.
@@ -391,7 +391,7 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
           </span>
         )}
         {forks > 0 && (
-          <span className={forkWaits ? "side-fork-count bad" : "side-fork-count"}>
+          <span className={forkWaits ? "side-fork-count need" : "side-fork-count"}>
             <Icon name="fork" small />
             {forks}
             <span className="sr-only">

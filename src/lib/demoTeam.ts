@@ -359,6 +359,8 @@ function standing(t: Thread, ids: string[], all: Thread[], asyncAsk: boolean): "
   const wasLeft = asyncAsk ? ids.every((id) => Boolean(t.asked?.leftAsks?.includes(id))) : t.asked?.left === ids[0];
   if (wasLeft) return "left";
   const told = asyncAsk ? ids.every((id) => Boolean(t.asked?.toldAsks?.includes(id))) : t.asked?.told === ids[0];
+  // Done, and Ruddy was not told with its report: it will not hear of it. The preview keeps no reports that are owed.
+  if (asyncAsk && !told && t.status !== "working" && t.status !== "waiting") return undefined;
   if (lead.status === "working" || lead.status === "waiting" || (!told && lead.status === "idle")) return "ruddy";
   return told ? "left" : undefined;
 }
@@ -383,13 +385,15 @@ export function teamFields(t: Thread, all: Thread[] = []): Partial<ThreadSummary
   const open = t.archived || t.status === "failed" || haltOf(t) || cutOff ? new Set<string>() : openAsks(t.items);
   const passing = t.status === "waiting" ? [] : t.items.filter((item): item is AskingItem => isAsking(item) && open.has(item.id));
   const combined = passing.length > 0 ? { questions: passing.flatMap((item) => item.ask.questions) } : null;
-  const wants: Wants | null =
+  const asked: Wants | null =
     t.status === "waiting" && pending
       ? { id: pending.id, title: pending.title, detail: pending.detail, canAlways: pending.canAlways, ask: pending.ask }
       : combined
         ? { id: passing[passing.length - 1].id, title: "Codex asks", detail: combined.questions.map((one) => one.question).join("\n"), canAlways: false, ask: combined, asyncAsk: true }
         : null;
-  const where = wants ? standing(t, wants.asyncAsk ? passing.map((item) => item.id) : [wants.id], all, Boolean(wants.asyncAsk)) : undefined;
+  const where = asked ? standing(t, asked.asyncAsk ? passing.map((item) => item.id) : [asked.id], all, Boolean(asked.asyncAsk)) : undefined;
+  // What it asked in passing needs nobody once it is done, unless it is with Ruddy (team.rs `still_asks`).
+  const wants = asked?.asyncAsk && !busy && !t.asked?.restarting && where !== "ruddy" ? null : asked;
   return {
     ruddy: Boolean(t.team),
     asked: t.asked

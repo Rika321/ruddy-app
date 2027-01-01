@@ -169,10 +169,19 @@
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
-/* ── Badges: how many wait on you, or that one does ── */
+/* ── Badges ── */
 
+/* How many wait on you, or that one does (candidate A of mockups/need-you). */
 .side-badge,
-.team-badge,
+.team-badge {
+  background: var(--need-bg);
+  border: var(--frame) solid var(--need-line);
+  border-radius: var(--r-full);
+  color: var(--need-text);
+  font-weight: 700;
+}
+
+/* How many agents need a sign-in, in Settings. */
 .set-item .tail.bad {
   background: var(--badge-bad-bg);
   border-radius: var(--r-full);

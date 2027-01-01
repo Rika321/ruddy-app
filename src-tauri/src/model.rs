@@ -1130,7 +1130,8 @@ pub struct Wants {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
     /// The questions were asked in passing: the thread waits on nothing, and a message to it is
-    /// the answer. `id` is then the message that asks.
+    /// the answer. `id` is then the message that asks. Of a thread that is done, only while they are
+    /// with Ruddy (`team.rs` `still_asks`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub async_ask: bool,
 }
@@ -1184,10 +1185,15 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
                 }),
                 _ => None,
             });
-            // It waits on nothing: every question asked in passing that is still open, as one.
+            // It waits on nothing: every question asked in passing that is still open, as one. Once it is
+            // done they are left out unless they are with Ruddy: nobody else is asked for an answer then.
             let wants = waits.or_else(|| {
                 let open = crate::team::open_asks(thread);
                 let (id, _) = *open.last()?;
+                let with = with(id);
+                if !crate::team::still_asks(thread, with) {
+                    return None;
+                }
                 let ask = crate::team::as_one(&open);
                 Some(Wants {
                     id: id.to_string(),
@@ -1195,7 +1201,7 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
                     detail: ask.questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n"),
                     can_always: false,
                     app: None,
-                    with: with(id),
+                    with,
                     ask: Some(ask),
                     async_ask: true,
                 })

@@ -351,7 +351,10 @@ export interface Wants {
   app?: string;
   /** The questions, where it asks some. */
   ask?: Ask | null;
-  /** They were asked in passing: the thread does not wait, and the answer is its next message. */
+  /**
+   * They were asked in passing: the thread does not wait, and the answer is its next message. Once
+   * it is done, they are here only while they are with Ruddy.
+   */
   asyncAsk?: boolean;
   /**
    * Where it stands when Ruddy may answer it: with Ruddy, or left to you by a Ruddy that was

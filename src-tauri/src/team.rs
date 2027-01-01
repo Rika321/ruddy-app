@@ -66,7 +66,8 @@ pub const ANSWERING: &str = "When one of them asks to be allowed a step, or asks
 While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. \
 Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it. \
 Answer its questions yourself with `answer`, at once, wherever the brief, the project or what the user asked for settles them: look it up if you have to, and pick. \
-Leave a question alone only where it turns on the user's own taste or wishes, and nothing they said tells you which.";
+Leave a question alone only where it turns on the user's own taste or wishes, and nothing they said tells you which. \
+Once a worker has finished, the user no longer sees what it asked: if only they can decide, ask them here.";
 
 /// How a call that answers a question is written, as every list of the verbs has it.
 const ANSWER_CALL: &str = "answer <name> '<reply>' ['<reply 2>' …]";
@@ -817,7 +818,8 @@ const NO_ANSWER: [&str; 4] = ["loop", "team", CHANGE, crate::model::RESUME];
 /// item, oldest first. The next message is the answer; one the agent reads late moves down past what
 /// was asked since, so it answers only what had been asked when it was sent. The window works them
 /// out the same way (`turns.ts` `openAsks`). None where the thread was archived, or the turn that
-/// asked was stopped, cut off or failed: nobody goes on from the answer.
+/// asked was stopped, cut off or failed: nobody goes on from the answer. One is open, and can be
+/// answered, after its turn is over too: whether anybody is still to answer it is `still_asks`.
 pub fn open_asks(thread: &Thread) -> Vec<(&str, &Ask)> {
     if thread.marks.archived || thread.status == Status::Failed || cut_off(thread) || thread.halted().is_some() {
         return Vec::new();
@@ -840,6 +842,14 @@ pub fn open_asks(thread: &Thread) -> Vec<(&str, &Ask)> {
 /// Whether an asked thread has asked something in passing that the thread that asked was not told of.
 pub fn has_untold_ask(thread: &Thread) -> bool {
     thread.asked.as_ref().is_some_and(|asked| open_asks(thread).iter().any(|(id, _)| !asked.told_asks.iter().any(|told| told == id)))
+}
+
+/// Whether somebody is still to answer what an asked thread asked in passing: while it is at work,
+/// and once it is done only while it is with Ruddy (`with`, from `standing`), who hears of it with
+/// the report. After that it is nobody's: the work was done without the answer, and a thread that
+/// is over would ask for the user for good.
+pub fn still_asks(thread: &Thread, with: Option<&str>) -> bool {
+    at_work(thread) || with == Some("ruddy")
 }
 
 /// What the thread that asked is told when an asked thread's turn has ended.
@@ -867,6 +877,15 @@ fn report(thread: &Thread) -> String {
     format!("[Report from {}, on {}: {how}{took}, {steps} steps{left}{asks}{why}.]\n{said}", asked.name, name_of(&thread.agent))
 }
 
+/// What goes with the report of a thread that ended its turn with questions open, where Ruddy may not
+/// answer them: what they are. The user is no longer shown them, so it is for Ruddy to bring them up.
+fn for_the_user(thread: &Thread) -> Option<String> {
+    let open = open_asks(thread);
+    let name = &thread.asked.as_ref()?.name;
+    let then = format!("Its turn is over, and its question is the user's to answer. If it still matters, ask them here, and pass on what they say with `send {name} '<message>'`.");
+    (!open.is_empty()).then(|| question_words(thread, &as_one(&open), &then))
+}
+
 /// What an asked thread's agent still has running in the background, for its report: it takes a
 /// turn of its own when that ends, and reports again.
 fn left_running(thread: &Thread) -> String {
@@ -878,11 +897,12 @@ fn left_running(thread: &Thread) -> String {
 
 fn state_line(thread: &Thread) -> String {
     let Some(asked) = &thread.asked else { return String::new() };
-    let asks = if open_asks(thread).is_empty() { "" } else { ", asking a question" };
+    let asks = !open_asks(thread).is_empty();
     let state = match thread.status {
         _ if !busy(thread) && restarting(thread) => format!("starting its step again{}", asked.restart.as_ref().map(on_words).map(|on| format!(", on {on}")).unwrap_or_default()),
         Status::Working => {
             let now = step_now(thread).map(|step| format!(", now: {step}")).unwrap_or_default();
+            let asks = if asks { ", asking a question" } else { "" };
             format!("working for {}{asks}{now}", span(now_ms().saturating_sub(asked.since)))
         }
         Status::Waiting => {
@@ -900,6 +920,8 @@ fn state_line(thread: &Thread) -> String {
             // Its turn is over, but its work may not be: the user can let it go on.
             let stopped = asked.stopped.as_deref() == Some("user") && thread.halted().is_some();
             let stopped = if stopped { " (stopped by the user)" } else { "" };
+            // It went on without the answer: it waits for none.
+            let asks = if asks { ", asked a question" } else { "" };
             format!("done{}{stopped}{}{asks}", asked.took.map(|ms| format!(" in {}", span(ms))).unwrap_or_default(), left_running(thread))
         }
     };
@@ -923,8 +945,9 @@ fn owes(thread: &Thread) -> bool {
 
 /// Takes the reports the threads `ids` owe, each marked as given under the store's lock: a
 /// report is taken once, though a `wait` and the tick may look at the same moment. Returns
-/// each thread's id and the words of its report, for the reports this call took.
-fn take_reports<R: Runtime>(app: &AppHandle<R>, ids: &[String]) -> Vec<(String, String)> {
+/// each thread's id and the words of its report, for the reports this call took. `answers`: Ruddy
+/// may answer what they ask, and is told of it by `take_requests`.
+fn take_reports<R: Runtime>(app: &AppHandle<R>, ids: &[String], answers: bool) -> Vec<(String, String)> {
     let mut said = Vec::new();
     for id in ids {
         let mut text = None;
@@ -932,7 +955,11 @@ fn take_reports<R: Runtime>(app: &AppHandle<R>, ids: &[String]) -> Vec<(String, 
             if !owes(thread) {
                 return;
             }
-            text = Some(report(thread));
+            let said = report(thread);
+            text = Some(match for_the_user(thread).filter(|_| !answers) {
+                Some(question) => format!("{said}\n\n{question}"),
+                None => said,
+            });
             if let Some(asked) = thread.asked.as_mut() {
                 asked.owes = false;
             }
@@ -1002,17 +1029,29 @@ fn request(thread: &Thread, title: &str, detail: &str) -> String {
     format!("[Request from {name}, on {}: {title}]\n{detail}\nAnswer with the command: `allow {name}`, or `deny {name} '<why>'`. Left alone, it waits for the user.", name_of(&thread.agent))
 }
 
+/// A question of an asked thread as the thread that asked reads it, and under it what to do about it.
+fn question_words(thread: &Thread, ask: &Ask, then: &str) -> String {
+    let Some(asked) = &thread.asked else { return String::new() };
+    let said: String = format_ask(ask).chars().take(2000).collect();
+    format!("[Question from {}, on {}]\n{said}\n{then}", asked.name, name_of(&thread.agent))
+}
+
 /// What the thread that asked is told when an asked thread asks a question: with the options to pick
-/// from, and how many answers `answer` takes.
-fn question(thread: &Thread, ask: &Ask) -> String {
+/// from, how many answers `answer` takes, and what comes of leaving it alone. `passing`: it asked
+/// and went on, so the user is shown the question only until its turn ends (`still_asks`).
+fn question(thread: &Thread, ask: &Ask, passing: bool) -> String {
     let Some(asked) = &thread.asked else { return String::new() };
     let name = &asked.name;
-    let said: String = format_ask(ask).chars().take(2000).collect();
     let how = match ask.questions.len() {
         0 | 1 => format!("Answer with the command: `answer {name} '<reply>'` (pick an option or write your own)."),
         n => format!("Answer all {n} questions in order with: `answer {name} {}`.", answers_of(n)),
     };
-    format!("[Question from {name}, on {}]\n{said}\n{how} Left alone, it waits for the user.", name_of(&thread.agent))
+    let left = match passing {
+        false => "Left alone, it waits for the user.".to_string(),
+        true if at_work(thread) => format!("Left alone, it waits for the user until {name} finishes."),
+        true => "Its turn is over: `answer` starts it again. If only the user can decide, ask them here.".to_string(),
+    };
+    question_words(thread, ask, &format!("{how} {left}"))
 }
 
 /// `'<answer 1>' '<answer 2>'`: how `n` answers are written in a call.
@@ -1026,8 +1065,8 @@ fn untold_request(thread: &Thread) -> bool {
 }
 
 /// Whether the thread that asked is told what an asked thread asks in passing: while it works, and
-/// along with the report of the turn it asked in. A question whose report was given before is the
-/// user's to answer: it starts no turn of a thread that was done with it long ago.
+/// along with the report of the turn it asked in. A question whose report was given before is
+/// nobody's to answer: it starts no turn of a thread that was done with it long ago.
 fn passes_on(thread: &Thread) -> bool {
     busy(thread) || thread.asked.as_ref().is_some_and(|asked| asked.owes)
 }
@@ -1065,7 +1104,7 @@ fn take_ask(thread: &mut Thread) -> Option<String> {
         return None;
     }
     let open = open_asks(thread);
-    let said = question(thread, &as_one(&open));
+    let said = question(thread, &as_one(&open), true);
     let ids: Vec<String> = open.iter().map(|(id, _)| id.to_string()).collect();
     keep_ids(&mut thread.asked.as_mut()?.told_asks, ids);
     Some(said)
@@ -1078,7 +1117,7 @@ fn take_request(thread: &mut Thread) -> Option<String> {
     }
     let wanted = wanted(thread)?;
     let said = match wanted.ask {
-        Some(ask) => question(thread, ask),
+        Some(ask) => question(thread, ask, false),
         None => request(thread, wanted.title, wanted.detail),
     };
     let id = wanted.id.to_string();
@@ -1173,10 +1212,32 @@ fn reachable(lead: &Thread) -> bool {
     lead.status == Status::Working && lead.agent != crate::dsh::ID && !waiting(lead)
 }
 
+/// Whether the thread that asked was told of every one of these questions, and whether it left every
+/// one alone. A newer one, asked after earlier ones were left, is with Ruddy until told and left too.
+fn told_and_left(asked: &Asked, open: &[(&str, &Ask)]) -> (bool, bool) {
+    let all = |ids: &[String]| open.iter().all(|(one, _)| ids.iter().any(|kept| kept == one));
+    (all(&asked.told_asks), all(&asked.left_asks))
+}
+
+/// Whether where an asked thread's request or question stands goes by the turns of the thread that
+/// asked: its card is shown again as one starts or ends (`keep_standing`). Of one that is done, only
+/// while its question is on its way to Ruddy or with it: after that nobody is asked any more, and
+/// a team of hundreds is not sent to the window again each time.
+fn stands_by_lead(thread: &Thread) -> bool {
+    if thread.status == Status::Waiting {
+        return true;
+    }
+    let open = open_asks(thread);
+    let Some(asked) = thread.asked.as_ref().filter(|_| !open.is_empty()) else { return false };
+    let (was_told, was_left) = told_and_left(asked, &open);
+    at_work(thread) || (!was_left && (was_told || asked.owes))
+}
+
 /// Where an asked thread's request stands while the thread that asked may answer it: with
 /// Ruddy (`ruddy`), or left to the user by a Ruddy that was told of it and ended its turn
 /// (`left`). None where the user is the one to answer: Ruddy may not, or cannot be told. With no
-/// request that it waits on, this is of the open questions it asked in passing, keyed by the newest.
+/// request that it waits on, this is of the open questions it asked in passing, keyed by the newest:
+/// once it is done, those not with Ruddy are nobody's (`still_asks`).
 pub fn standing(thread: &Thread, lead: Option<&Thread>) -> Option<(String, &'static str)> {
     let lead = lead.filter(|lead| answers(lead))?;
     let asked = thread.asked.as_ref()?;
@@ -1185,10 +1246,7 @@ pub fn standing(thread: &Thread, lead: Option<&Thread>) -> Option<(String, &'sta
         None => {
             let open = open_asks(thread);
             let (id, _) = *open.last()?;
-            let among = |ids: &[String], one: &str| ids.iter().any(|kept| kept == one);
-            // A newer question asked after earlier ones were left is with Ruddy again until told and left.
-            let was_told = open.iter().all(|(one, _)| among(&asked.told_asks, one));
-            let was_left = open.iter().all(|(one, _)| among(&asked.left_asks, one));
+            let (was_told, was_left) = told_and_left(asked, &open);
             // Its agent may be done, with no turn to end: it is not with a Ruddy that will not hear of
             // it, nor with one the user stopped.
             let held = lead.team.as_ref().is_some_and(|led| led.held);
@@ -1296,9 +1354,9 @@ enum Left {
 /// Keeps the cards of waiting agents true to the thread that asked. One whose request Ruddy
 /// was told of is left to the user once Ruddy's turn has ended. And when a leading thread
 /// starts or ends a turn, its waiting agents are shown again: where they stand goes by it.
-/// `leads` is each leading thread, whether it is at work, and its waiting agents, those with a
-/// question in passing among them; `left` the agents and what is now left to the user. Both as
-/// `tick` read them from the store.
+/// `leads` is each leading thread, whether it is at work, and its waiting agents, those whose
+/// question in passing goes by it among them (`stands_by_lead`); `left` the agents and what is now
+/// left to the user. Both as `tick` read them from the store.
 fn keep_standing<R: Runtime>(app: &AppHandle<R>, leads: Vec<(String, bool, Vec<String>)>, left: Vec<(String, Left)>) {
     let mut again: Vec<String> = Vec::new();
     {
@@ -1337,6 +1395,8 @@ struct Hand {
     lead: String,
     project: String,
     options: RunOptions,
+    /// It may answer what they ask.
+    answers: bool,
     owing: Vec<String>,
     asking: Vec<String>,
 }
@@ -1356,7 +1416,7 @@ pub fn tick<R: Runtime>(app: &AppHandle<R>) -> usize {
         let mut idle = Vec::new();
         let mut live = Vec::new();
         for lead in threads.iter().filter(|t| t.team.is_some()) {
-            let waiting = asked_by_ref(threads, &lead.id).filter(|t| t.status == Status::Waiting || !open_asks(t).is_empty()).map(|t| t.id.clone()).collect();
+            let waiting = asked_by_ref(threads, &lead.id).filter(|t| stands_by_lead(t)).map(|t| t.id.clone()).collect();
             leads.push((lead.id.clone(), busy(lead), waiting));
             let held = lead.team.as_ref().is_some_and(|l| l.held);
             let answers = answers(lead);
@@ -1384,6 +1444,7 @@ pub fn tick<R: Runtime>(app: &AppHandle<R>) -> usize {
                 lead: lead.id.clone(),
                 project: lead.project_id.clone(),
                 options: lead.team.as_ref().map(|l| l.options.clone()).unwrap_or_default(),
+                answers,
                 owing,
                 asking,
             };
@@ -1416,7 +1477,7 @@ pub fn tick<R: Runtime>(app: &AppHandle<R>) -> usize {
     let mut sent = start_again(app, &to_restart);
     for hand in idle {
         let asking = take_requests(app, &hand.asking);
-        let owing = take_reports(app, &hand.owing);
+        let owing = take_reports(app, &hand.owing, hand.answers);
         if owing.is_empty() && asking.is_empty() {
             continue;
         }
@@ -1499,7 +1560,7 @@ pub fn kept_reports(threads: &mut [Thread], lead: &str) -> Option<String> {
     for thread in threads.iter_mut().filter(|t| t.asked.as_ref().is_some_and(|a| a.by == lead && a.owes) && !busy(t)) {
         said.push(report(thread));
         // What it still asks goes along: it is told with this report or not at all.
-        said.extend(answers.then(|| take_ask(thread)).flatten());
+        said.extend(if answers { take_ask(thread) } else { for_the_user(thread) });
         if let Some(asked) = thread.asked.as_mut() {
             asked.owes = false;
         }
@@ -1863,7 +1924,8 @@ fn plan_call(threads: &[Thread], pass: &str, m: &str, verb: &str, rest: &[String
             };
             let Some(Wanted { id: approval, title, ask, .. }) = wanted(thread) else {
                 if !open_asks(thread).is_empty() {
-                    return done(Err(format!("{name} asks a question, not to be allowed a step. Answer it with `answer {name} '<reply>'`, or leave it for the user.")));
+                    let or = if at_work(thread) { "leave it for the user" } else { "ask the user here, if only they can decide" };
+                    return done(Err(format!("{name} asks a question, not to be allowed a step. Answer it with `answer {name} '<reply>'`, or {or}.")));
                 }
                 return done(Ok(format!("{name} is not asking for anything.")));
             };
@@ -2238,7 +2300,7 @@ fn change_words(was: &Team, now: &Team, call: &str, workers: &[String]) -> Strin
         if now.answers {
             said.push_str(&format!("\nYou may answer for the swarm now:\n{call} {ANSWER_CALL}\n{call} allow <name>\n{call} deny <name> '<why>'\n{answering}\n"));
         } else {
-            said.push_str("\nThe user answers what the swarm asks to be allowed from now on, and its questions: leave every one to them.\n");
+            said.push_str("\nThe user answers what the swarm asks to be allowed from now on, and its questions: leave every one to them. A worker that finishes with a question open has it in its report: if it still matters, ask the user here.\n");
         }
     } else if now.answers && said_or(&was.answering, ANSWERING) != answering {
         said.push_str(&format!("\nHow you answer for the swarm now:\n{answering}\n"));
@@ -2537,7 +2599,7 @@ fn wait<R: Runtime>(app: &AppHandle<R>, lead: &str, answers: bool, args: &[Strin
             WaitPoll::Idle => return Ok("Nobody is at work, and no report is waiting.".into()),
             WaitPoll::Take { owing, asking } => {
                 let asked = take_requests(app, &asking);
-                let said: Vec<String> = take_reports(app, &owing).into_iter().chain(asked).map(|(_, said)| said).collect();
+                let said: Vec<String> = take_reports(app, &owing, answers).into_iter().chain(asked).map(|(_, said)| said).collect();
                 if !said.is_empty() {
                     return Ok(said.join("\n\n"));
                 }
@@ -2948,7 +3010,7 @@ mod tests {
     #[test]
     fn the_user_s_permission_rules_take_the_place_of_ruddy_s() {
         let mut team = starter();
-        assert!(preamble(&team, "x").ends_with("on the same agent. When one of them asks to be allowed a step, or asks a question, it reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it. Answer its questions yourself with `answer`, at once, wherever the brief, the project or what the user asked for settles them: look it up if you have to, and pick. Leave a question alone only where it turns on the user's own taste or wishes, and nothing they said tells you which.\n\n"));
+        assert!(preamble(&team, "x").ends_with("on the same agent. When one of them asks to be allowed a step, or asks a question, it reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it. Answer its questions yourself with `answer`, at once, wherever the brief, the project or what the user asked for settles them: look it up if you have to, and pick. Leave a question alone only where it turns on the user's own taste or wishes, and nothing they said tells you which. Once a worker has finished, the user no longer sees what it asked: if only they can decide, ask them here.\n\n"));
         team.answering = Some("Deny every push.".into());
         let said = preamble(&team, "x");
         assert!(said.ends_with("on the same agent. Deny every push.\n\n") && !said.contains(ANSWERING), "{said}");
@@ -2967,6 +3029,9 @@ mod tests {
         let told = change_words(&quiet, &team, "x", &[]);
         assert!(told.contains("deny <name> '<why>'\nDeny every push.") && told.contains("\nx answer <name> '<reply>' ['<reply 2>' …]\nx allow <name>\n"), "{told}");
         assert!(!change_words(&starter(), &starter(), "x", &[]).contains("How you answer"));
+        // The user is not shown what a worker that is done asked: Ruddy is not told to leave it to them.
+        let told = change_words(&starter(), &quiet, "x", &[]);
+        assert!(told.contains("\nThe user answers what the swarm asks to be allowed from now on, and its questions: leave every one to them. A worker that finishes with a question open has it in its report: if it still matters, ask the user here.\n"), "{told}");
     }
 
     #[test]
@@ -3612,10 +3677,10 @@ mod tests {
             ] })),
         ]);
         let ids = [art.clone(), ask.clone()];
-        let reports = take_reports(&app, &ids);
+        let reports = take_reports(&app, &ids, true);
         assert_eq!(reports.len(), 1, "{reports:?}");
         assert!(reports[0].0 == art && reports[0].1.starts_with("[Report from art") && reports[0].1.ends_with("Two drawn."), "{reports:?}");
-        assert!(take_reports(&app, &ids).is_empty(), "a report is taken once");
+        assert!(take_reports(&app, &ids, true).is_empty(), "a report is taken once");
         assert!(!current(&app, &art).asked.unwrap().owes);
         let requests = take_requests(&app, &ids);
         assert_eq!(requests.len(), 1, "{requests:?}");
@@ -3627,7 +3692,7 @@ mod tests {
         let racing: Vec<_> = (0..4)
             .map(|_| {
                 let (app, ids) = (app.clone(), ids.to_vec());
-                std::thread::spawn(move || take_reports(&app, &ids).len())
+                std::thread::spawn(move || take_reports(&app, &ids, true).len())
             })
             .collect();
         assert_eq!(racing.into_iter().map(|r| r.join().unwrap()).sum::<usize>(), 1);
@@ -4113,7 +4178,7 @@ mod tests {
         asking.asked.as_mut().unwrap().told_asks = vec!["q1".into()];
         assert!(!has_untold_ask(&asking));
         asking.status = Status::Idle;
-        assert!(state_line(&asking).ends_with("done, asking a question"), "{}", state_line(&asking));
+        assert!(state_line(&asking).ends_with("done, asked a question"), "{}", state_line(&asking));
         // Its last words are about something else: the report says it still asks.
         asking.items.push(serde_json::from_value(json!({ "kind": "text", "id": "end", "at": 30, "text": "The rest is done." })).unwrap());
         assert_eq!(report(&asking), "[Report from db, on Codex: finished, 0 steps, still asking a question.]\nThe rest is done.");
@@ -4136,13 +4201,25 @@ mod tests {
         let thread = a_thread(json!({ "asked": { "by": "lead", "name": "db", "brief": "x" } }));
         let ask = |questions: Value| -> Ask { serde_json::from_value(json!({ "questions": questions })).unwrap() };
         let which = json!({ "question": "Which database?", "header": "Database", "options": [{ "label": "Postgres", "description": "As now" }, { "label": "SQLite" }] });
-        let one = question(&thread, &ask(json!([which])));
+        let one = question(&thread, &ask(json!([which])), false);
         assert_eq!(one, "[Question from db, on Codex]\n[Database] Which database?\n- Postgres: As now\n- SQLite\nAnswer with the command: `answer db '<reply>'` (pick an option or write your own). Left alone, it waits for the user.");
-        let two = question(&thread, &ask(json!([which, { "question": "For whom?", "multiSelect": true, "options": [{ "label": "Us" }] }])));
+        let two = question(&thread, &ask(json!([which, { "question": "For whom?", "multiSelect": true, "options": [{ "label": "Us" }] }])), false);
         assert_eq!(two, "[Question from db, on Codex]\n1. [Database] Which database?\n- Postgres: As now\n- SQLite\n\n2. For whom? (pick one or more, with commas between)\n- Us\nAnswer all 2 questions in order with: `answer db '<answer 1>' '<answer 2>'`. Left alone, it waits for the user.");
         // A long one is cut, never how to answer it.
-        let long = question(&thread, &ask(json!([{ "question": "é".repeat(5000) }])));
+        let long = question(&thread, &ask(json!([{ "question": "é".repeat(5000) }])), false);
         assert!(long.chars().filter(|c| *c == 'é').count() == 2000 && long.ends_with("Left alone, it waits for the user."), "{long}");
+
+        // Asked in passing, it is shown to the user only until the worker is done: then it is for Ruddy.
+        let mut working = thread.clone();
+        working.status = Status::Working;
+        let passing = question(&working, &ask(json!([which])), true);
+        assert_eq!(passing, one.replace("it waits for the user.", "it waits for the user until db finishes."));
+        let done = question(&thread, &ask(json!([which])), true);
+        assert_eq!(done, "[Question from db, on Codex]\n[Database] Which database?\n- Postgres: As now\n- SQLite\nAnswer with the command: `answer db '<reply>'` (pick an option or write your own). Its turn is over: `answer` starts it again. If only the user can decide, ask them here.");
+        // About to start its step again, it is not done.
+        let mut again = thread.clone();
+        again.asked.as_mut().unwrap().restart = Some(RunOptions::default());
+        assert_eq!(question(&again, &ask(json!([which])), true), passing);
 
         let questions = ask(json!([which, { "question": "For whom?" }])).questions;
         let replies = |all: &[&str]| all.iter().map(|one| one.to_string()).collect::<Vec<_>>();
@@ -4173,8 +4250,77 @@ mod tests {
         assert_eq!(told[1].asked.as_ref().unwrap().told_asks, ["q1"]);
         let mut quiet = threads(false);
         let kept = kept_reports(&mut quiet, "lead").unwrap();
-        assert!(!kept.contains("[Question from") && kept.contains(", still asking a question.]"), "{kept}");
+        assert!(kept.contains(&format!(", still asking a question.]\nDone.\n\n{FOR_THE_USER}\n\n")) && !kept.contains("Answer with the command"), "{kept}");
         assert!(quiet[1].asked.as_ref().unwrap().told_asks.is_empty());
+    }
+
+    /// What the questions `asks("q1", …)` of `db` read as where Ruddy may not answer them.
+    const FOR_THE_USER: &str = "[Question from db, on Codex]\nWhich?\nIts turn is over, and its question is the user's to answer. If it still matters, ask them here, and pass on what they say with `send db '<message>'`.";
+
+    /// Nobody shows the user what a worker that is done asked: where Ruddy may not answer it, the
+    /// report has it. Where Ruddy may, it is told of it by `take_requests`, once.
+    #[cfg(unix)]
+    #[test]
+    fn a_report_has_the_question_where_ruddy_may_not_answer() {
+        let (app, root, _) = app_with_lead_id(&new_id());
+        let db = new_id();
+        let items = json!([asks("q1", 10, json!([{ "question": "Which?" }])), { "kind": "text", "id": "end", "at": 20, "text": "Done." }]);
+        put(&app, vec![a_thread(json!({ "id": db, "asked": { "by": "lead", "name": "db", "brief": "x", "owes": true }, "items": items }))]);
+        let ids = [db.clone()];
+        let plain = "[Report from db, on Codex: finished, 0 steps, still asking a question.]\nDone.";
+        assert_eq!(take_reports(&app, &ids, false), [(db.clone(), format!("{plain}\n\n{FOR_THE_USER}"))]);
+        assert!(current(&app, &db).asked.unwrap().told_asks.is_empty(), "it was not put to Ruddy");
+        update_thread(&app, &db, true, |t| t.asked.as_mut().unwrap().owes = true);
+        assert_eq!(take_reports(&app, &ids, true), [(db.clone(), plain.to_string())]);
+        // With nothing open there is nothing to bring up.
+        update_thread(&app, &db, true, |t| {
+            t.items.push(serde_json::from_value(json!({ "kind": "user", "id": "m", "at": 30, "text": "This one.", "by": "ruddy" })).unwrap());
+            t.asked.as_mut().unwrap().owes = true;
+        });
+        let said = take_reports(&app, &ids, false);
+        assert!(!said[0].1.contains("question"), "{said:?}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// As a manager starts and ends its turns, the window is sent its workers that are done only
+    /// while a question of theirs is with it: once more as that one is over, and never again.
+    #[cfg(unix)]
+    #[test]
+    fn a_worker_that_is_done_is_shown_again_only_while_its_question_is_with_ruddy() {
+        let lead_id = new_id();
+        let (app, root, _) = app_with_lead_id(&lead_id);
+        update_thread(&app, &lead_id, true, |lead| lead.status = Status::Working);
+        let worker = |name: &str, status: &str, told: bool, left: bool| {
+            let ids = |on: bool| if on { json!(["q1"]) } else { json!([]) };
+            a_thread(json!({ "id": format!("{name}-{lead_id}"), "status": status, "asked": { "by": lead_id, "name": name, "brief": "x", "toldAsks": ids(told), "leftAsks": ids(left) }, "items": [asks("q1", 10, json!([{ "question": "Which?" }]))] }))
+        };
+        put(&app, vec![worker("busy", "working", true, true), worker("with", "idle", true, false), worker("left", "idle", true, true), worker("old", "idle", false, false)]);
+        let sent: std::sync::Arc<Mutex<Vec<Value>>> = Default::default();
+        let heard = sent.clone();
+        tauri::Listener::listen_any(&app, "ruddy:thread", move |event| heard.lock().unwrap().push(serde_json::from_str(event.payload()).unwrap()));
+        // Each worker the window was sent by a tick once the manager's status is this, and with whom its question is.
+        let shown = |status: Status| {
+            update_thread(&app, &lead_id, true, |lead| lead.status = status);
+            sent.lock().unwrap().clear();
+            assert_eq!(tick(&app), 0, "nobody is told anything");
+            let mut all: Vec<(String, Option<String>)> = sent
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|event| &event["summary"])
+                .map(|one| (one["asked"]["name"].as_str().unwrap().to_string(), one.get("wants").map(|wants| wants["with"].as_str().unwrap_or("you").to_string())))
+                .collect();
+            all.sort();
+            all
+        };
+        let one = |name: &str, with: Option<&str>| (name.to_string(), with.map(str::to_string));
+        assert_eq!(shown(Status::Working), [one("busy", Some("left")), one("with", Some("ruddy"))]);
+        assert_eq!(shown(Status::Idle), [one("busy", Some("left")), one("with", None)], "left alone, it is cleared");
+        assert_eq!(shown(Status::Working), [one("busy", Some("left"))], "and not sent again");
+        for name in ["with", "left", "old"] {
+            assert!(card(&app, &format!("{name}-{lead_id}")).wants.is_none(), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// Has an app's stand-in for Codex ask as Codex does, by a word in the brief: "zebra" asks two
@@ -4294,11 +4440,11 @@ mod tests {
         assert_eq!(card(&app, &db).wants.unwrap().with, Some("ruddy"), "Ruddy will be told of it");
         assert_eq!(tick(&app), 1);
         let from_team: Vec<(String, Vec<String>)> = current(&app, &lead_id).items.iter().filter_map(|item| match item { Item::User { text, by: Some(by), about, .. } if by == "team" => Some((text.clone(), about.clone())), _ => None }).collect();
-        assert_eq!(from_team, [("[Question from db, on Codex]\nWhich database?\n- Postgres\n- SQLite\nAnswer with the command: `answer db '<reply>'` (pick an option or write your own). Left alone, it waits for the user.".to_string(), vec![db.clone()])]);
+        assert_eq!(from_team, [("[Question from db, on Codex]\nWhich database?\n- Postgres\n- SQLite\nAnswer with the command: `answer db '<reply>'` (pick an option or write your own). Left alone, it waits for the user until db finishes.".to_string(), vec![db.clone()])]);
         assert_eq!(tick(&app), 0, "a question is told once");
         assert!(run(&["wait", "--timeout", "1"]).unwrap().starts_with("Nothing to report yet.\ndb · Codex · working for "), "nor again by a wait");
         assert!(run(&["list"]).unwrap().contains(", asking a question"));
-        assert!(run(&["allow", "db"]).unwrap_err().contains("`answer db '<reply>'`"));
+        assert!(run(&["allow", "db"]).unwrap_err().ends_with("`answer db '<reply>'`, or leave it for the user."));
 
         // Ruddy's turn ends with no answer: it is left to the user.
         update_thread(&app, &lead_id, true, |lead| lead.status = Status::Idle);
@@ -4327,8 +4473,8 @@ mod tests {
     }
 
     /// An agent that ends its turn with a question open: it goes to the leading thread with the
-    /// report, and the answer starts the agent's next turn. One whose report was given before is
-    /// the user's, and wakes nobody.
+    /// report, and the answer starts the agent's next turn. Left alone, and where its report was given
+    /// before, it is nobody's: the user is not asked for an agent that is done, and nobody is woken.
     #[cfg(unix)]
     #[test]
     fn a_question_left_open_at_the_end_of_a_turn_goes_with_its_report() {
@@ -4339,14 +4485,22 @@ mod tests {
         let old = new_id();
         put(&app, vec![a_thread(json!({ "id": old, "asked": { "by": lead_id, "name": "old", "brief": "x" }, "items": [asks("q1", 10, json!([{ "question": "Which?" }]))] }))]);
         assert_eq!(tick(&app), 0, "its report was given long ago");
-        assert_eq!(card(&app, &old).wants.unwrap().with, None, "the user is the one to answer");
+        assert!(!open_asks(&current(&app, &old)).is_empty() && card(&app, &old).wants.is_none(), "it is done: nobody is asked for an answer");
 
         run(&["spawn", "--agent", "codex", "--name", "db", "okapi"]).unwrap();
         let db = asked_last_by(&app, &lead_id);
         until(&app, &db, "done", |t| t.status == Status::Idle);
         let told = run(&["wait"]).unwrap();
-        assert!(told.starts_with("[Report from db, on Codex: finished after ") && told.contains(", still asking a question.]\nOn with the rest.\n\n[Question from db, on Codex]\nWhich database?\n"), "{told}");
+        assert!(told.starts_with("[Report from db, on Codex: finished after ") && told.contains(", still asking a question.]\nOn with the rest.\n\n[Question from db, on Codex]\nWhich database?\n") && told.ends_with(" Its turn is over: `answer` starts it again. If only the user can decide, ask them here."), "{told}");
         assert_eq!(run(&["wait", "--timeout", "1"]).unwrap(), "Nobody is at work, and no report is waiting.");
+        assert!(run(&["list"]).unwrap().lines().last().unwrap().ends_with(", asked a question"), "{:?}", run(&["list"]));
+        assert!(run(&["allow", "db"]).unwrap_err().ends_with("`answer db '<reply>'`, or ask the user here, if only they can decide."));
+        // Ruddy's turn is over and it was told: the card is cleared, and stays so in its later turns.
+        assert_eq!(tick(&app), 0);
+        assert!(card(&app, &db).wants.is_none());
+        update_thread(&app, &lead_id, true, |lead| lead.status = Status::Working);
+        assert!(card(&app, &db).wants.is_none());
+        update_thread(&app, &lead_id, true, |lead| lead.status = Status::Idle);
 
         // With nobody waiting it is one message, about the agent once, and starts a turn.
         run(&["send", "db", "okapi again"]).unwrap();
@@ -4365,6 +4519,38 @@ mod tests {
 
         crate::runner::stop(&app, &lead_id);
         settled(&app, &lead_id);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Where Ruddy may not answer, what an agent still asks as its turn ends comes with the report,
+    /// by a `wait` and by the message that wakes Ruddy, and the user's answer goes back by `send`.
+    #[cfg(unix)]
+    #[test]
+    fn a_question_ruddy_may_not_answer_comes_with_the_report() {
+        let lead_id = new_id();
+        let (app, root, pass) = app_with_lead_id(&lead_id);
+        that_asks(&root);
+        update_thread(&app, &lead_id, true, |lead| lead.team.as_mut().unwrap().now.as_mut().unwrap().answers = false);
+        let run = |args: &[&str]| handle(&app, &pass, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let its = "\nOn with the rest.\n\n[Question from db, on Codex]\nWhich database?\n- Postgres\n- SQLite\nIts turn is over, and its question is the user's to answer. If it still matters, ask them here, and pass on what they say with `send db '<message>'`.";
+        run(&["spawn", "--agent", "codex", "--name", "db", "okapi"]).unwrap();
+        let db = asked_last_by(&app, &lead_id);
+        until(&app, &db, "done", |t| t.status == Status::Idle);
+        assert!(card(&app, &db).wants.is_none(), "the user is not asked for an agent that is done");
+        let told = run(&["wait"]).unwrap();
+        assert!(told.starts_with("[Report from db, on Codex: finished after ") && told.ends_with(its), "{told}");
+
+        run(&["send", "db", "okapi again"]).unwrap();
+        until(&app, &db, "done again", |t| t.status == Status::Idle && !open_asks(t).is_empty());
+        assert_eq!(tick(&app), 1);
+        let text = current(&app, &lead_id).items.iter().rev().find_map(|item| match item { Item::User { text, by: Some(by), .. } if by == "team" => Some(text.clone()), _ => None }).unwrap();
+        assert!(text.starts_with("[Report from db") && text.ends_with(its), "{text}");
+        run(&["send", "db", "Postgres"]).unwrap();
+        assert!(open_asks(&current(&app, &db)).is_empty(), "the message is the answer");
+
+        crate::runner::stop(&app, &lead_id);
+        settled(&app, &lead_id);
+        until(&app, &db, "answered", |t| t.status == Status::Idle);
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -5349,15 +5535,16 @@ mod shapes {
         asks.asked.as_mut().unwrap().left_asks.push("b".into());
         assert_eq!(card(&asks, &led)["with"], "left");
 
-        // Its turn is over and its report was given before anybody told of the question: it is the
-        // user's, not with a Ruddy that will not hear of it. Nor with one the user stopped.
+        // Its turn is over and its report was given before anybody told of the question: nobody is
+        // asked for an answer any more, the user no more than a Ruddy that will not hear of it. Nor
+        // where the user stopped Ruddy.
         let mut done = worker(json!([passing]), json!({}));
         done.status = crate::model::Status::Idle;
-        assert!(card(&done, &led).get("with").is_none());
+        assert!(card(&done, &led).is_null());
         done.asked.as_mut().unwrap().owes = true;
         assert_eq!(card(&done, &led)["with"], "ruddy", "told with its report");
         led.team.as_mut().unwrap().held = true;
-        assert!(card(&done, &led).get("with").is_none());
+        assert!(card(&done, &led).is_null());
         led.team.as_mut().unwrap().held = false;
         assert!(serde_json::to_value(&done).unwrap()["asked"].get("toldAsks").is_none(), "nothing is added to a thread that asked nothing");
 
@@ -5369,5 +5556,56 @@ mod shapes {
         let mut plans = worker(json!([passing, waits(true)]), json!({}));
         plans.status = crate::model::Status::Waiting;
         assert_eq!((card(&plans, &led)["id"].clone(), card(&plans, &led).get("with").is_none()), (json!("q"), true), "a plan is the user's");
+    }
+
+    /// What a worker asked in passing needs somebody only while it works, or while it is with Ruddy.
+    /// Told of, left alone and finished, it asks nobody, and its thread does not stay marked for good.
+    #[test]
+    fn a_question_in_passing_is_over_with_its_worker() {
+        use crate::model::Status;
+        let thread = |extra: serde_json::Value| -> crate::model::Thread {
+            let mut from = json!({ "id": "w", "projectId": "p", "title": "w", "agent": "codex", "sessionId": null, "parentId": null, "createdAt": 0, "lastActiveAt": 0, "status": "working", "items": [] });
+            for (key, value) in extra.as_object().unwrap() {
+                from[key] = value.clone();
+            }
+            serde_json::from_value(from).unwrap()
+        };
+        let mut lead = thread(json!({ "id": "lead", "team": { "pass": "abc", "now": { "members": {} } } }));
+        let asked = json!({ "kind": "text", "id": "a", "at": 9, "text": "Which?", "ask": { "questions": [{ "question": "Which?" }] } });
+        let mut db = thread(json!({ "asked": { "by": "lead", "name": "db", "brief": "x" }, "items": [asked] }));
+        // None: nobody is asked. Otherwise with whom it is, "you" where the user is the one to answer.
+        let who = |db: &crate::model::Thread, lead: &crate::model::Thread| crate::model::summarize(db, &[lead.clone(), db.clone()]).wants.map(|wants| wants.with.unwrap_or("you"));
+
+        assert_eq!(who(&db, &lead), Some("ruddy"));
+        db.asked.as_mut().unwrap().told_asks = vec!["a".into()];
+        db.asked.as_mut().unwrap().left_asks = vec!["a".into()];
+        assert_eq!(who(&db, &lead), Some("left"), "left to the user while it works");
+        db.status = Status::Idle;
+        db.asked.as_mut().unwrap().owes = true;
+        assert_eq!(who(&db, &lead), None, "told, left, finished");
+        db.asked.as_mut().unwrap().owes = false;
+        lead.status = Status::Idle;
+        assert_eq!(who(&db, &lead), None);
+        assert_eq!(super::open_asks(&db).len(), 1, "it can still be answered");
+
+        // Told of with its report: with Ruddy until Ruddy's turn is over.
+        db.asked.as_mut().unwrap().left_asks.clear();
+        lead.status = Status::Working;
+        assert_eq!(who(&db, &lead), Some("ruddy"));
+        for status in [Status::Idle, Status::Failed] {
+            lead.status = status;
+            assert_eq!(who(&db, &lead), None);
+        }
+
+        // Where Ruddy may not answer, it is the user's for as long as the worker works.
+        lead.team.as_mut().unwrap().now.as_mut().unwrap().answers = false;
+        lead.status = Status::Working;
+        assert_eq!(who(&db, &lead), None);
+        db.status = Status::Working;
+        assert_eq!(who(&db, &lead), Some("you"));
+        // Stopped to start its step again on other options, it is still at work.
+        db.status = Status::Idle;
+        db.asked.as_mut().unwrap().restart = Some(Default::default());
+        assert_eq!(who(&db, &lead), Some("you"));
     }
 }

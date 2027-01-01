@@ -80,7 +80,7 @@ You can also help workers finish the work when needed.
 **`{answering}`**: only when Ruddy answers for the swarm (on unless the user turned it off):
 
 ```
- When one of them asks to be allowed a step, or asks a question, it reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it. Answer its questions yourself with `answer`, at once, wherever the brief, the project or what the user asked for settles them: look it up if you have to, and pick. Leave a question alone only where it turns on the user's own taste or wishes, and nothing they said tells you which.
+ When one of them asks to be allowed a step, or asks a question, it reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it. Answer its questions yourself with `answer`, at once, wherever the brief, the project or what the user asked for settles them: look it up if you have to, and pick. Leave a question alone only where it turns on the user's own taste or wishes, and nothing they said tells you which. Once a worker has finished, the user no longer sees what it asked: if only they can decide, ask them here.
 ```
 
 ### Example A: the starter swarm, Ruddy answers (what this thread got)
@@ -108,7 +108,7 @@ The command, one call each time, with the brief or message in single quotes and 
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} answer <name> '<reply>' ['<reply 2>' …]
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} allow <name>
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} deny <name> '<why>'
-`spawn` returns at once: … on the same agent. When one of them asks to be allowed a step, … tells you which.
+`spawn` returns at once: … on the same agent. When one of them asks to be allowed a step, … ask them here.
 
 Can you write down the complete message the manager will receive?
 ```
@@ -204,10 +204,14 @@ Sent when a worker's turn ends. If the manager is idle, it starts a new turn on 
 ```
 [Report from {name}, on {agent name}: {how}{ after {time}}, {N} steps{, N left running in the background}{, still asking a question}{why}.]
 {the worker's last words, or "It said nothing at the end."}
+
+[Question from {name}, on {agent name}]      ← only with a question open, and where Ruddy does not answer for the swarm
+{the questions, at most 2000 characters}
+Its turn is over, and its question is the user's to answer. If it still matters, ask them here, and pass on what they say with `send {name} '<message>'`.
 ```
 
 - `{how}`: `finished`, `failed`, `stopped by the user`, `stopped by you`, `stopped`, `cut off`
-- `still asking a question` where it asked something in passing and nobody has answered. Its question follows the report (5), if Ruddy answers for the swarm
+- `still asking a question` where it asked something in passing and nobody has answered. Its question follows the report: as in 5 if Ruddy answers for the swarm, unless Ruddy was told of it before, and as above if not. The window no longer marks the worker as needing the user
 - `{why}` only when cut off: `. Ruddy was closed while it worked, so its work may be unfinished`
 - times read `45s` or `2m 05s`
 
@@ -225,6 +229,17 @@ Started the dev server on :5173; the e2e run is still going.
 ```
 
 ```
+[Report from db, on Codex: finished after 3m 10s, 18 steps, still asking a question.]
+Wrote src/db.ts for Postgres.
+
+[Question from db, on Codex]
+Which database?
+- Postgres
+- SQLite
+Its turn is over, and its question is the user's to answer. If it still matters, ask them here, and pass on what they say with `send db '<message>'`.
+```
+
+```
 [Report from docs, on Antigravity: cut off after 3m 40s, 22 steps. Ruddy was closed while it worked, so its work may be unfinished.]
 It said nothing at the end.
 ```
@@ -235,7 +250,7 @@ It said nothing at the end.
 
 Only when Ruddy answers for the swarm. A worker asks to be allowed a step, or asks a question (a plan is never passed on: that is the user's). If a `wait` is running, `wait` prints it. Otherwise it comes as a message: it starts a turn if the manager is idle, or is read after the step it is on if it is working (not on DeepSeek Harness, which can't read in the middle of a turn).
 
-Each is passed on once. What the manager leaves alone when its turn ends is left to the user, who sees every one from the start and can answer first.
+Each is passed on once. What the manager leaves alone when its turn ends is left to the user, who sees every one from the start and can answer first. A question asked in passing is left to the user only while the worker works: once it is done the user is not asked, and it is for the manager to bring it up.
 
 ### Template: a step to allow
 
@@ -269,7 +284,16 @@ With more than one question, the last line is:
 Answer all {N} questions in order with: `answer {name} '<answer 1>' '<answer 2>' …`. Left alone, it waits for the user.
 ```
 
-(with as many `'<answer n>'` as there are questions). Each question:
+(with as many `'<answer n>'` as there are questions).
+
+One asked in passing ends in other words, in place of `Left alone, it waits for the user.`:
+
+| The worker | Last sentence |
+|---|---|
+| is at work | `Left alone, it waits for the user until {name} finishes.` |
+| is done | ``Its turn is over: `answer` starts it again. If only the user can decide, ask them here.`` |
+
+Each question:
 
 ```
 {n. }{[label] }{question}{ (pick one or more, with commas between)}
@@ -300,6 +324,16 @@ Answer with the command: `answer db '<reply>'` (pick an option or write your own
 Answer all 2 questions in order with: `answer db '<answer 1>' '<answer 2>'`. Left alone, it waits for the user.
 ```
 
+Asked in passing, of a worker that is done:
+
+```
+[Question from db, on Codex]
+Which database?
+- Postgres
+- SQLite
+Answer with the command: `answer db '<reply>'` (pick an option or write your own). Its turn is over: `answer` starts it again. If only the user can decide, ask them here.
+```
+
 Reports, requests and questions can come in one message, reports first.
 
 ---
@@ -323,9 +357,9 @@ You may answer for the swarm now:            ← only if answering was turned on
 {call} answer <name> '<reply>' ['<reply 2>' …]
 {call} allow <name>
 {call} deny <name> '<why>'
-When one of them asks … tells you which.
+When one of them asks … ask them here.
 
-The user answers what the swarm asks to be allowed from now on, and its questions: leave every one to them.   ← only if turned off
+The user answers what the swarm asks to be allowed from now on, and its questions: leave every one to them. A worker that finishes with a question open has it in its report: if it still matters, ask the user here.   ← only if turned off
 
 At work: {one sentence per worker whose agent changed}   ← only if any
 
@@ -396,6 +430,7 @@ ui · Claude Code · working for 1m 10s, now: Edit src/Title.tsx
 sfx · Codex · waiting for an answer: Run a command
 db · Codex · working for 40s, asking a question, now: Edit src/db.ts
 tests · Claude Code · done in 48s, 1 left running in the background
+api · Codex · done in 3m 10s, asked a question
 docs · Antigravity · cut off after 3m 40s when Ruddy was closed
 old · Codex · failed
 moved · Claude Code · starting its step again, on claude-sonnet-5-5, high
@@ -472,6 +507,7 @@ On a question, `deny` skips it if the worker waits on it, and `allow` answers no
 ```
 db asks a question: `allow` does not answer it. Use `answer db '<reply>'`, or `deny db` to skip it.
 db asks a question, not to be allowed a step. Answer it with `answer db '<reply>'`, or leave it for the user.   ← either, on one asked in passing
+db asks a question, not to be allowed a step. Answer it with `answer db '<reply>'`, or ask the user here, if only they can decide.   ← the same, once the worker is done
 ```
 
 ### Errors any command can print

@@ -5,7 +5,10 @@
 import { EFFORT_NAMES, LEVEL_ORDER, SECTION_AT, isOlder, resolvePick } from "./options";
 import type { AgentOptions, AgentStatus, How, ModelOption, RunOptions, Team, TeamMember, TeamShown, TeamWords, ThreadSummary } from "./types";
 
-/** Whether a thread has something to be answered: it waits on it, or asked it in passing and went on. */
+/**
+ * Whether a thread has something to be answered: it waits on it, or asked it in passing and went on.
+ * Of one that is done the app says what it asked in passing only while that is with Ruddy (team.rs `still_asks`).
+ */
 const asks = (thread: Pick<ThreadSummary, "status" | "wants">) => thread.status === "waiting" || Boolean(thread.wants?.asyncAsk);
 
 /** Whether what a thread asks is with Ruddy: it was asked to answer for its agents. */

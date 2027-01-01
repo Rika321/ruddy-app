@@ -125,15 +125,23 @@
   animation-delay: 0.3s;
 }
 
-/* "Needs you", on a card and in the tray: the red of the count at the end of a project's row. */
+/* "Needs you", on a card and in the tray: the count at the end of a project's row, with the dot of
+   what waits on you. */
 .team-badge {
   display: inline-flex;
   flex: none;
   align-items: center;
-  height: 20px;
-  padding: 0 8px;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px 0 6px;
   font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.team-badge .dot {
+  width: 7px;
+  height: 7px;
 }
 
 /* On a request Ruddy has, where "Needs you" would be: quiet, since nothing is asked of you. */
@@ -715,7 +723,14 @@
   opacity: 1;
 }
 
-/* In a narrow thread the marks and the counts stay, and the words beside them go. */
+/* In a narrow thread the marks and the counts stay, and the words beside them go: sooner with a
+   badge on the strip, or the pill's own words would be cut. */
+@container team-up (width < 600px) {
+  .team-strip:has(> .team-badge) > :is(strong, .team-strip-sep) {
+    display: none;
+  }
+}
+
 @container team-up (width < 540px) {
   .team-strip {
     flex-wrap: wrap;
@@ -1268,4 +1283,19 @@
 /* One that asked in passing works on, or is done: the darker line says it needs you all the same. */
 .team-card[data-asks] {
   border-color: var(--line);
+}
+
+/* Its badge stands beside its time, Stop and Open: what has no room in a narrow thread goes under. */
+.team-card[data-asks] .team-card-head {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 2px;
+}
+
+.team-card[data-asks] .team-card-head .who {
+  flex: 1 1 0;
+}
+
+.team-card[data-asks] .team-card-head .grow {
+  display: none;
 }

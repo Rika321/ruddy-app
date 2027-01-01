@@ -149,13 +149,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.side-sec-head .side-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: 11.5px;
-}
-
 /* + and ⋯, under the pointer, while the header has focus, or while its menu is open. */
 .side-sec-tools {
   display: none;
@@ -283,7 +276,7 @@
   transform: none;
 }
 
-/* Folded forks are counted at the end of their thread's row, in red when one waits on you. */
+/* Folded forks are counted at the end of their thread's row, in terracotta when one waits on you. */
 .side-fork-count {
   display: inline-flex;
   flex: none;
@@ -299,8 +292,8 @@
   height: 12px;
 }
 
-.side-fork-count.bad {
-  color: var(--bad-text);
+.side-fork-count.need {
+  color: var(--need-words);
   font-weight: 600;
 }
 
@@ -383,13 +376,6 @@
   opacity: 0.7;
 }
 
-.side-thread .side-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: 11.5px;
-}
-
 /* The fork being written: no thread yet. */
 .side-thread .dot.draft {
   background: transparent;
@@ -403,12 +389,12 @@
 
 /* Quiet rows: a thread's time and small marks show under the pointer, with the focus in its row,
    on the open thread, or while its menu is open. Faded, not taken out, so the title keeps its width
-   and screen readers still hear them. Red and green counts and the working dots always show. */
+   and screen readers still hear them. Terracotta and green counts and the working dots always show. */
 .side-thread .when,
 .side-thread .row-phone,
 .side-thread .row-bg,
 .side-thread .row-side,
-.side-thread .side-fork-count:not(.bad):not(.good) {
+.side-thread .side-fork-count:not(.need):not(.good) {
   opacity: 0;
   transition: opacity 0.12s;
 }

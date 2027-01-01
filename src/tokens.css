@@ -25,9 +25,16 @@
   --good-text: #2f6b42;
   --bad: #d8523e;
   --bad-text: #b43c2a;
-  /* What waits on you, and what cannot be undone: words on red, 4.5:1 or more in both themes. */
+  /* What is wrong, new, or cannot be undone: words on red, 4.5:1 or more in both themes. */
   --badge-bad-bg: #c23420;
   --badge-bad-fg: #fffdf7;
+  /* What waits on you, in terracotta and not in the red of what failed: a badge's paper, frame and
+     words, the dot, and words with no badge round them. Words have 4.5:1 or more, the rest 3:1. */
+  --need-bg: #fbe3d6;
+  --need-line: #c6522d;
+  --need-text: #86301a;
+  --need-dot: #c6522d;
+  --need-words: #a0371a;
   --warn-bg: #f3dcab;
   --add-bg: #dde9dd;
   --del-bg: #f8ddd5;
@@ -118,6 +125,11 @@
   --bad-text: #f69a89;
   --badge-bad-bg: #d13a24;
   --badge-bad-fg: #fffdf7;
+  --need-bg: #4d2a1d;
+  --need-line: #e5845f;
+  --need-text: #ffd2c0;
+  --need-dot: #ee8159;
+  --need-words: #ffa688;
   --warn-bg: #574526;
   --add-bg: #3c4532;
   --del-bg: #51392d;

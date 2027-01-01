@@ -105,20 +105,49 @@ test("a team made a preset is that preset and no other", () => {
   }
 });
 
-test("a question asked in passing is with Ruddy or needs you, whatever the thread is on", async () => {
+test("a question asked in passing is with Ruddy or needs you while the thread works, and is Ruddy's alone once it is done", async () => {
   const { needsYou, withRuddy } = await import("../src/lib/team.ts");
   const stands = (status, wants) => {
     const thread = { status, wants: wants && { id: "q", title: "Codex asks", detail: "Which?", canAlways: false, ...wants } };
     return withRuddy(thread) ? "ruddy" : needsYou(thread) ? "you" : null;
   };
-  for (const status of ["working", "idle", "waiting"]) {
+  for (const status of ["working", "waiting"]) {
     assert.equal(stands(status, { asyncAsk: true, with: "ruddy" }), "ruddy", status);
     assert.equal(stands(status, { asyncAsk: true, with: "left" }), "you", status);
     assert.equal(stands(status, { asyncAsk: true }), "you", status);
   }
+  // Of one that is done the app says it only while it is with Ruddy (`team.rs` `still_asks`): left alone, it wants nothing.
+  assert.equal(stands("idle", { asyncAsk: true, with: "ruddy" }), "ruddy");
   // One it waits on counts only while it does.
   assert.equal(stands("waiting", { with: "ruddy" }), "ruddy");
   assert.equal(stands("waiting", {}), "you");
   assert.equal(stands("working", { with: "ruddy" }), null);
   assert.equal(stands("idle", null), null);
+});
+
+test("the preview says what a worker asked in passing as the app does: not once it is done, unless it is with Ruddy", async () => {
+  const { teamFields } = await import("../src/lib/demoTeam.ts");
+  const lead = (status, answers = true) => ({ id: "lead", status, items: [], team: { own: { members: {}, answers } } });
+  const worker = (status, asked = {}) => ({
+    id: "db",
+    agent: "codex",
+    status,
+    createdAt: 0,
+    asked: { by: "lead", name: "db", brief: "x", ...asked },
+    items: [{ kind: "text", id: "q1", at: 10, text: "Which?", ask: { questions: [{ question: "Which?", header: "", multiSelect: false, options: [] }] } }],
+  });
+  const who = (one, led) => {
+    const { wants } = teamFields(one, [led, one]);
+    return wants ? (wants.with ?? "you") : null;
+  };
+  const left = { toldAsks: ["q1"], leftAsks: ["q1"] };
+  assert.equal(who(worker("working", left), lead("working")), "left");
+  assert.equal(who(worker("idle", left), lead("working")), null, "told, left, finished");
+  assert.equal(who(worker("idle", { toldAsks: ["q1"] }), lead("working")), "ruddy");
+  assert.equal(who(worker("idle", { toldAsks: ["q1"] }), lead("idle")), null);
+  assert.equal(who(worker("working"), lead("working")), "ruddy");
+  for (const status of ["working", "idle"]) assert.equal(who(worker("idle"), lead(status)), null, "done, and Ruddy never told");
+  assert.equal(who(worker("working"), lead("working", false)), "you");
+  assert.equal(who(worker("idle"), lead("working", false)), null, "Ruddy may not answer, and it is done");
+  assert.equal(who(worker("idle", { restarting: true }), lead("working", false)), "you", "it starts its step again");
 });
