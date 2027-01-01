@@ -61,12 +61,12 @@ interface Props {
 }
 
 /** What the open thread is doing, when there is something to say: the dot on its mark, and words in its menu. */
-function stateOf(status: Status, withRuddy?: boolean): { tone: "good" | "bad"; live: boolean; words: string; tip?: string } | null {
+function stateOf(status: Status, withRuddy?: boolean): { tone: "good" | "bad"; dot: string; words: string; tip?: string } | null {
   if (status === "waiting" && withRuddy)
-    return { tone: "good", live: true, words: "with Ruddy", tip: "Ruddy may allow or deny this. You can answer first." };
-  if (status === "working") return { tone: "good", live: true, words: "working" };
-  if (status === "waiting") return { tone: "bad", live: true, words: "waiting on you" };
-  if (status === "failed") return { tone: "bad", live: false, words: "stopped with an error" };
+    return { tone: "good", dot: "dot good live", words: "with Ruddy", tip: "Ruddy may allow or deny this. You can answer first." };
+  if (status === "working") return { tone: "good", dot: "dot good live", words: "working" };
+  if (status === "waiting") return { tone: "bad", dot: "dot bad live", words: "waiting on you" };
+  if (status === "failed") return { tone: "bad", dot: "dot bad failed", words: "stopped with an error" };
   return null;
 }
 
@@ -195,7 +195,7 @@ function Mark({ thread, state }: { thread: OpenThread; state?: ReturnType<typeof
   return (
     <span className="head-mark">
       {thread.ruddy ? <Logo cell={1} /> : <AgentLogo agent={thread.agent} size={13} />}
-      {state && <span className={`dot ${state.tone}${state.live ? " live" : ""}`} aria-hidden="true" />}
+      {state && <span className={state.dot} aria-hidden="true" />}
     </span>
   );
 }
@@ -278,7 +278,7 @@ function ThreadTitle({
             </span>
             {state && (
               <span className={`state ${state.tone}`} title={state.tip}>
-                <span className={`dot ${state.tone}${state.live ? " live" : ""}`} />
+                <span className={state.dot} />
                 {state.words}
               </span>
             )}

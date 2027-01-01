@@ -320,6 +320,9 @@ export interface Asked {
   /** In the thread itself: the request Ruddy was last told of, and the one it left alone. */
   told?: string | null;
   left?: string | null;
+  /** The same for the questions it asked in passing, by id: several can be open at once. */
+  toldAsks?: string[];
+  leftAsks?: string[];
 }
 
 /** How a request of an agent Ruddy asked was answered. */
@@ -331,12 +334,14 @@ export interface Answered {
   allowed: boolean;
   /** Who answered: `ruddy`, or `you`. */
   by: string;
+  /** It asked a question: it was answered or skipped, not allowed or denied. */
+  question?: boolean;
   /** What Ruddy said when it denied. */
   why?: string | null;
   at: number;
 }
 
-/** An approval a thread waits on, enough of it to answer from elsewhere. */
+/** An approval a thread waits on, or a question it has, enough of it to answer from elsewhere. */
 export interface Wants {
   id: string;
   title: string;
@@ -344,6 +349,10 @@ export interface Wants {
   canAlways: boolean;
   /** The app on the computer it asks to use, by name. */
   app?: string;
+  /** The questions, where it asks some. */
+  ask?: Ask | null;
+  /** They were asked in passing: the thread does not wait, and the answer is its next message. */
+  asyncAsk?: boolean;
   /**
    * Where it stands when Ruddy may answer it: with Ruddy, or left to you by a Ruddy that was
    * told of it and ended its turn. Left out, you are the one to answer.

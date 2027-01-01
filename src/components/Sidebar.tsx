@@ -137,11 +137,12 @@ const TINTS = 5;
 /** Whether a thread waits on you. One being stopped waits on nobody any more. */
 const needsYou = (thread: ThreadSummary) => waitsOnYou(thread) && !thread.stopping;
 
+/** How a thread stands, by shape as well as colour (.dot in styles.css). */
 function dotClass(thread: ThreadSummary): string {
   if (needsYou(thread)) return "dot bad live";
   // One whose request is with Ruddy is still under way, as far as you are concerned.
   if (thread.status === "working" || thread.status === "waiting") return "dot good live";
-  if (thread.status === "failed") return "dot bad";
+  if (thread.status === "failed") return "dot bad failed";
   return stoppedAt(thread) ? "dot halted" : "dot off";
 }
 
@@ -299,24 +300,28 @@ function DraftMark({ title, said }: { title: string; said: string }) {
 
 /**
  * One thread in the column: its state, its title, how long ago. A thread whose agents are
- * folded away says how many there are, and in green how many of them are at work, with a red
- * count of those that wait on you; folded forks are counted in red when one waits on you.
+ * folded away says how many there are, and in green how many of them are at work; folded forks
+ * are counted in red when one waits on you. A red count at its end says what waits on you: the
+ * thread, and its folded agents.
  * Under the pointer or the focus a ⋯ takes the place of how long ago; it, a right-click
  * and Shift+F10 open the thread's menu.
- * A thread Ruddy asked for shows its agent's mark and the name Ruddy gave it, then a count
- * while it waits on you, or else how long it has worked, or took.
+ * A thread Ruddy asked for shows its agent's mark and the name Ruddy gave it, then how long it
+ * has worked, or took.
  */
 function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, drafted, side, calls }: ThreadRowProps) {
   const halted = stoppedAt(thread);
   /** In place of its time: where Stop has got to, or that it left the thread for you to resume. */
   const word = thread.stopping ? "Stopping" : halted ? "Stopped" : null;
-  const state = word ? null : needsYou(thread) ? "waiting on you" : thread.status === "waiting" ? "waiting on Ruddy" : thread.status === "working" ? "working" : null;
+  /** Said, not shown: its mark shows it. The badge says what waits on you. */
+  const state = word || needsYou(thread) ? null : thread.status === "waiting" ? "waiting on Ruddy" : thread.status === "working" ? "working" : null;
   const forks = hidden?.forks.length ?? 0;
   // A fork waits on you when it does, or when one of its own workers does.
   const forkWaits = (hidden?.forks.some(needsYou) || [...(hidden?.owned.values() ?? [])].flat().some(needsYou)) ?? false;
   const agents = hidden?.asked.length ?? 0;
   const activeAgents = hidden?.asked.filter(atWork).length ?? 0;
   const waitingAgents = hidden?.asked.filter(needsYou).length ?? 0;
+  /** What waits on you here: the thread itself, and its agents while they are folded away. */
+  const waits = waitingAgents + (needsYou(thread) ? 1 : 0);
   const asked = thread.asked ?? null;
   // Among a thread's many agents, the ones at work stand out and the finished ones step back.
   const stands = !asked ? "" : atWork(thread) ? "at-work" : thread.status === "failed" ? "failed" : "finished";
@@ -385,12 +390,6 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
             </span>
           </span>
         )}
-        {waitingAgents > 0 && (
-          <span className="side-badge" title={waitingAgents === 1 ? "An agent needs you" : `${waitingAgents} agents need you`}>
-            {waitingAgents}
-            <span className="sr-only"> waiting on you</span>
-          </span>
-        )}
         {forks > 0 && (
           <span className={forkWaits ? "side-fork-count bad" : "side-fork-count"}>
             <Icon name="fork" small />
@@ -422,6 +421,16 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
           </span>
         )}
         {thread.unread && <span className="sr-only">, unread</span>}
+        {thread.status === "failed" && !word && <span className="sr-only">, failed</span>}
+        {waits > 0 && (
+          <span
+            className="side-badge"
+            title={waits > waitingAgents ? "Waiting on you" : waitingAgents === 1 ? "An agent needs you" : `${waitingAgents} agents need you`}
+          >
+            {waits}
+            <span className="sr-only"> waiting on you</span>
+          </span>
+        )}
         {thread.archived ? (
           <span className="archived-mark" title="Archived">
             <Icon name="archive" small />
@@ -432,10 +441,8 @@ function ThreadRow({ thread, current, hidden, fork, picked, menuOn, renaming, dr
             <span className="sr-only">, </span>
             {word}
           </span>
-        ) : asked && needsYou(thread) ? (
-          <span className="side-badge" title="Waiting on you">
-            1<span className="sr-only"> waiting on you</span>
-          </span>
+        ) : needsYou(thread) ? (
+          drafted && <DraftMark title="Draft" said="draft" />
         ) : asked ? (
           <>
             {(state ?? word) && <span className="sr-only">, {state ?? word}</span>}

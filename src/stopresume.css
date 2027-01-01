@@ -23,12 +23,6 @@
   border-color: var(--text);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .run-act.sr-go:hover:not(:disabled) {
-    border-color: var(--text);
-  }
-}
-
 .sr-go .i {
   width: 12px;
   height: 12px;
@@ -267,8 +261,8 @@ div.composer .round.send.halt.asked {
 
 /* In the projects: a stopped thread has a square for its dot, and the word where its time would be. */
 .dot.halted {
-  background: var(--line);
-  border-radius: 2.5px;
+  background: var(--text-2);
+  border-radius: 2px;
 }
 
 .side-thread .when.sr-word {

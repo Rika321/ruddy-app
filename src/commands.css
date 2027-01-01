@@ -1,25 +1,14 @@
 /* The list "/" opens in the composer, and the tint a command wears in the box and in a sent message. */
 
 :root {
-  --cmd: #f8e9bf;
+  --cmd: var(--active);
   --cmd-text: #6b4a00;
-  --cmd-in-bubble: #fffdf7;
+  --cmd-in-bubble: var(--surface);
   --cmd-own: #a34a2c;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --cmd: #4b3c20;
-    --cmd-text: #f3cf6b;
-    --cmd-in-bubble: #2d261b;
-    --cmd-own: #f0a184;
-  }
-}
-
 :root[data-theme="dark"] {
-  --cmd: #4b3c20;
   --cmd-text: #f3cf6b;
-  --cmd-in-bubble: #2d261b;
   --cmd-own: #f0a184;
 }
 
@@ -132,7 +121,7 @@
 
 .cmd-menu {
   position: absolute;
-  z-index: 30;
+  z-index: var(--z-menu);
   left: 0;
   bottom: calc(100% + 8px);
   width: min(660px, 100%);
@@ -140,9 +129,6 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 16px;
 }
 
 .cmd-menu.below {
@@ -179,7 +165,7 @@
   border: 0;
   border-radius: 9px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   text-align: left;
 }
@@ -209,7 +195,7 @@
 .cmd-count {
   flex: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -241,7 +227,7 @@
   padding: 0 10px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text);
   text-align: left;
 }
@@ -278,7 +264,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -289,7 +275,7 @@
   overflow: hidden;
   color: var(--text-2);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -335,7 +321,7 @@
 .cmd-back-hint {
   margin-left: auto;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .cmd-foot {
@@ -362,7 +348,7 @@
   overflow: hidden;
   color: var(--text-2);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -439,9 +425,9 @@
   min-height: 38px;
   padding: 4px 6px 4px 12px;
   background: var(--band3);
-  border: 2px solid var(--line-soft);
-  border-radius: 14px;
-  font-size: 13px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-14);
+  font-size: var(--fs-13);
 }
 
 .run-strip > .cmd-i {
@@ -487,7 +473,7 @@
   padding: 0 10px;
   background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
@@ -576,8 +562,8 @@
   padding: 8px 8px 12px 14px;
   overflow-y: auto;
   background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 16px;
+  border: var(--frame) solid var(--line);
+  border-radius: var(--r-18);
 }
 
 .side-head {
@@ -596,7 +582,7 @@
 
 .side-head strong {
   flex: none;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 700;
 }
 
@@ -619,7 +605,7 @@
 
 .side-said {
   padding-right: 8px;
-  font-size: 14px;
+  font-size: var(--fs-14);
   line-height: 1.55;
 }
 
@@ -717,15 +703,15 @@
   height: 8px;
   overflow: hidden;
   background: var(--band3);
-  border: 1.5px solid var(--line-soft);
-  border-radius: 999px;
+  border: var(--hairline) solid var(--line-soft);
+  border-radius: var(--r-full);
 }
 
 .report-bar > span {
   display: block;
   height: 100%;
   background: var(--cmd-text);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .report-bar.full > span {

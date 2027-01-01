@@ -1,0 +1,141 @@
+/* Soft A1's tokens: warm paper, 2px ink lines. The palette is written once for light and once for
+   dark: theme.ts always says which on the page, the system's when you follow it. */
+
+:root {
+  color-scheme: light;
+
+  /* Paper, from the page up. In the dark each step is lighter than the one before it. */
+  --page: #fff8e8;
+  --inset: #fff8e8;
+  --surface: #fffdf7;
+  --band3: #faf1dc;
+  --band2: #f8e9bf;
+  --bub: #f6e4b8;
+  --bubble: #f8e9bf;
+  --active: #f8e9bf;
+  --line-soft: #decfaf;
+  --line: #9a825f;
+
+  --text: #33271b;
+  --text-1: #4c3d2c;
+  --text-2: #725f48;
+  --primary: #e9b949;
+  --on-primary: #33271b;
+  --good: #48905d;
+  --good-text: #2f6b42;
+  --bad: #d8523e;
+  --bad-text: #b43c2a;
+  /* What waits on you, and what cannot be undone: words on red, 4.5:1 or more in both themes. */
+  --badge-bad-bg: #c23420;
+  --badge-bad-fg: #fffdf7;
+  --warn-bg: #f3dcab;
+  --add-bg: #dde9dd;
+  --del-bg: #f8ddd5;
+  --tile-b: #c5dce4;
+  --tile-c: #d6cdde;
+  --tile-d: #ccdecc;
+  --ink: #33271b;
+  --duck-edge: transparent;
+  /* The colour an agent's new words settle from (Said.tsx). */
+  --settle: #b07d0e;
+  --code-bg: #fff8e8;
+  --link: #1f5f86;
+  --syn-keyword: #b43c2a;
+  --syn-string: #2f6b42;
+  --syn-number: #8a5a00;
+  --syn-fn: #1f5f86;
+  --syn-type: #7a4a8c;
+  --icon-fill: #f8e9bf;
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Baloo 2", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  /* Type: small print, labels, controls, rows, body, headings, titles. */
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-18: 18px;
+  --fs-24: 24px;
+
+  /* Corners: chips, rows, cards and menus, panels, the box, pills. */
+  --r-6: 6px;
+  --r-10: 10px;
+  --r-14: 14px;
+  --r-18: 18px;
+  --r-22: 22px;
+  --r-full: 999px;
+
+  /* Heights of what is pressed. */
+  --h-24: 24px;
+  --h-28: 28px;
+  --h-32: 32px;
+  --h-36: 36px;
+
+  /* A frame goes round a thing; a hairline parts what is in it. */
+  --frame: 2px;
+  --hairline: 1px;
+
+  /* What lies over the page: a short, warm edge under the frame. */
+  --pop-shadow: 0 3px 0 rgb(51 39 27 / 0.08), 0 6px 14px -4px rgb(51 39 27 / 0.16);
+  --focus-ring: 2px solid var(--text);
+  /* The "!" of what failed, as a mask (.dot.failed). */
+  --failed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 3v5.4' stroke='%23000' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='13' r='1.8'/%3E%3C/svg%3E");
+
+  /* What lies over what: in a pane, a tip, the box's menus, over the window, over all of it, then the
+     picker's pull-downs (they open from any of those) and the tips on them. */
+  --z-pane: 20;
+  --z-tip: 25;
+  --z-menu: 30;
+  --z-float: 55;
+  --z-over: 60;
+  --z-pull: 80;
+  --z-pull-tip: 90;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --page: #1c1710;
+  --inset: #231d14;
+  --surface: #2d261b;
+  --band3: #342c1f;
+  --band2: #3a3123;
+  --bub: #413625;
+  --bubble: #483a24;
+  --active: #513f20;
+  --line-soft: #625136;
+  --line: #998761;
+
+  --text: #fbf3dd;
+  --text-1: #e3d6b9;
+  --text-2: #c8b998;
+  --good: #7ed49a;
+  --good-text: #7ed49a;
+  --bad: #f0765e;
+  --bad-text: #f69a89;
+  --badge-bad-bg: #d13a24;
+  --badge-bad-fg: #fffdf7;
+  --warn-bg: #574526;
+  --add-bg: #3c4532;
+  --del-bg: #51392d;
+  --tile-b: #485557;
+  --tile-c: #594e57;
+  --tile-d: #44573f;
+  --ink: #fbf3dd;
+  --duck-edge: #e3d6b9;
+  --settle: #f2c75c;
+  --code-bg: #231d14;
+  --link: #8cc4e0;
+  --syn-keyword: #f4917f;
+  --syn-string: #7ed49a;
+  --syn-number: #e9b949;
+  --syn-fn: #8cc4e0;
+  --syn-type: #c9a8dc;
+  --icon-fill: #6b5325;
+
+  /* A shadow does not show on dark paper: a ring of the page's own colour cuts the frame out first. */
+  --pop-shadow: 0 0 0 2px var(--page), 0 6px 14px 0 rgb(0 0 0 / 0.45);
+}

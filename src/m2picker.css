@@ -1,7 +1,7 @@
 /* The model picker, M2 · Aligned Pull-Down of the agent-config mocks (mockups/agent-config/soft-a1.html):
    one fixed frame, 572 × 384, the same size on Solo and Swarm. A head of 46, a body of 296, a foot of 42.
    Every chip opens a pull-down drawn over the page beside it (.m2-float), never in place of the rows.
-   Drawn in Ruddy's Soft A1 look: 2px --line frame and pull-downs, no shadows, 2px --line-soft dividers,
+   Drawn in Ruddy's Soft A1 look: 2px --line frame and pull-downs (ui.css), 2px --line-soft dividers,
    pill controls, --active with 2px --line for what is picked, green switches, and --text-2 for quiet
    words. Loaded after picker.css, manager.css and pickerlook.css; every rule here is ".mp.m2", ".m2-…"
    or ".m2-float", so the older files (and Settings, which uses team.css) are left as they were. */
@@ -13,11 +13,7 @@
   width: 572px;
   height: 384px;
   max-width: 100%;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 16px;
-  box-shadow: none;
-  font-size: 13px;
+  font-size: var(--fs-13);
   animation: m2-fade 0.1s ease-out;
 }
 
@@ -44,8 +40,7 @@
   }
 }
 
-/* No heavier than one element, so each button's own size and weight hold (as in .m2-float, below).
-   picker.css's ".mp button" still sets color, which is why colours here say !important. */
+/* No heavier than one element, so each button's own size, weight and colour hold (as in .m2-float, below). */
 :where(.mp.m2) button {
   font: inherit;
   cursor: pointer;
@@ -53,7 +48,7 @@
 
 .mp.m2 button:focus-visible,
 .m2-float button:focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -117,14 +112,8 @@
 }
 
 .m2-seg {
-  flex: none;
   display: inline-grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 2px;
-  background: var(--inset);
-  border: 2px solid var(--line-soft);
-  border-radius: 999px;
 }
 
 .m2-seg [role="tab"] {
@@ -132,15 +121,10 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 26px;
+  height: var(--h-28);
   padding: 0 12px;
-  background: transparent;
-  border: 2px solid transparent;
-  border-radius: 999px;
-  color: var(--text-2) !important;
   font-family: var(--display);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-14);
 }
 
 /* Baloo 2 sits high in its line: a pixel down puts the word level with its mark. */
@@ -148,14 +132,7 @@
   padding-top: 1px;
 }
 
-.m2-seg [role="tab"]:hover {
-  color: var(--text) !important;
-}
-
 .m2-seg [role="tab"][aria-selected="true"] {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--text) !important;
   font-weight: 700;
 }
 
@@ -176,9 +153,9 @@
   padding: 0 10px;
   background: transparent;
   border: 2px solid transparent;
-  border-radius: 999px;
-  color: var(--text-1) !important;
-  font-size: 13px;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  font-size: var(--fs-13);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -191,33 +168,33 @@
 .m2-ibtn:hover,
 .m2-ibtn[aria-expanded="true"] {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-ibtn.outlined {
   background: var(--surface);
   border-color: var(--line-soft);
-  color: var(--text-1) !important;
+  color: var(--text-1);
 }
 
 .m2-ibtn.outlined:hover,
 .m2-ibtn.outlined[aria-expanded="true"] {
   background: var(--surface);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-ibtn[aria-pressed="true"],
 .m2-ibtn.outlined[aria-pressed="true"] {
   background: var(--active);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-ibtn.primary {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--on-primary) !important;
+  color: var(--on-primary);
   font-weight: 700;
 }
 
@@ -225,7 +202,7 @@
 .m2-ibtn.primary[aria-expanded="true"] {
   background: var(--primary);
   border-color: var(--line);
-  color: var(--on-primary) !important;
+  color: var(--on-primary);
 }
 
 .m2-ibtn:disabled {
@@ -256,9 +233,8 @@
   flex: none;
   width: 6px;
   height: 6px;
-  background: var(--primary);
+  background: var(--text-1);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px var(--line);
 }
 
 /* Assemble waits on a kind with no team yet, or failed last time. */
@@ -269,7 +245,7 @@
 
 .m2-assemble[data-failed="true"] {
   border-color: var(--bad);
-  color: var(--bad-text) !important;
+  color: var(--bad-text);
 }
 
 .m2-saved {
@@ -280,7 +256,7 @@
   height: 30px;
   padding: 0 6px;
   color: var(--good-text);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -318,7 +294,7 @@
   padding: 0 10px 0 9px;
   background: var(--band3);
   border: 2px solid var(--line-soft);
-  border-radius: 14px;
+  border-radius: var(--r-14);
 }
 
 .m2-duck {
@@ -340,7 +316,7 @@
 .m2-count {
   flex: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -357,9 +333,9 @@
   padding: 0 8px 0 9px;
   background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
-  color: var(--text-1) !important;
-  font-size: 13px;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  font-size: var(--fs-13);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -367,17 +343,17 @@
 .m2-chip:hover {
   background: var(--surface);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-chip[aria-expanded="true"] {
   background: var(--active);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-chip[data-picked="false"] {
-  color: var(--text-2) !important;
+  color: var(--text-2);
 }
 
 .m2-chip-text {
@@ -429,9 +405,9 @@
   padding: 0 9px 0 7px;
   background: transparent;
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
-  color: var(--text-1) !important;
-  font-size: 12px;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  font-size: var(--fs-12);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -444,7 +420,7 @@
 .m2-pill[aria-pressed="true"] {
   background: var(--active);
   border: 2px solid var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-pill-name {
@@ -457,7 +433,7 @@
   flex: none;
   margin: 0 12px 4px;
   color: var(--bad-text);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .m2-list {
@@ -484,7 +460,7 @@
   gap: 9px;
   height: 44px;
   padding: 0 8px;
-  border-radius: 10px;
+  border-radius: var(--r-10);
 }
 
 .m2-row:hover,
@@ -498,53 +474,13 @@
   width: 5px;
   height: 5px;
   margin: 0 0 2px 5px;
-  background: var(--primary);
+  background: var(--text-1);
   border-radius: 50%;
 }
 
 .m2-row[data-on="false"] .m2-tile,
 .m2-row[data-on="false"] .m2-name {
   opacity: 0.45;
-}
-
-/* A switch in Ruddy's own colours: line while off, green while on; red where it is risky. */
-.m2-sw {
-  position: relative;
-  flex: none;
-  display: inline-block;
-  width: 30px;
-  height: 18px;
-  padding: 0;
-  background: var(--line);
-  border: 0;
-  border-radius: 999px;
-  transition: background 0.14s;
-}
-
-.m2-sw::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  background: var(--surface);
-  border-radius: 50%;
-  transition: transform 0.14s;
-}
-
-.m2-sw[aria-checked="true"],
-[aria-checked="true"] > .m2-sw {
-  background: var(--good);
-}
-
-.m2-sw[aria-checked="true"]::after,
-[aria-checked="true"] > .m2-sw::after {
-  transform: translateX(12px);
-}
-
-.danger[aria-checked="true"] > .m2-sw {
-  background: var(--bad);
 }
 
 .m2-who {
@@ -572,7 +508,7 @@
   padding-top: 1px;
   overflow: hidden;
   font-family: var(--display);
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -605,7 +541,7 @@
   background: var(--look-bg, var(--band3));
   border: 0;
   border-radius: 8px;
-  color: var(--look-fg, var(--text-1)) !important;
+  color: var(--look-fg, var(--text-1));
 }
 
 .m2-cap:hover,
@@ -628,10 +564,10 @@
   position: absolute;
   top: -2px;
   right: -2px;
-  width: 6px;
-  height: 6px;
-  background: var(--primary);
-  border: 1.5px solid var(--surface);
+  width: 8px;
+  height: 8px;
+  background: var(--text-1);
+  border: var(--frame) solid var(--surface);
   border-radius: 50%;
 }
 
@@ -641,7 +577,7 @@
   padding: 0 5px;
   background: var(--band3);
   box-shadow: inset 0 0 0 2px var(--line-soft);
-  color: var(--text-1) !important;
+  color: var(--text-1);
   font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -657,14 +593,14 @@
   background: transparent;
   border: 2px dashed var(--line-soft);
   border-radius: 8px;
-  color: var(--text-2) !important;
+  color: var(--text-2);
 }
 
 .m2-cap-add:hover,
 .m2-cap-add[aria-expanded="true"] {
   background: var(--active);
   border: 2px solid var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-cap-add .tp-mark {
@@ -679,7 +615,7 @@
   gap: 4px 8px;
   margin: 0 8px 6px 45px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .m2-at-work b {
@@ -687,30 +623,10 @@
   font-weight: 600;
 }
 
-.m2-scope {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  background: var(--inset);
-  border: 2px solid var(--line-soft);
-  border-radius: 999px;
-}
-
 .m2-scope [role="radio"] {
-  height: 22px;
+  height: var(--h-24);
   padding: 0 9px;
-  background: transparent;
-  border: 2px solid transparent;
-  border-radius: 999px;
-  color: var(--text-2) !important;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.m2-scope [role="radio"][aria-checked="true"] {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--text) !important;
+  font-size: var(--fs-12);
 }
 
 .m2-apply {
@@ -741,7 +657,7 @@
   margin: 0;
   padding: 18px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: center;
 }
 
@@ -781,19 +697,19 @@
   padding: 0;
   background: transparent;
   border: 2px solid transparent;
-  border-radius: 10px;
-  color: var(--text-2) !important;
+  border-radius: var(--r-10);
+  color: var(--text-2);
 }
 
 .m2-rail-btn:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-rail-btn[aria-pressed="true"] {
   background: var(--active);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-rail-btn.off .agent-logo {
@@ -828,7 +744,7 @@
   padding: 0 4px 0 9px;
   background: var(--inset);
   border: 2px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text-2);
 }
 
@@ -860,8 +776,8 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 6px;
-  color: var(--text-2) !important;
+  border-radius: var(--r-6);
+  color: var(--text-2);
 }
 
 .m2-clear:hover {
@@ -879,7 +795,7 @@
   height: 32px;
   padding-right: 4px;
   border: 2px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--r-10);
 }
 
 .m2-float .mp-row {
@@ -910,12 +826,12 @@
 .m2-float .mp-pick {
   height: 100%;
   padding: 0 4px 0 8px;
-  color: var(--text-1) !important;
+  color: var(--text-1);
 }
 
 .mp.m2 .mp-row[data-on="true"] .mp-pick,
 .m2-float .mp-row[data-on="true"] .mp-pick {
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .mp.m2 .mp-name {
@@ -924,7 +840,7 @@
 }
 
 .m2-float .mp-name {
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
 }
 
@@ -940,7 +856,7 @@
 
 .mp.m2 .mp-sec-head {
   padding: 6px 8px 2px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -948,7 +864,7 @@
 .m2-float .mp-fold {
   height: 30px;
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: var(--r-10);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -960,14 +876,14 @@
 
 .mp.m2 .mp-kbd {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-11);
 }
 
 .mp.m2 .mp-empty {
   margin: 0;
   padding: 22px 16px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: center;
 }
 
@@ -1003,7 +919,7 @@
   height: 28px;
   padding: 0 8px 0 9px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -1012,7 +928,7 @@
   padding-top: 1px;
   color: var(--text-1);
   font-family: var(--display);
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 .m2-levels-head .i.small,
@@ -1030,8 +946,8 @@
   padding: 0 8px 0 7px;
   background: transparent;
   border: 2px solid transparent;
-  border-radius: 10px;
-  color: var(--text-1) !important;
+  border-radius: var(--r-10);
+  color: var(--text-1);
   font-size: 13.5px;
   font-weight: 500;
   text-align: left;
@@ -1039,13 +955,13 @@
 
 .m2-lvl:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-lvl[aria-checked="true"] {
   background: var(--active);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
   font-weight: 700;
 }
 
@@ -1083,59 +999,33 @@
   opacity: 0.6;
 }
 
-.m2-access.risky {
-  background: var(--surface) !important;
-  border-color: var(--bad) !important;
-  color: var(--bad-text) !important;
+.m2-access.risky,
+.m2-access.risky:hover,
+.m2-access.risky[aria-expanded="true"] {
+  background: var(--surface);
+  border-color: var(--bad);
+  color: var(--bad-text);
   font-weight: 700;
 }
 
 .m2-access.risky:hover,
 .m2-access.risky[aria-expanded="true"] {
-  background: var(--del-bg) !important;
+  background: var(--del-bg);
 }
 
-/* Said for a moment over the foot once a setup is starred: drawn as the app's Undo toast. */
+/* Said for a moment over the foot once a setup is starred, with Rename: one of the app's toasts (ui.css). */
 .m2-toast {
   position: absolute;
   z-index: 3;
   left: 50%;
   bottom: 50px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
   max-width: calc(100% - 40px);
-  height: 34px;
-  padding: 0 6px 0 12px;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  transform: translateX(-50%);
 }
 
 .m2-toast-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.m2-toast button {
-  height: 26px;
-  padding: 0 11px;
-  background: transparent;
-  border: 2px solid var(--line-soft);
-  border-radius: 999px;
-  color: var(--text) !important;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.m2-toast button:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .m2-toast .mp-rename {
@@ -1143,7 +1033,7 @@
   padding: 0 10px;
   background: var(--inset);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text);
   font: inherit;
 }
@@ -1175,7 +1065,7 @@
   }
 
   .m2-who {
-    width: 24px !important;
+    width: 24px;
   }
 
   .m2-name,
@@ -1183,8 +1073,9 @@
     display: none;
   }
 
-  .m2-chip:not(.m2-mgr-chip) {
-    max-width: 132px !important;
+  .m2-chip:not(.m2-mgr-chip),
+  .mp.m2.narrow .m2-chip:not(.m2-mgr-chip) {
+    max-width: 132px;
   }
 }
 
@@ -1192,15 +1083,12 @@
 
 .m2-float {
   position: fixed;
-  z-index: 80;
+  z-index: var(--z-pull);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 14px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.4;
   animation: m2-fade 0.09s ease-out;
 }
@@ -1299,8 +1187,8 @@
   background: transparent;
   border: 2px solid transparent;
   border-radius: 9px;
-  color: var(--text-1) !important;
-  font-size: 13px;
+  color: var(--text-1);
+  font-size: var(--fs-13);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -1308,13 +1196,13 @@
 
 .m2-mm-item:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-mm-item[aria-checked="true"] {
   background: var(--active);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -1348,7 +1236,7 @@
   background: transparent;
   border: 0;
   border-radius: 9px;
-  color: var(--text-2) !important;
+  color: var(--text-2);
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
@@ -1392,18 +1280,18 @@
   background: transparent;
   border: 0;
   border-radius: 7px;
-  color: var(--text-1) !important;
+  color: var(--text-1);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .m2-toggle:hover {
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-toggle.danger[aria-checked="true"] {
-  color: var(--bad-text) !important;
+  color: var(--bad-text);
 }
 
 /* The manager's pull-down: its pins, the agents' marks, then the models. */
@@ -1427,21 +1315,21 @@
   padding: 0 8px;
   background: transparent;
   border: 2px solid transparent;
-  border-radius: 999px;
-  color: var(--text-2) !important;
-  font-size: 12px;
+  border-radius: var(--r-full);
+  color: var(--text-2);
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
 .m2-ftab:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-ftab[aria-pressed="true"] {
   background: var(--active);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-ftab.off .agent-logo {
@@ -1488,8 +1376,8 @@
   padding: 4px 6px;
   background: transparent;
   border: 0;
-  border-radius: 6px;
-  color: var(--text) !important;
+  border-radius: var(--r-6);
+  color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: underline;
@@ -1602,8 +1490,8 @@
 .m2-float.tp-save-menu {
   top: auto;
   right: auto;
-  border: 2px solid var(--line);
-  border-radius: 14px;
+  border: var(--frame) solid var(--line);
+  border-radius: var(--r-14);
 }
 
 .m2-float.tp-start-menu {
@@ -1643,7 +1531,7 @@
   margin-bottom: 4px;
   background: var(--inset);
   border: 2px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: var(--r-10);
 }
 
 .m2-float .tp-kind-field:focus-within {
@@ -1660,7 +1548,7 @@
   background: transparent;
   border: 2px solid transparent;
   border-radius: 9px;
-  color: var(--text) !important;
+  color: var(--text);
   font-size: 13.5px;
   font-weight: 600;
   text-align: left;
@@ -1669,13 +1557,13 @@
 
 .m2-li:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-li[role="menuitemradio"][aria-checked="true"] {
   background: var(--active);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -1685,7 +1573,7 @@
 }
 
 .m2-li.bad {
-  color: var(--bad-text) !important;
+  color: var(--bad-text);
 }
 
 .m2-li.bad:hover:not(:disabled) {
@@ -1719,7 +1607,7 @@
   flex: none;
   padding: 5px 10px 3px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -1737,8 +1625,8 @@
   align-items: center;
   height: 20px;
   padding: 0 6px;
-  border: 1.5px solid var(--line-soft);
-  border-radius: 6px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-6);
   color: var(--text-2);
   font-family: var(--sans);
   font-size: 11.5px;
@@ -1769,7 +1657,7 @@
   padding: 0 8px;
   background: var(--inset);
   border: 2px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text-2);
 }
 
@@ -1786,7 +1674,7 @@
   outline: none;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .m2-cap-body {
@@ -1813,7 +1701,7 @@
   margin: 0;
   padding: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -1836,17 +1724,15 @@
 /* A capability's name under it, with × to take it off: paper with an ink rim, as the app's other tips. */
 .m2-tip {
   position: fixed;
-  z-index: 90;
+  z-index: var(--z-pull-tip);
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 30px;
   padding: 0 4px 0 9px;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   white-space: nowrap;
   animation: m2-fade 0.08s ease-out;
@@ -1868,7 +1754,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-6);
   color: var(--text-2);
   cursor: pointer;
 }
@@ -1891,14 +1777,14 @@
 .m2-chip.rd.follow {
   background: transparent;
   border-color: var(--line-soft);
-  color: var(--text-2) !important;
+  color: var(--text-2);
   font-weight: 500;
 }
 
 .m2-chip.rd.own {
   background: var(--surface);
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -1910,7 +1796,7 @@
 .m2-chip.rd:hover,
 .m2-chip.rd[aria-expanded="true"] {
   border-color: var(--line);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-chip.rd[aria-expanded="true"] {
@@ -1932,7 +1818,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1963,20 +1849,20 @@
   padding: 4px 14px 0 15px;
   background: transparent;
   border: 0;
-  color: var(--text-1) !important;
+  color: var(--text-1);
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
 }
 
 .m2-reset:hover {
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .m2-reset[aria-disabled="true"] {
-  color: var(--text-1) !important;
+  color: var(--text-1);
   opacity: 0.5;
-  cursor: default !important;
+  cursor: default;
 }
 
 .m2-reset .i.small {
@@ -1992,7 +1878,7 @@
   min-height: 24px;
   margin: 0 -4px 0 auto;
   padding: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .m2-reset.mark:not([aria-disabled="true"]):hover {

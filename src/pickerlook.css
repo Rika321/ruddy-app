@@ -125,12 +125,12 @@
   background: transparent;
   border: 0;
   border-radius: 8px;
-  color: var(--text-2) !important;
+  color: var(--text-2);
 }
 
 .mp-iconbtn:hover:not(:disabled) {
   background: var(--active);
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 .mp-iconbtn:disabled {

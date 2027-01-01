@@ -11,6 +11,8 @@ interface Props {
   onAnswer(approvalId: string, answer: Answer): void;
   onAnswerQuestions?(approvalId: string, answers: string[]): Promise<void>;
   withRuddy?: boolean;
+  /** Ruddy answered it, for the thread that asked for this one. */
+  byRuddy?: boolean;
   alsoOnPhone?: boolean;
 }
 
@@ -123,13 +125,13 @@ export function Questions({ questions, picks, disabled, blank = "Other", onPicks
  * An agent's questions, each with options to pick from (Claude's AskUserQuestion). One question
  * with one answer to pick goes at the click; otherwise Send, once each question has its answer.
  */
-export function AskCard({ item, onAnswer, onAnswerQuestions, withRuddy, alsoOnPhone }: Props) {
+export function AskCard({ item, onAnswer, onAnswerQuestions, withRuddy, byRuddy, alsoOnPhone }: Props) {
   const { questions } = item.ask;
   const [picks, setPicks] = useState<Pick[]>(() => noPicks(questions));
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
-  if (item.state !== "pending") return <Answered item={item} />;
+  if (item.state !== "pending") return <Answered item={item} byRuddy={byRuddy} />;
 
   const atOnce = questions.length === 1 && !questions[0].multiSelect && !questions[0].options.some((o) => o.preview);
   const answers = picks.map(answerOf);
@@ -191,10 +193,10 @@ export function AskCard({ item, onAnswer, onAnswerQuestions, withRuddy, alsoOnPh
 }
 
 /** Once answered: each question's answer, a row each, the question in its tooltip. */
-function Answered({ item }: { item: ApprovalItem & { ask: Ask } }) {
+function Answered({ item, byRuddy }: { item: Props["item"]; byRuddy?: boolean }) {
   const { questions, answers = [] } = item.ask;
   if (item.state !== "allowed" || answers.length === 0) {
-    const outcome = item.state === "denied" ? "Skipped" : item.state === "elsewhere" ? "Answered on your phone" : "Not answered";
+    const outcome = item.state === "denied" ? (byRuddy ? "Skipped by Ruddy" : "Skipped") : item.state === "elsewhere" ? "Answered on your phone" : "Not answered";
     return (
       <div className="step">
         <Icon name={item.state === "denied" ? "close" : item.state === "elsewhere" ? "phone" : "alert"} small />
@@ -210,7 +212,8 @@ function Answered({ item }: { item: ApprovalItem & { ask: Ask } }) {
         <div className="step ask-answered" key={index}>
           <Icon name="ask" small />
           <span className="what" title={question.question}>
-            <span>{question.header || question.question}</span> <strong>{answers[index]}</strong>
+            {byRuddy && <span>Answered by Ruddy </span>}
+            <span className={byRuddy ? "detail" : undefined}>{question.header || question.question}</span> <strong>{answers[index]}</strong>
           </span>
         </div>
       ))}

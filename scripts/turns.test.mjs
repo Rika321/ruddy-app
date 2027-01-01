@@ -255,3 +255,12 @@ test("async questions render as their own card in work and closing runs and form
     ["text", "ask", "text"],
   );
 });
+
+test("Ruddy's answer closes an agent's question, and one from its card says what it is for", () => {
+  const q = { question: "Which DB?", header: "Database", multiSelect: false, options: [{ label: "Postgres", description: "" }] };
+  const asked = { kind: "text", id: "ask-1", at: 10, text: "Which DB?", ask: { questions: [q] } };
+  const brief = { ...prompt, by: "ruddy" };
+  assert.deepEqual([...openAsks([brief, asked])], ["ask-1"]);
+  assert.deepEqual([...openAsks([brief, asked, { kind: "user", id: "u-ruddy", at: 20, text: "Postgres", by: "ruddy", followUp: "queued" }])], []);
+  assert.equal(askReply([q], ["Postgres"], true), "Which DB?\nPostgres");
+});

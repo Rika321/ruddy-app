@@ -17,8 +17,8 @@
   min-width: 0;
   padding: 9px 9px 10px 13px;
   background: var(--surface);
-  border: 2px solid var(--line-soft);
-  border-radius: 14px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-14);
   font-family: var(--sans);
   font-size: 13.5px;
   line-height: 1.5;
@@ -42,7 +42,7 @@
   flex: none;
   max-width: 45%;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -81,6 +81,12 @@
 .team-state.bad,
 .team-state.bad .i {
   color: var(--bad-text);
+}
+
+/* Over, but neither done nor failed: a quiet square, or a clock. */
+.team-state:is([data-state="stopped"], [data-state="closed"]) .i {
+  color: var(--text-2);
+  stroke-width: 2.2;
 }
 
 .team-card[data-state="gone"] .team-state,
@@ -126,11 +132,7 @@
   align-items: center;
   height: 20px;
   padding: 0 8px;
-  background: var(--bad-text);
-  border-radius: 999px;
-  color: var(--surface);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--fs-12);
   white-space: nowrap;
 }
 
@@ -143,10 +145,10 @@
   height: 22px;
   padding: 0 9px 0 6px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -168,7 +170,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .team-trace .words {
@@ -191,7 +193,7 @@
   padding: 2px 7px;
   overflow: hidden;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: 6px;
+  border-radius: var(--r-6);
   color: var(--text);
   font-family: var(--mono);
   font-size: 12.5px;
@@ -204,7 +206,7 @@
   padding-left: 23px;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -214,7 +216,7 @@
   align-items: center;
   gap: 6px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 /* Where Ruddy answered, among its own steps. */
@@ -252,7 +254,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
 }
 
@@ -276,7 +278,7 @@
   padding: 0 6px 0 10px;
   background: transparent;
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
@@ -313,7 +315,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .team-now .what {
@@ -389,7 +391,7 @@
   gap: 8px;
   min-width: 0;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .team-wants .words {
@@ -405,7 +407,7 @@
   padding: 2px 7px;
   overflow: hidden;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: 6px;
+  border-radius: var(--r-6);
   color: var(--text);
   font-family: var(--mono);
   font-size: 12.5px;
@@ -426,7 +428,7 @@
   padding: 0 11px;
   background: transparent;
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
@@ -451,7 +453,7 @@
 /* Over the thread's "Latest" button and the rest of the foot, only while the list is open: the
    strip must not lie over the menus the box opens upward. */
 .team-up.open {
-  z-index: 20;
+  z-index: var(--z-pane);
 }
 
 .team-strip .grow,
@@ -485,9 +487,9 @@
   padding: 0 8px 0 10px;
   background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -537,7 +539,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
 }
 
@@ -551,10 +553,7 @@
   right: 0;
   bottom: calc(100% + 8px);
   left: 0;
-  z-index: 20;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 16px;
+  z-index: var(--z-pane);
   font-family: var(--sans);
   font-size: 13.5px;
   line-height: 1.5;
@@ -638,7 +637,7 @@
 .team-row > strong {
   flex: 0 0 96px;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -653,7 +652,7 @@
 .team-row > .txt {
   overflow: hidden;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -698,10 +697,6 @@
   color: var(--text-2);
 }
 
-.team-row.over .team-state:is([data-state="stopped"], [data-state="closed"]) .i {
-  color: var(--text-2);
-  stroke-width: 2.2;
-}
 
 .team-row.over > .i {
   flex: none;
@@ -777,7 +772,7 @@
   gap: 7px;
   min-height: 24px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.4;
 }
 
@@ -813,7 +808,7 @@
   overflow-wrap: anywhere;
   border-left: 2px solid var(--line-soft);
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.5;
   white-space: pre-wrap;
 }
@@ -834,12 +829,6 @@
    each agent's mark and a tile per change, in its capability group's colour (caps.css); it opens to a list. */
 :root {
   --note-chip: rgba(51, 39, 27, 0.07);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --note-chip: rgba(251, 243, 221, 0.08);
-  }
 }
 
 :root[data-theme="dark"] {
@@ -970,10 +959,10 @@
   top: -4px;
   right: -4px;
   box-sizing: border-box;
-  width: 8px;
-  height: 8px;
-  background: var(--primary);
-  border: 1.5px solid var(--dot-ring, var(--surface));
+  width: 9px;
+  height: 9px;
+  background: var(--text-1);
+  border: var(--frame) solid var(--dot-ring, var(--surface));
   border-radius: 50%;
   pointer-events: none;
 }
@@ -999,7 +988,7 @@
   position: relative;
   box-sizing: border-box;
   background: var(--tile-bg, var(--note-chip));
-  border: 1.5px solid transparent;
+  border: var(--frame) solid transparent;
   color: var(--tile-fg, var(--text-1));
 }
 
@@ -1026,7 +1015,7 @@
 .turn-tile[data-look="gone"],
 .turn-chip[data-look="gone"] {
   background: transparent;
-  border: 1.5px dashed var(--line);
+  border: var(--frame) dashed var(--line);
   color: var(--text-2);
 }
 
@@ -1042,7 +1031,7 @@
   padding: 8px 6px;
   background: var(--band3);
   border: 2px solid var(--line-soft);
-  border-radius: 18px;
+  border-radius: var(--r-18);
 }
 
 /* The bubble's tail, under the line's arrow. */
@@ -1079,7 +1068,7 @@
   height: 24px;
   color: var(--text);
   font-family: var(--display);
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1109,7 +1098,7 @@
   max-width: 100%;
   height: 24px;
   padding: 0 10px 0 6px;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1156,9 +1145,9 @@
   overflow: hidden;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1176,9 +1165,9 @@
 
 .head-sep {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--display);
-  font-size: 18px;
+  font-size: var(--fs-18);
   font-weight: 600;
   line-height: 1;
 }
@@ -1230,7 +1219,7 @@
   height: 24px;
   padding: 0 9px 0 7px;
   background: var(--band3);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   font-size: 12.5px;
   font-weight: 600;
@@ -1251,4 +1240,32 @@
 .team-change-state[data-read] {
   color: var(--good-text);
   font-weight: 600;
+}
+
+/* An agent's questions, on its card and under its row (ask.css has the options): each takes the
+   whole width, a size down from the thread's own card. */
+.team-ask {
+  flex-flow: column nowrap;
+  align-items: stretch;
+}
+
+.team-ask .ask-words {
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.team-ask .ask-option {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 13.5px;
+}
+
+.team-ask .ask-preview {
+  max-height: 200px;
+  overflow: auto;
+}
+
+/* One that asked in passing works on, or is done: the darker line says it needs you all the same. */
+.team-card[data-asks] {
+  border-color: var(--line);
 }

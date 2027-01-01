@@ -1803,12 +1803,14 @@ impl Run {
                 if text.is_empty() {
                     return Vec::new();
                 }
+                // A question is saved at once: the thread that asked for this one is told of it (`team.rs`).
+                let asks = ask.is_some();
                 if let Some(id) = written {
                     // A plan that streamed in is the turn's plan all the same.
                     if kind == "plan" && self.settings.plans {
                         self.plan = Some(id.clone());
                     }
-                    return vec![change(false, move |thread| {
+                    return vec![change(asks, move |thread| {
                         show_words(thread, id, text, ask);
                         thread.last_active_at = now_ms();
                     })];
@@ -1822,7 +1824,7 @@ impl Run {
                 if kind == "plan" && self.settings.plans {
                     self.plan = Some(id.clone());
                 }
-                vec![change(false, move |thread| {
+                vec![change(asks, move |thread| {
                     if !holds(thread, &id) {
                         thread.items.push(Item::Text { id, at: now_ms(), text, ask });
                     }

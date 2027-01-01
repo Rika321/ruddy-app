@@ -3,7 +3,9 @@
 // them. demo.ts joins these to its own projects, threads and api.
 
 import { sample } from "./demoPictures";
-import type { Answer, Item, Project, Team, TeamShown, Thread, ThreadSummary } from "./types";
+import { CLOSED_NOTICE, haltOf, isAsking, openAsks } from "./turns";
+import type { AskingItem } from "./turns";
+import type { Answer, Item, Project, Team, TeamShown, Thread, ThreadSummary, Wants } from "./types";
 
 const MIN = 60_000;
 
@@ -350,12 +352,13 @@ function awayThreads(now: number, id: () => string): Sketch[] {
   ];
 }
 
-/** Where a request stands when the thread that asked may answer it, as the app works it out (team.rs). */
-function standing(t: Thread, pending: Approval, all: Thread[]): "ruddy" | "left" | undefined {
+/** Where a request or open questions stand when the thread that asked may answer them, as the app works it out (team.rs). */
+function standing(t: Thread, ids: string[], all: Thread[], asyncAsk: boolean): "ruddy" | "left" | undefined {
   const lead = all.find((thread) => thread.id === t.asked?.by);
   if (!lead?.team?.own || lead.team.own.answers === false) return undefined;
-  if (t.asked?.left === pending.id) return "left";
-  const told = t.asked?.told === pending.id;
+  const wasLeft = asyncAsk ? ids.every((id) => Boolean(t.asked?.leftAsks?.includes(id))) : t.asked?.left === ids[0];
+  if (wasLeft) return "left";
+  const told = asyncAsk ? ids.every((id) => Boolean(t.asked?.toldAsks?.includes(id))) : t.asked?.told === ids[0];
   if (lead.status === "working" || lead.status === "waiting" || (!told && lead.status === "idle")) return "ruddy";
   return told ? "left" : undefined;
 }
@@ -374,8 +377,19 @@ export function teamFields(t: Thread, all: Thread[] = []): Partial<ThreadSummary
   const busy = t.status === "working" || t.status === "waiting";
   const steps = turn.filter((item): item is Tool => item.kind === "tool");
   const pending = turn.find((item): item is Approval => item.kind === "approval" && item.state === "pending" && !item.plan);
-  const wants = t.status === "waiting" && pending ? { id: pending.id, title: pending.title, detail: pending.detail, canAlways: pending.canAlways } : null;
-  const where = wants && pending ? standing(t, pending, all) : undefined;
+  // What it waits on comes first, then every open question it asked in passing, as one.
+  const lastNonUser = [...t.items].reverse().find((item) => item.kind !== "user");
+  const cutOff = t.status === "idle" && lastNonUser?.kind === "notice" && lastNonUser.text === CLOSED_NOTICE;
+  const open = t.archived || t.status === "failed" || haltOf(t) || cutOff ? new Set<string>() : openAsks(t.items);
+  const passing = t.status === "waiting" ? [] : t.items.filter((item): item is AskingItem => isAsking(item) && open.has(item.id));
+  const combined = passing.length > 0 ? { questions: passing.flatMap((item) => item.ask.questions) } : null;
+  const wants: Wants | null =
+    t.status === "waiting" && pending
+      ? { id: pending.id, title: pending.title, detail: pending.detail, canAlways: pending.canAlways, ask: pending.ask }
+      : combined
+        ? { id: passing[passing.length - 1].id, title: "Codex asks", detail: combined.questions.map((one) => one.question).join("\n"), canAlways: false, ask: combined, asyncAsk: true }
+        : null;
+  const where = wants ? standing(t, wants.asyncAsk ? passing.map((item) => item.id) : [wants.id], all, Boolean(wants.asyncAsk)) : undefined;
   return {
     ruddy: Boolean(t.team),
     asked: t.asked

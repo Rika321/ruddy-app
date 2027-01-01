@@ -16,6 +16,7 @@ import "../storage.css";
 import "../quote.css";
 import type { PictureAccess } from "../lib/pictures";
 import { BeforeRedraw, FollowContext, useFollow } from "../lib/follow";
+import { withRuddy as isWithRuddy } from "../lib/team";
 import { haltOf, isAsking, isChange, isResume, isUnread, isWaiting, liveChecklist, openAsks, pausedBy, stoppedMessage, toTurns } from "../lib/turns";
 import type { UserItem } from "../lib/turns";
 import { readBox, type Command } from "../lib/commands";
@@ -85,6 +86,10 @@ interface Props {
   modelLabel?(agent: string, model: string): string | null;
   /** Answers an approval in another thread: one Ruddy asked from here. */
   onAnswerIn?(threadId: string, approvalId: string, answer: Answer): void;
+  /** Answers the questions such a thread waits on. False when it could not. */
+  onAnswerQuestionsIn?(threadId: string, approvalId: string, answers: string[]): Promise<boolean>;
+  /** Sends such a thread a message. False when it could not be sent. */
+  onSendIn?(threadId: string, text: string): Promise<boolean>;
 }
 
 /** Words picked in the thread, and where their Quote button goes in its scrolling box. */
@@ -520,7 +525,7 @@ export function ThreadView(props: Props) {
   useEffect(() => setViewing(null), [thread.id]);
 
   // What the cards of the agents Ruddy asked here read and do: each agent's thread as it is now.
-  const { threads: summaries = NO_THREADS, modelLabel, onAnswerIn, onOpenThread, onStop } = props;
+  const { threads: summaries = NO_THREADS, modelLabel, onAnswerIn, onAnswerQuestionsIn, onSendIn, onOpenThread, onStop } = props;
   const team = useMemo<TeamAccess>(() => {
     const named: TeamAccess["named"] = {};
     for (const item of thread.items) if (item.kind === "asked") named[item.thread] = { name: item.name, agent: item.agent };
@@ -533,8 +538,10 @@ export function ThreadView(props: Props) {
       stop: onStop,
       resume: (id, how) => void onResume?.(id, how ?? "resume"),
       answer: (id, approvalId, answer) => onAnswerIn?.(id, approvalId, answer),
+      answerQuestions: async (id, approvalId, answers) => (await onAnswerQuestionsIn?.(id, approvalId, answers)) ?? false,
+      sendTo: async (id, text) => (await onSendIn?.(id, text)) ?? false,
     };
-  }, [draft, thread.id, thread.items, summaries, modelLabel, onAnswerIn, onOpenThread, onStop, onResume]);
+  }, [draft, thread.id, thread.items, summaries, modelLabel, onAnswerIn, onAnswerQuestionsIn, onSendIn, onOpenThread, onStop, onResume]);
   /** Ruddy leads this thread: it may have asked other agents, which the tray over the box counts. */
   const led = !draft && Boolean(thread.team || summaries[thread.id]?.ruddy);
   // The live line's phrases follow the thread's kind of work: the one picked for it, or for the
@@ -550,9 +557,10 @@ export function ThreadView(props: Props) {
     return musingKindFor(name, activeTeam);
     // Read again as the thread runs: a kind picked, or a team changed, shows on its next turn's line.
   }, [thread.id, thread.asked?.by, thread.team, led, teamSetup?.usual, teamSetup?.agents, teamSetup?.offered, thread.status]);
-  // Of a thread Ruddy asked for: the request that is with Ruddy now, as its card says too.
+  // Of a thread Ruddy asked for: the request or the question that is with Ruddy now, as its card says too.
   const own = summaries[thread.id];
-  const withRuddy = own && own.status === "waiting" && own.wants?.with === "ruddy" ? own.wants.id : null;
+  const withRuddy = own && isWithRuddy(own) ? (own.wants?.id ?? null) : null;
+  const asyncWithRuddy = Boolean(own && own.wants?.asyncAsk && isWithRuddy(own));
 
   // A fork from before the stop is cut before the message whose turn was stopped, where one can be.
   const cutOff = halt && forkable && props.onFork && thread.sessionId ? stoppedMessage(turns) : null;
@@ -616,6 +624,7 @@ export function ThreadView(props: Props) {
                     onAnswerAsk={draft || props.elsewhere ? undefined : (text) => send(text, [], false)}
                     answeredByRuddy={thread.asked?.ruddy}
                     withRuddy={withRuddy}
+                    asyncWithRuddy={asyncWithRuddy}
                     forks={asked && !draft ? forksAt[asked.id] : undefined}
                     onFork={from && props.onFork ? () => props.onFork?.(from) : undefined}
                     onOpenFork={props.onOpenThread}

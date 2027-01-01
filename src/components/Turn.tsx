@@ -58,9 +58,10 @@ interface Props {
   /** The questions asked in passing that are still open, by item id, and what sends the answer as your message. */
   openAsks?: ReadonlySet<string>;
   onAnswerAsk?(text: string): Promise<boolean>;
-  /** In a thread Ruddy asked for: the requests Ruddy answered, and the one that is with it now. */
+  /** In a thread Ruddy asked for: the requests Ruddy answered, the one that is with it now, and whether open async questions are with it. */
   answeredByRuddy?: string[];
   withRuddy?: string | null;
+  asyncWithRuddy?: boolean;
   /** Forks that were cut before this turn's message. */
   forks?: ThreadSummary[];
   /** Starts a fork cut before this turn's message, where one can be. */
@@ -454,6 +455,9 @@ export function StepLine({ tool }: { tool: ToolItem }) {
   );
 }
 
+/** A step in which Ruddy answered an agent's question, worded by the app as `answerStep`'s are: the agent, and what was answered. */
+const QUESTION_ANSWERED = /^(Answered) (\S+): (.+)$/;
+
 /** `startOpen`: the step was cut short on the row of its run when that row was opened, so it opens whole if it is cut here too. */
 function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -477,10 +481,10 @@ function Step({ tool, startOpen = false }: { tool: ToolItem; startOpen?: boolean
   const under = useRef<HTMLDivElement>(null);
   const shown = (card && carded) || (detailed && open);
   useCardInSight(under, shown);
-  // Where Ruddy answered an agent's request, the step says the answer, not the command.
-  const answer = answerStep(tool);
+  // Where Ruddy answered an agent's request or its question, the step says the answer, not the command.
+  const answer = answerStep(tool) ?? (tool.name === "Bash" ? QUESTION_ANSWERED.exec(tool.summary) : null);
   if (answer) {
-    const allowed = answer[1] === "Allowed";
+    const allowed = answer[1] !== "Denied";
     return (
       <div className="step team-answer" data-allowed={allowed}>
         <Icon name={allowed ? "check" : "close"} small />
@@ -824,7 +828,16 @@ interface ApprovalProps {
 function Approval({ item, project, onAnswer, byRuddy, withRuddy, alsoOnPhone, quiet, onAnswerQuestions }: ApprovalProps) {
   if (item.plan) return <PlanCard item={item} onAnswer={onAnswer} quiet={quiet} />;
   if (item.ask) {
-    return <AskCard item={{ ...item, ask: item.ask }} onAnswer={onAnswer} onAnswerQuestions={onAnswerQuestions} withRuddy={withRuddy} alsoOnPhone={alsoOnPhone} />;
+    return (
+      <AskCard
+        item={{ ...item, ask: item.ask }}
+        onAnswer={onAnswer}
+        onAnswerQuestions={onAnswerQuestions}
+        withRuddy={withRuddy}
+        byRuddy={byRuddy}
+        alsoOnPhone={alsoOnPhone}
+      />
+    );
   }
   if (item.app) return <AppAsk item={item} app={item.app} onAnswer={onAnswer} byRuddy={byRuddy} withRuddy={withRuddy} />;
 
@@ -1102,7 +1115,14 @@ export function TurnView(props: Props) {
   const replyIndex = closing.findIndex((row) => row.kind === "text");
   const sentPaths = turn.work.flatMap((item) => item.kind === "tool" ? (item.sentFiles ?? []) : []);
   const asking = (item: AskingItem) => (
-    <AsyncAskCard key={item.id} item={item} open={Boolean(props.openAsks?.has(item.id))} named={(props.openAsks?.size ?? 0) > 1} onSend={props.onAnswerAsk} />
+    <AsyncAskCard
+      key={item.id}
+      item={item}
+      open={Boolean(props.openAsks?.has(item.id))}
+      named={(props.openAsks?.size ?? 0) > 1}
+      onSend={props.onAnswerAsk}
+      withRuddy={props.withRuddy === item.id || Boolean(props.asyncWithRuddy && props.openAsks?.has(item.id))}
+    />
   );
   const chromeRunning = turn.live && turn.work.some((item) =>
     item.kind === "tool" && item.state === "running" && /^mcp__claude-in-chrome__(navigate|browser_batch)$/.test(item.name)

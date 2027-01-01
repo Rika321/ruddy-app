@@ -1,0 +1,181 @@
+/* The parts more than one screen shares, on the tokens in tokens.css. It is loaded before every other
+   sheet, so a screen's own rule for one of these (where it stands, how tall it is) wins. */
+
+/* ── Frames ── */
+
+/* A card on the page: the projects, and the lines at the column's foot. */
+.side-sec,
+.us-line,
+.hb-line {
+  background: var(--surface);
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-14);
+}
+
+/* What opens over the page: menus and tips, then the panels, a size rounder. */
+.m2-float,
+.m2-tip,
+.row-menu,
+.proj-menu,
+.fork-list,
+.rv-pop,
+.ctx-tip,
+.mp,
+.us-pop,
+.hb-pop,
+.cmd-menu,
+.team-pop {
+  background: var(--surface);
+  border: var(--frame) solid var(--line);
+  border-radius: var(--r-14);
+  box-shadow: var(--pop-shadow);
+}
+
+.mp,
+.us-pop,
+.hb-pop,
+.cmd-menu,
+.team-pop {
+  border-radius: var(--r-18);
+}
+
+/* The same lift for the menus drawn in their own sheets. */
+:where(.mode-menu, .add-menu, .apps-pop, .cf-card, .tp-menu, .ctx-pop > .ctx-card) {
+  box-shadow: var(--pop-shadow);
+}
+
+/* ── Segments: one of a few ── */
+
+.set-seg,
+.rv-seg,
+.us-mode,
+.hb-after,
+.m2-seg,
+.m2-scope,
+.ctx-auto-picks {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bub);
+  border-radius: var(--r-full);
+}
+
+:is(.set-seg, .rv-seg, .us-mode, .hb-after, .m2-seg, .m2-scope, .ctx-auto-picks) button {
+  background: transparent;
+  border: var(--frame) solid transparent;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+:is(.set-seg, .rv-seg, .us-mode, .hb-after, .m2-seg, .m2-scope, .ctx-auto-picks) button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+/* The one picked: a pill of paper with an ink rim. */
+:is(.set-seg, .rv-seg, .us-mode, .hb-after, .m2-seg, .m2-scope, .ctx-auto-picks)
+  button:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]) {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* ── Switches: line while off, green while on, red where it is risky ── */
+
+.set-switch,
+.m2-sw,
+.tp-switch {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  background: var(--line);
+  border: 0;
+  border-radius: var(--r-full);
+  transition: background 0.15s;
+}
+
+:is(.set-switch, .m2-sw, .tp-switch)::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  background: var(--surface);
+  border-radius: 50%;
+  content: "";
+  transition: transform 0.15s;
+}
+
+/* On its own, or drawn in the button that is the switch. */
+:is(.set-switch, .m2-sw, .tp-switch)[aria-checked="true"],
+[aria-checked="true"] > :is(.m2-sw, .tp-switch) {
+  background: var(--good);
+}
+
+:is(.set-switch, .m2-sw, .tp-switch)[aria-checked="true"]::after,
+[aria-checked="true"] > :is(.m2-sw, .tp-switch)::after {
+  transform: translateX(14px);
+}
+
+.danger[aria-checked="true"] > .m2-sw,
+.tp-full[aria-checked="true"] > .tp-switch {
+  background: var(--bad);
+}
+
+/* ── Toasts: what was just done, for a few seconds ── */
+
+.undo-toast,
+.sto-toast,
+.m2-toast,
+.rv-toast,
+.sp-undo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  background: var(--surface);
+  border: var(--frame) solid var(--line);
+  border-radius: var(--r-full);
+  box-shadow: var(--pop-shadow);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+:is(.undo-toast, .m2-toast, .sp-undo):has(> button) {
+  padding-right: 6px;
+}
+
+:is(.undo-toast, .m2-toast, .sp-undo) > button {
+  flex: none;
+  height: var(--h-28);
+  padding: 0 12px;
+  background: transparent;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-full);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+:is(.undo-toast, .m2-toast, .sp-undo) > button:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* ── Badges: how many wait on you, or that one does ── */
+
+.side-badge,
+.team-badge,
+.set-item .tail.bad {
+  background: var(--badge-bad-bg);
+  border-radius: var(--r-full);
+  color: var(--badge-bad-fg);
+  font-weight: 700;
+}

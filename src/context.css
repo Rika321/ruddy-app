@@ -8,12 +8,6 @@
   --ctx-hatch: repeating-linear-gradient(135deg, var(--line-soft) 0 3px, transparent 3px 6px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --ctx-warn: #f3c35a;
-  }
-}
-
 :root[data-theme="dark"] {
   --ctx-warn: #f3c35a;
 }
@@ -62,7 +56,7 @@
   padding: 0 7px;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   font: inherit;
   font-size: 12.5px;
@@ -116,7 +110,7 @@
 /* Its tip: what the agent last said, after a moment, like the sidebar button's. */
 .ctx-tip {
   position: absolute;
-  z-index: 25;
+  z-index: var(--z-tip);
   right: -6px;
   bottom: calc(100% + 10px);
   display: flex;
@@ -125,9 +119,6 @@
   width: max-content;
   max-width: 280px;
   padding: 8px 12px 9px;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 12px;
   color: var(--text-1);
   font-size: 12.5px;
   font-weight: 500;
@@ -142,7 +133,7 @@
 
 .ctx-tip strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 700;
 }
 
@@ -176,7 +167,7 @@
 .ctx-ring.near-end {
   align-items: center;
   background: color-mix(in srgb, var(--ctx-full) 12%, transparent);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .ctx-ring.near-end .ctx-ring-button {
@@ -195,8 +186,8 @@
   padding: 0 10px;
   background: var(--surface);
   border: 0;
-  border-radius: 999px;
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ctx-full) 30%, transparent);
+  border-radius: var(--r-full);
+  box-shadow: 0 0 0 var(--frame) color-mix(in srgb, var(--ctx-full) 30%, transparent);
   color: var(--text);
   font: inherit;
   font-size: 12.5px;
@@ -248,12 +239,7 @@
 }
 
 .ctx-ring-compact:hover:not(:disabled) {
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ctx-full) 55%, transparent);
-}
-
-.ctx-ring-compact:focus-visible {
-  outline: 2px solid var(--ctx-full);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 var(--frame) color-mix(in srgb, var(--ctx-full) 55%, transparent);
 }
 
 .ctx-ring-compact:disabled {
@@ -274,7 +260,7 @@
 
 .composer .ctx-pop {
   position: absolute;
-  z-index: 30;
+  z-index: var(--z-menu);
   right: 0;
   bottom: calc(100% + 8px);
   display: flex;
@@ -296,7 +282,7 @@
   margin: 0;
   color: var(--text);
   /* As in the thread, where the card used to sit. */
-  font-size: 15px;
+  font-size: var(--fs-15);
   line-height: 1.6;
 }
 
@@ -331,7 +317,7 @@
   overflow: hidden;
   background: var(--band3);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .ctx-seg {
@@ -398,7 +384,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border: 1.5px solid var(--line-soft);
+  border: var(--hairline) solid var(--line-soft);
   border-radius: 3px;
 }
 
@@ -442,44 +428,25 @@
 }
 
 .ctx-auto-picks {
-  display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  border-radius: var(--r-18);
 }
 
 .ctx-auto-pick {
-  height: 26px;
+  height: var(--h-28);
   padding: 0 10px;
-  background: transparent;
-  border: 1.5px solid var(--line-soft);
-  border-radius: 999px;
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
-.ctx-auto-pick:hover:not(:disabled) {
-  border-color: var(--line);
-}
-
 .ctx-auto-pick.picked {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--page);
-  font-weight: 700;
   cursor: default;
 }
 
 .ctx-auto-pick:disabled:not(.picked) {
   opacity: 0.4;
   cursor: default;
-}
-
-.ctx-auto-pick:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
 }
 
 .ctx-acts {
@@ -495,18 +462,19 @@
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: var(--h-32);
   padding: 0 13px;
-  border-radius: 999px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-full);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   cursor: pointer;
 }
 
 .ctx-compact {
   padding-left: 10px;
   background: var(--primary);
-  border: 0;
+  border-color: var(--line);
   color: var(--on-primary);
   font-weight: 700;
 }
@@ -524,7 +492,6 @@
 
 .ctx-new {
   background: transparent;
-  border: 2px solid var(--line-soft);
   color: var(--text);
   font-weight: 600;
 }
@@ -537,7 +504,6 @@
   flex: 1;
   min-width: 160px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1.35;
 }
-

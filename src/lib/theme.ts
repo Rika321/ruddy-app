@@ -18,12 +18,25 @@ export function storedTheme(): Theme | null {
   }
 }
 
-/** Puts a theme on the page and on the native window, so its menus and dialogs match. */
-export function applyTheme(choice: Theme | null) {
-  const root = document.documentElement;
-  if (choice) root.dataset.theme = choice;
-  else delete root.dataset.theme;
+/** What the system asks for now. */
+export function systemTheme(): Theme {
+  return window.matchMedia(DARK).matches ? "dark" : "light";
+}
+
+/** Puts the theme in use on the page. It is always there, so the dark palette is written once, in tokens.css. */
+export function paintTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+}
+
+/** Puts the choice on the native window, so its menus and dialogs match. Null follows the system. */
+function setWindowTheme(choice: Theme | null) {
   if (isTauri()) getCurrentWindow().setTheme(choice).catch(() => {});
+}
+
+/** Puts a choice on the page and on the native window. */
+export function applyTheme(choice: Theme | null) {
+  paintTheme(choice ?? systemTheme());
+  setWindowTheme(choice);
 }
 
 /**
@@ -33,7 +46,7 @@ export function applyTheme(choice: Theme | null) {
  */
 export function useTheme(): [Theme, () => void, Theme | null, (choice: Theme | null) => void] {
   const [choice, setChoice] = useState<Theme | null>(storedTheme);
-  const [system, setSystem] = useState<Theme>(() => (window.matchMedia(DARK).matches ? "dark" : "light"));
+  const [system, setSystem] = useState<Theme>(systemTheme);
 
   useEffect(() => {
     const media = window.matchMedia(DARK);
@@ -42,9 +55,12 @@ export function useTheme(): [Theme, () => void, Theme | null, (choice: Theme | n
     return () => media.removeEventListener("change", follow);
   }, []);
 
-  useEffect(() => applyTheme(choice), [choice]);
-
   const theme = choice ?? system;
+  // Apart, as the page may change without a choice: with the system, and once the window lets go of
+  // a forced theme, which the media query says only then.
+  useEffect(() => setWindowTheme(choice), [choice]);
+  useEffect(() => paintTheme(theme), [theme]);
+
   function choose(next: Theme | null) {
     try {
       if (next) prefs.setItem(KEY, next);

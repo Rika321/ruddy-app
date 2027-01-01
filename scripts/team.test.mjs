@@ -89,8 +89,8 @@ test("every preset has its own id, listed tags, an icon and a colour", () => {
       assert.ok(wants.model?.length && wants.effort, `${id} ${agent}`);
     }
     assert.ok(css.includes(`[data-preset="${id}"] {\n  --preset: var(--preset-${id});\n}`), `${id} has its rule`);
-    // Light, dark by the system, dark by choice.
-    assert.equal(css.match(new RegExp(`^\\s+--preset-${id}: #[0-9a-f]{6};$`, "gm"))?.length, 3, `${id} has its colours`);
+    // Light and dark.
+    assert.equal(css.match(new RegExp(`^\\s+--preset-${id}: #[0-9a-f]{6};$`, "gm"))?.length, 2, `${id} has its colours`);
   }
 });
 
@@ -103,4 +103,22 @@ test("a team made a preset is that preset and no other", () => {
     const older = { codex: offers(model("gpt-6.2-astra", ["low", "medium", "high"])) };
     assert.ok(isPreset(withPreset({ members: {} }, preset, ids, older), preset, ids, older), preset.id);
   }
+});
+
+test("a question asked in passing is with Ruddy or needs you, whatever the thread is on", async () => {
+  const { needsYou, withRuddy } = await import("../src/lib/team.ts");
+  const stands = (status, wants) => {
+    const thread = { status, wants: wants && { id: "q", title: "Codex asks", detail: "Which?", canAlways: false, ...wants } };
+    return withRuddy(thread) ? "ruddy" : needsYou(thread) ? "you" : null;
+  };
+  for (const status of ["working", "idle", "waiting"]) {
+    assert.equal(stands(status, { asyncAsk: true, with: "ruddy" }), "ruddy", status);
+    assert.equal(stands(status, { asyncAsk: true, with: "left" }), "you", status);
+    assert.equal(stands(status, { asyncAsk: true }), "you", status);
+  }
+  // One it waits on counts only while it does.
+  assert.equal(stands("waiting", { with: "ruddy" }), "ruddy");
+  assert.equal(stands("waiting", {}), "you");
+  assert.equal(stands("working", { with: "ruddy" }), null);
+  assert.equal(stands("idle", null), null);
 });

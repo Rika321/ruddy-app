@@ -21,27 +21,6 @@
   --cap-yours-text: #4c3d2c;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --cap-code: rgba(120, 160, 230, 0.2);
-    --cap-code-text: #b3cff7;
-    --cap-check: rgba(100, 200, 195, 0.2);
-    --cap-check-text: #9ae0dd;
-    --cap-make: rgba(230, 120, 160, 0.2);
-    --cap-make-text: #f4b3c8;
-    --cap-lookup: rgba(110, 190, 130, 0.2);
-    --cap-lookup-text: #a8dcb5;
-    --cap-computer: rgba(170, 140, 240, 0.22);
-    --cap-computer-text: #cdbdf5;
-    --cap-words: rgba(240, 150, 90, 0.2);
-    --cap-words-text: #f5c19b;
-    --cap-manner: rgba(230, 195, 90, 0.2);
-    --cap-manner-text: #eed78e;
-    --cap-yours: rgba(251, 243, 221, 0.1);
-    --cap-yours-text: #e3d6b9;
-  }
-}
-
 :root[data-theme="dark"] {
   --cap-code: rgba(120, 160, 230, 0.2);
   --cap-code-text: #b3cff7;

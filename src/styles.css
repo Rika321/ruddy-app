@@ -1,145 +1,5 @@
-/* Soft A1: warm paper, 2px ink lines, no shadows. Tokens come straight from the mock. */
-
-:root {
-  color-scheme: light;
-  --page: #fff8e8;
-  --surface: #fffdf7;
-  --inset: #fff8e8;
-  --band1: #e9b949;
-  --band1-text: #33271b;
-  --band2: #f8e9bf;
-  --band3: #faf1dc;
-  --active: #f8e9bf;
-  --line: #9a825f;
-  --line-soft: #decfaf;
-  --text: #33271b;
-  --text-1: #4c3d2c;
-  --text-2: #725f48;
-  --primary: #e9b949;
-  --on-primary: #33271b;
-  --good: #48905d;
-  --good-text: #2f6b42;
-  --bad: #d8523e;
-  --bad-text: #b43c2a;
-  --warn-bg: #f3dcab;
-  --add-bg: #dde9dd;
-  --del-bg: #f8ddd5;
-  --tile-a: #fffdf7;
-  --tile-b: #c5dce4;
-  --tile-c: #d6cdde;
-  --tile-d: #ccdecc;
-  --ink: #33271b;
-  --eye: #fffdf7;
-  --mark: #fffdf7;
-  --mark-line: #33271b;
-  --bubble: #f8e9bf;
-  /* The colour an agent's new words settle from (Said.tsx). */
-  --settle: #b07d0e;
-  --bub: #f6e4b8;
-  --duck-edge: transparent;
-  --code-bg: #fff8e8;
-  --link: #1f5f86;
-  --syn-keyword: #b43c2a;
-  --syn-string: #2f6b42;
-  --syn-number: #8a5a00;
-  --syn-fn: #1f5f86;
-  --syn-type: #7a4a8c;
-  --icon-fill: #f8e9bf;
-
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --display: "Baloo 2", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --page: #211c14;
-    --surface: #2d261b;
-    --inset: #211c14;
-    --band1: #4b3c20;
-    --band1-text: #fbf3dd;
-    --band2: #332b1e;
-    --band3: #332b1e;
-    --active: #4b3c20;
-    --line: #8b7b59;
-    --line-soft: #4b3c20;
-    --text: #fbf3dd;
-    --text-1: #e3d6b9;
-    --text-2: #c8b998;
-    --good: #7ed49a;
-    --good-text: #7ed49a;
-    --bad: #f4917f;
-    --bad-text: #f4917f;
-    --warn-bg: #6c5834;
-    --add-bg: #3c4532;
-    --del-bg: #51392d;
-    --tile-a: #6c5834;
-    --tile-b: #485557;
-    --tile-c: #594e57;
-    --tile-d: #44573f;
-    --ink: #fbf3dd;
-    --eye: #33271b;
-    --mark: #e9b949;
-    --mark-line: #e9b949;
-    --bubble: #4b3c20;
-    --settle: #f2c75c;
-    --bub: #3b3223;
-    --duck-edge: #e3d6b9;
-    --code-bg: #211c14;
-    --link: #8cc4e0;
-    --syn-keyword: #f4917f;
-    --syn-string: #7ed49a;
-    --syn-number: #e9b949;
-    --syn-fn: #8cc4e0;
-    --syn-type: #c9a8dc;
-    --icon-fill: #5a4826;
-  }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #211c14;
-  --surface: #2d261b;
-  --inset: #211c14;
-  --band1: #4b3c20;
-  --band1-text: #fbf3dd;
-  --band2: #332b1e;
-  --band3: #332b1e;
-  --active: #4b3c20;
-  --line: #8b7b59;
-  --line-soft: #4b3c20;
-  --text: #fbf3dd;
-  --text-1: #e3d6b9;
-  --text-2: #c8b998;
-  --good: #7ed49a;
-  --good-text: #7ed49a;
-  --bad: #f4917f;
-  --bad-text: #f4917f;
-  --warn-bg: #6c5834;
-  --add-bg: #3c4532;
-  --del-bg: #51392d;
-  --tile-a: #6c5834;
-  --tile-b: #485557;
-  --tile-c: #594e57;
-  --tile-d: #44573f;
-  --ink: #fbf3dd;
-  --eye: #33271b;
-  --mark: #e9b949;
-  --mark-line: #e9b949;
-  --bubble: #4b3c20;
-  --settle: #f2c75c;
-  --bub: #3b3223;
-  --duck-edge: #e3d6b9;
-  --code-bg: #211c14;
-  --link: #8cc4e0;
-  --syn-keyword: #f4917f;
-  --syn-string: #7ed49a;
-  --syn-number: #e9b949;
-  --syn-fn: #8cc4e0;
-  --syn-type: #c9a8dc;
-  --icon-fill: #5a4826;
-}
+/* Soft A1: warm paper, 2px ink lines, no shadows. The palette and the scales are in tokens.css; the
+   parts more than one screen shares (switches, segments, toasts, status marks) are in ui.css. */
 
 * {
   box-sizing: border-box;
@@ -190,7 +50,7 @@
   background-color: var(--sb-thumb);
   background-clip: padding-box;
   border: 2px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 ::-webkit-scrollbar-thumb:hover,
@@ -210,7 +70,7 @@ body {
   background: var(--page);
   color: var(--text);
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: var(--fs-15);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -237,7 +97,7 @@ p {
 }
 
 :focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -365,7 +225,7 @@ p {
   overflow: hidden;
   background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 22px;
+  border-radius: var(--r-22);
 }
 
 .card > .card-head {
@@ -423,7 +283,7 @@ p {
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   transition:
     transform 0.12s ease-out,
@@ -483,7 +343,7 @@ p {
   min-width: 0;
   overflow: hidden;
   font-family: var(--display);
-  font-size: 18px;
+  font-size: var(--fs-18);
   font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -526,7 +386,7 @@ p {
   padding: 0 10px 0 12px;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: inherit;
   font: inherit;
 }
@@ -571,6 +431,20 @@ button.title-btn[aria-expanded="true"] {
   box-shadow: 0 0 0 2px var(--surface);
 }
 
+/* On the mark there is no room round the dot: at work it is the ring alone. */
+.head-mark .dot:is(.good.live, .failed) {
+  background: var(--surface);
+}
+
+.head-mark .dot.failed::before {
+  inset: -2px;
+}
+
+.head-mark .dot.good.live::after {
+  inset: -1px;
+  border-width: 2px;
+}
+
 /* The thread's menu hangs from the title, its left edge under the mark. Its top line says what
    the thread runs on and what it is doing. */
 .proj-menu.title-menu {
@@ -587,7 +461,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 6px 10px 10px;
   border-bottom: 2px solid var(--line-soft);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.3;
 }
 
@@ -640,7 +514,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 0;
   background: transparent;
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   transition: transform 0.12s ease-out;
 }
@@ -671,10 +545,10 @@ button.title-btn[aria-expanded="true"] {
   min-width: 18px;
   height: 17px;
   padding: 0 4px;
-  background: var(--primary);
+  background: var(--text);
   border: 2px solid var(--surface);
-  border-radius: 999px;
-  color: var(--on-primary);
+  border-radius: var(--r-full);
+  color: var(--surface);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
@@ -686,7 +560,7 @@ button.title-btn[aria-expanded="true"] {
   left: -2px;
   width: 10px;
   height: 10px;
-  background: var(--bad-text);
+  background: var(--badge-bad-bg);
   border: 2px solid var(--surface);
   border-radius: 50%;
 }
@@ -701,15 +575,12 @@ button.title-btn[aria-expanded="true"] {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 20;
+  z-index: var(--z-pane);
   display: flex;
   flex-direction: column;
   gap: 2px;
   width: 300px;
   padding: 6px;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 16px;
   color: var(--text);
 }
 
@@ -721,7 +592,6 @@ button.title-btn[aria-expanded="true"] {
   right: auto;
   margin: 3px 0;
   overflow-y: auto;
-  border-radius: 16px;
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
@@ -733,7 +603,7 @@ button.title-btn[aria-expanded="true"] {
   border-bottom: 2px solid var(--line-soft);
   color: var(--text-2);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .proj-menu button {
@@ -744,8 +614,8 @@ button.title-btn[aria-expanded="true"] {
   padding: 0 8px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
-  font-size: 14px;
+  border-radius: var(--r-10);
+  font-size: var(--fs-14);
   font-weight: 600;
   text-align: left;
 }
@@ -766,7 +636,7 @@ button.title-btn[aria-expanded="true"] {
   height: 40px;
   background: var(--surface);
   border: 2px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .round.plain {
@@ -782,8 +652,8 @@ button.title-btn[aria-expanded="true"] {
   padding: 0 18px;
   background: var(--surface);
   border: 2px solid var(--line);
-  border-radius: 999px;
-  font-size: 14px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-14);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -798,17 +668,24 @@ button.title-btn[aria-expanded="true"] {
   padding: 0 12px;
   background: transparent;
   border: 0;
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
   text-decoration: underline;
 }
 
+/* How a thread or a service stands. A thread's state has a shape as well as a colour, so it reads
+   in grey and with motion off: a ringed dot works, a solid one waits on you (its row has the red
+   badge too), a "!" failed, a square was stopped (stopresume.css), and a hollow ring is idle. */
 .dot {
   flex: none;
   width: 9px;
   height: 9px;
   background: var(--text);
   border-radius: 50%;
+}
+
+:where(.dot) {
+  position: relative;
 }
 
 .dot.good {
@@ -826,6 +703,33 @@ button.title-btn[aria-expanded="true"] {
 
 .dot.live {
   animation: pulse 1.6s ease-in-out infinite;
+}
+
+/* The ring pulses round a dot that stays. */
+.dot.good.live {
+  animation: none;
+}
+
+.dot.good.live::after {
+  position: absolute;
+  inset: -3px;
+  border: 1.5px solid var(--good);
+  border-radius: 50%;
+  animation: pulse 1.6s ease-in-out infinite;
+  content: "";
+}
+
+.dot.failed {
+  background: transparent;
+}
+
+.dot.failed::before {
+  position: absolute;
+  inset: -4px;
+  background: var(--bad);
+  -webkit-mask: var(--failed) center / contain no-repeat;
+  mask: var(--failed) center / contain no-repeat;
+  content: "";
 }
 
 /* Projects (Sidebar.tsx, layout A): straight on the page, beside the card. */
@@ -899,9 +803,9 @@ button.title-btn[aria-expanded="true"] {
   padding: 4px 8px;
   background: var(--surface);
   border: 2px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 500;
   line-height: 16px;
   white-space: nowrap;
@@ -930,7 +834,7 @@ button.title-btn[aria-expanded="true"] {
 
 .side-toggle .tip kbd {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--text-2);
 }
 
@@ -1056,7 +960,7 @@ button.title-btn[aria-expanded="true"] {
 .label {
   flex: 1;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -1073,11 +977,7 @@ button.title-btn[aria-expanded="true"] {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  background: var(--bad-text);
-  border-radius: 999px;
-  color: var(--surface);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--fs-12);
   line-height: 1;
 }
 
@@ -1128,7 +1028,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 0 10px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text);
   font-size: 13.5px;
   text-align: left;
@@ -1164,7 +1064,7 @@ button.title-btn[aria-expanded="true"] {
 .side-thread .when {
   flex: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1177,7 +1077,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 0 10px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text-2);
   font-size: 12.5px;
 }
@@ -1207,7 +1107,7 @@ button.title-btn[aria-expanded="true"] {
   border: 0;
   border-radius: 12px;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: left;
 }
 
@@ -1317,7 +1217,7 @@ button.title-btn[aria-expanded="true"] {
   min-height: 100%;
   margin: 0 auto;
   padding: 20px 24px;
-  font-size: 15px;
+  font-size: var(--fs-15);
   line-height: 1.6;
 }
 
@@ -1452,7 +1352,7 @@ button.title-btn[aria-expanded="true"] {
 
 /* A follow-up the agent has not read: dashed until it does. */
 .bubble.held {
-  border-color: var(--line-soft);
+  border-color: var(--line);
   border-style: dashed;
 }
 
@@ -1465,7 +1365,7 @@ button.title-btn[aria-expanded="true"] {
   align-items: center;
   gap: 6px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 /* Keep in step with CLIP_PX in Turn.tsx. */
@@ -1481,7 +1381,7 @@ button.title-btn[aria-expanded="true"] {
   background: transparent;
   border: 0;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -1516,7 +1416,7 @@ button.title-btn[aria-expanded="true"] {
   min-width: 0;
   min-height: 26px;
   color: var(--text-1);
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 .step .i {
@@ -1733,7 +1633,7 @@ button.title-btn[aria-expanded="true"] {
   display: flex;
   gap: 8px;
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 .notice .dot {
@@ -1755,7 +1655,7 @@ button.title-btn[aria-expanded="true"] {
 
 .working {
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1837,7 +1737,7 @@ button.title-btn[aria-expanded="true"] {
 .md h6 {
   margin: 20px 0 8px;
   font-family: var(--display);
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -1847,7 +1747,7 @@ button.title-btn[aria-expanded="true"] {
 }
 
 .md h2 {
-  font-size: 18px;
+  font-size: var(--fs-18);
 }
 
 .md h3 {
@@ -1880,7 +1780,7 @@ button.title-btn[aria-expanded="true"] {
 }
 
 .md ul > li::marker {
-  color: var(--primary);
+  color: var(--line);
 }
 
 .md ul ul ul {
@@ -1962,7 +1862,7 @@ button.title-btn[aria-expanded="true"] {
   overflow: hidden;
   background: var(--code-bg);
   border: 2px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: var(--r-10);
 }
 
 .codeblock-head {
@@ -1980,7 +1880,7 @@ button.title-btn[aria-expanded="true"] {
   min-width: 0;
   overflow: hidden;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1990,7 +1890,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 4px 14px 12px;
   overflow-x: auto;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.55;
   tab-size: 2;
 }
@@ -2011,7 +1911,7 @@ button.title-btn[aria-expanded="true"] {
 .md table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--fs-14);
   overflow-wrap: normal;
 }
 
@@ -2022,7 +1922,7 @@ button.title-btn[aria-expanded="true"] {
   min-width: 6.5em;
   max-width: 24rem;
   padding: 7px 12px;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: var(--hairline) solid var(--line-soft);
   overflow-wrap: break-word;
   text-align: start;
   vertical-align: top;
@@ -2147,7 +2047,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 0 10px;
   background: var(--band2);
   border: 2px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -2156,7 +2056,7 @@ button.title-btn[aria-expanded="true"] {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2192,7 +2092,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 14px;
   background: var(--warn-bg);
   border: 2px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-14);
 }
 
 .approval .head {
@@ -2200,7 +2100,7 @@ button.title-btn[aria-expanded="true"] {
   align-items: center;
   gap: 10px;
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
 }
 
@@ -2215,9 +2115,9 @@ button.title-btn[aria-expanded="true"] {
   padding: 8px 12px;
   overflow: auto;
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: var(--r-10);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-13);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -2249,14 +2149,14 @@ button.title-btn[aria-expanded="true"] {
   margin: 0;
   color: var(--text-1);
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.45;
 }
 
 .approval .note code,
 .plan .note code {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .foot {
@@ -2282,9 +2182,9 @@ button.title-btn[aria-expanded="true"] {
   margin: 0;
   padding: 0 14px 0 11px;
   background: var(--surface);
-  border: 2px solid var(--line-soft);
-  border-radius: 999px;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+  border: var(--frame) solid var(--line);
+  border-radius: var(--r-full);
+  box-shadow: var(--pop-shadow);
   color: var(--text-1);
   font: 600 13px var(--sans);
   opacity: 0;
@@ -2303,14 +2203,13 @@ button.title-btn[aria-expanded="true"] {
 }
 
 .conversation .foot > .latest:hover {
-  border-color: var(--line);
   color: var(--text);
 }
 
 .latest-dot {
   width: 8px;
   height: 8px;
-  background: var(--primary);
+  background: var(--good);
   border-radius: 50%;
   animation: latest-pulse 1.4s ease-in-out infinite;
 }
@@ -2329,7 +2228,7 @@ button.title-btn[aria-expanded="true"] {
   padding: 6px;
   background: var(--inset);
   border: 2px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-14);
 }
 
 .composer .entry {
@@ -2387,7 +2286,7 @@ button.title-btn[aria-expanded="true"] {
   background: var(--del-bg);
   border: 2px solid var(--line);
   border-radius: 12px;
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 .alert span {
@@ -2475,7 +2374,7 @@ button.title-btn[aria-expanded="true"] {
 .wait-card .title {
   overflow: hidden;
   font-family: var(--display);
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2484,7 +2383,7 @@ button.title-btn[aria-expanded="true"] {
 .wait-card .preview {
   overflow: hidden;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2494,8 +2393,8 @@ button.title-btn[aria-expanded="true"] {
   padding: 3px 13px;
   background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
-  font-size: 13px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-13);
   font-weight: 600;
 }
 
@@ -2514,7 +2413,7 @@ button.title-btn[aria-expanded="true"] {
 .empty h2 {
   color: var(--text);
   font-family: var(--display);
-  font-size: 24px;
+  font-size: var(--fs-24);
   font-weight: 700;
 }
 
@@ -2524,7 +2423,7 @@ button.title-btn[aria-expanded="true"] {
 
 .empty code {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 /* Review */
@@ -2600,21 +2499,21 @@ button.title-btn[aria-expanded="true"] {
   width: 12px;
 }
 
-/* A closed panel's strip shows a mustard line over the card's edge while you hover or drag. */
+/* A closed panel's strip shows a line over the card's edge while you hover or drag. */
 .resize::after {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 2px;
   width: 4px;
-  background: var(--primary);
+  background: var(--line);
   border-radius: 2px;
   opacity: 0;
   transition: opacity 0.12s ease-out;
   content: "";
 }
 
-/* The open panels' grip, the same on both: faint under the pointer, mustard while held or
+/* The open panels' grip, the same on both: faint under the pointer, ink while held or
    moved with the arrow keys. */
 :is(.sidebar, .review) > .resize::after {
   top: calc(50% - 22px);
@@ -2632,7 +2531,7 @@ button.title-btn[aria-expanded="true"] {
 :is(.sidebar, .review) > .resize.dragging::after,
 :is(.sidebar, .review) > .resize:focus-visible::after,
 .edge-strip.dragging ~ :is(.sidebar, .review) > .resize::after {
-  background: var(--primary);
+  background: var(--text-1);
   opacity: 1;
 }
 
@@ -2767,8 +2666,8 @@ button.title-btn[aria-expanded="true"] {
   min-height: 38px;
   padding: 0 7px 0 11px;
   background: var(--surface);
-  border: 2px solid var(--line-soft);
-  border-radius: 12px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-14);
   color: var(--text);
   font-size: 13.5px;
   font-weight: 600;
@@ -2791,8 +2690,8 @@ button.title-btn[aria-expanded="true"] {
 .thread-menu kbd {
   flex: none;
   padding: 1px 6px;
-  border: 1.5px solid var(--line-soft);
-  border-radius: 6px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-6);
   color: var(--text-2);
   font-family: inherit;
   font-size: 11.5px;
@@ -2856,9 +2755,9 @@ button.title-btn[aria-expanded="true"] {
   padding: 0 9px 0 7px;
   background: transparent;
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -2872,15 +2771,12 @@ button.title-btn[aria-expanded="true"] {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 20;
+  z-index: var(--z-pane);
   display: flex;
   flex-direction: column;
   gap: 2px;
   width: min(330px, 70vw);
   padding: 5px;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 12px;
 }
 
 .fork-list button {
@@ -2893,7 +2789,7 @@ button.title-btn[aria-expanded="true"] {
   border: 0;
   border-radius: 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: left;
 }
 
@@ -2918,7 +2814,7 @@ button.title-btn[aria-expanded="true"] {
 .fork-list .when {
   flex: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 /* The line in a fork where its own messages begin. */
@@ -2945,7 +2841,7 @@ button.title-btn[aria-expanded="true"] {
   max-width: 86%;
   padding: 3px 11px 3px 9px;
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .fork-line .words > span {

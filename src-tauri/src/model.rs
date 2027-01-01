@@ -1110,7 +1110,8 @@ pub struct AskedSummary {
     pub stopped: Option<String>,
 }
 
-/// An approval a thread waits on, enough of it to answer from the thread that asked.
+/// An approval a thread waits on, or a question it asked in passing, enough of it to answer from
+/// the thread that asked.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Wants {
@@ -1125,6 +1126,13 @@ pub struct Wants {
     /// once Ruddy has left it to the user. Left out, the user is the one to answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub with: Option<&'static str>,
+    /// Not a step to allow: questions, answered by picking.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Ask>,
+    /// The questions were asked in passing: the thread waits on nothing, and a message to it is
+    /// the answer. `id` is then the message that asks.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub async_ask: bool,
 }
 
 pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
@@ -1162,12 +1170,35 @@ pub fn summarize(thread: &Thread, all: &[Thread]) -> ThreadSummary {
             // The request that has waited longest: the one Ruddy is told of, where it may answer.
             let lead = thread.asked.as_ref().and_then(|asked| all.iter().find(|t| t.id == asked.by));
             let standing = crate::team::standing(thread, lead);
-            let wants = thread.items.iter().find_map(|item| match item {
-                Item::Approval { id, title, detail, can_always, app, state: ApprovalState::Pending, .. } => {
-                    let with = standing.as_ref().filter(|(told, _)| told == id).map(|(_, with)| *with);
-                    Some(Wants { id: id.clone(), title: title.clone(), detail: detail.clone(), can_always: *can_always, app: app.clone(), with })
-                }
+            let with = |id: &str| standing.as_ref().filter(|(told, _)| told == id).map(|(_, with)| *with);
+            let waits = thread.items.iter().find_map(|item| match item {
+                Item::Approval { id, title, detail, can_always, app, ask, state: ApprovalState::Pending, .. } => Some(Wants {
+                    id: id.clone(),
+                    title: title.clone(),
+                    detail: detail.clone(),
+                    can_always: *can_always,
+                    app: app.clone(),
+                    with: with(id),
+                    ask: ask.clone(),
+                    async_ask: false,
+                }),
                 _ => None,
+            });
+            // It waits on nothing: every question asked in passing that is still open, as one.
+            let wants = waits.or_else(|| {
+                let open = crate::team::open_asks(thread);
+                let (id, _) = *open.last()?;
+                let ask = crate::team::as_one(&open);
+                Some(Wants {
+                    id: id.to_string(),
+                    title: format!("{} asks", crate::team::name_of(&thread.agent)),
+                    detail: ask.questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n"),
+                    can_always: false,
+                    app: None,
+                    with: with(id),
+                    ask: Some(ask),
+                    async_ask: true,
+                })
             });
             let from = thread.items.iter().rposition(|item| matches!(item, Item::User { follow_up: None, .. })).map_or(0, |at| at + 1);
             let mut shots: Vec<Picture> = thread.items[from..]

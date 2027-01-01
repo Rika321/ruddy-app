@@ -128,7 +128,7 @@
   width: 34px;
   height: 34px;
   background: var(--band3);
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text);
 }
 
@@ -156,7 +156,7 @@
 .set-name h3 {
   margin: 0;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -176,7 +176,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.3;
 }
 
@@ -187,7 +187,7 @@
 }
 
 .dot.busy {
-  background: var(--primary);
+  background: var(--settle);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
@@ -200,7 +200,7 @@
 
 .set-label {
   flex: 1;
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
 }
 
@@ -214,9 +214,9 @@
   padding: 0 14px;
   background: transparent;
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -255,38 +255,6 @@
   border-color: transparent;
 }
 
-.set-switch {
-  position: relative;
-  flex: none;
-  width: 38px;
-  height: 22px;
-  padding: 0;
-  background: var(--line);
-  border: 0;
-  border-radius: 999px;
-  transition: background 0.15s;
-}
-
-.set-switch::after {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  background: var(--surface);
-  border-radius: 50%;
-  content: "";
-  transition: transform 0.15s;
-}
-
-.set-switch[aria-checked="true"] {
-  background: var(--good);
-}
-
-.set-switch[aria-checked="true"]::after {
-  transform: translateX(16px);
-}
-
 .set-pill {
   display: inline-flex;
   flex: none;
@@ -295,7 +263,7 @@
   height: 26px;
   padding: 0 11px 0 9px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   font-size: 12.5px;
   font-weight: 600;
@@ -342,7 +310,7 @@
 .set-two code {
   padding: 1px 5px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: 6px;
+  border-radius: var(--r-6);
   color: var(--text-1);
   font-family: var(--mono);
   font-size: 11.5px;
@@ -387,8 +355,8 @@
   height: 20px;
   padding: 0 8px;
   background: color-mix(in srgb, var(--text) 5%, transparent);
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-full);
   color: var(--text-2);
   font-size: 11.5px;
   font-weight: 600;
@@ -444,7 +412,7 @@
   border-radius: 11px;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-12);
   outline: none;
 }
 
@@ -629,35 +597,11 @@
 
 
 /* Theme: one of three, drawn like the Review and Page tabs. */
-.set-seg {
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-  padding: 3px;
-  background: var(--bub);
-  border-radius: 999px;
-}
-
 .set-seg button {
-  height: 30px;
+  height: var(--h-32);
   padding: 0 14px;
-  background: transparent;
-  border: 2px solid transparent;
-  border-radius: 999px;
-  color: var(--text-1);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-13);
   line-height: 1;
-}
-
-.set-seg button:hover {
-  color: var(--text);
-}
-
-.set-seg button[aria-checked="true"] {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--text);
 }
 
 .set-about {
@@ -855,7 +799,7 @@
 
 .set-lane .set-row .set-pill {
   height: 24px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 /* The row the search found, marked for a moment. */
@@ -891,7 +835,7 @@
   border: 0;
   color: var(--text-1);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
 }
 
@@ -914,7 +858,7 @@
 
 .set-theme[aria-checked="true"] .set-pic {
   border-color: var(--line);
-  box-shadow: 0 0 0 3px var(--primary);
+  box-shadow: 0 0 0 2px var(--line);
 }
 
 /* The windows keep their own theme's colours, whichever theme is on. */
@@ -975,29 +919,29 @@
   left: 16%;
   height: 20%;
   border: 1.5px solid #9a825f;
-  border-radius: 6px;
+  border-radius: var(--r-6);
   content: "";
 }
 
 .set-win.dark {
-  background: #211c14;
+  background: #1c1710;
 }
 
 .set-win.dark .s i {
-  background: #4b3c20;
+  background: #625136;
 }
 
 .set-win.dark .c {
   background: #2d261b;
-  border-color: #4b3c20;
+  border-color: #625136;
 }
 
 .set-win.dark .c::before {
-  background: #4b3c20;
+  background: #513f20;
 }
 
 .set-win.dark .c::after {
-  border-color: #8b7b59;
+  border-color: #998761;
 }
 
 .set-win.half {
@@ -1036,12 +980,12 @@
 .settings .who-row .set-logo {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--r-10);
 }
 
 .settings .who-row h3 {
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: var(--fs-14);
   line-height: 1.35;
 }
 
@@ -1057,7 +1001,7 @@
   border: 2px solid var(--line-soft);
   border-radius: 16px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 /* The browsers that are open, with the page's lines. */
@@ -1116,7 +1060,7 @@
   outline: 0;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .set-find input::placeholder {
@@ -1133,7 +1077,7 @@
   padding: 0 10px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text-1);
   font: inherit;
   font-size: 13.5px;
@@ -1154,7 +1098,7 @@
 .set-item .tail {
   margin-left: auto;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1164,15 +1108,13 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  background: var(--bad);
-  border-radius: 999px;
-  color: #fff;
-  font-size: 11px;
+  color: var(--badge-bad-fg);
+  font-size: var(--fs-11);
 }
 
 .set-sep {
   flex: none;
-  height: 1.5px;
+  height: var(--frame);
   margin: 6px 10px;
   background: var(--line-soft);
 }
@@ -1187,7 +1129,7 @@
   padding: 6px 10px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -1206,7 +1148,7 @@
 
 .set-hit span {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .set-hit mark {
@@ -1219,7 +1161,7 @@
   margin: 0;
   padding: 6px 10px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .set-item .i {
@@ -1234,7 +1176,7 @@
 
 /* Agent updates (cli_update.rs): the newer version beside the agent's own, the command in its
    Update row, and a dot on the Agents tab while one is out. */
-/* The newer version, a small pill beside the agent's own: mustard where Ruddy can install it,
+/* The newer version, a small pill beside the agent's own: filled where Ruddy can install it,
    muted where an app or the user's own path looks after it. */
 .up-new {
   display: inline-flex;
@@ -1244,11 +1186,11 @@
   gap: 3px;
   height: 18px;
   padding: 0 7px 0 5px;
-  background: var(--primary);
-  border-radius: 999px;
-  color: var(--on-primary);
+  background: var(--active);
+  border-radius: var(--r-full);
+  color: var(--text);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1279,7 +1221,7 @@
   right: 6px;
   width: 6px;
   height: 6px;
-  background: var(--primary);
+  background: var(--text-1);
   border-radius: 50%;
 }
 

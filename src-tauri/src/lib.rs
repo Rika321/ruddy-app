@@ -213,9 +213,13 @@ fn changed(store: &Store, was_busy: bool, thread: Thread, save: bool) -> Changed
         .then(|| store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| (now_busy, p.path.clone())))
         .flatten();
     // A `wait` of the team's looks again at once only where it could find something new
-    // (`team.rs`): a worker's turn began or ended, it wants a step allowed, or it owes a
-    // report; a lead was saved, stopped, or written to. Not for each word an agent streams.
-    let wakes = thread.asked.as_ref().is_some_and(|asked| was_busy != now_busy || thread.status == Status::Waiting || (asked.owes && !now_busy))
+    // (`team.rs`): a worker's turn began or ended, it wants a step allowed, it owes a report, or
+    // it asked something in passing, which is saved as it comes; a lead was saved, stopped, or
+    // written to. Not for each word an agent streams.
+    let wakes = thread
+        .asked
+        .as_ref()
+        .is_some_and(|asked| was_busy != now_busy || thread.status == Status::Waiting || (asked.owes && !now_busy) || (save && team::has_untold_ask(&thread)))
         || thread.team.as_ref().is_some_and(|lead| {
             save || lead.held || matches!(thread.items.last(), Some(Item::User { follow_up: Some(FollowUp::Queued), .. }))
         });

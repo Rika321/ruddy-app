@@ -11,18 +11,6 @@
   --gl-gold: #c99a2e;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .review {
-    --gl-check: #4a4134;
-    --gl-stage: #3d352a;
-    --gl-wave-dim: #5a4a2c;
-    --gl-before: #8b7b59;
-    --gl-pin: #f4917f;
-    --gl-dim: rgb(0 0 0 / 0.42);
-    --gl-gold: #f0c860;
-  }
-}
-
 :root[data-theme="dark"] .review {
   --gl-check: #4a4134;
   --gl-stage: #3d352a;
@@ -341,7 +329,7 @@
 
 .gl-tile:focus-visible,
 .gl-page:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 

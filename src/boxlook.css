@@ -1,11 +1,11 @@
-/* The box's look, A4 of the reply-box mocks (mockups/composer) on today's cream: a soft card with a
-   faint gold rim and no shadow, words in the plain face with no ">" before them, the app's sticker
+/* The box's look, A4 of the reply-box mocks (mockups/composer) on today's cream: a card with a rim you
+   can see at rest and an ink one while you write, no shadow, words in the plain face with no ">" before them, the app's sticker
    icons, the mode as its icon alone, the workers as small stacked faces, and today's yellow Send.
    Loaded from Composer.tsx; "div.composer" outranks the older rules in styles.css and boxrow.css. */
 
 :root {
-  --box-rim: #ecdcb4;
-  --box-rim-focus: #d9c391;
+  --box-rim: color-mix(in srgb, var(--line) 45%, var(--line-soft));
+  --box-rim-focus: var(--line);
   --box-pill: color-mix(in srgb, var(--text) 4%, var(--inset));
   --box-pill-hover: color-mix(in srgb, var(--text) 8%, var(--inset));
   /* Dictation that waits. The word is darker than the dot, to be read on the tint. */
@@ -14,19 +14,7 @@
   --rec-wait-bg: #f6e4b8;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --box-rim: #3d3220;
-    --box-rim-focus: #5a4826;
-    --rec-wait: #f2c75c;
-    --rec-wait-text: #f2c75c;
-    --rec-wait-bg: #4b3c20;
-  }
-}
-
 :root[data-theme="dark"] {
-  --box-rim: #3d3220;
-  --box-rim-focus: #5a4826;
   --rec-wait: #f2c75c;
   --rec-wait-text: #f2c75c;
   --rec-wait-bg: #4b3c20;
@@ -36,8 +24,8 @@ div.composer {
   gap: 4px;
   padding: 8px 8px 8px 10px;
   background: var(--inset);
-  border: 1.5px solid var(--box-rim);
-  border-radius: 22px;
+  border: var(--frame) solid var(--box-rim);
+  border-radius: var(--r-22);
   transition: border-color 0.18s;
 }
 
@@ -47,11 +35,11 @@ div.composer:focus-within {
 
 /* Dictating, the rim is a little red while it listens, and amber while it waits. */
 div.composer[data-voice="listening"] {
-  border-color: color-mix(in srgb, var(--bad) 45%, var(--box-rim-focus));
+  border-color: color-mix(in srgb, var(--bad) 70%, var(--box-rim-focus));
 }
 
 div.composer[data-voice="paused"] {
-  border-color: color-mix(in srgb, var(--rec-wait) 55%, var(--box-rim-focus));
+  border-color: color-mix(in srgb, var(--rec-wait) 70%, var(--box-rim-focus));
 }
 
 div.composer .entry {
@@ -69,18 +57,18 @@ div.composer .live {
 }
 
 div.composer textarea::placeholder {
-  color: color-mix(in srgb, var(--text-2) 80%, transparent);
+  color: var(--text-2);
 }
 
 div.composer .cmd-note {
   padding-left: 8px;
 }
 
-/* + and the mic: quiet icons. */
+/* +, / and the mode: quiet icons, each a round button of one size, as tall as the model's pill. */
 div.composer .round.plain {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
+  width: var(--h-32);
+  height: var(--h-32);
+  border-radius: var(--r-full);
   color: var(--text-1);
 }
 
@@ -91,9 +79,8 @@ div.composer .add[aria-expanded="true"] {
 
 /* The mic beside Send, Stop or Resume: quiet, and as large. In an empty box it is the round button (stopresume.css). */
 div.composer .round.plain.mic {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: var(--h-36);
+  height: var(--h-36);
   color: var(--text-2);
   animation: rec-in 0.18s ease-out;
 }
@@ -105,11 +92,10 @@ div.composer .round.plain.mic:hover:not(:disabled) {
 
 /* The mode: its icon alone, its name in the tooltip (red while it may do anything). */
 div.composer .mode-btn {
-  width: 34px;
-  height: 34px;
+  width: var(--h-32);
+  height: var(--h-32);
   padding: 0;
   justify-content: center;
-  border-radius: 11px;
 }
 
 div.composer .mode-btn .mode-name,
@@ -125,12 +111,12 @@ div.composer .mode-btn > .i:first-child {
 /* The model and its team as one pill with an edge (C of the mic-and-agents mocks), so its faces read
    as part of one button and not as round buttons of their own. */
 div.composer .controls .mp-chip {
-  height: 34px;
-  min-height: 34px;
+  height: var(--h-32);
+  min-height: var(--h-32);
   padding: 0 8px 0 6px;
   background: var(--box-pill);
-  border: 1.5px solid var(--box-rim);
-  border-radius: 999px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-full);
 }
 
 div.composer .controls .mp-chip:hover,
@@ -169,8 +155,8 @@ div.composer .mp-count {
 
 /* Send keeps today's yellow with the ink rim; with nothing to send it rests in a pale yellow. */
 div.composer .round.send {
-  width: 36px;
-  height: 36px;
+  width: var(--h-36);
+  height: var(--h-36);
 }
 
 div.composer .round.send:disabled {
@@ -191,7 +177,7 @@ div.composer .round.send.halt {
 
 div.composer .queue-btn,
 div.composer .save-btn {
-  border-radius: 11px;
+  border-radius: var(--r-full);
 }
 
 /* The mode and the model stay in sight while the box listens, switched off as one (a disabled fieldset). */
@@ -219,10 +205,10 @@ div.composer .controls :is(.mp-chip, .st-fold):disabled {
 div.composer .recorder {
   flex: none;
   gap: 5px;
-  height: 36px;
+  height: var(--h-36);
   margin-right: 3px;
   padding: 0 3px;
-  border: 1.5px solid var(--line-soft);
+  border: var(--frame) solid var(--line-soft);
   animation: rec-in 0.22s cubic-bezier(0.32, 1.15, 0.45, 1);
   transition:
     background 0.18s,
@@ -401,7 +387,7 @@ div.composer .send-more {
   flex: none;
   place-items: center;
   width: 24px;
-  height: 36px;
+  height: var(--h-36);
   margin-left: -1px;
   padding: 0;
   background: var(--primary);

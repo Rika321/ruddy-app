@@ -50,13 +50,13 @@
   box-sizing: border-box;
   padding: 2px;
   background: var(--bub);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .sto-bar span {
   display: block;
   min-width: 5px;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   transition: flex-grow 0.6s ease;
 }
 
@@ -147,7 +147,7 @@
   background: var(--bub);
   border: 2px solid transparent;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   cursor: pointer;
 }
@@ -208,19 +208,7 @@
   position: fixed;
   bottom: 28px;
   left: 50%;
-  z-index: 55;
-  display: flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 0 16px;
-  background: var(--surface);
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  color: var(--text);
-  font-size: 13.5px;
-  font-weight: 600;
-  transform: translateX(-50%);
-  white-space: nowrap;
+  z-index: var(--z-float);
   animation: sto-up 0.2s ease-out;
 }
 
@@ -241,7 +229,7 @@
   margin-left: 4px;
   padding: 0 9px 0 7px;
   background: var(--band3);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-2);
   font-size: 11.5px;
   font-weight: 700;
@@ -307,7 +295,7 @@
   width: 34px;
   height: 34px;
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: var(--r-10);
   color: var(--text-1);
 }
 

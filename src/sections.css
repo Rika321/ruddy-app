@@ -1,11 +1,13 @@
-/* Projects as sections (Sidebar.tsx, candidate B of the fold mocks, after Claude Code's
-   folder groups): a header with an arrow folds and opens each project on its own. */
+/* Projects as cards (Sidebar.tsx; mockups/sidebar/round3, C1 with the plain folder): each project is a
+   white card holding its threads, its header a folder in the project's colour. Under the pointer, or
+   with the header focused, the folder gives way to the arrow that folds the card, as in the Codex app. */
 
 .side-sec {
   display: flex;
   flex: none;
   flex-direction: column;
-  margin-top: 12px;
+  margin-top: 8px;
+  padding: 3px;
 }
 
 /* The first section under a heading sits close to it; the rest have air between them. */
@@ -18,7 +20,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 8px;
+  border-radius: var(--r-10);
 }
 
 .side-sec-line:hover,
@@ -35,41 +37,64 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  min-height: 30px;
+  min-height: 34px;
   padding: 0 8px 0 9px;
   background: transparent;
   border: 0;
-  border-radius: 8px;
-  color: var(--text-2);
-  font-size: 12.5px;
+  border-radius: var(--r-10);
+  color: var(--text);
+  font-size: 13.5px;
   font-weight: 600;
   text-align: left;
 }
 
-.side-sec-line.here .side-sec-head {
-  color: var(--text);
+.side-lead {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+}
+
+.side-folder {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  fill: var(--sq);
+  stroke: var(--text-1);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  transition: opacity 0.12s;
 }
 
 .side-sec-head .caret {
-  flex: none;
-  width: 10px;
-  height: 10px;
+  position: absolute;
+  width: 9px;
+  height: 9px;
   fill: currentColor;
+  color: var(--text-1);
+  opacity: 0;
   transform: rotate(90deg);
-  transition: transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
+  transition:
+    opacity 0.12s,
+    transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
 }
 
 .side-sec-head[aria-expanded="false"] .caret {
   transform: none;
 }
 
-/* Beside the project's square the arrow is a little smaller. */
-.side-sec-head .caret {
-  width: 8px;
-  height: 8px;
-  margin-right: -2px;
+.side-sec-line:hover .side-lead:has(.caret) .side-folder,
+.side-sec-head:focus-visible .side-lead:has(.caret) .side-folder {
+  opacity: 0;
+}
+
+.side-sec-line:hover .side-lead .caret,
+.side-sec-head:focus-visible .side-lead .caret {
+  opacity: 1;
 }
 
 /* A small square in a soft colour before each project's name, picked from its folder name. */
@@ -79,7 +104,7 @@
   height: 12px;
   background: var(--sq);
   border-radius: 4px;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--line) 45%, transparent);
+  box-shadow: inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 45%, transparent);
 }
 
 .side-sq.c0,
@@ -118,6 +143,8 @@
 /* A folded project says how many threads it holds. */
 .side-sec-head .count {
   flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-12);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -173,14 +200,14 @@
   grid-template-rows: 0fr;
 }
 
-/* Reaching into the column's padding keeps the forks' arrows inside what is clipped. */
+/* Reaching into the card's padding keeps the forks' arrows inside what is clipped. */
 .side-sec-rows {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-height: 0;
-  margin: 0 -8px;
-  padding: 0 8px;
+  margin: 0 -3px;
+  padding: 0 3px;
   overflow: hidden;
 }
 
@@ -192,7 +219,7 @@
 
 .side-sec-rows::after {
   flex: none;
-  height: 5px;
+  height: 2px;
   content: "";
 }
 
@@ -224,7 +251,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-6);
   color: var(--text-1);
   opacity: 0;
 }
@@ -263,7 +290,7 @@
   align-items: center;
   gap: 3px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -309,13 +336,13 @@
   gap: 8px;
 }
 
-.fork-mark {
+.side-thread .fork-mark {
   display: inline-flex;
   flex: none;
   color: var(--text-2);
 }
 
-.fork-mark .i {
+.side-thread .fork-mark .i {
   width: 14px;
   height: 14px;
 }
@@ -399,99 +426,9 @@
   .side-thread .row-bg,
   .side-thread .row-side,
   .side-thread .side-fork-count,
+  .side-folder,
   .side-fold .caret,
   .side-sec-head .caret {
-    transition: none;
-  }
-}
-
-/* Projects as cards (mockups/sidebar/round3, C1 with the plain folder): each project is a white card
-   holding its threads, its header a folder in the project's colour. Under the pointer, or with the
-   header focused, the folder gives way to the arrow that folds the card, as in the Codex app. */
-.side-sec {
-  margin-top: 8px;
-  padding: 3px;
-  background: var(--surface);
-  border: 1.5px solid var(--line-soft);
-  border-radius: 14px;
-}
-
-.side-head + .side-sec {
-  margin-top: 4px;
-}
-
-.side-sec-line,
-.side-sec-head {
-  border-radius: 11px;
-}
-
-.side-sec-head {
-  gap: 8px;
-  min-height: 34px;
-  padding: 0 8px 0 9px;
-  color: var(--text);
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.side-sec-head .count {
-  color: var(--text-2);
-  font-size: 12px;
-}
-
-/* Inside the card the rows reach only to its padding. */
-.side-sec-rows {
-  margin: 0 -3px;
-  padding: 0 3px;
-}
-
-.side-sec-rows::after {
-  height: 2px;
-}
-
-.side-lead {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-}
-
-.side-folder {
-  flex: none;
-  width: 19px;
-  height: 19px;
-  fill: var(--sq);
-  stroke: var(--text-1);
-  stroke-width: 2.2;
-  stroke-linejoin: round;
-  transition: opacity 0.12s;
-}
-
-.side-sec-head .side-lead .caret {
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  margin: 0;
-  color: var(--text-1);
-  opacity: 0;
-  transition: opacity 0.12s, transform 0.22s cubic-bezier(0.3, 1.35, 0.5, 1);
-}
-
-.side-sec-line:hover .side-lead:has(.caret) .side-folder,
-.side-sec-head:focus-visible .side-lead:has(.caret) .side-folder {
-  opacity: 0;
-}
-
-.side-sec-line:hover .side-lead .caret,
-.side-sec-head:focus-visible .side-lead .caret {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .side-folder,
-  .side-sec-head .side-lead .caret {
     transition: none;
   }
 }

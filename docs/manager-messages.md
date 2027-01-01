@@ -21,7 +21,7 @@ Parts in `{braces}` are filled in. `{call}` is the command with its pass:
 | 2 | Fork note | First message in a fork, after 1 | part of the user's message |
 | 3 | Reports held while stopped | The user's message after they pressed Stop, after 1–2 | part of the user's message |
 | 4 | Report from a worker | A worker's turn ends | yes, if the manager is idle (with 1 in front) |
-| 5 | Request from a worker | A worker wants a step allowed (only if Ruddy answers for the swarm) | yes if idle (with 1 in front); if working, read after the current step, without 1 |
+| 5 | Request or question from a worker | A worker wants a step allowed, or asks something (only if Ruddy answers for the swarm) | yes if idle (with 1 in front); if working, read after the current step, without 1 |
 | 6 | Swarm changed | The user changes the swarm while the manager works | no, read after the current step |
 | 7 | Command replies | Each time it runs `{call} …` | no, it is the command's output |
 
@@ -50,6 +50,7 @@ The command, one call each time, with the brief or message in single quotes and 
 {call} read <name>
 {call} send <name> '<message>'
 {call} stop <name>
+{call} answer <name> '<reply>' ['<reply 2>' …]   ← only when Ruddy answers for the swarm
 {call} allow <name>                ← only when Ruddy answers for the swarm
 {call} deny <name> '<why>'          ← only when Ruddy answers for the swarm
 `spawn` returns at once: the agent works in a thread of its own, in this folder, and its report reaches you as a message when its turn ends. Workers with different names can run in parallel on the same agent.{answering}
@@ -79,7 +80,7 @@ You can also help workers finish the work when needed.
 **`{answering}`**: only when Ruddy answers for the swarm (on unless the user turned it off):
 
 ```
- When one of them asks to be allowed a step, the request reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it.
+ When one of them asks to be allowed a step, or asks a question, it reaches you from `wait`, or as a message after the step you are on. While they work, keep your own steps short: a long sleep or a loop that polls holds their requests back, and `wait` returns as soon as one asks. Allow what the brief you gave it calls for, deny what it does not, and leave alone what you are unsure of: the user sees every request too, and can answer it. Answer its questions yourself with `answer`, at once, wherever the brief, the project or what the user asked for settles them: look it up if you have to, and pick. Leave a question alone only where it turns on the user's own taste or wishes, and nothing they said tells you which.
 ```
 
 ### Example A: the starter swarm, Ruddy answers (what this thread got)
@@ -104,9 +105,10 @@ The command, one call each time, with the brief or message in single quotes and 
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} read <name>
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} send <name> '<message>'
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} stop <name>
+'/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} answer <name> '<reply>' ['<reply 2>' …]
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} allow <name>
 '/Applications/ruddy.app/Contents/MacOS/ruddy-cli' swarm {pass} deny <name> '<why>'
-`spawn` returns at once: … on the same agent. When one of them asks to be allowed a step, … and can answer it.
+`spawn` returns at once: … on the same agent. When one of them asks to be allowed a step, … tells you which.
 
 Can you write down the complete message the manager will receive?
 ```
@@ -136,7 +138,7 @@ The command, one call each time, with the brief or message in single quotes and 
 Make a title screen with a duck on it.
 ```
 
-No `allow`/`deny` lines and no answering paragraph.
+No `answer`/`allow`/`deny` lines and no answering paragraph.
 
 ---
 
@@ -200,11 +202,12 @@ Sent when a worker's turn ends. If the manager is idle, it starts a new turn on 
 ### Template
 
 ```
-[Report from {name}, on {agent name}: {how}{ after {time}}, {N} steps{, N left running in the background}{why}.]
+[Report from {name}, on {agent name}: {how}{ after {time}}, {N} steps{, N left running in the background}{, still asking a question}{why}.]
 {the worker's last words, or "It said nothing at the end."}
 ```
 
 - `{how}`: `finished`, `failed`, `stopped by the user`, `stopped by you`, `stopped`, `cut off`
+- `still asking a question` where it asked something in passing and nobody has answered. Its question follows the report (5), if Ruddy answers for the swarm
 - `{why}` only when cut off: `. Ruddy was closed while it worked, so its work may be unfinished`
 - times read `45s` or `2m 05s`
 
@@ -228,11 +231,13 @@ It said nothing at the end.
 
 ---
 
-## 5. Request from a worker
+## 5. Request or question from a worker
 
-Only when Ruddy answers for the swarm. A worker asks to be allowed a step (a plan is never passed on: that is the user's). If a `wait` is running, `wait` prints it. Otherwise it comes as a message: it starts a turn if the manager is idle, or is read after the step it is on if it is working (not on DeepSeek Harness, which can't read in the middle of a turn).
+Only when Ruddy answers for the swarm. A worker asks to be allowed a step, or asks a question (a plan is never passed on: that is the user's). If a `wait` is running, `wait` prints it. Otherwise it comes as a message: it starts a turn if the manager is idle, or is read after the step it is on if it is working (not on DeepSeek Harness, which can't read in the middle of a turn).
 
-### Template
+Each is passed on once. What the manager leaves alone when its turn ends is left to the user, who sees every one from the start and can answer first.
+
+### Template: a step to allow
 
 ```
 [Request from {name}, on {agent name}: {title}]
@@ -248,7 +253,54 @@ npm install sharp
 Answer with the command: `allow art`, or `deny art '<why>'`. Left alone, it waits for the user.
 ```
 
-Reports and requests can come in one message, reports first.
+### Template: a question
+
+Of either kind: one the worker waits on (Claude Code's `AskUserQuestion`, Codex's and DeepSeek Harness's own), and one Codex asks in passing while it works on. Several asked in passing and still open come as one.
+
+```
+[Question from {name}, on {agent name}]
+{the questions, at most 2000 characters}
+Answer with the command: `answer {name} '<reply>'` (pick an option or write your own). Left alone, it waits for the user.
+```
+
+With more than one question, the last line is:
+
+```
+Answer all {N} questions in order with: `answer {name} '<answer 1>' '<answer 2>' …`. Left alone, it waits for the user.
+```
+
+(with as many `'<answer n>'` as there are questions). Each question:
+
+```
+{n. }{[label] }{question}{ (pick one or more, with commas between)}
+- {option}: {what it means}
+- {option}
+```
+
+- `{n. }` only when there is more than one; a blank line between them
+- `[label]` where the agent gave the question one
+
+### Examples
+
+```
+[Question from db, on Codex]
+[Database] Which database?
+- Postgres: As now
+- SQLite
+Answer with the command: `answer db '<reply>'` (pick an option or write your own). Left alone, it waits for the user.
+```
+
+```
+[Question from db, on Codex]
+1. [Database] Which database?
+- Postgres: As now
+- SQLite
+
+2. What is it called?
+Answer all 2 questions in order with: `answer db '<answer 1>' '<answer 2>'`. Left alone, it waits for the user.
+```
+
+Reports, requests and questions can come in one message, reports first.
 
 ---
 
@@ -268,11 +320,12 @@ Your instructions now:                       ← only if they changed
 {instructions}
 
 You may answer for the swarm now:            ← only if answering was turned on
+{call} answer <name> '<reply>' ['<reply 2>' …]
 {call} allow <name>
 {call} deny <name> '<why>'
-When one of them asks … and can answer it.
+When one of them asks … tells you which.
 
-The user answers what the swarm asks to be allowed from now on: leave every request to them.   ← only if turned off
+The user answers what the swarm asks to be allowed from now on, and its questions: leave every one to them.   ← only if turned off
 
 At work: {one sentence per worker whose agent changed}   ← only if any
 
@@ -341,6 +394,7 @@ or one line per worker, oldest first: `{name} · {agent name} · {state}`
 art · Codex · done in 2m 05s
 ui · Claude Code · working for 1m 10s, now: Edit src/Title.tsx
 sfx · Codex · waiting for an answer: Run a command
+db · Codex · working for 40s, asking a question, now: Edit src/db.ts
 tests · Claude Code · done in 48s, 1 left running in the background
 docs · Antigravity · cut off after 3m 40s when Ruddy was closed
 old · Codex · failed
@@ -349,7 +403,7 @@ moved · Claude Code · starting its step again, on claude-sonnet-5-5, high
 
 ### `wait [--timeout <seconds>] [<name> …]`
 Waits up to 30 s by default, at most 90. It returns:
-- reports and/or requests (as in 4 and 5), as soon as there are any;
+- reports, requests and/or questions (as in 4 and 5), as soon as there are any;
 - `Nobody is at work, and no report is waiting.`;
 - after the timeout, or as soon as the user writes or changes the swarm:
   ```
@@ -387,6 +441,24 @@ Stopped ui.
 ui is not at work.
 ```
 
+### `answer <name> '<reply>' ['<reply 2>' …]`
+One reply for each question, in order. Where the worker waits, it goes on with them:
+```
+Answered db. It goes on.
+```
+Where it asked in passing, the reply goes to it as a message, in the turn it is on or as its next:
+```
+Answered db. Its reply was sent.
+```
+Otherwise:
+```
+db is not asking a question.
+db asks 2 questions, and you gave 1 answer. Give one for each, in order: `answer db '<answer 1>' '<answer 2>'`.
+The user answers what the swarm asks to be allowed. Leave this one to them.
+```
+A question asked in passing also takes a single reply for all of them, and gets none if the worker's agent is off the swarm now (as for `send`).
+In the thread, the step then reads `Answered db: Which database? → Postgres`.
+
 ### `allow <name>` / `deny <name> '<why>'`
 ```
 Allowed: Run a command. sfx goes on.
@@ -396,12 +468,18 @@ The user answers what the swarm asks to be allowed. Leave this one to them.
 ```
 A denial with a reason also sends the worker `That was denied: {why}`.
 
+On a question, `deny` skips it if the worker waits on it, and `allow` answers nothing:
+```
+db asks a question: `allow` does not answer it. Use `answer db '<reply>'`, or `deny db` to skip it.
+db asks a question, not to be allowed a step. Answer it with `answer db '<reply>'`, or leave it for the user.   ← either, on one asked in passing
+```
+
 ### Errors any command can print
 ```
-Use one of: agents, spawn --agent <id> --name <short-name> '<brief>', list, wait [--timeout <seconds>] [<name> …], read <name>, send <name> '<message>', stop <name>, allow <name>, deny <name> '<why>'.
+Use one of: agents, spawn --agent <id> --name <short-name> '<brief>', list, wait [--timeout <seconds>] [<name> …], read <name>, send <name> '<message>', stop <name>, answer <name> '<reply>' ['<reply 2>' …], allow <name>, deny <name> '<why>'.
 Nobody here is called “x”. `list` names them.
 Ruddy does not know this thread by that command any more. Use the command from the latest message.
-The user stopped this thread. Do nothing more until they write again.   ← spawn, send, wait, allow, deny after Stop
+The user stopped this thread. Do nothing more until they write again.   ← spawn, send, wait, answer, allow, deny after Stop
 ```
 
 ---
@@ -412,6 +490,7 @@ Not the manager's, but it shows the other end. The worker's first message:
 
 ```
 [Asked by Ruddy, for the thread “{manager thread's title}”. Other agents may be at work in this folder.]
+Work on your own within the brief and settle what it leaves open yourself. Ask only where you cannot go on without an answer.
 {the user's brief start for this agent, or the default}
 
 {the brief the manager wrote}

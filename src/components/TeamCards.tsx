@@ -7,11 +7,13 @@ import type { PictureAccess, Shot } from "../lib/pictures";
 import { needsYou, withRuddy } from "../lib/team";
 import { SCOPE_LABEL, chipSaid, readNote, readWhole } from "../lib/teamNote";
 import type { NoteGroup, WholeNote } from "../lib/teamNote";
-import { clock, elapsed, stepLabel, stoppedAt, wasClosed } from "../lib/turns";
+import { askReply, clock, elapsed, stepLabel, stoppedAt, wasClosed } from "../lib/turns";
 import type { AskedItem, ToolItem, UserItem } from "../lib/turns";
-import type { Answer, Answered, Picture, TeamShown, ThreadSummary, Wants } from "../lib/types";
+import type { Answer, Answered, Ask, Picture, TeamShown, ThreadSummary, Wants } from "../lib/types";
 import { AgentLogo } from "./AgentLogo";
 import { AppTile } from "./AppTile";
+import { answerOf, noPicks, Questions } from "./AskCard";
+import type { Pick } from "./AskCard";
 import { CapIcon } from "./CapIcon";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -42,6 +44,10 @@ export interface TeamAccess {
   /** Lets one that was stopped go on: by itself, unless `how` takes along the agents it asked. */
   resume(threadId: string, how?: "resume" | "resume-manager"): void;
   answer(threadId: string, approvalId: string, answer: Answer): void;
+  /** Answers the questions one waits on, one for each. False when it could not. */
+  answerQuestions(threadId: string, approvalId: string, answers: string[]): Promise<boolean>;
+  /** Sends one a message: the answer to what it asked in passing. False when it could not be sent. */
+  sendTo(threadId: string, text: string): Promise<boolean>;
 }
 
 export const TeamContext = createContext<TeamAccess | null>(null);
@@ -240,7 +246,7 @@ function requestWords(wants: Wants, agent: string): string {
 /** On a request Ruddy has, in place of "Needs you": it may answer, and so may you. */
 export function WithRuddy({ count }: { count?: number }) {
   return (
-    <span className="team-with" title="Ruddy may allow or deny this. You can answer first.">
+    <span className="team-with" title="Ruddy may answer this. You can answer first.">
       <Logo cell={0.7} />
       {count ? `${count} with Ruddy` : "With Ruddy"}
     </span>
@@ -249,12 +255,13 @@ export function WithRuddy({ count }: { count?: number }) {
 
 /** How an agent's last request was answered, while the turn it was asked in goes on. */
 function Trace({ last }: { last: Answered }) {
+  const [yes, no] = last.question ? ["Answered", "Skipped"] : ["Allowed", "Denied"];
   return (
     <>
       <div className="team-trace" data-allowed={last.allowed}>
         <Icon name={last.allowed ? "check" : "close"} small />
         <span className="words">
-          {last.allowed ? "Allowed" : "Denied"} by {last.by === "ruddy" ? "Ruddy" : "you"}
+          {last.allowed ? yes : no} by {last.by === "ruddy" ? "Ruddy" : "you"}
         </span>
         <code title={last.what}>{last.what}</code>
       </div>
@@ -267,8 +274,86 @@ function Trace({ last }: { last: Answered }) {
   );
 }
 
-/** The approval an asked agent waits on, answered from here for its own thread. */
+/** What is picked and typed for an agent's questions, by their id: a card is drawn anew once its thread's turn is over. */
+const kept = new Map<string, Pick[]>();
+
+/**
+ * The questions of an asked agent, answered from here for its own thread. One question with one
+ * answer to pick goes at the click, anything else with Send. Those it asked in passing are
+ * answered by a message, which says which question it is for: the agent may have others open.
+ */
+function Asks({ thread, wants, ask }: { thread: ThreadSummary; wants: Wants; ask: Ask }) {
+  const team = useContext(TeamContext);
+  const { questions } = ask;
+  const [picks, setPicks] = useState<Pick[]>(() => {
+    const saved = kept.get(wants.id);
+    return saved && saved.length === questions.length ? saved : noPicks(questions);
+  });
+  const [sending, setSending] = useState(false);
+
+  const one = questions.length === 1 ? questions[0] : null;
+  const atOnce = one !== null && one.options.length > 0 && !one.multiSelect && !one.options.some((o) => o.preview);
+  const answers = picks.map(answerOf);
+
+  async function send(given: string[]) {
+    if (sending || !team) return;
+    setSending(true);
+    // Sent, it stays as it is until the thread says it has moved on.
+    const went = wants.asyncAsk ? team.sendTo(thread.id, askReply(questions, given, true)) : team.answerQuestions(thread.id, wants.id, given);
+    if (await went) kept.delete(wants.id);
+    else setSending(false);
+  }
+
+  function skip() {
+    setSending(true);
+    team?.answer(thread.id, wants.id, "deny");
+  }
+
+  const sends = !atOnce || picks[0].other.trim().length > 0;
+  return (
+    <div className="team-request team-ask">
+      <Questions
+        questions={questions}
+        picks={picks}
+        disabled={sending}
+        blank="Your answer"
+        onPicks={(next, label) => {
+          kept.set(wants.id, next);
+          setPicks(next);
+          if (atOnce && label) void send([label]);
+        }}
+        onEnter={() => void send(answers)}
+      />
+      {(sends || !wants.asyncAsk) && (
+        <span className="team-answers">
+          {sends && (
+            <button
+              type="button"
+              className={wants.with === "ruddy" ? "team-btn tap" : "team-btn primary tap"}
+              disabled={sending || !answers.every(Boolean)}
+              onClick={() => void send(answers)}
+            >
+              Send
+            </button>
+          )}
+          {!wants.asyncAsk && (
+            <button type="button" className="team-btn tap" disabled={sending} onClick={skip}>
+              Skip
+            </button>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** What an asked agent wants, answered from here for its own thread: a step allowed, or its questions. */
 function Request({ thread, wants }: { thread: ThreadSummary; wants: Wants }) {
+  return wants.ask ? <Asks key={`${wants.id}:${wants.ask.questions.length}`} thread={thread} wants={wants} ask={wants.ask} /> : <Permission thread={thread} wants={wants} />;
+}
+
+/** The approval an asked agent waits on, answered from here for its own thread. */
+function Permission({ thread, wants }: { thread: ThreadSummary; wants: Wants }) {
   const team = useContext(TeamContext);
   /** The answer that was given, until the thread says it has moved on. */
   const [sent, setSent] = useState<string | null>(null);
@@ -344,7 +429,9 @@ export function AskedCard({ item }: { item: AskedItem }) {
   const briefed = thread.asked?.brief ?? "";
   const firstLine = briefed.split("\n").find((line) => line.trim()) ?? "";
   const shots = thread.shots ?? [];
-  const wants = state === "waiting" && mine ? (thread.wants ?? null) : null;
+  // What it asked in passing is open while it works on, and once it is done.
+  const passing = Boolean(thread.wants?.asyncAsk) && !thread.stopping && (state === "working" || state === "done");
+  const wants = mine && (state === "waiting" || passing) ? (thread.wants ?? null) : null;
   const last = thread.asked?.last ?? null;
   // The answer to its last request stays while the turn it was asked in goes on.
   const trace = state === "working" && last && last.at >= (thread.since ?? 0) ? last : null;
@@ -355,6 +442,7 @@ export function AskedCard({ item }: { item: AskedItem }) {
       className="team-card"
       data-state={state}
       data-with={wants?.with}
+      data-asks={(wants && passing && needsYou(thread)) || undefined}
       data-elsewhere={mine ? undefined : ""}
       aria-label={mine ? `${name}, ${agentName(thread.agent)}` : `${name}, ${agentName(thread.agent)}, works for the thread this was forked from`}
       aria-live="off"
@@ -372,6 +460,7 @@ export function AskedCard({ item }: { item: AskedItem }) {
             <Icon name="fork" small />
           </span>
         )}
+        {wants && passing && (withRuddy(thread) ? <WithRuddy /> : <span className="team-badge">Needs you</span>)}
         {state === "working" && thread.asked?.restarting && thread.status === "idle" && <span className="team-state">Restarting</span>}
         {state === "working" && thread.status !== "idle" && <AtIt thread={thread} spoken />}
         {state === "done" && (
@@ -381,12 +470,14 @@ export function AskedCard({ item }: { item: AskedItem }) {
           </span>
         )}
         {state === "stopped" && (
-          <span className="team-state" title={stoppedOn(thread)}>
+          <span className="team-state" data-state={state} title={stoppedOn(thread)}>
+            <Icon name="stop" small />
             Stopped
           </span>
         )}
         {state === "closed" && (
-          <span className="team-state" title="Ruddy was closed while it worked">
+          <span className="team-state" data-state={state} title="Ruddy was closed while it worked">
+            <Icon name="clock" small />
             Cut off
           </span>
         )}
@@ -436,6 +527,9 @@ export function AskedCards({ items }: { items: AskedItem[] }) {
 
 const atWork = (thread: ThreadSummary) => askedState(thread) === "working" || thread.status === "waiting";
 
+/** Whether an agent wants an answer, yours or Ruddy's. What it asked in passing stays open once it is done. One being stopped waits on nobody any more. */
+const wantsAnswer = (thread: ThreadSummary) => !thread.stopping && (needsYou(thread) || withRuddy(thread));
+
 /** How a finished agent stands in the strip's list, and the order its kinds come in: what went wrong first. */
 const OVER: { state: AskedState; label: string; icon: IconName }[] = [
   { state: "failed", label: "Failed", icon: "alert" },
@@ -446,13 +540,15 @@ const OVER: { state: AskedState; label: string; icon: IconName }[] = [
 
 const firstLineOf = (text: string) => text.split("\n").find((line) => line.trim()) ?? "";
 
-/** An agent at work or waiting, as a row of the strip's list: where it stands, Stop and Open. */
+/** An agent at work, or one that wants an answer, as a row of the strip's list: where it stands, Stop and Open. */
 function LiveRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) {
   const team = useContext(TeamContext);
   const name = thread.asked?.name ?? thread.title;
   /** Only the thread that asked stops it and answers it. */
   const mine = thread.asked?.by === team?.owner;
   const asks = needsYou(thread) && !thread.stopping;
+  /** Its turn is over, and a question of its is still open. */
+  const over = !atWork(thread);
   const brief = thread.asked?.brief ?? "";
   return (
     <div className="team-row-box">
@@ -471,8 +567,15 @@ function LiveRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
           </span>
         )}
         <span className="grow" />
-        {!asks && (thread.status === "idle" ? <span className="team-state">Restarting</span> : <AtIt thread={thread} />)}
-        {mine && <StopIt thread={thread} name={name} />}
+        {over ? (
+          <span className="team-state">
+            <Icon name="check" small />
+            Done
+          </span>
+        ) : (
+          !asks && (thread.status === "idle" ? <span className="team-state">Restarting</span> : <AtIt thread={thread} />)
+        )}
+        {mine && !over && <StopIt thread={thread} name={name} />}
         <button type="button" className="team-open" aria-label={`Open ${name}`} onClick={onOpen}>
           <span className="word">Open</span>
           <Icon name="right" small />
@@ -501,7 +604,8 @@ function OverRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
             {firstLineOf(brief)}
           </span>
           <span className="grow" />
-          <span className="team-state" title={stoppedOn(thread)}>
+          <span className="team-state" data-state={state} title={stoppedOn(thread)}>
+            <Icon name="stop" small />
             Stopped
           </span>
           <ResumeIt thread={thread} name={name} />
@@ -533,6 +637,7 @@ function OverRow({ thread, onOpen }: { thread: ThreadSummary; onOpen(): void }) 
 /** The thread itself, at the head of the list: Stop and Resume here are its own, not its agents'. */
 function ManagerRow({ thread }: { thread: ThreadSummary }) {
   const state = askedState(thread);
+  const over = OVER.find((one) => one.state === state);
   return (
     <div className="team-row-box">
       <div className="team-row">
@@ -549,9 +654,9 @@ function ManagerRow({ thread }: { thread: ThreadSummary }) {
         {state === "working" || state === "waiting" ? (
           <AtIt thread={thread} />
         ) : (
-          <span className={state === "failed" ? "team-state bad" : "team-state"} title={stoppedOn(thread)}>
-            {state === "done" && <Icon name="check" small />}
-            {OVER.find((one) => one.state === state)?.label}
+          <span className={state === "failed" ? "team-state bad" : "team-state"} data-state={state} title={stoppedOn(thread)}>
+            {over && <Icon name={over.icon} small />}
+            {over?.label}
           </span>
         )}
         {state === "stopped" && <ResumeIt thread={thread} name="the manager" how="resume-manager" />}
@@ -592,7 +697,8 @@ function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
 
   const busy = asked.filter(atWork);
   const working = busy.length > 0;
-  const stands = asked.map((thread) => `${thread.id}:${askedState(thread)}`).join(" ");
+  // A question left open is part of how they stand: a new one, or one Ruddy leaves to you, brings the summary back.
+  const stands = asked.map((thread) => `${thread.id}:${askedState(thread)}${wantsAnswer(thread) ? `:${thread.wants?.id}:${thread.wants?.with ?? ""}` : ""}`).join(" ");
   // One sent back to work may end as it did before: the summary is news again all the same.
   useEffect(() => {
     if (working) setDismissed(null);
@@ -621,9 +727,11 @@ function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
 
   if (!working && dismissed === stands) return null;
 
-  // One being stopped waits on nobody any more.
-  const asking = busy.filter((thread) => needsYou(thread) && !thread.stopping);
-  const held = busy.filter((thread) => withRuddy(thread) && !thread.stopping).length;
+  // Those that are done count too while a question of theirs is open.
+  const asking = asked.filter((thread) => wantsAnswer(thread) && needsYou(thread));
+  const held = asked.filter((thread) => wantsAnswer(thread) && withRuddy(thread)).length;
+  /** The rows that are more than a quiet line: at work, or wanting an answer. */
+  const live = [...asking, ...asked.filter((thread) => !asking.includes(thread) && (atWork(thread) || wantsAnswer(thread)))];
   const stoppable = busy.filter((thread) => thread.asked?.by === team.owner);
   const over = OVER.map((kind) => ({ ...kind, threads: asked.filter((thread) => askedState(thread) === kind.state) })).filter((kind) => kind.threads.length > 0);
   const stopped = asked.filter((thread) => askedState(thread) === "stopped").length;
@@ -730,13 +838,16 @@ function Strip({ team, asked }: { team: TeamAccess; asked: ThreadSummary[] }) {
                 <div className="cut" />
               </>
             )}
-            {[...asking, ...busy.filter((thread) => !asking.includes(thread))].map((thread) => (
+            {live.map((thread) => (
               <LiveRow key={thread.id} thread={thread} onOpen={() => openThread(thread.id)} />
             ))}
-            {working && asked.length > busy.length && <div className="cut" />}
-            {over.flatMap((kind) => kind.threads).map((thread) => (
-              <OverRow key={thread.id} thread={thread} onOpen={() => openThread(thread.id)} />
-            ))}
+            {live.length > 0 && asked.length > live.length && <div className="cut" />}
+            {over
+              .flatMap((kind) => kind.threads)
+              .filter((thread) => !live.includes(thread))
+              .map((thread) => (
+                <OverRow key={thread.id} thread={thread} onOpen={() => openThread(thread.id)} />
+              ))}
           </div>
         </div>
       )}
@@ -764,26 +875,33 @@ function endingIn(text: string, name: string | null): string | null {
   return found ? found[1] : null;
 }
 
-/** Whether the message tells Ruddy that this agent asks to be allowed a step. */
-function asksIn(text: string, name: string | null): boolean {
-  return name !== null && text.includes(`[Request from ${name}, on `);
+/** Where the message tells Ruddy that this agent asks to be allowed a step, or asks a question. -1 where it does not. */
+function asksAt(text: string, name: string | null): number {
+  if (name === null) return -1;
+  const at = text.indexOf(`[Request from ${name}, on `);
+  return at < 0 ? text.indexOf(`[Question from ${name}, on `) : at;
 }
 
-/** What the agent asks for, from the request Ruddy was sent: the first line under its heading. */
+/** A question's number and its label, which Ruddy is given before its words: "1. [Database] ". */
+const QUESTION_LABEL = /^(?:\d+\. )?(?:\[[^\]]*\] )?/;
+
+/** What the agent asks for, from the request or the question Ruddy was sent: the first line under its heading. */
 function askedFor(text: string, name: string | null): string | null {
-  const at = name === null ? -1 : text.indexOf(`[Request from ${name}, on `);
+  const at = asksAt(text, name);
   if (at < 0) return null;
   const line = text
     .slice(at)
     .split("\n")
     .slice(1)
     .find((one) => one.trim());
+  if (text.startsWith("[Question", at)) return line?.replace(QUESTION_LABEL, "").trim() || null;
   return line && !line.startsWith("Answer with the command:") && !line.startsWith("[") ? line.trim() : null;
 }
 
 /**
  * What Ruddy was sent as a message about the agents it asked: the report of one that
- * finished, or the request of one that asks to be allowed a step. One quiet line for each.
+ * finished, the request of one that asks to be allowed a step, or the question of one that has
+ * one. One quiet line for each.
  * The words are Ruddy's to read; they open under the lines when asked for.
  */
 export function TeamReport({ item }: { item: UserItem }) {
@@ -794,13 +912,14 @@ export function TeamReport({ item }: { item: UserItem }) {
     const thread = team?.threads[id];
     const known = team?.named[id];
     const name = thread?.asked?.name ?? known?.name ?? null;
+    const ended = endingIn(item.text, name);
     return {
       id,
       name,
       agent: thread?.agent ?? known?.agent ?? null,
       // A request says so. A report says how the turn ended in its own word; one from before
-      // it said so goes by how the thread stands.
-      ending: asksIn(item.text, name) ? "asks" : (endingIn(item.text, name) ?? (thread ? ENDINGS[askedState(thread)] : "finished")),
+      // it said so goes by how the thread stands. One can come with a question left open.
+      ending: asksAt(item.text, name) >= 0 ? (ended ? `${ended} and asks` : "asks") : (ended ?? (thread ? ENDINGS[askedState(thread)] : "finished")),
       what: askedFor(item.text, name),
     };
   });

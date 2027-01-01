@@ -1009,6 +1009,23 @@ export default function App() {
     }
   }
 
+  /**
+   * The answer to what an agent Ruddy asked wants to know, from the card in the thread that asked.
+   * It goes on what the agent was started with, not on what this thread's box has picked.
+   */
+  async function answerAgent(id: string, text: string): Promise<boolean> {
+    const to = summariesRef.current[id];
+    if (!to) return false;
+    setError(null);
+    try {
+      await api.reply(id, text, { ...NOTHING_PICKED, ...to.asked?.options, agent: to.agent });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
   /** Comments from the review go to the open thread, or start a new one from a project's home. */
   function sendComments(text: string): Promise<boolean> {
     if (draft) return sendFork(text, []);
@@ -2183,6 +2200,16 @@ export default function App() {
         threads={summaries}
         modelLabel={(agentId, model) => modelName(model, offered[agentId] ?? null)}
         onAnswerIn={(id, approvalId, choice) => void api.answerApproval(id, approvalId, choice).catch(fail)}
+        onAnswerQuestionsIn={(id, approvalId, answers) =>
+          api.answerQuestions(id, approvalId, answers).then(
+            () => true,
+            (err) => {
+              fail(err);
+              return false;
+            },
+          )
+        }
+        onSendIn={answerAgent}
         commands={commands}
         agentName={agentName}
         commandWords={sentWords}

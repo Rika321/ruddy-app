@@ -6,13 +6,6 @@
   --vo-siliconflow: #6e29f6;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --vo-windows: #349cff;
-    --vo-siliconflow: #8857ff;
-  }
-}
-
 :root[data-theme="dark"] {
   --vo-windows: #349cff;
   --vo-siliconflow: #8857ff;

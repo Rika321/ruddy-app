@@ -72,7 +72,7 @@
 .sp-title p {
   overflow: hidden;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -96,11 +96,11 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: var(--h-32);
   padding: 0 12px;
   background: transparent;
-  border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-full);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
@@ -119,10 +119,9 @@
 }
 
 .sp-btn.sm {
-  height: 27px;
+  height: var(--h-28);
   padding: 0 10px;
-  border-width: 1.5px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .sp-btn.go {
@@ -178,7 +177,7 @@
   border: 0;
   border-radius: 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   text-align: left;
 }
@@ -228,9 +227,9 @@
 .sp .sp-part {
   margin: 12px 6px 0;
   padding-top: 10px;
-  border-top: 1.5px solid var(--line-soft);
+  border-top: var(--hairline) solid var(--line-soft);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -242,7 +241,7 @@
   margin-top: 6px;
   padding: 0 6px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -257,7 +256,7 @@
   margin-left: auto;
   padding: 0 7px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   font-size: 10.5px;
   font-style: normal;
@@ -275,7 +274,7 @@
   border: 0;
   border-radius: 9px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   text-align: left;
 }
@@ -306,9 +305,8 @@
   flex: none;
   width: 8px;
   height: 8px;
-  background: var(--primary);
+  background: var(--text-1);
   border-radius: 50%;
-  box-shadow: 0 0 0 1.5px var(--line);
 }
 
 .sp .sp-none {
@@ -346,7 +344,7 @@
   flex-basis: 100%;
   margin-top: -3px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .sp-pill {
@@ -359,7 +357,7 @@
   padding: 2px 9px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-1);
   font-size: 11.5px;
   font-weight: 600;
@@ -377,7 +375,7 @@
 }
 
 button.sp-pill:hover {
-  box-shadow: inset 0 0 0 1.5px var(--line);
+  box-shadow: inset 0 0 0 var(--frame) var(--line);
 }
 
 .sp-lined {
@@ -387,7 +385,7 @@ button.sp-pill:hover {
   min-height: 90px;
   overflow: hidden;
   background: var(--inset);
-  border-top: 1.5px solid var(--line-soft);
+  border-top: var(--hairline) solid var(--line-soft);
   font: 13px/21px var(--mono);
 }
 
@@ -429,7 +427,7 @@ button.sp-pill:hover {
 }
 
 .sp-lined:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--line);
+  box-shadow: inset 0 0 0 var(--frame) var(--line);
 }
 
 .sp-lined textarea::placeholder {
@@ -458,7 +456,7 @@ button.sp-pill:hover {
   overflow: auto;
   overflow-wrap: anywhere;
   background: var(--inset);
-  border-top: 1.5px solid var(--line-soft);
+  border-top: var(--hairline) solid var(--line-soft);
   color: var(--text-2);
   font: 12.5px/20px var(--mono);
   white-space: pre-wrap;
@@ -471,12 +469,12 @@ button.sp-pill:hover {
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  border-top: 1.5px solid var(--line-soft);
+  border-top: var(--hairline) solid var(--line-soft);
 }
 
 .sp-count {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -546,7 +544,7 @@ button.sp-pill:hover {
   border: 0;
   border-radius: 8px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -596,7 +594,7 @@ button.sp-pill:hover {
   padding: 5px 10px;
   background: var(--warn-bg);
   border-radius: 9px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -608,7 +606,7 @@ button.sp-pill:hover {
   overflow: auto;
   overflow-wrap: anywhere;
   background: var(--inset);
-  border-top: 1.5px solid var(--line-soft);
+  border-top: var(--hairline) solid var(--line-soft);
   font: 12px/19px var(--mono);
   white-space: pre-wrap;
 }
@@ -646,9 +644,9 @@ button.sp-pill:hover {
   flex: none;
   min-height: 33px;
   padding: 7px 14px;
-  border-top: 1.5px solid var(--line-soft);
+  border-top: var(--hairline) solid var(--line-soft);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -697,7 +695,7 @@ button.sp-pill:hover {
   overflow-y: auto;
   background: var(--band3);
   border: 2px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-14);
 }
 
 .sp-ed > .sp-draft {
@@ -726,15 +724,15 @@ button.sp-pill:hover {
 
 .sp-goal {
   width: 100%;
-  height: 36px;
+  height: var(--h-36);
   padding: 0 12px;
   background: var(--surface);
-  border: 2px solid var(--line-soft);
-  border-radius: 11px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-10);
   outline: none;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .sp-goal:focus {
@@ -751,9 +749,9 @@ button.sp-pill:hover {
   align-items: center;
   gap: 8px;
   padding-top: 10px;
-  border-top: 1.5px dashed var(--line-soft);
+  border-top: var(--hairline) dashed var(--line-soft);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -769,8 +767,8 @@ button.sp-pill:hover {
   flex: none;
   overflow: hidden;
   background: var(--surface);
-  border: 1.5px solid var(--line-soft);
-  border-radius: 11px;
+  border: var(--frame) solid var(--line-soft);
+  border-radius: var(--r-10);
 }
 
 .sp-one > .sp-line {
@@ -791,7 +789,7 @@ button.sp-pill:hover {
 .sp-one pre {
   padding: 6px 4px;
   overflow-wrap: anywhere;
-  border-top: 1px solid var(--line-soft);
+  border-top: var(--hairline) solid var(--line-soft);
   font: 12px/19px var(--mono);
   white-space: pre-wrap;
 }
@@ -805,9 +803,9 @@ button.sp-pill:hover {
   padding: 0 10px;
   background: var(--surface);
   border: 2px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
 }
 
@@ -871,43 +869,21 @@ button.sp-pill:hover {
 
 .sp-undo {
   position: absolute;
-  z-index: 25;
+  z-index: var(--z-tip);
   bottom: 56px;
   left: 50%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
   max-width: calc(100% - 24px);
-  padding: 6px 8px 6px 14px;
-  background: var(--text);
-  border-radius: 999px;
-  color: var(--surface);
-  font-size: 12.5px;
-  font-weight: 600;
-  transform: translateX(-50%);
 }
 
 .sp-undo > span {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sp-undo button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  height: 26px;
-  padding: 0 11px;
-  background: color-mix(in srgb, var(--surface) 20%, transparent);
-  border: 0;
-  border-radius: 999px;
-  color: inherit;
-  font-weight: 600;
 }
 
 .sp-undo button:last-child {
-  width: 26px;
+  display: grid;
+  place-items: center;
+  width: var(--h-28);
   padding: 0;
 }
 

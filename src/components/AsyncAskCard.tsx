@@ -4,6 +4,7 @@ import type { AskingItem } from "../lib/turns";
 import { answerOf, noPicks, Questions } from "./AskCard";
 import type { Pick } from "./AskCard";
 import { Icon } from "./Icon";
+import { WithRuddy } from "./TeamCards";
 import "../ask.css";
 
 /** What is picked and typed, by item: a card is drawn anew at the turn's close once the turn is over. */
@@ -17,14 +18,16 @@ interface Props {
   named: boolean;
   /** Sends the words as the user's message. False when it could not be sent. Left out where they would go to another thread. */
   onSend?(text: string): Promise<boolean>;
+  /** It is with Ruddy now: it may answer, and so may you. */
+  withRuddy?: boolean;
 }
 
 /**
  * Questions Codex asked in passing (`request_user_input_async`). It does not wait: the answer is
  * the user's next message. One question with options goes at the click, anything else with Send.
  */
-export function AsyncAskCard({ item, open, named, onSend }: Props) {
-  if (open) return <OpenCard item={item} named={named} onSend={onSend} />;
+export function AsyncAskCard({ item, open, named, onSend, withRuddy }: Props) {
+  if (open) return <OpenCard item={item} named={named} onSend={onSend} withRuddy={withRuddy} />;
   return item.ask.questions.map(({ question }, index) => (
     <div className="step" key={index}>
       <Icon name="ask" small />
@@ -35,7 +38,7 @@ export function AsyncAskCard({ item, open, named, onSend }: Props) {
   ));
 }
 
-function OpenCard({ item, named, onSend }: Omit<Props, "open">) {
+function OpenCard({ item, named, onSend, withRuddy }: Omit<Props, "open">) {
   const { questions } = item.ask;
   const [picks, setPicks] = useState<Pick[]>(() => kept.get(item.id) ?? noPicks(questions));
   const [sending, setSending] = useState(false);
@@ -53,10 +56,11 @@ function OpenCard({ item, named, onSend }: Omit<Props, "open">) {
   }
 
   return (
-    <section className="approval ask-card" aria-label="Questions for you">
+    <section className={withRuddy ? "approval ask-card with-ruddy" : "approval ask-card"} aria-label="Questions for you">
       <div className="head">
         <Icon name="ask" small />
         <span className="grow">Codex asks</span>
+        {withRuddy && <WithRuddy />}
       </div>
       <Questions
         questions={questions}
@@ -72,7 +76,12 @@ function OpenCard({ item, named, onSend }: Omit<Props, "open">) {
       />
       {(!atOnce || picks[0].other.trim()) && (
         <div className="actions">
-          <button type="button" className="pill primary tap" disabled={disabled || !answers.every(Boolean)} onClick={() => void send(answers)}>
+          <button
+            type="button"
+            className={withRuddy ? "pill tap" : "pill primary tap"}
+            disabled={disabled || !answers.every(Boolean)}
+            onClick={() => void send(answers)}
+          >
             Send
           </button>
         </div>

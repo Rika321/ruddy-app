@@ -5,14 +5,17 @@
 import { EFFORT_NAMES, LEVEL_ORDER, SECTION_AT, isOlder, resolvePick } from "./options";
 import type { AgentOptions, AgentStatus, How, ModelOption, RunOptions, Team, TeamMember, TeamShown, TeamWords, ThreadSummary } from "./types";
 
-/** Whether the request a thread waits on is with Ruddy: it was asked to answer for its agents. */
+/** Whether a thread has something to be answered: it waits on it, or asked it in passing and went on. */
+const asks = (thread: Pick<ThreadSummary, "status" | "wants">) => thread.status === "waiting" || Boolean(thread.wants?.asyncAsk);
+
+/** Whether what a thread asks is with Ruddy: it was asked to answer for its agents. */
 export function withRuddy(thread: Pick<ThreadSummary, "status" | "wants">): boolean {
-  return thread.status === "waiting" && thread.wants?.with === "ruddy";
+  return asks(thread) && thread.wants?.with === "ruddy";
 }
 
-/** Whether a thread waits on you. One whose request is with Ruddy does not, until Ruddy leaves it. */
+/** Whether a thread needs an answer of yours. One whose request is with Ruddy does not, until Ruddy leaves it. */
 export function needsYou(thread: Pick<ThreadSummary, "status" | "wants">): boolean {
-  return thread.status === "waiting" && !withRuddy(thread);
+  return asks(thread) && !withRuddy(thread);
 }
 
 /** What an agent can be asked for, in the groups the Team panel's "+" lists them in. */
@@ -359,14 +362,14 @@ export interface TeamSetup {
 
 const NOBODY: TeamMember = { on: false, tags: [] };
 
-/** Whether Ruddy may answer what the agents it asked want allowed. It may unless the team says no. */
+/** Whether Ruddy may answer what the agents it asked want allowed, and what they ask. It may unless the team says no. */
 export function answersOf(team: Team): boolean {
   return team.answers !== false;
 }
 
 /** What the switch for it is called, and what it does, for the places that show it. */
 export const ANSWERS_LABEL = "Ruddy answers requests";
-export const ANSWERS_TITLE = "Ruddy may allow or deny what the agents it asked want to do. You see every request and can answer first.";
+export const ANSWERS_TITLE = "Ruddy may allow or deny what the agents it asked want to do, and answer their questions. You see every request and can answer first.";
 
 /** The note a message keeps when it changed that: `ruddy:answers`, `ruddy:answers off`. */
 export const ANSWERS_NOTE = "answers";
