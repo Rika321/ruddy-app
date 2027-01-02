@@ -1153,8 +1153,6 @@ export default function App() {
           ? await api.send(apart, text, outgoing, attachments, how)
           : await api.reply(threadId, text, outgoing, attachments, how);
       keepSent(sent.threadId);
-      const was = summariesRef.current[threadId];
-      if (was?.archived) api.archiveThreads([was.id], false).catch(fail);
       // Sent with another agent's model, it started a thread of its own: the view follows it there.
       if (sent.threadId !== threadId && projectId) {
         setElsewhere(null);
@@ -1466,7 +1464,6 @@ export default function App() {
     try {
       await api.threadDo(id, how, here ? outgoing : null);
       if (here) keepSent(id);
-      if (summariesRef.current[id]?.archived) await api.archiveThreads([id], false);
     } catch (err) {
       fail(err);
     }

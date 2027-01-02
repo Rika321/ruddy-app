@@ -496,11 +496,11 @@
   min-height: 0;
   padding: 0 14px 22px;
   overflow-y: auto;
-  container: rv-list / inline-size;
 }
 
-/* A narrow list keeps the file's name readable: Open is still in the file's menu. */
-@container rv-list (max-width: 360px) {
+/* A narrow list keeps the file's name readable: Open is still in the file's menu. Each head is
+   the container, not the list, whose every line would be restyled as its width changes. */
+@container rv-fhead (max-width: 342px) {
   .rv-fhead .rv-open {
     display: none;
   }
@@ -569,6 +569,7 @@
   padding: 0 8px 0 6px;
   background: var(--surface);
   border-radius: 16px;
+  container: rv-fhead / inline-size;
 }
 
 .rv-file.open > .rv-fhead {
@@ -728,16 +729,28 @@
   color: var(--link);
 }
 
-/* A container, so what is not code can keep to the width in view (100cqw) while long lines
-   run past it: the comments and the folds. */
 .rv-fbody {
   padding: 0 0 12px;
   overflow-x: auto;
   border-radius: 0 0 16px 16px;
+  /* The height a file keeps while it is skipped, below: the one it last had. */
+  contain-intrinsic-block-size: auto 400px;
+}
+
+/* Where long lines run past the view, a container, so what is not code can keep to the width in
+   view (--in-view): the comments and the folds. Only there, and not while an edge is dragged:
+   every line inside a container is restyled as its width changes (lib/longDiffs.ts). */
+.rv-scroll:not(.wrap, [data-pinned]) .rv-fbody:has(> .rv-rows:not(.split)) {
   container-type: inline-size;
 }
 
+/* While an edge is dragged, the files out of sight are not laid out again at every move. */
+:root.resizing .rv-fbody {
+  content-visibility: auto;
+}
+
 .rv-rows {
+  --in-view: calc(100cqw - var(--rail, 0px));
   width: max-content;
   min-width: 100%;
 }
@@ -745,6 +758,7 @@
 /* Side by side, lines wrap in their own column whatever the switch says, so After stays in view. */
 .rv-scroll.wrap .rv-rows,
 .rv-rows.split {
+  --in-view: 100%;
   width: auto;
 }
 
@@ -933,7 +947,7 @@
 .rv-rows > .rv-fold {
   position: sticky;
   left: var(--rail, 0px);
-  width: calc(100cqw - var(--rail, 0px));
+  width: var(--in-view);
 }
 
 .rv-fold-label {
@@ -1218,12 +1232,6 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   border-radius: 2px;
 }
 
-.rv-item small {
-  display: block;
-  color: var(--text-2);
-  font-size: var(--fs-12);
-}
-
 .rv-jump {
   top: 96px;
   left: 10px;
@@ -1312,7 +1320,7 @@ button.rv-fold-more:hover:not(:disabled) .rv-fold-label {
   z-index: 1;
   display: flex;
   gap: 10px;
-  width: calc(100cqw - 62px - var(--rail, 0px));
+  width: calc(var(--in-view) - 62px);
   margin: 6px 14px 8px 48px;
   padding: 10px 12px;
   background: var(--surface);

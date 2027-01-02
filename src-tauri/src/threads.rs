@@ -94,13 +94,63 @@ pub fn expand_with_asked(threads: &[Thread], ids: &[String]) -> Vec<String> {
     out
 }
 
+/// Takes a thread's own mark of the archive off. The threads that come back with it are
+/// `unarchive_along`'s.
+pub fn bring_back(thread: &mut Thread) {
+    thread.marks.archived = false;
+    thread.marks.archived_at = None;
+}
+
+/// The archived threads that come back when something goes on in the thread `id`: itself, and
+/// with it the Workers it leads, as `archive_threads` brings them; and the Manager that asked for
+/// it, with that one's own, up to the first. Not the Manager's other Workers, and never a fork or
+/// what it was forked from. `away`: the thread itself was archived. Where it was not, a Worker of
+/// its put away by hand stays so: each message to a Manager would undo that otherwise.
+fn coming_back(threads: &[Thread], id: &str, away: bool) -> Vec<String> {
+    let one = |id: &str| threads.iter().find(|t| t.id == id);
+    let mut out = if away { expand_with_asked(threads, &[id.to_string()]) } else { Vec::new() };
+    let mut seen = HashSet::from([id.to_string()]);
+    let mut by = one(id).and_then(|t| t.asked.as_ref()).map(|a| a.by.clone());
+    while let Some(lead) = by.filter(|by| seen.insert(by.clone())).and_then(|by| one(&by)) {
+        if !out.contains(&lead.id) {
+            out.push(lead.id.clone());
+        }
+        by = lead.asked.as_ref().map(|a| a.by.clone());
+    }
+    out.retain(|id| one(id).is_some_and(|t| t.marks.archived));
+    out
+}
+
+/// Something went on in the thread `id`: brings it back with the threads that come along
+/// (`coming_back`), for a caller that holds the store. Returns those that changed, to be saved
+/// and told of.
+pub(crate) fn unarchive_along(threads: &mut [Thread], id: &str, away: bool) -> Vec<String> {
+    let back = coming_back(threads, id, away);
+    threads.iter_mut().filter(|t| back.contains(&t.id)).for_each(bring_back);
+    back
+}
+
+/// The same, saved and told to the window. Nothing is written where nothing was archived.
+pub fn unarchive<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let back = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
+        let threads = &store.data.threads;
+        coming_back(threads, id, threads.iter().any(|t| t.id == id && t.marks.archived))
+    };
+    if !back.is_empty() {
+        update_threads(app, &back, bring_back);
+    }
+}
+
 /// Puts threads away, or brings them back, a Manager's Workers with it. One put away while its
 /// agent works is stopped first (the window has asked), and its loop is held, so nothing goes on
-/// out of sight. Returns the threads that changed. `exact` acts on the threads named and no
+/// out of sight. A Manager put away with a Worker at work is held too: the stopped Worker's report
+/// would start its next turn, and bring it back. Returns the threads that changed. `exact` acts on the threads named and no
 /// others: Undo gives back what was changed, and a Worker archived before stays so.
 #[tauri::command]
 pub fn archive_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, archived: bool, exact: Option<bool>) -> Vec<String> {
-    let (targets, working) = {
+    let (targets, working, leads) = {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
         let threads = &store.data.threads;
@@ -111,8 +161,12 @@ pub fn archive_threads<R: Runtime>(app: AppHandle<R>, thread_ids: Vec<String>, a
             .filter(|id| threads.iter().any(|t| &t.id == id && t.marks.archived != archived))
             .collect();
         let working: HashSet<String> = threads.iter().filter(|t| targets.contains(&t.id) && busy(t)).map(|t| t.id.clone()).collect();
-        (targets, working)
+        let leads: HashSet<String> = threads.iter().filter(|t| working.contains(&t.id)).filter_map(|t| t.asked.as_ref()).map(|a| a.by.clone()).collect();
+        (targets, working, leads)
     };
+    for id in targets.iter().filter(|id| archived && leads.contains(*id) && !working.contains(*id)) {
+        crate::team::stopping(&app, id);
+    }
     for id in targets.iter().filter(|id| archived && working.contains(*id)) {
         crate::team::stopping(&app, id);
         runner::stop(&app, id);
@@ -765,6 +819,56 @@ mod tests {
             assert!(!marks(&app, id).archived, "{id} back");
         }
         assert!(marks(&app, "workerfork").archived, "the fork stays where it was put");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn away(mut t: Thread) -> Thread {
+        t.marks.archived = true;
+        t.marks.archived_at = Some(1);
+        t
+    }
+
+    #[test]
+    fn what_goes_on_brings_back_its_own_manager_and_workers_only() {
+        let threads = vec![
+            away(thread("lead", "idle", &[])),
+            away(worker("w1", "lead", "idle", &[])),
+            away(worker("w2", "lead", "idle", &[])),
+            worker("open", "lead", "idle", &[]),
+            away(fork_of("leadfork", "lead", &[])),
+            away(fork_of("workerfork", "w1", &[])),
+            away(thread("bystander", "idle", &[])),
+        ];
+        assert_eq!(coming_back(&threads, "lead", true), ["lead", "w1", "w2"]);
+        assert_eq!(coming_back(&threads, "w1", true), ["w1", "lead"], "not the other worker");
+        assert_eq!(coming_back(&threads, "open", false), ["lead"], "a worker brought back alone brings its manager");
+        assert_eq!(coming_back(&threads, "leadfork", true), ["leadfork"]);
+        assert_eq!(coming_back(&threads, "workerfork", true), ["workerfork"]);
+        assert!(coming_back(&threads, "gone", false).is_empty());
+        // A manager that was not archived leaves a worker where the user put it.
+        let threads = vec![thread("lead", "idle", &[]), away(worker("w1", "lead", "idle", &[]))];
+        assert!(coming_back(&threads, "lead", false).is_empty());
+        // Two that name each other end the walk.
+        let threads = vec![away(worker("a", "b", "idle", &[])), away(worker("b", "a", "idle", &[]))];
+        assert_eq!(coming_back(&threads, "a", true), ["a", "b"]);
+    }
+
+    /// The report of a worker stopped as its manager is put away starts no turn of the manager's,
+    /// which would bring both back at once.
+    #[test]
+    fn a_manager_put_away_with_a_worker_at_work_stays_away() {
+        let mut lead = thread("lead", "idle", &["l1"]);
+        lead.team = Some(crate::team::Lead::new());
+        let (app, root) = with_threads(vec![lead, worker("w1", "lead", "working", &["a1"])]);
+        archive_threads(app.clone(), vec!["lead".into()], true, None);
+        let owes = {
+            let state = app.state::<AppState>();
+            let store = state.store.lock().unwrap();
+            store.data.threads.iter().any(|t| t.id == "w1" && !busy(t) && t.asked.as_ref().unwrap().owes)
+        };
+        assert!(owes, "the stopped worker has a report to give");
+        assert_eq!(crate::team::tick(&app), 0);
+        assert!(marks(&app, "lead").archived && marks(&app, "w1").archived);
         let _ = std::fs::remove_dir_all(root);
     }
 

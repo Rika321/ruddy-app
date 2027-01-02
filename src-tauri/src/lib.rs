@@ -131,6 +131,7 @@ pub fn update_thread<R: Runtime>(app: &AppHandle<R>, id: &str, save: bool, chang
 
 /// Test the condition under the same lock as the change so shutdown cannot begin
 /// between deciding to finish a turn and marking the worker's report as owed.
+/// A change that takes the thread out of the archive takes along the threads that come with it.
 fn update_thread_if<R: Runtime>(
     app: &AppHandle<R>,
     id: &str,
@@ -148,20 +149,31 @@ fn update_thread_if<R: Runtime>(
             return false;
         };
         let was_busy = busy(thread);
+        let was_away = thread.marks.archived;
         change(thread);
         // A turn that was being stopped is over: its notice says what was cut off.
         thread.stop_over();
         // A thread Ruddy asked for owes a report once its turn is over (`team.rs`).
         team::after(thread, was_busy);
         let thread = thread.clone();
+        let back = if was_away && !thread.marks.archived { threads::unarchive_along(&mut store.data.threads, id, true) } else { Vec::new() };
         if save {
             store.save_thread(id);
         } else {
             store.mark_dirty(id);
         }
-        changed(&store, was_busy, thread, save)
+        if !back.is_empty() {
+            store.save_threads(&back);
+        }
+        let mut done = vec![changed(&store, was_busy, thread, save)];
+        for thread in store.data.threads.iter().filter(|t| back.contains(&t.id)) {
+            done.push(changed(&store, busy(thread), thread.clone(), true));
+        }
+        done
     };
-    announce(app, done);
+    for one in done {
+        announce(app, one);
+    }
     true
 }
 
@@ -367,7 +379,7 @@ fn dispatch_as<R: Runtime>(
     let words = if text.is_empty() { pasted.unwrap_or(names.as_str()) } else { text };
     let state = app.state::<AppState>();
 
-    let (thread_id, start, event, between) = {
+    let (thread_id, start, events, between) = {
         let mut store = state.store.lock().unwrap();
         let project = store
             .data
@@ -510,6 +522,15 @@ fn dispatch_as<R: Runtime>(
         if held_reports.is_some() {
             to_save.extend(store.data.threads.iter().filter(|t| t.asked.as_ref().is_some_and(|a| a.by == thread_id)).map(|t| t.id.clone()));
         }
+        // A message brings an archived thread back, with the threads that come along. A fork, or a
+        // thread on another agent, leaves the one it came from where it is.
+        let back = if carry_on {
+            let away = store.data.threads.iter().any(|t| t.id == thread_id && t.marks.archived);
+            threads::unarchive_along(&mut store.data.threads, &thread_id, away)
+        } else {
+            Vec::new()
+        };
+        to_save.extend(back.iter().filter(|id| **id != thread_id).cloned());
         // A thread started again on a new session tells its agent what was said before, with the
         // first message that starts a turn. A command goes as typed and leaves it for the next.
         let fresh_start = if !follow_up && !team::is_command(how.told.as_deref().unwrap_or(text)) {
@@ -693,15 +714,16 @@ fn dispatch_as<R: Runtime>(
                 options,
             })
         };
-        let event = ThreadEvent {
-            summary: summarize(&thread, &store.data.threads),
-            thread,
-        };
-        (thread_id, start, event, between)
+        let told_of = |thread: Thread| ThreadEvent { summary: summarize(&thread, &store.data.threads), thread };
+        let mut events = vec![told_of(thread)];
+        events.extend(store.data.threads.iter().filter(|t| t.id != thread_id && back.contains(&t.id)).cloned().map(told_of));
+        (thread_id, start, events, between)
     };
 
-    let wakes = event.thread.team.is_some() || event.thread.asked.is_some();
-    let _ = app.emit("ruddy:thread", event);
+    let wakes = events.iter().any(|event| event.thread.team.is_some() || event.thread.asked.is_some());
+    for event in events {
+        let _ = app.emit("ruddy:thread", event);
+    }
     if wakes {
         team::wake();
     }
@@ -1230,6 +1252,7 @@ fn answer_approval<R: Runtime>(
     answer: runner::Answer,
 ) -> Result<(), String> {
     runner::answer(&app, &thread_id, &approval_id, answer)?;
+    threads::unarchive(&app, &thread_id);
     team::answered_by_user(&app, &thread_id, &approval_id, !matches!(answer, runner::Answer::Deny));
     Ok(())
 }
@@ -1238,6 +1261,7 @@ fn answer_approval<R: Runtime>(
 #[tauri::command]
 fn answer_questions<R: Runtime>(app: AppHandle<R>, thread_id: String, approval_id: String, answers: Vec<String>) -> Result<(), String> {
     runner::answer_questions(&app, &thread_id, &approval_id, answers)?;
+    threads::unarchive(&app, &thread_id);
     team::answered_by_user(&app, &thread_id, &approval_id, true);
     Ok(())
 }
@@ -1369,6 +1393,10 @@ fn resume_led<R: Runtime>(app: &AppHandle<R>, thread_id: &str, options: Option<R
     let mut on = Vec::new();
     let mut off = Vec::new();
     let mut failed = Vec::new();
+    // Before its Workers go on, which would bring back the Manager without the others it leads.
+    if workers && !paused.is_empty() {
+        threads::unarchive(app, thread_id);
+    }
     for (id, name) in paused {
         match workers.then(|| resume(app, &id, None, "")) {
             Some(Ok(())) => on.push(name),
@@ -1387,6 +1415,8 @@ fn resume_led<R: Runtime>(app: &AppHandle<R>, thread_id: &str, options: Option<R
         along += &format!(" These agents stay stopped until the user lets them go on: {}.", off.join(", "));
     }
     resume(app, thread_id, options, &along)?;
+    // `resume` sends nothing to one that is at work already.
+    threads::unarchive(app, thread_id);
     if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
 }
 
@@ -1442,7 +1472,7 @@ fn agent_of<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> Option<String> {
 /// stopped agents too) and `resume-manager` (not them). `options` are Resume's, as picked in the window.
 #[tauri::command(async)]
 fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String, options: Option<RunOptions>) -> Result<(), String> {
-    match action.as_str() {
+    let done = match action.as_str() {
         "resume" | "resume-manager" => resume_led(&app, &thread_id, options, false),
         "resume-all" => resume_led(&app, &thread_id, options, true),
         "loop-stop" | "loop-now" | "loop-resume" => {
@@ -1465,7 +1495,12 @@ fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String, o
         // Stop on a card for something the agent left running in the background.
         _ if action.starts_with("background-stop:") => runner::stop_background(&app, &thread_id, &action["background-stop:".len()..]),
         _ => Err("Ruddy does not know that.".into()),
+    };
+    // A goal or a loop that goes on does not do so out of sight.
+    if done.is_ok() && matches!(action.as_str(), "goal-resume" | "loop-resume" | "loop-now") {
+        threads::unarchive(&app, &thread_id);
     }
+    done
 }
 
 /// What the rows over the composer do to a message that waits there: `waiting-drop:<id>` takes
@@ -2349,6 +2384,115 @@ mod tests {
         assert_eq!(waiting(&app), all(&["text a", "first, changed", "third"]));
         assert!(waiting_do(&app, "t", "waiting-drop:a").is_err());
         assert!(waiting_do(&app, "t", "waiting-drop").is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// An app on the stand-in for Codex with archived threads, each with an id no other test has:
+    /// a manager, two workers of its and a fork of it. Given in that order.
+    #[cfg(unix)]
+    fn an_archived_team() -> (tauri::AppHandle<tauri::test::MockRuntime>, std::path::PathBuf, [String; 4]) {
+        use tauri::Manager;
+        let (app, root) = super::codex::tests::app_with_a_stand_in();
+        let ids: [String; 4] = std::array::from_fn(|_| model::new_id());
+        let asked = |name: &str| serde_json::json!({ "by": ids[0], "name": name, "brief": "Draw" });
+        for (at, id) in ids.iter().enumerate() {
+            let mut thread = serde_json::json!({
+                "id": id, "projectId": "p", "title": "Away", "agent": "codex", "sessionId": "stand-in-thread",
+                "createdAt": 0, "lastActiveAt": 0, "status": "idle",
+                "items": [{ "kind": "user", "id": format!("m-{id}"), "at": 0, "text": "Hello." }],
+            });
+            match at {
+                1 => thread["asked"] = asked("art"),
+                2 => thread["asked"] = asked("code"),
+                3 => thread["parentId"] = ids[0].clone().into(),
+                _ => {}
+            }
+            let mut thread: Thread = serde_json::from_value(thread).unwrap();
+            thread.marks.archived = true;
+            thread.marks.archived_at = Some(1);
+            app.state::<super::AppState>().store.lock().unwrap().data.threads.push(thread);
+        }
+        app.state::<super::AppState>().store.lock().unwrap().save();
+        (app, root, ids)
+    }
+
+    #[cfg(unix)]
+    fn on_codex() -> RunOptions {
+        RunOptions { agent: Some("codex".into()), ..Default::default() }
+    }
+
+    /// Replies in one of the archived threads as the window does, and tells which of the four are
+    /// still archived: in Ruddy, as saved, and as the window was told.
+    #[cfg(unix)]
+    fn still_away_after_a_reply_in(at: usize) -> Vec<usize> {
+        use tauri::{Listener, Manager};
+        let (app, root, ids) = an_archived_team();
+        let told = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let heard = told.clone();
+        app.listen_any("ruddy:thread", move |event| {
+            let event: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            let summary = &event["summary"];
+            heard.lock().unwrap().insert(summary["id"].as_str().unwrap().to_string(), summary["archived"] == true);
+        });
+        let sent = super::reply(app.clone(), app.state(), ids[at].clone(), "Name a fruit.".into(), Some(on_codex()), None, None).unwrap();
+        assert_eq!(sent.thread_id, ids[at]);
+        let places = |away: &dyn Fn(&String) -> bool| (0..4).filter(|n| away(&ids[*n])).collect::<Vec<_>>();
+        let here = places(&|id| {
+            let marks = super::e2e::current(&app, id).marks;
+            assert_eq!(marks.archived, marks.archived_at.is_some());
+            marks.archived
+        });
+        let saved = super::Store::load(root.join("state.json")).data.threads;
+        assert_eq!(places(&|id| saved.iter().any(|t| &t.id == id && t.marks.archived)), here, "as saved");
+        let told = told.lock().unwrap().clone();
+        assert_eq!(places(&|id| told.get(id).copied().unwrap_or(true)), here, "as the window was told");
+        super::e2e::settled(&app, &ids[at]);
+        let _ = std::fs::remove_dir_all(root);
+        here
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reply_brings_an_archived_thread_back_with_its_manager_or_workers() {
+        assert_eq!(still_away_after_a_reply_in(3), [0, 1, 2], "a thread of its own: nothing it was forked from");
+        assert_eq!(still_away_after_a_reply_in(0), [3], "a manager: its workers, not its fork");
+        assert_eq!(still_away_after_a_reply_in(1), [2, 3], "a worker: its manager, not the other worker");
+    }
+
+    /// Resume and a message that only waits in an archived thread bring it back too.
+    #[cfg(unix)]
+    #[test]
+    fn resume_and_a_queued_message_bring_an_archived_thread_back() {
+        let (app, root, ids) = an_archived_team();
+        super::thread_do(app.clone(), ids[0].clone(), "resume".into(), None).unwrap();
+        let away = |id: &String| super::e2e::current(&app, id).marks.archived;
+        assert_eq!(ids.iter().map(away).collect::<Vec<_>>(), [false, false, false, true]);
+        super::e2e::settled(&app, &ids[0]);
+        super::update_thread(&app, &ids[3], false, |thread| thread.status = Status::Working);
+        let queued = How { queue: true, ..Default::default() };
+        dispatch_as(&app, "p", "later", Choice::Resume { thread_id: ids[3].clone() }, on_codex(), Vec::new(), queued).unwrap();
+        assert!(!away(&ids[3]));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fork_or_another_agent_leaves_the_thread_it_came_from_archived() {
+        use tauri::Manager;
+        let (app, root, ids) = an_archived_team();
+        let all_away = || ids.iter().all(|id| super::e2e::current(&app, id).marks.archived);
+        let fork = Choice::Fork { thread_id: ids[0].clone(), at: None };
+        let forked = super::dispatch(&app, "p", "Name a fruit.", fork, on_codex(), Vec::new()).unwrap().thread_id;
+        assert!(all_away() && !super::e2e::current(&app, &forked).marks.archived);
+        super::e2e::settled(&app, &forked);
+        // The thread is on another agent than the one picked: the message starts one of its own.
+        super::update_thread(&app, &ids[0], false, |thread| thread.agent = "claude".into());
+        let sent = super::reply(app.clone(), app.state(), ids[0].clone(), "Name a fruit.".into(), Some(on_codex()), None, None).unwrap().thread_id;
+        assert!(!ids.contains(&sent) && all_away());
+        super::e2e::settled(&app, &sent);
+        // What cannot be sent brings nothing back either.
+        let nothing = Choice::Resume { thread_id: ids[1].clone() };
+        assert!(super::dispatch(&app, "p", " ", nothing, on_codex(), Vec::new()).is_err() && all_away());
         let _ = std::fs::remove_dir_all(root);
     }
 

@@ -1997,6 +1997,27 @@ function changed(t: Thread) {
   listeners.forEach((listener) => listener(event));
 }
 
+/**
+ * As in the app (`threads.rs`): something went on in a thread, so it leaves the archive, with the
+ * Workers it leads and the Manager that asked for it. A Worker put away by hand stays so while
+ * its Manager was not archived itself.
+ */
+function unarchive(threadId: string) {
+  const target = find(threadId);
+  const back = new Set(target.archived ? expandWithAsked(threads, [threadId]) : []);
+  const seen = new Set([threadId]);
+  for (let by = target.asked?.by; by && !seen.has(by); by = threads.find((t) => t.id === by)?.asked?.by) {
+    seen.add(by);
+    back.add(by);
+  }
+  for (const t of threads) {
+    if (!back.has(t.id) || !t.archived) continue;
+    t.archived = false;
+    t.archivedAt = null;
+    changed(t);
+  }
+}
+
 /** Where Antigravity compacts on a model, picked on the Context card (the app keeps this per model). */
 const agySaved = new Map<string, number>();
 
@@ -3255,6 +3276,7 @@ export const demoApi: Api = {
     else if (action === "goal-resume" && target.goal) target.goal = { ...target.goal, state: "active", note: null };
     else throw "Ruddy does not know that.";
     changed(target);
+    if (action === "goal-resume" || action === "loop-resume" || action === "loop-now") unarchive(threadId);
   },
   async report(kind, _projectId, agent, threadId) {
     const target = threadId ? find(threadId) : null;
@@ -3466,6 +3488,9 @@ export const demoApi: Api = {
     const target = find(threadId);
     // As in the app: only some agents can be asked on the side.
     if (!canAnswerAside(target.agent)) throw "This agent cannot answer on the side yet.";
+    unarchive(threadId);
+    target.lastActiveAt = Date.now();
+    changed(target);
     const asked: SideExchange = { id: id(), question, askedAt: Date.now() };
     const chat = [...(sideChats.get(threadId) ?? []), asked];
     sideChats.set(threadId, chat);
@@ -3562,6 +3587,7 @@ export const demoApi: Api = {
       : -1;
     if (replaces && old < 0) throw "That message has already gone to the agent.";
     if (old >= 0) target.items.splice(old, 1);
+    unarchive(threadId);
     // A new run can turn on Ruddy in this thread. It also takes any changes to the team.
     if (target.status !== "working" && target.status !== "waiting") {
       if (options.ruddy && !target.team && !target.asked) target.team = { own: null };
@@ -3619,6 +3645,7 @@ export const demoApi: Api = {
     const target = find(threadId);
     const item = target.items.find((i) => i.id === approvalId);
     if (item?.kind !== "approval") return;
+    unarchive(threadId);
     // As in the app: a plan of Codex's is carried out once approved, and otherwise just stays.
     if (waitingCodexPlan(target) === item) {
       item.state = answer === "deny" ? "denied" : "allowed";
@@ -3652,6 +3679,7 @@ export const demoApi: Api = {
     const target = find(threadId);
     const item = target.items.find((i) => i.id === approvalId);
     if (item?.kind !== "approval" || !item.ask) return;
+    unarchive(threadId);
     item.ask = { ...item.ask, answers };
     item.state = "allowed";
     for (const step of target.items) if (step.kind === "tool" && step.name === "AskUserQuestion") step.state = "ok";

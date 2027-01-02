@@ -203,6 +203,12 @@ p {
   inherits: false;
 }
 
+/* The right pane's width on a narrow window, for the same reason. Its head works it out too. */
+@property --pane-w {
+  syntax: "*";
+  inherits: false;
+}
+
 .body {
   display: grid;
   flex: 1;
@@ -2799,6 +2805,7 @@ button.title-btn[aria-expanded="true"] {
      widened review's (review.css) do. The same switch as the width's above: the card is then
      the window less 20px, the body's padding and the card's rim on either side. */
   .app.no-side .review:not(.wide) > .rv-head {
+    --pane-w: var(--review-drag, var(--review-w, 440px));
     --head-clear: 42px;
     padding-left: clamp(10px, (var(--pane-w) - (100vw - 20px - 199px)) * 9999, var(--head-clear));
   }

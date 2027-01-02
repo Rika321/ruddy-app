@@ -319,6 +319,7 @@ fn read_into<R: Runtime>(
         if found && pending.is_none() {
             thread.last_active_at = thread.last_active_at.max(at);
             thread.status = Status::Idle;
+            crate::threads::bring_back(thread);
         }
         let kept = thread.phone.get_or_insert_with(Default::default);
         kept.seen = kept.seen.max(written.unwrap_or(0));
@@ -976,6 +977,29 @@ note closed
             assert_eq!(it.words()[2..], [&refused, "(While Ruddy was away)", "phone: From the phone", "Done there.", "not sent: Go on."]);
             assert_eq!(catch_up_all(&it.app, true), Ok(0));
         }
+    }
+
+    /// The watcher leaves an archived thread be. Brought up to date as it is opened, one that went
+    /// on elsewhere comes back.
+    #[cfg(unix)]
+    #[test]
+    fn an_archived_thread_comes_back_with_what_was_done_elsewhere() {
+        let it = Played::new();
+        let put_away = || {
+            update_thread(&it.app, &it.thread, true, |thread| {
+                thread.marks.archived = true;
+                thread.marks.archived_at = Some(1);
+            })
+        };
+        put_away();
+        assert_eq!(catch_up_thread(&it.app, &it.thread), Ok(false));
+        assert!(it.now().marks.archived, "nothing was done");
+        it.goes_on(&[("Build it.", "Done here."), ("From the phone", "Done there.")]);
+        assert_eq!(catch_up_all(&it.app, true), Ok(0));
+        assert!(it.now().marks.archived);
+        assert_eq!(catch_up_thread(&it.app, &it.thread), Ok(true));
+        let marks = it.now().marks;
+        assert!(!marks.archived && marks.archived_at.is_none());
     }
 
     #[cfg(unix)]

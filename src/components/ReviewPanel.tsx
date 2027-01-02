@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useEdges } from "../lib/scrollEdges";
 import { api } from "../lib/api";
@@ -897,12 +897,15 @@ const FileCard = memo(function FileCard(props: FileProps) {
             </button>
             {!gone && <div className="rv-sep" role="separator" />}
             {file.status !== "deleted" && (
-              <button type="button" role="menuitem" className="rv-item" onClick={() => actions.ask(file.path)}>
+              <button
+                type="button"
+                role="menuitem"
+                className="rv-item"
+                title={`Puts @${name} in your message`}
+                onClick={() => actions.ask(file.path)}
+              >
                 <Icon name="mention" />
-                <span>
-                  Ask about this file
-                  <small>Puts @{name} in your message</small>
-                </span>
+                Ask about this file
               </button>
             )}
           </CardMenu>
@@ -1048,7 +1051,11 @@ export function ReviewPanel(props: Props) {
   useEffect(() => {
     const el = panel.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setRoomy(el.getBoundingClientRect().width >= ROOM_FOR_SPLIT));
+    // A long diff takes a while to draw the other way: in slices, so an edge being dragged keeps moving.
+    const observer = new ResizeObserver(() => {
+      const now = el.getBoundingClientRect().width >= ROOM_FOR_SPLIT;
+      startTransition(() => setRoomy(now));
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);

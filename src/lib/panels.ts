@@ -33,7 +33,7 @@ export interface Panel {
    * whole window, which is fine once but too slow for every move of a drag.
    */
   dragProperty: string;
-  /** Picks the panel out of the box it sits in. */
+  /** Picks the panel out of the box it sits in, and what in it styles.css also fits to the width. */
   selector: string;
   /** How narrow and how wide the panel may be, given the box it sits in. */
   limits(container: HTMLElement): Limits;
@@ -73,7 +73,8 @@ export const REVIEW: Panel = {
   key: "ruddy:review-width",
   property: "--review-w",
   dragProperty: "--review-drag",
-  selector: ".review",
+  // Its head, on a narrow window, clears the window buttons once the pane covers the card.
+  selector: ".review, :scope > .review > .rv-head",
   // On a narrow window the review lies over the conversation, so it may cover all of it.
   limits: (card) => {
     const room = inner(card);

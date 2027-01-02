@@ -384,11 +384,24 @@ pub fn side_chats<R: Runtime>(app: AppHandle<R>) -> Vec<SideChat> {
 /// answer comes later, as `ruddy:side`, wherever the window is by then.
 #[tauri::command]
 pub fn side_ask<R: Runtime>(app: AppHandle<R>, thread_id: String, question: String) -> Result<SideChat, String> {
+    ask_by(app, thread_id, question, answer)
+}
+
+/// The same, answered by `answer`. The question is something going on in the thread: an archived
+/// one comes back for it.
+fn ask_by<R: Runtime>(
+    app: AppHandle<R>,
+    thread_id: String,
+    question: String,
+    answer: impl FnOnce(&AppHandle<R>, &str, &str, &[(String, String)]) -> Result<String, String> + Send + 'static,
+) -> Result<SideChat, String> {
     let question = question.trim().to_string();
     if question.is_empty() {
         return Err("There is nothing to ask.".into());
     }
     target(&app, &thread_id)?;
+    crate::threads::unarchive(&app, &thread_id);
+    crate::update_thread(&app, &thread_id, true, |thread| thread.last_active_at = now_ms());
     let (id, earlier, now) = chats(&app).ask(&thread_id, &question);
     let _ = app.emit("ruddy:side", &now);
     std::thread::spawn(move || {
@@ -479,6 +492,32 @@ mod tests {
         assert_eq!(earlier.len(), RECALLED);
         assert_eq!(earlier.last().unwrap().1, format!("Answer {}", KEPT + 4));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_question_brings_an_archived_thread_back_and_counts_as_activity() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        for id in ["lead", "art", "code"] {
+            let mut thread: crate::model::Thread = serde_json::from_value(json!({
+                "id": id, "projectId": "p", "title": id, "agent": "claude", "sessionId": "s", "createdAt": 0, "lastActiveAt": 5, "status": "idle", "items": [],
+            }))
+            .unwrap();
+            thread.marks.archived = true;
+            thread.marks.archived_at = Some(6);
+            thread.asked = (id != "lead").then(|| crate::team::Asked { by: "lead".into(), name: id.into(), ..Default::default() });
+            app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+        }
+        let state = |id: &str| {
+            let thread = crate::e2e::current(&app, id);
+            (thread.marks.archived, thread.last_active_at > 5)
+        };
+        let ask = |id: &str, question: &str| ask_by(app.clone(), id.into(), question.into(), |_, _, _, _| Ok("main.rs".into()));
+        assert!(ask("art", " ").is_err());
+        assert_eq!(state("art"), (true, false), "nothing was asked");
+        ask("art", "Which file?").unwrap();
+        assert_eq!([state("art"), state("lead"), state("code")], [(false, true), (false, false), (true, false)]);
+        assert_eq!(settled_side(&app, "art", 1).exchanges[0].answer.as_deref(), Some("main.rs"));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

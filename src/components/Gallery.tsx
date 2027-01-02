@@ -2849,16 +2849,14 @@ function Viewer(props: {
                 type="button"
                 role="menuitem"
                 className="rv-item"
+                title={`Puts @${name} in your message`}
                 onClick={() => {
                   setMenu(false);
                   actions.ask(file.path);
                 }}
               >
                 <Icon name="mention" />
-                <span>
-                  Ask about this file
-                  <small>Puts @{name} in your message</small>
-                </span>
+                Ask about this file
               </button>
             )}
           </div>

@@ -1608,6 +1608,7 @@ impl Run {
                 thread.status = Status::Working;
             }
             thread.last_active_at = now_ms();
+            crate::threads::bring_back(thread);
         })]
     }
 
@@ -2440,6 +2441,9 @@ fn bring_in(thread: &mut Thread, outside: Vec<Outside>, device: &str, running: O
     if added {
         thread.last_active_at = now_ms();
     }
+    if added || running.is_some() {
+        crate::threads::bring_back(thread);
+    }
     kept.seen = now_ms();
     thread.phone = Some(kept);
 }
@@ -2593,6 +2597,7 @@ pub fn set_plan_aside(thread: &mut Thread) {
 fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned, answer: Answer) {
     let approved = !matches!(answer, Answer::Deny);
     let between = crate::runner::Between::new(thread_id);
+    crate::threads::unarchive(app, thread_id);
     update_thread(app, thread_id, true, |thread| {
         settle_approval(thread, &planned.approval, if approved { ApprovalState::Allowed } else { ApprovalState::Denied });
         thread.status = if approved { Status::Working } else { Status::Idle };
@@ -4331,3 +4336,65 @@ fn parse_options(listed: &Value, config: Option<&Value>) -> agents::Options {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// What goes on in an archived thread without a message sent from the window.
+#[cfg(test)]
+mod archived {
+    use super::*;
+    use crate::e2e::{app_with_a_project, current};
+
+    /// An archived manager and two archived workers of its.
+    fn a_team() -> (AppHandle<tauri::test::MockRuntime>, PathBuf, [String; 3]) {
+        let (app, root) = app_with_a_project();
+        let ids: [String; 3] = std::array::from_fn(|_| new_id());
+        for (at, id) in ids.iter().enumerate() {
+            let mut thread: Thread = serde_json::from_value(json!({
+                "id": id, "projectId": "p", "title": "Away", "agent": "codex", "sessionId": "ct", "createdAt": 0, "lastActiveAt": 0, "status": "idle", "items": [],
+            }))
+            .unwrap();
+            thread.marks.archived = true;
+            thread.marks.archived_at = Some(1);
+            thread.asked = (at > 0).then(|| crate::team::Asked { by: ids[0].clone(), name: "art".into(), ..Default::default() });
+            app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+        }
+        (app, root, ids)
+    }
+
+    fn away(app: &AppHandle<tauri::test::MockRuntime>, ids: &[String; 3]) -> [bool; 3] {
+        std::array::from_fn(|at| current(app, &ids[at]).marks.archived)
+    }
+
+    fn from_the_phone() -> Vec<Outside> {
+        let said = Said { id: "u1".into(), client: Some("the-phone".into()), text: "Check the links".into() };
+        vec![Outside { turn: "t1".into(), started: now_ms(), messages: vec![said], steps: Vec::new() }]
+    }
+
+    #[test]
+    fn a_turn_from_the_phone_brings_it_back() {
+        // Looked at with nothing new, it stays.
+        let (app, root, ids) = a_team();
+        update_thread(&app, &ids[1], true, |thread| bring_in(thread, Vec::new(), "phone", None));
+        assert_eq!(away(&app, &ids), [true; 3]);
+        // A turn that is over, in a worker: its manager comes along, the other worker does not.
+        update_thread(&app, &ids[1], true, |thread| bring_in(thread, from_the_phone(), "phone", None));
+        assert_eq!(away(&app, &ids), [false, false, true]);
+        let saved = crate::Store::load(root.join("state.json")).data.threads;
+        assert_eq!(saved.iter().filter(|thread| thread.marks.archived).map(|thread| &thread.id).collect::<Vec<_>>(), [&ids[2]]);
+        let _ = std::fs::remove_dir_all(root);
+        // One under way, in the manager: its workers come along.
+        let (app, root, ids) = a_team();
+        update_thread(&app, &ids[0], true, |thread| bring_in(thread, Vec::new(), "phone", Some("t2")));
+        assert_eq!(away(&app, &ids), [false; 3]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_answer_to_its_plan_brings_it_back() {
+        let (app, root, ids) = a_team();
+        let planned = Planned { approval: "plan".into(), codex_thread: "ct".into(), cwd: "/".into(), options: RunOptions::default() };
+        PLANS.lock().unwrap().insert(ids[1].clone(), planned);
+        crate::answer_approval(app.clone(), ids[1].clone(), "plan".into(), Answer::Deny).unwrap();
+        assert_eq!(away(&app, &ids), [false, false, true]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

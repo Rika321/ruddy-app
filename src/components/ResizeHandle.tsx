@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import { holdPlace, pinAcross } from "../lib/longDiffs";
 import { clamp, followWidth, keepWidth, nudged, resetWidth } from "../lib/panels";
 import type { Limits, Panel } from "../lib/panels";
 
@@ -127,7 +128,9 @@ function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, 
     cancelAnimationFrame(frame);
     // The last move counts, though its frame has not come yet.
     if (keep) show();
+    const keepPlace = holdPlace(container);
     root.classList.remove("resizing");
+    unpin();
     drag.onDone();
     if (keep && !away) {
       if (width !== null) keepWidth(panel, width);
@@ -137,6 +140,7 @@ function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, 
       root.style.removeProperty(panel.property);
     }
     followWidth(panel, container, null);
+    keepPlace();
     if (showing) {
       showing.onDrag(null);
       if (keep && away !== wasAway) showing.onEnd(!away);
@@ -157,6 +161,7 @@ function followDrag(event: ReactPointerEvent<HTMLElement>, handle: HTMLElement, 
   };
   const callOff = () => end(false);
 
+  const unpin = pinAcross(container);
   handle.setPointerCapture(pointer);
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", lift);

@@ -3665,6 +3665,7 @@ pub fn set_plan_aside(thread: &mut Thread) {
 fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned, answer: Answer) {
     let approved = !matches!(answer, Answer::Deny);
     let between = crate::runner::Between::new(thread_id);
+    crate::threads::unarchive(app, thread_id);
     update_thread(app, thread_id, true, |thread| {
         settle_approval(thread, &planned.approval, if approved { ApprovalState::Allowed } else { ApprovalState::Denied });
         thread.status = if approved { Status::Working } else { Status::Idle };

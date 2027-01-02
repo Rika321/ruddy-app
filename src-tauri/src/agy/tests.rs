@@ -2131,3 +2131,393 @@ fn the_mcp_servers_are_read_from_the_table_agy_prints() {
     // A word it has not used so far is shown as it is.
     assert_eq!(parse_mcp("NAME  TYPE  STATUS  COMMAND/URL\nx  http  blocked  https://x\n"), [server("x", McpState::Other("blocked".into()))]);
 }
+
+/// Antigravity's questions, as agy 1.6.7 asks them: a form under an id that is text, for a step of its own.
+fn asks_questions(id: &str, call: &str, properties: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": { "sessionId": "s1", "toolCallId": call,
+        "mode": "form", "message": "The agent has 2 questions.", "requestedSchema": { "type": "object", "properties": properties } } })
+}
+
+/// The field for the user's own words beside a question.
+fn other(question: &str) -> Value {
+    json!({ "type": "string", "title": "Other", "description": format!("Optional free-form answer to: {question}") })
+}
+
+/// One answer to pick and several to pick, each with a field for the user's own words.
+fn colour_and_fruits() -> Value {
+    json!({
+        "q1": { "type": "string", "title": "Pick a color?", "oneOf": [{ "const": "1", "title": "(Recommended) Red" }, { "const": "2", "title": "Blue" }] },
+        "q1_other": other("Pick a color?"),
+        "q2": { "type": "array", "title": "Pick fruits?", "items": { "anyOf": [{ "const": "1", "title": "Apple" }, { "const": "2", "title": "Banana" }, { "const": "3", "title": "Kiwi, peeled" }] } },
+        "q2_other": other("Pick fruits?"),
+    })
+}
+
+/// A run in a turn, and its thread.
+fn a_turn(wire: &Wire) -> (Run, Thread) {
+    let mut run = a_ready_run(wire);
+    let mut thread = a_thread();
+    apply(&mut thread, run.prompt(&[message("m1", "Ask me")]));
+    (run, thread)
+}
+
+/// The card that waits on the user, with what it asks.
+fn asked_on_card(thread: &Thread) -> (String, Ask) {
+    let card = thread.items.iter().rev().find_map(|item| match item {
+        Item::Approval { id, ask: Some(ask), state: ApprovalState::Pending, .. } => Some((id.clone(), ask.clone())),
+        _ => None,
+    });
+    card.expect("questions wait on a card")
+}
+
+fn states(thread: &Thread) -> Vec<ApprovalState> {
+    thread.items.iter().filter_map(|item| match item { Item::Approval { state, .. } => Some(*state), _ => None }).collect()
+}
+
+/// What goes back to Antigravity when a form of these fields gets these answers.
+fn form_filled(properties: Value, answers: &[&str]) -> Value {
+    let wire = Wire::default();
+    let (mut run, mut thread) = a_turn(&wire);
+    apply(&mut thread, run.on_message(&asks_questions("1", "call_1", properties)));
+    let (card, _) = asked_on_card(&thread);
+    let answers: Vec<String> = answers.iter().map(|answer| answer.to_string()).collect();
+    run.answer_questions(&card, &answers).unwrap();
+    assert!(run.pending.is_empty() && run.prompting && !run.denied);
+    let sent = wire.last();
+    assert_eq!((&sent["jsonrpc"], &sent["id"], &sent["result"]["action"]), (&json!("2.0"), &json!("1"), &json!("accept")), "{sent}");
+    sent["result"]["content"].clone()
+}
+
+#[test]
+fn antigravity_is_told_that_ruddy_puts_forms_to_the_user() {
+    let wire = Wire::default();
+    a_run(&wire, Opening::New, on("gemini-4-carbon", "low", "default"));
+    let hello = wire.last();
+    assert_eq!(hello["method"], "initialize");
+    assert_eq!(
+        hello["params"]["clientCapabilities"],
+        json!({ "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "elicitation": { "form": {} } })
+    );
+}
+
+#[test]
+fn antigravity_s_questions_wait_on_a_card() {
+    let wire = Wire::default();
+    let (mut run, mut thread) = a_turn(&wire);
+    apply(&mut thread, run.on_message(&piece("agent_thought_chunk", Some("r1"), "Which color?")));
+    apply(&mut thread, run.on_message(&a_call("tool_call", "call_1", "ask_question", json!({}))));
+    apply(&mut thread, run.on_message(&piece("agent_thought_chunk", Some("r1"), "And fruits.")));
+    let before = wire.lines().len();
+    apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+    assert_eq!(wire.lines().len(), before, "nothing goes back before the user answers");
+    assert_eq!(thread.status, Status::Waiting);
+    assert!(run.thoughts.is_empty(), "what it was thinking is done");
+    assert_eq!(thoughts(&thread), ["Which color?", "And fruits."]);
+    let (_, title, detail, tool) = waiting(&thread).unwrap();
+    assert_eq!((title.as_str(), detail.as_str(), tool.as_str()), ("Antigravity asks", "Pick a color?\nPick fruits?", "AskUserQuestion"));
+    let (card, ask) = asked_on_card(&thread);
+    let choice = |label: &str| model::Choice { label: label.into(), ..Default::default() };
+    assert_eq!(
+        ask.questions,
+        [
+            Question { question: "Pick a color?".into(), options: vec![choice("(Recommended) Red"), choice("Blue")], ..Default::default() },
+            Question { question: "Pick fruits?".into(), multi_select: true, options: vec![choice("Apple"), choice("Banana"), choice("Kiwi, peeled")], ..Default::default() },
+        ]
+    );
+    assert!(ask.answers.is_empty());
+    assert_eq!(run.pending[&card].tool_call_id.as_deref(), Some("call_1"));
+    assert!(matches!(thread.items.last(), Some(Item::Approval { can_always: false, plan: false, .. })));
+}
+
+#[test]
+fn a_picked_option_goes_back_by_its_value_and_own_words_by_their_own_field() {
+    let colour = || json!({ "q1": colour_and_fruits()["q1"], "q1_other": other("Pick a color?") });
+    assert_eq!(form_filled(colour(), &["(Recommended) Red"]), json!({ "q1": "1" }));
+    assert_eq!(form_filled(colour(), &[" Blue "]), json!({ "q1": "2" }));
+    assert_eq!(form_filled(colour(), &["Teal, like the logo"]), json!({ "q1_other": "Teal, like the logo" }));
+    // An option's value is not its name, and a part of a name is none.
+    assert_eq!(form_filled(colour(), &["2"]), json!({ "q1_other": "2" }));
+    assert_eq!(form_filled(colour(), &["Blue, but darker"]), json!({ "q1_other": "Blue, but darker" }));
+    // With no field of their own, the user's words are the answer.
+    assert_eq!(form_filled(json!({ "q1": colour_and_fruits()["q1"] }), &["Teal"]), json!({ "q1": "Teal" }));
+    // Options listed by value alone, and ones without a name.
+    assert_eq!(form_filled(json!({ "q1": { "type": "string", "title": "Size?", "enum": ["S", "M"] } }), &["M"]), json!({ "q1": "M" }));
+    assert_eq!(form_filled(json!({ "q1": { "type": "string", "title": "Size?", "oneOf": [{ "const": "S" }, { "const": "M", "title": " " }] } }), &["M"]), json!({ "q1": "M" }));
+}
+
+#[test]
+fn several_picks_and_own_words_go_back_together() {
+    let fruits = || json!({ "q1": colour_and_fruits()["q2"], "q1_other": other("Pick fruits?") });
+    assert_eq!(form_filled(fruits(), &["Apple"]), json!({ "q1": ["1"] }));
+    assert_eq!(form_filled(fruits(), &["Banana, Apple"]), json!({ "q1": ["2", "1"] }));
+    // An option with a comma of its own is one option.
+    assert_eq!(form_filled(fruits(), &["Kiwi, peeled"]), json!({ "q1": ["3"] }));
+    assert_eq!(form_filled(fruits(), &["Kiwi, peeled, Apple, figs, dried"]), json!({ "q1": ["3", "1"], "q1_other": "figs, dried" }));
+    assert_eq!(form_filled(fruits(), &["figs, dried"]), json!({ "q1_other": "figs, dried" }));
+    // A word that only begins like an option is the user's own, and an option counts once.
+    assert_eq!(form_filled(fruits(), &["Apple, Applesauce"]), json!({ "q1": ["1"], "q1_other": "Applesauce" }));
+    assert_eq!(form_filled(fruits(), &["Apple, Apple"]), json!({ "q1": ["1"] }));
+    // Of two names that both fit, the longer is meant.
+    let named = json!({ "q1": { "type": "array", "title": "Which?", "items": { "oneOf": [{ "const": "a", "title": "Tests" }, { "const": "b", "title": "Tests, slow ones" }, { "const": "c", "title": "Docs" }] } } });
+    assert_eq!(form_filled(named.clone(), &["Tests, slow ones, Docs"]), json!({ "q1": ["b", "c"] }));
+    assert_eq!(form_filled(named.clone(), &["Tests, Docs"]), json!({ "q1": ["a", "c"] }));
+    // With no field of their own, the user's words go along with the picks.
+    assert_eq!(form_filled(named, &["Docs, a changelog"]), json!({ "q1": ["c", "a changelog"] }));
+    assert_eq!(form_filled(json!({ "q1": { "type": "array", "title": "Sizes?", "items": { "enum": ["S", "M", "L"] } } }), &["S, L"]), json!({ "q1": ["S", "L"] }));
+}
+
+#[test]
+fn a_question_without_options_takes_any_words() {
+    let named = || json!({ "q1": { "type": "string", "title": "  ", "description": " What should it be called? " } });
+    assert_eq!(form_filled(named(), &[" Ruddy, the app "]), json!({ "q1": "Ruddy, the app" }));
+    let mut with_other = named();
+    with_other["q1_other"] = other("What should it be called?");
+    assert_eq!(form_filled(with_other, &["Ruddy"]), json!({ "q1": "Ruddy" }), "its own field is the one for words");
+    let (fields, ask) = questions_of(&asks_questions("1", "c", named())["params"]).unwrap();
+    assert_eq!(ask.questions, [Question { question: "What should it be called?".into(), ..Default::default() }]);
+    assert_eq!(fields, [QuestionField { key: "q1".into(), other_key: None, multi_select: false, choices: Vec::new() }]);
+}
+
+#[test]
+fn ten_questions_come_and_go_back_in_their_order() {
+    let mut properties = serde_json::Map::new();
+    for n in 1..=10 {
+        properties.insert(format!("q{n}"), json!({ "type": "string", "title": format!("Question {n}?"), "oneOf": [{ "const": format!("v{n}"), "title": "Yes" }] }));
+        properties.insert(format!("q{n}_other"), other("…"));
+    }
+    let properties = Value::Object(properties);
+    let (fields, ask) = questions_of(&asks_questions("1", "c", properties.clone())["params"]).unwrap();
+    let wanted: Vec<String> = (1..=10).map(|n| format!("Question {n}?")).collect();
+    assert_eq!(ask.questions.iter().map(|question| question.question.clone()).collect::<Vec<_>>(), wanted);
+    assert_eq!(fields.iter().map(|field| field.key.as_str()).collect::<Vec<_>>(), ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8", "q9", "q10"]);
+    assert_eq!(fields[9].other_key.as_deref(), Some("q10_other"));
+    // The second answer is the second question's, not the tenth's.
+    let mut answers = vec!["Yes"; 10];
+    answers[1] = "second";
+    answers[9] = "tenth";
+    let content = form_filled(properties, &answers);
+    assert_eq!((&content["q2_other"], &content["q10_other"]), (&json!("second"), &json!("tenth")));
+    assert!(content.get("q2").is_none() && content.get("q10").is_none());
+    assert_eq!((&content["q1"], &content["q3"], &content["q9"]), (&json!("v1"), &json!("v3"), &json!("v9")));
+}
+
+#[test]
+fn skipped_questions_let_the_turn_go_on_with_what_was_sent_meanwhile() {
+    for skip in [Answer::Deny, Answer::Once, Answer::Always] {
+        let wire = Wire::default();
+        let (mut run, mut thread) = a_turn(&wire);
+        let first = run.last_prompt;
+        apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+        let (card, _) = asked_on_card(&thread);
+        // Antigravity takes no message while a question waits.
+        sent_mid_turn(&mut thread, "m2", "you choose");
+        assert!(run.steer(&message("m2", "you choose")));
+        assert_eq!(prompts_of(&wire), [words("Ask me")]);
+        run.answer(&card, skip).unwrap();
+        let lines = wire.lines();
+        assert_eq!(lines[lines.len() - 2], json!({ "jsonrpc": "2.0", "id": "1", "result": { "action": "decline" } }));
+        assert_eq!(prompts_of(&wire), [words("Ask me"), words("you choose")]);
+        assert!(!run.denied && run.held.is_empty() && run.pending.is_empty() && run.prompting);
+        assert!(run.answer(&card, Answer::Deny).is_err(), "skipped once");
+        // The turn ends like any other, with no word of a step that was denied.
+        assert!(apply(&mut thread, run.on_message(&json!({ "jsonrpc": "2.0", "id": first, "result": { "stopReason": "end_turn" } }))).is_none());
+        assert!(read(&thread, "m2"));
+        let ended = run.on_message(&json!({ "jsonrpc": "2.0", "id": run.last_prompt, "result": { "stopReason": "end_turn" } }));
+        assert_eq!(apply(&mut thread, ended), Some(Outcome::Completed));
+        assert!(notices(&thread).is_empty(), "{:?}", notices(&thread));
+    }
+}
+
+#[test]
+fn a_message_sent_while_a_question_waits_goes_after_its_answers() {
+    let wire = Wire::default();
+    let (mut run, mut thread) = a_turn(&wire);
+    apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+    apply(&mut thread, run.on_message(&asks_to_run(7, "npm test")));
+    let card = |tool: &str| thread.items.iter().find_map(|item| match item { Item::Approval { id, tool: of, .. } if of == tool => Some(id.clone()), _ => None }).unwrap();
+    let (questions, step) = (card("AskUserQuestion"), card("Bash"));
+    assert!(run.steer(&message("m2", "and hurry")));
+    run.answer_questions(&questions, &["Blue".to_string(), "Apple".to_string()]).unwrap();
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "1", "result": { "action": "accept", "content": { "q1": "2", "q2": ["1"] } } }));
+    assert_eq!(run.held.len(), 1, "the command still waits");
+    run.answer(&step, Answer::Once).unwrap();
+    assert_eq!(prompts_of(&wire).last(), Some(&words("and hurry")));
+    assert!(run.held.is_empty());
+}
+
+#[test]
+fn stop_answers_questions_and_steps_each_in_their_own_words() {
+    let wire = Wire::default();
+    let (mut run, mut thread) = a_turn(&wire);
+    apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+    apply(&mut thread, run.on_message(&asks_to_run(7, "npm test")));
+    assert!(run.cancel());
+    assert!(run.pending.is_empty());
+    let lines = wire.lines();
+    let to = |id: Value| lines.iter().filter(|line| line["method"].is_null() && line["id"] == id).map(|line| line["result"].clone()).collect::<Vec<_>>();
+    assert_eq!(to(json!("1")), [json!({ "action": "cancel" })]);
+    assert_eq!(to(json!(7)), [json!({ "outcome": { "outcome": "cancelled" } })]);
+    // The step that asked is told of as failed after that: it has nothing left to withdraw.
+    apply(&mut thread, run.on_message(&json!({ "id": run.last_prompt, "result": { "stopReason": "cancelled" } })));
+    tidy(&mut thread);
+    assert_eq!(states(&thread), [ApprovalState::Expired, ApprovalState::Expired]);
+}
+
+#[test]
+fn a_question_whose_step_is_over_can_be_answered_no_more() {
+    for status in ["completed", "failed"] {
+        // Whether or not Antigravity told of the step when it began.
+        for told in [true, false] {
+            let wire = Wire::default();
+            let (mut run, mut thread) = a_turn(&wire);
+            if told {
+                apply(&mut thread, run.on_message(&a_call("tool_call", "call_1", "ask_question", json!({}))));
+            }
+            apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+            let (card, _) = asked_on_card(&thread);
+            assert!(run.steer(&message("m2", "never mind")));
+            let mut over = a_call("tool_call_update", "call_2", "ask_question", json!({}));
+            over["params"]["update"]["status"] = json!(status);
+            // Another step that ends, or this one going on, leaves the card.
+            apply(&mut thread, run.on_message(&over));
+            over["params"]["update"]["toolCallId"] = json!("call_1");
+            let mut going = over.clone();
+            going["params"]["update"]["status"] = json!("in_progress");
+            apply(&mut thread, run.on_message(&going));
+            assert_eq!((states(&thread), thread.status), (vec![ApprovalState::Pending], Status::Waiting));
+            assert_eq!(prompts_of(&wire).len(), 1);
+
+            apply(&mut thread, run.on_message(&over));
+            assert_eq!((states(&thread), thread.status), (vec![ApprovalState::Expired], Status::Working));
+            assert!(run.pending.is_empty());
+            assert_eq!(prompts_of(&wire).last(), Some(&words("never mind")));
+            assert!(wire.lines().iter().all(|line| line["id"] != "1"), "nobody answered it");
+            assert_eq!(run.answer_questions(&card, &["Blue".to_string(), "Apple".to_string()]), Err("These questions were already answered.".to_string()));
+            if told {
+                let state = if status == "completed" { ToolState::Ok } else { ToolState::Error };
+                assert_eq!(steps(&thread), [("AskUserQuestion".to_string(), "Asked you".to_string(), state)]);
+            }
+        }
+    }
+    // With something else still to answer, the thread goes on waiting for that.
+    let wire = Wire::default();
+    let (mut run, mut thread) = a_turn(&wire);
+    apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+    apply(&mut thread, run.on_message(&asks_to_run(7, "npm test")));
+    assert!(run.steer(&message("m2", "never mind")));
+    apply(&mut thread, run.on_message(&a_call("tool_call_update", "call_1", "ask_question", json!({}))));
+    assert_eq!((states(&thread), thread.status), (vec![ApprovalState::Expired, ApprovalState::Pending], Status::Waiting));
+    assert_eq!((run.pending.len(), run.held.len()), (1, 1));
+    // Leave for a step goes the same way once that step is over.
+    apply(&mut thread, run.on_message(&a_call("tool_call_update", "c7", "run_command", json!({}))));
+    assert_eq!((states(&thread), thread.status), (vec![ApprovalState::Expired, ApprovalState::Expired], Status::Working));
+    assert_eq!(prompts_of(&wire).last(), Some(&words("never mind")));
+}
+
+#[test]
+fn a_form_ruddy_cannot_show_is_refused_so_antigravity_goes_on() {
+    let question = || colour_and_fruits()["q1"].clone();
+    let mut forms: Vec<(&str, Value)> = [
+        ("no fields", json!({})),
+        ("no question among them", json!({ "email": { "type": "string", "title": "Your email" } })),
+        ("something else beside a question", json!({ "q1": question(), "agree": { "type": "boolean", "title": "Agree?" } })),
+        ("a yes or no", json!({ "q1": { "type": "boolean", "title": "Sure?" } })),
+        ("a number", json!({ "q1": { "type": "integer", "title": "How many?" } })),
+        ("no words", json!({ "q1": { "type": "string" } })),
+        ("no options to pick several of", json!({ "q1": { "type": "array", "title": "Which?", "items": { "type": "string" } } })),
+        ("an empty list of options", json!({ "q1": { "type": "string", "title": "Which?", "oneOf": [] } })),
+        ("an option without a value", json!({ "q1": { "type": "string", "title": "Which?", "oneOf": [{ "title": "Red" }] } })),
+        ("no zeroth question", json!({ "q0": question() })),
+        ("no signed number", json!({ "q+1": question() })),
+        ("own words for no question", json!({ "q1": question(), "q2_other": other("?") })),
+        ("own words that are none", json!({ "q1": question(), "q1_other": { "type": "boolean", "title": "Other" } })),
+    ]
+    .into_iter()
+    .map(|(what, properties)| (what, asks_questions("1", "call_1", properties)))
+    .collect();
+    let mut page = asks_questions("1", "call_1", colour_and_fruits());
+    page["params"]["mode"] = json!("url");
+    page["params"]["url"] = json!("https://example.com/sign-in");
+    let mut unnamed = asks_questions("1", "call_1", colour_and_fruits());
+    unnamed["params"].as_object_mut().unwrap().remove("mode");
+    let mut listed = asks_questions("1", "call_1", json!([]));
+    listed["params"]["requestedSchema"]["properties"] = json!([question()]);
+    let mut bare = asks_questions("1", "call_1", json!({}));
+    bare["params"].as_object_mut().unwrap().remove("requestedSchema");
+    forms.extend([("a page to open", page), ("no mode", unnamed), ("fields in a list", listed), ("no form", bare)]);
+    for (what, form) in forms {
+        let wire = Wire::default();
+        let (mut run, mut thread) = a_turn(&wire);
+        assert!(run.on_message(&form).is_empty(), "{what}");
+        assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "1", "error": { "code": -32601, "message": "Not supported by Ruddy." } }), "{what}");
+        assert!(run.pending.is_empty() && waiting(&thread).is_none() && thread.status == Status::Working, "{what}");
+        // The turn goes on.
+        apply(&mut thread, run.on_message(&chunk("Which color do you want?")));
+        assert_eq!(replies(&thread), ["Which color do you want?"]);
+    }
+}
+
+#[test]
+fn asking_the_user_is_a_step_with_words_of_its_own() {
+    let call = json!({ "title": "Run ask_question", "kind": "execute" });
+    let step = step("ask_question", &json!({}), &call, "/work/project", None);
+    assert_eq!((step.name.as_str(), step.summary.as_str()), ("AskUserQuestion", "Asked you"));
+    assert!(step.page.is_none());
+}
+
+#[test]
+fn answers_are_taken_once_and_only_when_whole() {
+    let wire = Wire::default();
+    let (mut run, mut thread) = a_turn(&wire);
+    apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+    let (card, _) = asked_on_card(&thread);
+    let before = wire.lines().len();
+    let say = |answers: &[&str]| answers.iter().map(|answer| answer.to_string()).collect::<Vec<_>>();
+    let unfinished = Err("Answer every question first.".to_string());
+    for answers in [say(&[]), say(&["Blue"]), say(&["Blue", "Apple", "More"]), say(&["Blue", ""]), say(&[" \n", "Apple"])] {
+        assert_eq!(run.answer_questions(&card, &answers), unfinished, "{answers:?}");
+    }
+    assert_eq!((wire.lines().len(), run.pending.len()), (before, 1), "the card still waits");
+    let gone = Err("These questions were already answered.".to_string());
+    assert_eq!(run.answer_questions("another", &say(&["Blue", "Apple"])), gone);
+    run.answer_questions(&card, &say(&["Blue", "Apple"])).unwrap();
+    assert_eq!(run.answer_questions(&card, &say(&["Blue", "Apple"])), gone);
+    assert_eq!(wire.lines().len(), before + 1);
+    // Leave for a step is not given in words.
+    apply(&mut thread, run.on_message(&asks_to_run(7, "npm test")));
+    let (step, ..) = waiting(&thread).unwrap();
+    assert_eq!(run.answer_questions(&step, &say(&["yes"])), gone);
+    assert_eq!(run.pending.len(), 1);
+}
+
+/// From the card to Antigravity and back into the thread, the way the window and a manager answer.
+#[test]
+fn a_card_s_answers_reach_antigravity_and_stay_in_the_thread() {
+    let (app, root) = app_with_a_project();
+    let wire = Wire::default();
+    let (mut run, mut thread) = a_turn(&wire);
+    apply(&mut thread, run.on_message(&asks_questions("1", "call_1", colour_and_fruits())));
+    apply(&mut thread, run.on_message(&asks_questions("2", "call_2", json!({ "q1": { "type": "string", "title": "Its name?" } }))));
+    let cards: Vec<String> = thread.items.iter().filter_map(|item| match item { Item::Approval { id, .. } => Some(id.clone()), _ => None }).collect();
+    let id = thread.id.clone();
+    app.state::<AppState>().store.lock().unwrap().data.threads.push(thread);
+    RUNS.lock().unwrap().insert(id.clone(), run);
+
+    let answers = vec!["Blue".to_string(), "Apple, figs".to_string()];
+    assert_eq!(crate::runner::answer_questions(&app, &id, &cards[0], vec!["Blue".into()]), Err("Answer every question first.".to_string()));
+    crate::runner::answer_questions(&app, &id, &cards[0], answers.clone()).unwrap();
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "1", "result": { "action": "accept", "content": { "q1": "2", "q2": ["1"], "q2_other": "figs" } } }));
+    let now = current(&app, &id);
+    assert_eq!((states(&now), now.status), (vec![ApprovalState::Allowed, ApprovalState::Pending], Status::Waiting));
+    let kept = now.items.iter().find_map(|item| match item { Item::Approval { id, ask: Some(ask), .. } if *id == cards[0] => Some(ask.answers.clone()), _ => None });
+    assert_eq!(kept, Some(answers.clone()));
+    assert_eq!(crate::runner::answer_questions(&app, &id, &cards[0], answers), Err("These questions were already answered.".to_string()));
+
+    // The other is skipped, and the turn is at work again.
+    crate::runner::answer(&app, &id, &cards[1], Answer::Deny).unwrap();
+    assert_eq!(wire.last(), json!({ "jsonrpc": "2.0", "id": "2", "result": { "action": "decline" } }));
+    let now = current(&app, &id);
+    assert_eq!((states(&now), now.status), (vec![ApprovalState::Allowed, ApprovalState::Denied], Status::Working));
+    RUNS.lock().unwrap().remove(&id);
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -351,6 +351,7 @@ fn read_into<R: Runtime>(
         if found && pending.is_none() {
             thread.last_active_at = thread.last_active_at.max(at);
             thread.status = Status::Idle;
+            crate::threads::bring_back(thread);
         }
         if let Some(leaf) = read.leaf {
             // The messages about to go follow what came in, and a fork from them takes that along.
@@ -1207,6 +1208,29 @@ note gone
             assert!(words.windows(3).any(|three| three == came) && words.contains(&"not sent: Go on.".into()), "{words:#?}");
             assert_eq!(catch_up_all(&it.app, true), Ok(0));
         }
+    }
+
+    /// The watcher leaves an archived thread be. Brought up to date as it is opened, one that went
+    /// on elsewhere comes back.
+    #[cfg(unix)]
+    #[test]
+    fn an_archived_thread_comes_back_with_what_was_done_elsewhere() {
+        let it = Played::new();
+        let put_away = || {
+            update_thread(&it.app, &it.thread, true, |thread| {
+                thread.marks.archived = true;
+                thread.marks.archived_at = Some(1);
+            })
+        };
+        put_away();
+        assert_eq!(catch_up_thread(&it.app, &it.thread), Ok(false));
+        assert!(it.now().marks.archived, "nothing was done");
+        it.goes_on(&[HERE, THERE]);
+        assert_eq!(catch_up_all(&it.app, true), Ok(0));
+        assert!(it.now().marks.archived);
+        assert_eq!(catch_up_thread(&it.app, &it.thread), Ok(true));
+        let marks = it.now().marks;
+        assert!(!marks.archived && marks.archived_at.is_none());
     }
 
     #[cfg(unix)]

@@ -2109,6 +2109,7 @@ fn phone_answered<R: Runtime>(app: &AppHandle<R>, thread_id: &str, answer: Resul
 /// follows from Claude Code's record of the session, where it is kept under the same id.
 fn from_phone<R: Runtime>(app: &AppHandle<R>, thread_id: &str, uuid: &str) {
     let mut session = None;
+    crate::threads::unarchive(app, thread_id);
     update_thread(app, thread_id, true, |thread| {
         session = thread.session_id.clone();
         if !thread.items.iter().any(|item| matches!(item, Item::User { id, .. } if id == uuid)) {
@@ -2849,9 +2850,12 @@ fn with_answers(input: &Value, ask: &Ask, answers: &[String]) -> Value {
 
 /// The user answered the questions on a card: one answer per question, in order.
 pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answers: Vec<String>) -> Result<(), String> {
-    // Codex, Grok Build and DeepSeek Harness ask questions of their own, and take the answers in their own form.
+    // Codex, Antigravity, Grok Build and DeepSeek Harness ask questions of their own, and take the answers in their own form.
     if codex::has_run(thread_id) {
         return codex::answer_questions(app, thread_id, approval_id, answers);
+    }
+    if agy::has_run(thread_id) {
+        return agy::answer_questions(app, thread_id, approval_id, answers);
     }
     if grok::has_run(thread_id) {
         return grok::answer_questions(app, thread_id, approval_id, answers);
@@ -3354,6 +3358,22 @@ mod tests {
         assert_eq!(run.child.wait().unwrap().signal(), Some(libc::SIGINT));
         let thread = crate::e2e::current(&app, "t");
         assert!(thread.status == Status::Working && thread.marks.stopping.is_some(), "its reader says when it is over: {thread:#?}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_message_from_the_phone_brings_an_archived_thread_back() {
+        let (app, root) = crate::e2e::app_with_a_project();
+        a_thread(&app);
+        update_thread(&app, "t", false, |thread| {
+            thread.status = Status::Idle;
+            thread.marks.archived = true;
+            thread.marks.archived_at = Some(1);
+        });
+        from_phone(&app, "t", "from-the-phone");
+        let thread = crate::e2e::current(&app, "t");
+        assert!(!thread.marks.archived && thread.marks.archived_at.is_none());
+        assert_eq!((thread.status, thread.items.len()), (Status::Working, 1));
         let _ = std::fs::remove_dir_all(root);
     }
 

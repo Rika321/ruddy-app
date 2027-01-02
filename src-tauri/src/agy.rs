@@ -18,17 +18,19 @@
 //! - A session that is carried on or forked comes back on the user's own model, level and
 //!   mode in Antigravity, so every run sets all three.
 //! - Antigravity forks a whole session, never from a message in it.
+//! - Its questions for the user (`ask_question`) come as a form to fill in (`elicitation/create`),
+//!   which it sends only to a client that says it takes one. A skipped form does not end the turn.
 //! - The models and their levels come from `agy models`, which opens no session. The plan
 //!   the account has comes with each session a run opens, and is kept for Settings.
 //! - Signing in and out is `agy login` and `agy logout` (`signin.rs`). What is left of the
 //!   plan is `agy usage`.
 //!
-//! Checked against agy 1.5.31.
+//! Checked against agy 1.5.31, and the questions against 1.6.7.
 
 use crate::agents::{self, AgentStatus, ModeOption, ModelOption, Options};
 use crate::model::{
-    now_ms, new_id, ApprovalState, Attachment, AttachmentKind, Goal, GoalState, Item, Marks, Page, Ran, RunOptions, Status, Thread, Todo, TodoState,
-    Tokens, ToolState, STOPPED,
+    self, now_ms, new_id, ApprovalState, Ask, Attachment, AttachmentKind, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread,
+    Todo, TodoState, Tokens, ToolState, STOPPED,
 };
 use crate::report::{McpServer, McpState};
 use crate::runner::{first_line, relative, show_thought, Answer, Message, StartArgs, WHOLE};
@@ -672,7 +674,8 @@ fn hello() -> Value {
     json!({
         "protocolVersion": PROTOCOL,
         // Ruddy reads no files and runs no terminals for the agent: Antigravity has its own tools.
-        "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
+        // It does put a form to the user, which is how Antigravity asks its questions.
+        "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "elicitation": { "form": {} } },
         "clientInfo": { "name": "ruddy", "title": "Ruddy", "version": env!("CARGO_PKG_VERSION") },
     })
 }
@@ -706,16 +709,159 @@ enum Asked {
 struct Pending {
     /// The id Antigravity asked under. The answer goes back under the same one.
     request: Value,
-    /// Antigravity's own names for yes, this once, and for no.
-    allow: Option<String>,
-    reject: Option<String>,
+    reply: Reply,
+    /// The step that asks, by Antigravity's id of it. Once the step is over nobody can answer.
+    tool_call_id: Option<String>,
+}
+
+/// What an answer is made of, by what Antigravity asked.
+#[derive(Debug)]
+enum Reply {
+    /// Leave for a step: Antigravity's own names for yes, this once, and for no.
+    Step { allow: Option<String>, reject: Option<String> },
+    /// Questions, in the order the card asks them.
+    Questions(Vec<QuestionField>),
 }
 
 impl Pending {
-    /// The answer that says nobody answered: the run stopped.
-    fn unanswered() -> Value {
-        json!({ "outcome": { "outcome": "cancelled" } })
+    fn new(request: &Value, reply: Reply, params: &Value) -> Self {
+        let tool_call_id = params["toolCallId"].as_str().or(params["toolCall"]["toolCallId"].as_str()).filter(|id| !id.is_empty());
+        Self { request: request.clone(), reply, tool_call_id: tool_call_id.map(str::to_string) }
     }
+
+    /// The answer that says nobody answered: the run stopped.
+    fn unanswered(&self) -> Value {
+        match self.reply {
+            Reply::Step { .. } => json!({ "outcome": { "outcome": "cancelled" } }),
+            Reply::Questions(_) => json!({ "action": "cancel" }),
+        }
+    }
+}
+
+/// Where the answer to one question goes in Antigravity's form.
+#[derive(Debug, PartialEq, Eq)]
+struct QuestionField {
+    /// The question's own field: `q1`.
+    key: String,
+    /// The field for the user's own words beside it, if the form has one: `q1_other`.
+    other_key: Option<String>,
+    multi_select: bool,
+    /// The options, each with the value Antigravity knows it by and its words on the card.
+    choices: Vec<(String, String)>,
+}
+
+impl QuestionField {
+    /// Puts the user's answer, as the card gives it, into the form.
+    fn fill(&self, answer: &str, content: &mut serde_json::Map<String, Value>) {
+        let answer = answer.trim();
+        if self.multi_select {
+            let (mut values, own) = self.picked(answer);
+            if !own.is_empty() {
+                match &self.other_key {
+                    Some(other) => drop(content.insert(other.clone(), json!(own))),
+                    // With no field for them, the user's words go along with what was picked.
+                    None => values.push(own),
+                }
+            }
+            if !values.is_empty() {
+                content.insert(self.key.clone(), json!(values));
+            }
+            return;
+        }
+        let value = self.choices.iter().find(|(_, label)| label == answer).map(|(value, _)| value.as_str());
+        let key = match &self.other_key {
+            Some(other) if value.is_none() && !self.choices.is_empty() => other,
+            _ => &self.key,
+        };
+        content.insert(key.clone(), json!(value.unwrap_or(answer)));
+    }
+
+    /// The options in an answer that joins several by ", ", by their values, and the user's own
+    /// words after them, if any. An option may have a comma of its own.
+    fn picked<'a>(&self, answer: &'a str) -> (Vec<&str>, &'a str) {
+        let (mut rest, mut values) = (answer, Vec::new());
+        while !rest.is_empty() {
+            let longest = self
+                .choices
+                .iter()
+                .filter(|(_, label)| rest.strip_prefix(label.as_str()).is_some_and(|after| after.is_empty() || after.starts_with(", ")))
+                .max_by_key(|(_, label)| label.len());
+            let Some((value, label)) = longest else { break };
+            if !values.contains(&value.as_str()) {
+                values.push(value.as_str());
+            }
+            rest = rest[label.len()..].strip_prefix(", ").unwrap_or_default();
+        }
+        (values, rest.trim())
+    }
+}
+
+/// The number of a question's field in Antigravity's form: 2 for `q2`.
+fn question_number(key: &str) -> Option<usize> {
+    let number = key.strip_prefix('q').filter(|number| number.bytes().all(|digit| digit.is_ascii_digit()))?;
+    number.parse().ok().filter(|number| *number > 0)
+}
+
+/// The questions in a form of Antigravity's, as a card asks them, and where each answer goes:
+/// `q1`, `q2` and so on, each with `q1_other` beside it for the user's own words. None for a form
+/// that is anything else, or that has more in it than Ruddy could show.
+fn questions_of(params: &Value) -> Option<(Vec<QuestionField>, Ask)> {
+    let properties = params["requestedSchema"]["properties"].as_object().filter(|_| params["mode"] == "form")?;
+    let mut numbered: Vec<(usize, &String, &Value)> = Vec::new();
+    for (key, asked) in properties {
+        if let Some(number) = question_number(key) {
+            numbered.push((number, key, asked));
+            continue;
+        }
+        let beside = key.strip_suffix("_other").filter(|question| question_number(question).is_some() && properties.contains_key(*question));
+        if beside.is_none() || asked["type"] != "string" {
+            return None;
+        }
+    }
+    if numbered.is_empty() {
+        return None;
+    }
+    // By number: the form's fields come by name, `q10` before `q2`.
+    numbered.sort_by_key(|(number, ..)| *number);
+    let (mut fields, mut questions) = (Vec::new(), Vec::new());
+    for (_, key, asked) in numbered {
+        let question = words_in(&asked["title"]).or_else(|| words_in(&asked["description"]))?;
+        let (multi_select, offered) = match asked["type"].as_str()? {
+            "string" => (false, offered_in(asked)?),
+            "array" => (true, offered_in(&asked["items"]).filter(|offered| !offered.is_empty())?),
+            _ => return None,
+        };
+        let (values, options): (Vec<String>, Vec<model::Choice>) = offered.into_iter().unzip();
+        let choices = values.into_iter().zip(options.iter().map(|option| option.label.clone())).collect();
+        let other_key = Some(format!("{key}_other")).filter(|other| properties.contains_key(other));
+        fields.push(QuestionField { key: key.clone(), other_key, multi_select, choices });
+        questions.push(Question { question, header: String::new(), multi_select, options });
+    }
+    Some((fields, Ask { questions, answers: Vec::new() }))
+}
+
+/// The options a field of a form offers, each with the value it goes by. Empty for a field that
+/// takes any words; None when they do not read as options.
+fn offered_in(field: &Value) -> Option<Vec<(String, model::Choice)>> {
+    let Some(listed) = ["oneOf", "anyOf", "enum"].iter().map(|way| &field[*way]).find(|listed| !listed.is_null()) else {
+        return Some(Vec::new());
+    };
+    let listed = listed.as_array().filter(|listed| !listed.is_empty())?;
+    listed
+        .iter()
+        .map(|option| {
+            // `enum` lists the values alone, the others each value with its words.
+            let value = option.as_str().or(option["const"].as_str())?;
+            let label = words_in(&option["title"]).or_else(|| Some(value.trim().to_string()).filter(|value| !value.is_empty()))?;
+            let description = words_in(&option["description"]).unwrap_or_default();
+            Some((value.to_string(), model::Choice { label, description, preview: None }))
+        })
+        .collect()
+}
+
+/// The words a value holds, if there are any.
+fn words_in(value: &Value) -> Option<String> {
+    value.as_str().map(str::trim).filter(|words| !words.is_empty()).map(str::to_string)
 }
 
 /// A step the agent has started.
@@ -1332,7 +1478,7 @@ impl Run {
         self.held.clear();
         // What Antigravity was waiting on is answered too, as the protocol asks.
         for (_, pending) in std::mem::take(&mut self.pending) {
-            let _ = self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": Pending::unanswered() }));
+            let _ = self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": pending.unanswered() }));
         }
         true
     }
@@ -1676,11 +1822,35 @@ impl Run {
 
     fn step_changed(&mut self, update: &Value, initial: Option<&mut ToolState>) -> Vec<Effect> {
         let Some(id) = update["toolCallId"].as_str() else { return Vec::new() };
-        let mut state = match update["status"].as_str() {
+        let state = match update["status"].as_str() {
             Some("completed") => ToolState::Ok,
             Some("failed") => ToolState::Error,
             _ => return Vec::new(),
         };
+        let mut effects = self.withdrawn(id);
+        effects.extend(self.step_over(id, state, update, initial));
+        effects
+    }
+
+    /// A step is over without the answer it asked for: nobody can give it any more.
+    fn withdrawn(&mut self, call: &str) -> Vec<Effect> {
+        let asked_by = |pending: &Pending| pending.tool_call_id.as_deref() == Some(call);
+        let gone: Vec<String> = self.pending.iter().filter(|(_, pending)| asked_by(pending)).map(|(id, _)| id.clone()).collect();
+        if gone.is_empty() {
+            return Vec::new();
+        }
+        self.pending.retain(|id, _| !gone.contains(id));
+        self.send_held();
+        let working = self.prompting;
+        vec![change(true, move |thread| {
+            for id in &gone {
+                settle_approval(thread, id, ApprovalState::Expired);
+            }
+            goes_on(thread, working);
+        })]
+    }
+
+    fn step_over(&mut self, id: &str, mut state: ToolState, update: &Value, initial: Option<&mut ToolState>) -> Vec<Effect> {
         let stopped = self.stopped;
         let Some(call) = self.calls.get_mut(id) else { return Vec::new() };
         // What a stopped command printed comes once the turn is over, in a step that already is.
@@ -1775,13 +1945,52 @@ impl Run {
         })]
     }
 
-    /// Antigravity asks Ruddy for something: the user's leave for a step.
+    /// Antigravity asks Ruddy for something: the user's leave for a step, or answers to its questions.
     fn on_request(&mut self, method: &str, request: &Value, params: &Value) -> Vec<Effect> {
-        if method != "session/request_permission" {
-            let error = json!({ "code": -32601, "message": "Not supported by Ruddy." });
-            let _ = self.send(&json!({ "jsonrpc": "2.0", "id": request, "error": error }));
-            return Vec::new();
+        match method {
+            "session/request_permission" => return self.asks_leave(request, params),
+            "elicitation/create" => {
+                if let Some((fields, ask)) = questions_of(params) {
+                    return self.asks_questions(request, params, fields, ask);
+                }
+            }
+            _ => {}
         }
+        // Told so, Antigravity goes on without it.
+        let error = json!({ "code": -32601, "message": "Not supported by Ruddy." });
+        let _ = self.send(&json!({ "jsonrpc": "2.0", "id": request, "error": error }));
+        Vec::new()
+    }
+
+    /// Antigravity has questions for the user: a card in the thread, which waits on it.
+    fn asks_questions(&mut self, request: &Value, params: &Value, fields: Vec<QuestionField>, ask: Ask) -> Vec<Effect> {
+        let id = new_id();
+        self.pending.insert(id.clone(), Pending::new(request, Reply::Questions(fields), params));
+        let item = Item::Approval {
+            id,
+            at: now_ms(),
+            title: "Antigravity asks".into(),
+            detail: ask.questions.iter().map(|question| question.question.as_str()).collect::<Vec<_>>().join("\n"),
+            tool: "AskUserQuestion".into(),
+            can_always: false,
+            plan: false,
+            always_label: None,
+            always_note: None,
+            note: None,
+            app: None,
+            ask: Some(ask),
+            state: ApprovalState::Pending,
+        };
+        let mut effects = self.thought_over();
+        effects.push(change(true, move |thread| {
+            thread.status = Status::Waiting;
+            thread.items.push(item);
+        }));
+        effects
+    }
+
+    /// Antigravity asks for the user's leave for a step.
+    fn asks_leave(&mut self, request: &Value, params: &Value) -> Vec<Effect> {
         let asked = &params["toolCall"];
         let (tool, input) = tool_of(asked);
         let option = |kind: &str| {
@@ -1800,13 +2009,12 @@ impl Run {
             }
         }
         let wanted = wanted(&tool, &input, asked, &self.cwd);
-        let pending = Pending {
-            request: request.clone(),
+        let reply = Reply::Step {
             allow: option("allow_once").or_else(|| option("allow_always")),
             reject: option("reject_once").or_else(|| option("reject_always")),
         };
         let id = new_id();
-        self.pending.insert(id.clone(), pending);
+        self.pending.insert(id.clone(), Pending::new(request, reply, params));
         let item = Item::Approval {
             id,
             at: now_ms(),
@@ -1831,8 +2039,18 @@ impl Run {
     /// Sends the user's answer to an approval. Antigravity takes yes for this one step, or no.
     fn answer(&mut self, approval: &str, answer: Answer) -> Result<(), String> {
         let pending = self.pending.remove(approval).ok_or("This request was already answered.")?;
+        let (allow, reject) = match pending.reply {
+            Reply::Step { allow, reject } => (allow, reject),
+            // Questions are answered with `answer_questions`: this skips them. The turn goes on all
+            // the same, unlike after a step that was denied, and takes what was sent meanwhile.
+            Reply::Questions(_) => {
+                self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": { "action": "decline" } }))?;
+                self.send_held();
+                return Ok(());
+            }
+        };
         let yes = !matches!(answer, Answer::Deny);
-        let outcome = match if yes { pending.allow } else { pending.reject } {
+        let outcome = match if yes { allow } else { reject } {
             Some(option) => json!({ "outcome": "selected", "optionId": option }),
             // With no such answer on offer, the step is left undone.
             None => json!({ "outcome": "cancelled" }),
@@ -1847,6 +2065,25 @@ impl Run {
             // Antigravity ends the turn at a Deny: what waited starts the next one.
             self.held.clear();
         }
+        Ok(())
+    }
+
+    /// Sends the user's answers to Antigravity's questions, one per question in order.
+    fn answer_questions(&mut self, approval: &str, answers: &[String]) -> Result<(), String> {
+        let answered = || "These questions were already answered.".to_string();
+        let Some(Pending { reply: Reply::Questions(fields), .. }) = self.pending.get(approval) else {
+            return Err(answered());
+        };
+        if fields.len() != answers.len() || answers.iter().any(|answer| answer.trim().is_empty()) {
+            return Err("Answer every question first.".into());
+        }
+        let mut content = serde_json::Map::new();
+        for (field, answer) in fields.iter().zip(answers) {
+            field.fill(answer, &mut content);
+        }
+        let pending = self.pending.remove(approval).ok_or_else(answered)?;
+        self.send(&json!({ "jsonrpc": "2.0", "id": pending.request, "result": { "action": "accept", "content": content } }))?;
+        self.send_held();
         Ok(())
     }
 }
@@ -2132,6 +2369,7 @@ fn step(tool: &str, input: &Value, call: &Value, cwd: &str, at: Option<&str>) ->
         "read_url_content" => ("WebFetch", format!("Fetched {}", first_line(text("Url"), WHOLE)), None),
         "browser_subagent" => ("Agent", "Worked in its browser".to_string(), None),
         "generate_image" => ("Write", "Made a picture".to_string(), None),
+        "ask_question" => ("AskUserQuestion", "Asked you".to_string(), None),
         other => {
             // A browser's steps say what they did, as they do for the other agents.
             let summary = match browser::action(other) {
@@ -2242,6 +2480,16 @@ fn settle_approval(thread: &mut Thread, approval: &str, now: ApprovalState) {
     }
 }
 
+/// Something the thread waited on is settled: it waits on what is left, or else goes on with the
+/// turn, if one is under way.
+fn goes_on(thread: &mut Thread, working: bool) {
+    if thread.items.iter().any(|item| matches!(item, Item::Approval { state: ApprovalState::Pending, .. })) {
+        thread.status = Status::Waiting;
+    } else if working {
+        thread.status = Status::Working;
+    }
+}
+
 /// A turn that ended well on a plan leaves the thread waiting for the user's answer to it,
 /// though the process goes like any other.
 fn leave_plan(thread: &mut Thread, run: &mut Run, went_well: bool) {
@@ -2302,6 +2550,7 @@ pub fn set_plan_aside(thread: &mut Thread) {
 fn answer_plan<R: Runtime>(app: &AppHandle<R>, thread_id: &str, planned: Planned, answer: Answer) {
     let approved = !matches!(answer, Answer::Deny);
     let between = crate::runner::Between::new(thread_id);
+    crate::threads::unarchive(app, thread_id);
     update_thread(app, thread_id, true, |thread| {
         settle_approval(thread, &planned.approval, if approved { ApprovalState::Allowed } else { ApprovalState::Denied });
         thread.status = if approved { Status::Working } else { Status::Idle };
@@ -2513,13 +2762,39 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
                 Answer::Deny => ApprovalState::Denied,
             },
         );
-        let waiting = thread.items.iter().any(|item| matches!(item, Item::Approval { state: ApprovalState::Pending, .. }));
-        let working = RUNS.lock().unwrap().get(thread_id).is_some_and(|run| run.prompting);
-        if waiting {
-            thread.status = Status::Waiting;
-        } else if working {
-            thread.status = Status::Working;
+        goes_on(thread, RUNS.lock().unwrap().get(thread_id).is_some_and(|run| run.prompting));
+    });
+    Ok(())
+}
+
+/// The user answered Antigravity's questions on a card: one answer per question, in order.
+pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answers: Vec<String>) -> Result<(), String> {
+    let asked = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|thread| thread.id == thread_id);
+        thread.is_some_and(|thread| {
+            thread.items.iter().any(|item| matches!(item, Item::Approval { id, ask: Some(_), state: ApprovalState::Pending, .. } if id == approval_id))
+        })
+    };
+    if !asked {
+        return Err("These questions were already answered.".into());
+    }
+    {
+        let mut runs = RUNS.lock().unwrap();
+        let run = runs.get_mut(thread_id).ok_or("This run has already ended.")?;
+        run.answer_questions(approval_id, &answers)?;
+    }
+    update_thread(app, thread_id, true, |thread| {
+        for item in &mut thread.items {
+            if let Item::Approval { id, ask: Some(ask), state, .. } = item {
+                if id == approval_id {
+                    ask.answers.clone_from(&answers);
+                    *state = ApprovalState::Allowed;
+                }
+            }
         }
+        goes_on(thread, RUNS.lock().unwrap().get(thread_id).is_some_and(|run| run.prompting));
     });
     Ok(())
 }
