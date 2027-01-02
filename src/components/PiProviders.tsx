@@ -7,22 +7,16 @@ import type { PiListed, PiPrompt, PiProvider } from "../lib/piTypes";
 import "../pi.css";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
+import { PiLogo } from "./PiLogo";
 import { THIS_COMPUTER } from "../lib/platform";
 
 /** What the list calls the place where a local or custom endpoint is explained. */
 const CUSTOM = "+custom";
 
-/** One or two letters to stand for a provider: its marks are not Ruddy's to draw. */
-function letters(name: string): string {
-  const words = name.split(/[\s.-]+/).filter(Boolean);
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
-  return name.slice(0, 1);
-}
-
-function Tile({ name, big }: { name: string; big?: boolean }) {
+function Tile({ id, big }: { id: string; big?: boolean }) {
   return (
     <span className={big ? "pip-tile big" : "pip-tile"} aria-hidden="true">
-      {letters(name)}
+      <PiLogo id={id} big={big} />
     </span>
   );
 }
@@ -419,7 +413,7 @@ function Provider({ provider, signIn, listed }: { provider: PiProvider; signIn: 
   return (
     <div className="pip-main" key={provider.id}>
       <div className="pip-head">
-        <Tile name={provider.name} big />
+        <Tile id={provider.id} big />
         <div className="pip-names">
           <h2>{provider.name}</h2>
           <div className="set-state">
@@ -589,7 +583,7 @@ export function PiProviders() {
                       aria-current={open?.id === provider.id ? "true" : undefined}
                       onClick={() => pickPiProvider(provider.id)}
                     >
-                      <Tile name={provider.name} />
+                      <Tile id={provider.id} />
                       <span className="name">{provider.name}</span>
                       {signing ? (
                         <span className="dot busy" role="img" aria-label="signing in" />

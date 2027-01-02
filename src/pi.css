@@ -2,6 +2,131 @@
    every provider on the left and the open one on the right. It borrows Settings'
    buttons, dots and rows of two lines. */
 
+/* The colours of the providers' marks (piLogos.ts), set for a tile on each theme's paper. */
+:root {
+  --pi-logo-ink: #33271b;
+  --pi-logo-bedrock-sky: #147999;
+  --pi-logo-bedrock-blue: #2165d9;
+  --pi-logo-bedrock-violet: #5944e5;
+  --pi-logo-ant-ling: #144dff;
+  --pi-logo-claude: #cc6243;
+  --pi-logo-azure-deep: #114a8b;
+  --pi-logo-azure-shade: #0669bc;
+  --pi-logo-azure-fold: #0072c8;
+  --pi-logo-azure-sky: #1ea4dd;
+  --pi-logo-azure-blue: #197bcb;
+  --pi-logo-baseten: #087a47;
+  --pi-logo-cerebras: #d34812;
+  --pi-logo-cloudflare: #db5f0d;
+  --pi-logo-cloudflare-sun: #f59317;
+  --pi-logo-workers: #cb5400;
+  --pi-logo-deepseek: #405eea;
+  --pi-logo-fireworks: #5019c5;
+  --pi-logo-google-blue: #3374df;
+  --pi-logo-google-green: #20924c;
+  --pi-logo-google-yellow: #eea700;
+  --pi-logo-google-red: #df392c;
+  --pi-logo-vertex-deep: #185bc2;
+  --pi-logo-vertex-mid: #2e73db;
+  --pi-logo-vertex-pale: #508ddc;
+  --pi-logo-huggingface-edge: #d37400;
+  --pi-logo-kimi: #1477ee;
+  --pi-logo-meta-deep: #075fd4;
+  --pi-logo-meta-sky: #0081ee;
+  --pi-logo-minimax-pink: #ce116b;
+  --pi-logo-minimax-coral: #e94222;
+  --pi-logo-mistral-gold: #f4af00;
+  --pi-logo-mistral-amber: #ff9600;
+  --pi-logo-mistral-orange: #fa7000;
+  --pi-logo-mistral-red: #eb460a;
+  --pi-logo-mistral-base: #ce1500;
+  --pi-logo-nvidia: #538509;
+  --pi-logo-codex-lilac: #8874ed;
+  --pi-logo-codex-blue: #5374ef;
+  --pi-logo-codex-violet: #393fe9;
+  --pi-logo-openrouter: #33271b;
+  --pi-logo-qwen-token-plan: #182eed;
+  --pi-logo-together-pink: #d823a3;
+  --pi-logo-together-lavender: #a275d5;
+  --pi-logo-together-orange: #ef4b08;
+  --pi-logo-typesafe: #ae268c;
+  --pi-logo-zhipu: #3859ff;
+  --pi-logo-lmstudio: #5832bc;
+  --pi-logo-vllm-gold: #e29300;
+  --pi-logo-vllm-sky: #1386e2;
+  --pi-logo-perplexity: #007882;
+  --pi-logo-cohere-green: #39594d;
+  --pi-logo-cohere-lilac: #b66ece;
+  --pi-logo-cohere-coral: #eb593e;
+  --pi-logo-sambanova: #c75404;
+  --pi-logo-novita: #008b55;
+  --pi-logo-volcengine-teal: #009aaa;
+  --pi-logo-volcengine-blue: #0066ea;
+  --pi-logo-custom-fill: #f2bf4c;
+}
+
+:root[data-theme="dark"] {
+  --pi-logo-ink: #fbf3dd;
+  --pi-logo-bedrock-sky: #66d5f8;
+  --pi-logo-bedrock-blue: #62adff;
+  --pi-logo-bedrock-violet: #ab97ff;
+  --pi-logo-ant-ling: #78adff;
+  --pi-logo-claude: #f08c69;
+  --pi-logo-azure-deep: #398cda;
+  --pi-logo-azure-shade: #4aabfb;
+  --pi-logo-azure-fold: #4195e6;
+  --pi-logo-azure-sky: #65e1ff;
+  --pi-logo-azure-blue: #39aaff;
+  --pi-logo-baseten: #38e687;
+  --pi-logo-cerebras: #ff8456;
+  --pi-logo-cloudflare: #ff9234;
+  --pi-logo-cloudflare-sun: #ffc152;
+  --pi-logo-workers: #ffa04d;
+  --pi-logo-deepseek: #849dff;
+  --pi-logo-fireworks: #b499ff;
+  --pi-logo-google-blue: #629bff;
+  --pi-logo-google-green: #48c573;
+  --pi-logo-google-yellow: #ffc42a;
+  --pi-logo-google-red: #ff695a;
+  --pi-logo-vertex-deep: #5798ff;
+  --pi-logo-vertex-mid: #7eb6ff;
+  --pi-logo-vertex-pale: #a4d1ff;
+  --pi-logo-huggingface-edge: #ffab20;
+  --pi-logo-kimi: #52a8ff;
+  --pi-logo-meta-deep: #4a9dff;
+  --pi-logo-meta-sky: #75c6ff;
+  --pi-logo-minimax-pink: #ff5dab;
+  --pi-logo-minimax-coral: #ff8157;
+  --pi-logo-mistral-gold: #ffdc30;
+  --pi-logo-mistral-amber: #ffb820;
+  --pi-logo-mistral-orange: #ff8d16;
+  --pi-logo-mistral-red: #ff672a;
+  --pi-logo-mistral-base: #ff4332;
+  --pi-logo-nvidia: #91d339;
+  --pi-logo-codex-lilac: #c7baff;
+  --pi-logo-codex-blue: #91b3ff;
+  --pi-logo-codex-violet: #697aff;
+  --pi-logo-openrouter: #c8f950;
+  --pi-logo-qwen-token-plan: #929eff;
+  --pi-logo-together-pink: #f44dcc;
+  --pi-logo-together-lavender: #d6b9ff;
+  --pi-logo-together-orange: #ff7138;
+  --pi-logo-typesafe: #fa8ddd;
+  --pi-logo-zhipu: #89a7ff;
+  --pi-logo-lmstudio: #b5a1ff;
+  --pi-logo-vllm-gold: #ffc328;
+  --pi-logo-vllm-sky: #53b5ff;
+  --pi-logo-perplexity: #52d4dc;
+  --pi-logo-cohere-green: #86d2b1;
+  --pi-logo-cohere-lilac: #dda1ea;
+  --pi-logo-cohere-coral: #ff866b;
+  --pi-logo-sambanova: #ff9d58;
+  --pi-logo-novita: #36dc8b;
+  --pi-logo-volcengine-teal: #40edeb;
+  --pi-logo-volcengine-blue: #569bff;
+  --pi-logo-custom-fill: #f3b941;
+}
+
 .pip-page {
   min-height: 0;
 }
@@ -116,21 +241,21 @@
   height: 8px;
 }
 
-/* A provider's letters, on a tile: its own mark is not Ruddy's to draw. */
+/* A provider's mark (PiLogo), on a tile that centres it. */
 .pip-tile {
   display: grid;
   flex: none;
   place-items: center;
   width: 24px;
   height: 24px;
-  padding-top: 1px;
   background: var(--band3);
   border-radius: 8px;
   color: var(--text-1);
-  font-family: var(--display);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
+}
+
+.pip-logo {
+  display: block;
+  flex: none;
 }
 
 .pip-item[aria-current="true"] .pip-tile {
@@ -140,9 +265,7 @@
 .pip-tile.big {
   width: 46px;
   height: 46px;
-  padding-top: 2px;
   border-radius: 14px;
-  font-size: 19px;
 }
 
 .pip-foot {

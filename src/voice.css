@@ -17,7 +17,7 @@
   flex: none;
 }
 
-/* The first letter of a provider without a mark, as Pi's providers have them (.pip-tile). */
+/* The first letter of a provider without a mark. */
 .vo-letters {
   padding-top: 2px;
   color: var(--text-1);
