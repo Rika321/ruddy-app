@@ -32,13 +32,20 @@
 
 <img src="docs/images/zh-CN/team-five.png" alt="主导和帮手如何来回：Ruddy 给 Antigravity 派写脚本、给 Codex 派画分镜、给 Claude Code 派配音，各自汇报；再派渲染，Claude Code 请示运行命令，Ruddy 批准，短片交回给你" />
 
-<img src="docs/images/zh-CN/agents.png" alt="不用 MCP，不用 Skills，只要你的 CLI：claude、codex、agy、dsh、pi" />
-
 ### 轻量，且完全可定制的编排
 
-Ruddy 只有 6 MB，只用纯文本和 `ruddy-cli` 命令行就能完成多 Agent 编排。它直接调用你本地已安装的 Agent CLI（Claude Code、Codex、Antigravity、Grok Build、DeepSeek Harness 和 Pi），沿用它们各自的登录——不用配置 MCP、Skills、Hooks、插件，也不需要注册 Ruddy 账号。
+<img src="docs/images/zh-CN/orchestration.png" alt="轻量，全由你定：6 MB，纯文本加 ruddy-cli，不用 MCP、Skills、Hooks、插件或 Ruddy 账号。定制 Swarm：任选主导、帮手、12 套预设。系统提示词开放，可按全部项目、单个项目或某类工作修改。驱动 claude、codex、agy、grok、dsh 和 pi" />
 
-Swarm 的每一环都由你定制：任选主导（任意 Agent 和模型，可置顶常用或收藏搭配），自由挑选帮手、模型、推理强度和能力标签；可以从 12 套内置 Swarm 预设起步、让 **Assemble** 自动推荐阵容，或自己配一套。你还能修改主导与帮手的系统提示词——按全部项目、单个项目或某类工作分别生效，既能在应用内直接改、用你自己的编辑器打开，也能让 Agent 帮你起草改动、先看 diff 再决定是否应用。在「设置」里可以查看最终拼装出的完整提示词；底层的 Swarm 调度命令保持锁定，但同样全文可见。
+<p align="center">6 MB 桌面应用，仅凭纯文本和 <code>ruddy-cli</code> 命令行驱动你的 6 款 Agent CLI——阵容、预设与提示词全归你定。</p>
+
+<details>
+<summary><b>展开查看全部可定制项</b></summary>
+
+- **编排零配置：** 6 MB 桌面应用，以纯文本加 `ruddy-cli` 驱动 Claude Code（`claude`）、Codex（`codex`）、Antigravity（`agy`）、Grok Build（`grok`）、DeepSeek Harness（`dsh`）与 Pi（`pi`）；沿用各自登录，编排本身无需 MCP、Skills、Hooks、插件或 Ruddy 账号。
+- **阵容与预设：** 任选主导（任意 Agent 与模型，可置顶常用或收藏搭配），细调帮手模型、推理强度与能力标签；支持 12 套内置预设、**Assemble** 自动推荐或从零自建。
+- **提示词全敞开：** 按全部项目、单个项目或工作类型修改主导与帮手系统提示词，支持应用内编辑、外部编辑器或 Agent 起草加 diff 审阅；在「设置」里可读完整拼装提示词，底层调度命令保持锁定但全文可见。
+
+</details>
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> 快速开始
 

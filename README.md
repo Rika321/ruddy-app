@@ -32,13 +32,20 @@ Make a 60-second dev movie about how Ruddy works.
 
 <img src="docs/images/team-five.png" alt="How the manager and its workers talk: Ruddy spawns Antigravity for the script, Codex for the frames and Claude Code for the voice, each reports back, Ruddy spawns the render, Claude Code asks to run a command, Ruddy allows it, the movie comes back to you" />
 
-<img src="docs/images/agents.png" alt="No MCP. No skills. Just your CLIs: claude, codex, agy, dsh, pi" />
-
 ### Featherweight, fully customizable orchestration
 
-Ruddy is a 6 MB desktop app that orchestrates with plain text and `ruddy-cli` shell commands, running the agent CLIs you already have—Claude Code, Codex, Antigravity, Grok Build, DeepSeek Harness, and Pi—with their own sign-ins: no MCP servers, skills, hooks, plugins, or Ruddy account needed.
+<img src="docs/images/orchestration.png" alt="Featherweight, fully yours: 6 MB, plain text and ruddy-cli, no MCP, skills, hooks, plugins or Ruddy account. Shape your swarm: any lead, workers, 12 presets. Open system prompts for all projects, one project or a kind of work. Runs claude, codex, agy, grok, dsh and pi" />
 
-Every piece of the swarm is yours to shape: pick who leads (any agent and model, with pinned favorites or starred setups), choose workers, models, reasoning levels, and capabilities, and start from 12 built-in swarm presets, let **Assemble** suggest a team, or build your own. You can also edit the manager and worker system prompts—for every project, one project, or a kind of work—right in the app, in your own editor, or by drafting changes with an agent and reviewing the diff before applying. In Settings, you can read the full assembled prompt; the swarm commands themselves stay locked, and are shown in full.
+<p align="center">6 MB of plain text and <code>ruddy-cli</code> shell commands—driving your 6 agent CLIs with your own rules, presets, and prompts.</p>
+
+<details>
+<summary><b>What's customizable under the hood</b></summary>
+
+- **Zero orchestration setup:** 6 MB desktop app using plain text and `ruddy-cli` across Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`), Grok Build (`grok`), DeepSeek Harness (`dsh`), and Pi (`pi`)—your own sign-ins, no MCP, skills, hooks, plugins, or Ruddy account needed to orchestrate.
+- **Your crew & presets:** Pick any lead (agent and model, with pinned favorites or starred setups), tune worker models, reasoning, and capabilities, and start from 12 built-in presets, **Assemble**, or your own.
+- **Open system prompts:** Edit manager and worker prompts for every project, one project, or a kind of work—in-app, in your editor, or drafted by an agent with diff review. Read the full assembled prompt in Settings; swarm commands stay locked and shown in full.
+
+</details>
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> Get started
 
