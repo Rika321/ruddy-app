@@ -1615,8 +1615,8 @@ card's head.
   project's name, a count of the threads waiting on you or three dots while
   one works, then its threads, with their state and how long ago they were
   active. Sending a message to a thread, worker, or fork moves its group to
-  the top. Past five, "Show all N" shows the rest and "Show fewer" hides
-  them again.
+  the top. Past five, a row with "N more", and a badge for those of them
+  waiting on you, shows the rest; "Tuck away" hides them again.
 - **Folding.** A click on a header (or Enter on it) folds the project or opens
   it again; any number can be open at once, and the folds are remembered
   (`ruddy:folded-projects` in the window's storage). A folded header says how

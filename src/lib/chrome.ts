@@ -36,7 +36,7 @@ export function setUpWindowChrome() {
   window.addEventListener("blur", check);
 
   // Windows: the system's title bar is off (tauri.windows.conf.json) and TitleBar.tsx draws
-  // Ruddy's own strip, which the layout makes room for.
+  // the window's buttons over the top right corner, which the heads make room for.
   if (/^Win/.test(navigator.platform)) root.dataset.titlebar = "own";
   if (!/^Mac/.test(navigator.platform)) return;
   const update = () =>

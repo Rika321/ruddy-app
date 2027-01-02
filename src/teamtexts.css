@@ -272,12 +272,6 @@ strong.ts-crumb {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ts-scrim {
-    animation: none;
-  }
-}
-
 /* On a longer field of the picker: open it large, or in the code editor. */
 .tp-text-btn {
   flex: none;

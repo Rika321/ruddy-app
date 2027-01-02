@@ -88,7 +88,8 @@
   text-decoration: underline;
 }
 
-/* ── Head: Solo | Swarm, then the swarm's tools ──────────────── */
+/* ── Head: Solo | Swarm, then the swarm's tools ────────────────
+   Every tool keeps its size but Start from, whose name gives way: so the row holds whatever is in it. */
 
 .m2-head {
   flex: none;
@@ -109,6 +110,11 @@
 
 .m2-head-tools:empty {
   display: none;
+}
+
+.m2-head > .m2-seg {
+  flex: none;
+  margin-right: auto;
 }
 
 .m2-seg {
@@ -216,6 +222,8 @@
 }
 
 .m2-start {
+  position: relative;
+  flex: 0 1 auto;
   max-width: 150px;
 }
 
@@ -265,6 +273,15 @@
   stroke-width: 3;
 }
 
+/* Saved, beside a Save that can still keep the kind: its check says it, the word is for a screen reader. */
+.m2-head-tools > :is(.m2-save, .m2-saved) ~ .m2-saved .m2-saved-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* ── Body ───────────────────────────────────────────────────── */
 
 .mp.m2 > .m2-body {
@@ -275,7 +292,7 @@
   overflow: hidden;
 }
 
-/* ── Team: the manager's row over five rows that never move ── */
+/* ── Team: the manager's row over the workers' cards ── */
 
 .m2-team {
   flex: 1;
@@ -319,6 +336,10 @@
   font-size: var(--fs-12);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.m2-mgr > .m2-count {
+  margin-left: auto;
 }
 
 /* A model chip: the manager's and each worker's; it opens a pull-down under it. */
@@ -396,6 +417,14 @@
   display: none;
 }
 
+/* A narrow panel with no room for one whole pill shows none: the manager's pull-down has the pins at its
+   top. The strip stays in its place, unseen and out of the keys' way, to be measured again (PillStrip),
+   and its margin gives the row's gap back to the chip. */
+.mp.m2.narrow .m2-pills[data-cramped] {
+  margin-left: -8px;
+  visibility: hidden;
+}
+
 .m2-pill {
   flex: none;
   display: inline-flex;
@@ -441,31 +470,66 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 2px 8px 6px;
-  overflow-y: auto;
 }
 
-.m2-list[data-asking="true"] .m2-row {
+/* The workers' rows: a wider gap under the manager's than between them. The scrollbar's strip is always kept,
+   in the place of the padding at the right (TeamPanel.tsx puts back what it leaves), so no row moves when it is needed. */
+.m2-team > .m2-list {
+  gap: 4px;
+  padding: 5px 0 6px 8px;
+  overflow-y: scroll;
+}
+
+.m2-team > .m2-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.m2-team > .m2-list::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+
+.m2-list[data-asking="true"] .m2-worker {
   opacity: 0.55;
 }
 
+/* A worker: a card of soft warm paper while it is asked, with its steps at work in it; flat while it is Off.
+   --paper is what shows under its marks, for what is cut out of it (a new capability's dot). */
 .m2-worker {
+  --card: var(--surface);
+  --paper: var(--card);
   flex: none;
+  background: var(--paper);
+  border-radius: 12px;
 }
 
+.m2-worker[data-on="true"] {
+  --card: color-mix(in srgb, var(--band3) 84%, var(--surface));
+}
+
+.m2-worker:hover,
+.m2-worker[data-open] {
+  --paper: color-mix(in srgb, var(--band2) 42%, var(--card));
+}
+
+:root[data-theme="dark"] .m2-worker[data-on="true"] {
+  --card: var(--band2);
+}
+
+:root[data-theme="dark"] .m2-worker:is(:hover, [data-open]) {
+  --paper: color-mix(in srgb, var(--text) 6%, var(--card));
+}
+
+/* 44 with its capabilities on one line, 68 on two, 98 on three; the rest of it stays in the middle. */
 .m2-row {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 44px;
-  padding: 0 8px;
-  border-radius: var(--r-10);
+  min-height: 44px;
+  padding: 6px 8px;
 }
 
-.m2-row:hover,
-.m2-row[data-open] {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+.m2-worker[data-on="false"] > .m2-row {
+  min-height: 40px;
 }
 
 .m2-row[data-picked="true"] .m2-name::after {
@@ -478,8 +542,8 @@
   border-radius: 50%;
 }
 
-.m2-row[data-on="false"] .m2-tile,
-.m2-row[data-on="false"] .m2-name {
+.m2-worker[data-on="false"] .m2-tile,
+.m2-worker[data-on="false"] .m2-name {
   opacity: 0.45;
 }
 
@@ -503,6 +567,10 @@
   border-radius: 8px;
 }
 
+.m2-worker[data-on="true"] .m2-tile {
+  background: var(--surface);
+}
+
 .m2-name {
   min-width: 0;
   padding-top: 1px;
@@ -521,11 +589,11 @@
   font-size: 12.5px;
 }
 
-/* The capabilities, right-aligned: pastel tiles, then the dashed +. */
+/* The capabilities, right-aligned: pastel tiles, then the dashed +, on as many lines as they need. They keep
+   their size: TeamPanel.tsx counts the lines from the row's room (capLines, which knows a tile's 26px and the gap of 4). */
 .m2-caps {
   flex: none;
-  display: flex;
-  align-items: center;
+  display: grid;
   gap: 4px;
   margin-left: auto;
 }
@@ -549,6 +617,10 @@
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
+.m2-cap[data-tipped="pinned"] {
+  box-shadow: inset 0 0 0 2px var(--look-fg, var(--text));
+}
+
 .m2-cap .cap-icon {
   width: 14px;
   height: 14px;
@@ -567,20 +639,8 @@
   width: 8px;
   height: 8px;
   background: var(--text-1);
-  border: var(--frame) solid var(--surface);
+  border: var(--frame) solid var(--paper);
   border-radius: 50%;
-}
-
-.m2-cap-more {
-  width: auto;
-  min-width: 26px;
-  padding: 0 5px;
-  background: var(--band3);
-  box-shadow: inset 0 0 0 2px var(--line-soft);
-  color: var(--text-1);
-  font-size: 11.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
 .m2-cap-add {
@@ -607,13 +667,13 @@
   stroke-width: 2.6;
 }
 
-/* While Ruddy works: a worker at work, and what becomes of it. */
+/* While Ruddy works: a worker at work, and what becomes of it, under its agent's row and on its card. */
 .m2-at-work {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  margin: 0 8px 6px 45px;
+  margin: 0 8px 8px 51px;
   color: var(--text-2);
   font-size: var(--fs-12);
 }
@@ -623,10 +683,22 @@
   font-weight: 600;
 }
 
+/* Never wider than its card: a long model's name is cut before the words of the other choice. */
+.m2-at-work > .m2-scope {
+  max-width: 100%;
+}
+
 .m2-scope [role="radio"] {
   height: var(--h-24);
   padding: 0 9px;
+  overflow: hidden;
   font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m2-scope [role="radio"]:first-child {
+  flex: none;
 }
 
 .m2-apply {
@@ -970,7 +1042,8 @@
   height: 13px;
 }
 
-/* ── Foot: Fast and Only this message; Access at the right ──── */
+/* ── Foot: Fast and Only this message; Access at the right ────
+   Short of room, the words of the longer ones give way, Access last; the marks and Fast keep their size. */
 
 .m2-foot {
   position: relative;
@@ -988,9 +1061,22 @@
   color: var(--text);
 }
 
-.m2-once {
+.m2-once,
+.m2-reason {
+  flex: 0 1000 auto;
+  min-width: 64px;
+}
+
+.m2-access {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.m2-foot-word {
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .m2-once .i.small:last-child {
@@ -1042,20 +1128,14 @@
   border-color: var(--line);
 }
 
-/* ── Narrow: a composer under 572 fills it; names give way only where it is really short ── */
-
-.mp.m2.narrow .m2-chip {
-  max-width: 168px;
-}
-
-.mp.m2.narrow .m2-start {
-  max-width: 120px;
-}
-
-/* The composer's width is asked (14 px less than the panel's), not the panel's own: a panel placed
+/* ── Narrow: a composer under 572 fills it; names give way only where it is really short ──
+   The composer's width is asked (18 px less than the panel's), not the panel's own: a panel placed
    absolutely that is a size container is left blank by Chromium when the mode button comes in before
    it while its rows change, as they do when an agent's first list arrives with the panel open. */
-@container box (max-width: 456px) {
+
+/* A panel of 538 or less: no names beside the marks. With them the head of a changed swarm (Start from,
+   Assemble, Reset, Save, More) needs every pixel over that, and a worker's capabilities take more lines. */
+@container box (max-width: 520px) {
   .m2-seg [role="tab"] {
     padding: 0 9px;
   }
@@ -1073,9 +1153,68 @@
     display: none;
   }
 
-  .m2-chip:not(.m2-mgr-chip),
-  .mp.m2.narrow .m2-chip:not(.m2-mgr-chip) {
-    max-width: 132px;
+  .m2-row {
+    gap: 7px;
+    padding-inline: 6px;
+  }
+
+  .m2-at-work {
+    margin-left: 47px;
+  }
+}
+
+/* A panel of 421 or less: a closer head and foot, and while Save is there, or has just saved, no room for
+   the kind's name. Start from is then its mark alone, as Assemble and Reset are, its dot at the corner.
+   Beside Only this message, or Solo's reasoning, Fast is its bolt alone. */
+@container box (max-width: 403px) {
+  .m2-head {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .m2-at-work {
+    margin-left: 8px;
+  }
+
+  .m2-head-tools {
+    gap: 4px;
+  }
+
+  .m2-seg [role="tab"] {
+    padding: 0 7px;
+  }
+
+  .m2-head-tools:has(> :is(.m2-save, .m2-saved)) > .m2-start {
+    flex: none;
+    width: 30px;
+    padding: 0;
+  }
+
+  .m2-head-tools:has(> :is(.m2-save, .m2-saved)) > .m2-start > :is(.m2-start-name, .i.small) {
+    display: none;
+  }
+
+  /* On the rim at the corner, cut out of it by a ring of the surface, as a capability's own dot is. */
+  .m2-head-tools:has(> :is(.m2-save, .m2-saved)) > .m2-start > .m2-dot {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    box-sizing: content-box;
+    border: var(--frame) solid var(--surface);
+  }
+
+  .m2-foot {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .m2-foot:has(> :is(.m2-once, .m2-reason)) .m2-fast {
+    width: 30px;
+    padding: 0;
+  }
+
+  .m2-foot:has(> :is(.m2-once, .m2-reason)) .m2-fast-word {
+    display: none;
   }
 }
 
@@ -1721,7 +1860,7 @@
   border-color: color-mix(in srgb, var(--look-fg, var(--text)) 50%, transparent);
 }
 
-/* A capability's name under it, with × to take it off: paper with an ink rim, as the app's other tips. */
+/* A capability's name by it, with × to take it off: paper with an ink rim, as the app's other tips. */
 .m2-tip {
   position: fixed;
   z-index: var(--z-pull-tip);
@@ -1738,7 +1877,14 @@
   animation: m2-fade 0.08s ease-out;
 }
 
+.m2-tip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .m2-tip .cap-icon {
+  flex: none;
   color: var(--look-fg, var(--text-1));
 }
 
@@ -1747,6 +1893,7 @@
 }
 
 .m2-tip-x {
+  flex: none;
   display: grid;
   place-items: center;
   width: 20px;

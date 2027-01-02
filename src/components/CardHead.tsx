@@ -56,7 +56,7 @@ interface Props {
   onOpenThread?(threadId: string): void;
   /** Opens Settings at the apps every thread may use. */
   onAlwaysApps?(): void;
-  /** The right pane's button (PaneButton.tsx), while the pane is closed: with it open, the pane's head holds it. */
+  /** The right pane's button (PaneButton.tsx): here while the pane is closed, and beside it on Windows where the pane's head holds the window's buttons. */
   paneButton?: ReactNode;
 }
 

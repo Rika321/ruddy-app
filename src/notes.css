@@ -338,21 +338,3 @@ button.step-count:hover {
     transform: translateY(3px);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .note .md {
-    transition: none;
-  }
-
-  .load-icon {
-    animation: none;
-  }
-
-  .working .musing-in {
-    animation: none;
-  }
-
-  .working .shine.musing-in {
-    animation: shine 2.2s linear infinite;
-  }
-}

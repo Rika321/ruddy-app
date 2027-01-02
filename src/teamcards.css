@@ -594,12 +594,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .team-pop {
-    animation: none;
-  }
-}
-
 .team-pop-head {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -115,8 +115,50 @@ function choiceWords(choice: WorkerChoice, worker: AtWork, to: string): string {
 /** Ruddy's own texts, among the texts the large editor lists. */
 const RUDDY = "ruddy";
 
-/** The capabilities a worker's row shows before the rest fold into a count. */
-const SHELF = 4;
+/** A capability's tile, or the + in a tile's place, with the gap beside it (.m2-cap, .m2-caps). */
+const TILE = 26;
+const TILE_GAP = 4;
+/** The most tiles on one line of a worker's capabilities, its + among them. */
+const LINE = 4;
+/** The padding at the right of the rows, where the scrollbar's strip goes (.m2-team > .m2-list). */
+const LIST_PAD = 8;
+
+/**
+ * How many tiles go on each line, the top one first, for a worker's capabilities and the + after them
+ * (`count` in all). They share one line while there is room for it beside a chip of `chip`, its model's
+ * name whole. Else they make a block of as few lines as leave the name whole: even lines, the longer
+ * ones on top, and the + never alone on the last. A very long name gives way itself before the block
+ * gets narrower than two tiles (three for five of them, which make no even lines of two), or taller than
+ * three lines.
+ */
+function capLines(count: number, room: number, chip: number): number[] {
+  const fit = Math.floor((room - chip + TILE_GAP) / (TILE + TILE_GAP));
+  const wide = Math.min(LINE, Math.max(count === 5 ? 3 : 2, Math.ceil(count / 3), fit));
+  const lines = Math.ceil(count / wide);
+  const each = Array.from({ length: lines }, (_, i) => Math.floor(count / lines) + (i < count % lines ? 1 : 0));
+  if (lines > 1 && each[lines - 1] === 1) {
+    each[0] -= 1;
+    each[lines - 1] += 1;
+  }
+  return each;
+}
+
+/** How wide a worker's model chip is with its name whole, however much of it shows now; a pixel over, never under. */
+function wholeChip(chip: HTMLElement): number {
+  const text = chip.querySelector<HTMLElement>(".m2-chip-text");
+  if (!text) return chip.offsetWidth;
+  const most = parseFloat(getComputedStyle(chip).maxWidth) || Infinity;
+  return Math.min(most, chip.offsetWidth - text.clientWidth + text.scrollWidth + 1);
+}
+
+/** The room a row has for the worker's chip and its capabilities: what the switch and the name leave. */
+function rowRoom(row: HTMLElement): number | null {
+  const who = row.querySelector(".m2-who");
+  if (!who) return null;
+  const style = getComputedStyle(row);
+  const edge = row.getBoundingClientRect().right - parseFloat(style.paddingRight);
+  return edge - who.getBoundingClientRect().right - 2 * parseFloat(style.columnGap);
+}
 
 /** A sticker icon at a size of its own; `filled` paints its paper in ink (Fast). */
 function Glyph({ name, size = 14, filled }: { name: "bolt" | "star"; size?: number; filled?: boolean }) {
@@ -128,11 +170,45 @@ function Glyph({ name, size = 14, filled }: { name: "bolt" | "star"; size?: numb
 }
 
 /**
+ * A capability's name, with × to take it off, over the page so nothing cuts it: under the capability, or
+ * over the whole block for one on an upper line, so it hides none of the others. It keeps inside the panel,
+ * and is placed again after every draw, as the block under it may have changed its lines.
+ */
+function CapTip({ tag, tile, onEnter, onLeave, onRemove }: { tag: string; tile(): HTMLElement | null | undefined; onEnter(): void; onLeave(): void; onRemove(): void }) {
+  const box = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const at = tile();
+    const caps = at?.parentElement?.getBoundingClientRect();
+    const rows = at?.closest(".m2-list")?.getBoundingClientRect();
+    const panel = at?.closest(".mp")?.getBoundingClientRect();
+    if (!el || !at || !caps || !rows || !panel) return;
+    const { right, bottom } = at.getBoundingClientRect();
+    el.style.maxWidth = `${Math.floor(panel.width - 20)}px`;
+    const up = bottom < caps.bottom - 1;
+    const top = up ? Math.max(caps.top, rows.top) - 6 - el.offsetHeight : Math.min(bottom, rows.bottom) + 6;
+    el.style.top = `${Math.round(top)}px`;
+    el.style.left = `${Math.round(Math.max(panel.left + 10, Math.min(right, panel.right - 10) - el.offsetWidth))}px`;
+  });
+  return createPortal(
+    // A press in it leaves the keys on the capability.
+    <span ref={box} className="m2-tip" data-picker="" data-look={capLook(tag)} onMouseEnter={onEnter} onMouseLeave={onLeave} onMouseDown={(event) => event.preventDefault()}>
+      <CapIcon name={capIcon(tag)} size={12} />
+      <span className="m2-tip-name">{tag}</span>
+      <button type="button" className="m2-tip-x" tabIndex={-1} aria-label={`Remove ${tag}`} title="Remove" onClick={onRemove}>
+        <Mark name="close" size={10} />
+      </button>
+    </span>,
+    document.body,
+  );
+}
+
+/**
  * Ruddy's manager and workers, in the model picker's Team side (M2 · Aligned Pull-Down of the
- * agent-config mocks): the manager's row over five rows that never move, each a switch, the agent,
- * its model chip and its capabilities. Every chip opens a pull-down beside it, never in place of the
- * rows. What is changed here stays with the thread, as its model does, unless it is for this
- * message only; Save keeps it in a kind of work or as the usual team.
+ * agent-config mocks): the manager's row over a card for each worker (B3 of mockups/swarm-capabilities),
+ * with its switch, the agent, its model chip and all its capabilities. Every chip opens a pull-down
+ * beside it, never in place of the rows. What is changed here stays with the thread, as its model does,
+ * unless it is for this message only; Save keeps it in a kind of work or as the usual team.
  */
 export function TeamControl({ setup, draft, onDraft, manager, lead, message, head, narrow, sheet, onSheet, closeSignal, onFloatOpen, onApply, onDone }: Props) {
   /** Whether Save's menu is open, and where the team was last saved, to say so. */
@@ -152,10 +228,14 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const panel = useRef<HTMLElement>(null);
-  /** The capability under the pointer, the keys or a click: its name, and × to take it off, in a tip under it. */
-  const [tip, setTip] = useState<{ agent: string; tag: string; top: number; right: number } | null>(null);
+  /** The capability under the pointer or the keys, whose name and × are in a tip by it; a click pins the tip there. */
+  const [tip, setTip] = useState<{ agent: string; tag: string; pinned: boolean } | null>(null);
   const tipTimer = useRef<number | undefined>(undefined);
   const search = useRef<HTMLInputElement>(null);
+  /** The rows, the room each has for its chip and capabilities, and how wide each chip is whole: what does not fit on one line takes more. */
+  const list = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(Infinity);
+  const [chips, setChips] = useState<Record<string, number>>({});
   /** Marks a pull-down's lists where more lies past an edge, to fade them there. */
   const edges = useEdges<HTMLDivElement>();
   const startChip = useRef<HTMLButtonElement>(null);
@@ -316,6 +396,13 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     const target = event.target as HTMLElement;
+    // Esc lets go of a pinned tip first; the next one is the picker's.
+    if (event.key === "Escape" && tipped?.pinned) {
+      event.preventDefault();
+      event.stopPropagation();
+      setTip(null);
+      return;
+    }
     // The arrows move within a group of radio buttons (what becomes of a worker at work), and pick as they go.
     const group = target.closest<HTMLElement>('[role="radiogroup"]');
     const arrow = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].indexOf(event.key);
@@ -328,51 +415,111 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
     next?.click();
   }
 
-  /** The tip goes under the capability, its right edge on the capability's, over the page so nothing cuts it. */
-  function showTip(agent: string, tag: string, at: HTMLElement) {
+  const tippedCap = () => list.current?.querySelector<HTMLElement>("[data-tipped]");
+
+  /** A pinned tip stays while the pointer crosses the worker's other capabilities on its way to the ×. */
+  function showTip(agent: string, tag: string, hover: boolean) {
     window.clearTimeout(tipTimer.current);
-    const r = at.getBoundingClientRect();
-    setTip({ agent, tag, top: Math.round(r.bottom + 6), right: Math.round(window.innerWidth - r.right) });
+    if (tipped?.pinned && tipped.agent === agent && (hover || tipped.tag === tag)) return;
+    setTip({ agent, tag, pinned: false });
   }
 
   function hideTip() {
     window.clearTimeout(tipTimer.current);
-    tipTimer.current = window.setTimeout(() => setTip(null), 160);
+    tipTimer.current = window.setTimeout(() => setTip((was) => (was?.pinned ? was : null)), 160);
   }
+
+  /** A click pins the tip, and another lets go. The keys go on the capability too, which WebKit leaves out. */
+  function pinTip(agent: string, tag: string, tile: HTMLElement) {
+    tile.focus({ preventScroll: true });
+    window.clearTimeout(tipTimer.current);
+    setTip({ agent, tag, pinned: !(tipped?.pinned && tipped.agent === agent && tipped.tag === tag) });
+  }
+
+  /** Takes a capability off. The keys, if they were on it, go to the next one, else the one before, else the +. */
+  function takeOff(agent: string, tag: string, tile: HTMLElement | null | undefined) {
+    setTip(null);
+    const next = tile?.nextElementSibling;
+    const to = next?.matches(".m2-cap") ? next : (tile?.previousElementSibling ?? next);
+    if (tile && tile === document.activeElement) (to as HTMLElement | null)?.focus();
+    change(agent, { tags: memberOf(team, agent).tags.filter((t) => t !== tag) });
+  }
+
+  // A press anywhere but on it or its capability lets go of a pinned tip.
+  useEffect(() => {
+    if (!tip?.pinned) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest?.(".m2-tip, [data-tipped]")) setTip(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [tip]);
 
   useEffect(() => () => window.clearTimeout(tipTimer.current), []);
 
+  // The room changes with the composer, and where the names beside the marks go.
+  const rowIds = ids.join();
+  useLayoutEffect(() => {
+    const el = list.current;
+    const who = el?.querySelector(".m2-who");
+    if (!el || !who) return;
+    // The scrollbar's strip, always kept, is most of the padding there; where there is none, the padding is whole.
+    el.style.paddingRight = `${Math.max(0, LIST_PAD - (el.offsetWidth - el.clientWidth))}px`;
+    const measure = () => {
+      const row = el.querySelector<HTMLElement>(".m2-row");
+      const now = row && rowRoom(row);
+      if (now !== null) setRoom(Math.floor(now));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    watch.observe(who);
+    return () => watch.disconnect();
+  }, [rowIds]);
+
+  // After every draw: another model, or a mark beside it, makes a chip another width. Rounding alone, a pixel
+  // either way as the chip is cut or not, is no change, or a row could go back and forth between the two.
+  useLayoutEffect(() => {
+    const now = Object.fromEntries([...(list.current?.querySelectorAll<HTMLElement>("[data-model]") ?? [])].map((chip) => [chip.dataset.model, wholeChip(chip)]));
+    if (Object.keys(now).some((id) => Math.abs(now[id] - (chips[id] ?? 0)) > 1)) setChips({ ...chips, ...now });
+  });
+
+  // A pick in a worker's capabilities can give its row a line more, or less. Its + then keeps its place, where the
+  // list can scroll for it: the pull-down by it would jump from under the pointer, or close, as its chip had moved.
+  const addAt = useRef<{ agent: string; top: number } | null>(null);
+  const [, placeAgain] = useState(0);
+  useLayoutEffect(() => {
+    const add = capFor ? addOf(capFor) : null;
+    if (!capFor || !add || !list.current) {
+      addAt.current = null;
+      return;
+    }
+    const moved = addAt.current?.agent === capFor ? add.getBoundingClientRect().top - addAt.current.top : 0;
+    if (Math.abs(moved) >= 1) {
+      list.current.scrollTop += moved;
+      placeAgain((n) => n + 1);
+    }
+    addAt.current = { agent: capFor, top: add.getBoundingClientRect().top };
+  });
+
+  // The capability a tip is by has moved.
+  useEffect(() => setTip(null), [room]);
+
   const tipped = tip && memberOf(team, tip.agent).on && memberOf(team, tip.agent).tags.includes(tip.tag) ? tip : null;
-  const tipBox =
-    tipped &&
-    createPortal(
-      <span
-        className="m2-tip"
-        data-picker=""
-        data-look={capLook(tipped.tag)}
-        style={{ top: tipped.top, right: tipped.right }}
-        onMouseEnter={() => window.clearTimeout(tipTimer.current)}
-        onMouseLeave={hideTip}
-      >
-        <CapIcon name={capIcon(tipped.tag)} size={12} />
-        {tipped.tag}
-        <button
-          type="button"
-          className="m2-tip-x"
-          tabIndex={-1}
-          aria-label={`Remove ${tipped.tag}`}
-          title="Remove"
-          onClick={() => {
-            const m = memberOf(team, tipped.agent);
-            setTip(null);
-            change(tipped.agent, { tags: m.tags.filter((t) => t !== tipped.tag) });
-          }}
-        >
-          <Mark name="close" size={10} />
-        </button>
-      </span>,
-      document.body,
-    );
+  const tipBox = tipped && (
+    <CapTip
+      tag={tipped.tag}
+      tile={tippedCap}
+      onEnter={() => window.clearTimeout(tipTimer.current)}
+      onLeave={hideTip}
+      onRemove={() => {
+        takeOff(tipped.agent, tipped.tag, tippedCap());
+        // The next one has the keys, but the pointer is not on it.
+        setTip(null);
+      }}
+    />
+  );
 
   /**
    * A worker's chip: the model and level it runs on, the level in grey, named also while they are its agent's
@@ -390,12 +537,18 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
     const member = memberOf(team, a.id);
     const { name, level, follows } = chipWords(member, a.id);
     const fast = isFast(member) && canBeFast(member, setup.offered[a.id]);
-    const shelf = member.tags.length > SHELF + 1 ? member.tags.slice(0, SHELF) : member.tags;
-    const hidden = member.tags.length - shelf.length;
+    const lines = capLines(member.tags.length + 1, room, chips[a.id] ?? 0);
+    const wide = Math.max(...lines);
+    /** The column the first tile of each line starts in, by the tile's place: the lines end at the right. */
+    const starts: Record<number, number> = {};
+    lines.reduce((at, count) => {
+      starts[at] = wide - count + 1;
+      return at + count;
+    }, 0);
     const open = menu === a.id || capFor === a.id;
     return (
-      <div className="m2-worker" key={a.id}>
-        <div className="m2-row" data-on={member.on} data-open={open || undefined} data-picked={pick ? changedBy(pick, a.id) : undefined}>
+      <div className="m2-worker" key={a.id} data-on={member.on} data-open={open || undefined}>
+        <div className="m2-row" data-picked={pick ? changedBy(pick, a.id) : undefined}>
           <button
             type="button"
             role="switch"
@@ -440,46 +593,32 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
                 {fast && <Glyph name="bolt" size={12} filled />}
                 <Icon name="down" small />
               </button>
-              <div className="m2-caps">
-                {shelf.map((tag) => (
+              <div className="m2-caps" style={{ gridTemplateColumns: `repeat(${wide}, ${TILE}px)` }}>
+                {member.tags.map((tag, i) => (
                   <button
                     type="button"
                     className="m2-cap"
                     key={tag}
+                    style={{ gridColumnStart: starts[i] }}
                     aria-label={`${tag}. Delete takes it off.`}
                     data-look={capLook(tag)}
                     data-new={!memberOf(usual, a.id).tags.includes(tag) || undefined}
-                    data-tipped={tipped?.agent === a.id && tipped.tag === tag ? true : undefined}
-                    onMouseEnter={(event) => showTip(a.id, tag, event.currentTarget)}
+                    data-tipped={tipped?.agent === a.id && tipped.tag === tag ? (tipped.pinned ? "pinned" : true) : undefined}
+                    onMouseEnter={() => showTip(a.id, tag, true)}
                     onMouseLeave={hideTip}
-                    onFocus={(event) => showTip(a.id, tag, event.currentTarget)}
+                    onFocus={() => showTip(a.id, tag, false)}
                     onBlur={hideTip}
-                    onClick={(event) => showTip(a.id, tag, event.currentTarget)}
+                    onClick={(event) => pinTip(a.id, tag, event.currentTarget)}
                     onKeyDown={(event) => {
                       if (event.key !== "Delete" && event.key !== "Backspace") return;
                       event.preventDefault();
-                      setTip(null);
-                      change(a.id, { tags: member.tags.filter((t) => t !== tag) });
+                      // One press, one capability: a key held down would take them all.
+                      if (!event.repeat) takeOff(a.id, tag, event.currentTarget);
                     }}
                   >
                     <CapIcon name={capIcon(tag)} size={14} />
                   </button>
                 ))}
-                {hidden > 0 && (
-                  <button
-                    type="button"
-                    className="m2-cap m2-cap-more"
-                    aria-label={`${hidden} more: ${member.tags.slice(SHELF).join(", ")}`}
-                    title={member.tags.slice(SHELF).join("\n")}
-                    onClick={() => {
-                      closeAll();
-                      setQuery("");
-                      setCapFor(a.id);
-                    }}
-                  >
-                    +{hidden}
-                  </button>
-                )}
                 <button
                   type="button"
                   className="m2-cap-add"
@@ -869,7 +1008,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   const keptLine = keptIn && (
     <span className="m2-saved" role="status" title={`Kept in ${keptIn.name}`}>
       <Mark name="check" size={12} />
-      Kept
+      <span className="m2-saved-word">Kept</span>
     </span>
   );
 
@@ -878,7 +1017,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
   const savedLine = !changed && saved && (
     <span className="m2-saved" role="status" title={savedWords}>
       <Mark name="check" size={12} />
-      Saved
+      <span className="m2-saved-word">Saved</span>
     </span>
   );
 
@@ -1057,7 +1196,7 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
       aria-haspopup="menu"
       aria-expanded={startMenu}
       aria-label={kindName ? `Kind of work: ${kindName}${kindEdited ? ", changed" : ""}` : "Start from"}
-      title={kindEdited ? `Changed from ${kindName}: Save can keep it` : "Kind of work"}
+      title={kindEdited ? `Changed from ${kindName}: Save can keep it` : kindName ? `Kind of work: ${kindName}` : "Kind of work"}
       onClick={() => {
         const was = startMenu;
         closeAll();
@@ -1342,10 +1481,16 @@ export function TeamControl({ setup, draft, onDraft, manager, lead, message, hea
         </p>
       )}
       <div
+        ref={list}
         className="m2-list"
         data-asking={busy || undefined}
-        onScroll={() => {
-          if (tip) setTip(null);
+        onScroll={(event) => {
+          if (!tip) return;
+          // The keys bring their capability in sight: its tip goes with it. Any other is left behind.
+          const at = tippedCap();
+          const seen = event.currentTarget.getBoundingClientRect();
+          const r = at === document.activeElement ? at?.getBoundingClientRect() : undefined;
+          setTip(r && r.top >= seen.top && r.bottom <= seen.bottom ? { ...tip } : null);
         }}
       >
         {rows}

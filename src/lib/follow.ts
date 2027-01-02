@@ -1,5 +1,6 @@
 import { Component, createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { isReducedMotion } from "./motion.ts";
 
 // How a thread follows the agent as it works: the thread's end stays at the window's foot, and
 // the view goes to it line by line, gliding. A message sent comes in at the foot like any
@@ -75,9 +76,6 @@ export class BeforeRedraw extends Component<{ follow: Follow }> {
     return null;
   }
 }
-
-const still = typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)");
-const calm = () => Boolean(still?.matches);
 
 interface State {
   follow: boolean;
@@ -195,7 +193,7 @@ export function useFollow(
       if (Math.abs(left) >= 1) {
         // Never less than a pixel a frame: a smaller step is rounded away, and the glide would never arrive.
         const step = left * (1 - Math.exp(-dt / GLIDE_MS));
-        box.scrollTop += calm() || Math.abs(left) < 2 ? left : Math.abs(step) < 1 ? Math.sign(left) : step;
+        box.scrollTop += isReducedMotion() || Math.abs(left) < 2 ? left : Math.abs(step) < 1 ? Math.sign(left) : step;
         gliding = Math.abs(target - box.scrollTop) >= 1;
       }
     }
@@ -205,7 +203,7 @@ export function useFollow(
       const { el, newest, landed } = st.goal;
       const left = Math.max(0, Math.min(maxTop, topIn(box, el) - GOAL_TOP)) - box.scrollTop;
       const step = left * (1 - Math.exp(-dt / GOAL_MS));
-      if (calm() || Math.abs(left) < 2) {
+      if (isReducedMotion() || Math.abs(left) < 2) {
         box.scrollTop += left;
         st.goal = null;
         if (newest && maxTop - box.scrollTop < NEAR) st.follow = true;

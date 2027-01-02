@@ -37,6 +37,7 @@ import type { Cam, Pt, WheelKind } from "../lib/zoom";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
 import { MinusGlyph, ZoomMap, typing } from "./ZoomPicture";
+import { VideoPlayer } from "./VideoPlayer";
 import { Markdown } from "./Markdown";
 import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, playAlone, plural, useSeen } from "./reviewBits";
 import "../gallery.css";
@@ -2256,20 +2257,17 @@ function VideoView({ file, projectId, list, draft, actions }: ViewProps) {
         {failed ? (
           <span className="gl-wait">Can't play</span>
         ) : (
-          <video
+          <VideoPlayer
             ref={video}
             src={url}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label={nameOf(file.path)}
-            onPlay={(e) => playAlone(e.currentTarget)}
-            onLoadedMetadata={(e) => {
+            label={nameOf(file.path)}
+            onPlay={playAlone}
+            onLoadedMetadata={(media) => {
               const wanted = resume.current;
               resume.current = null;
               if (!wanted) return;
-              e.currentTarget.currentTime = Math.min(wanted.at, e.currentTarget.duration || wanted.at);
-              if (wanted.play) void e.currentTarget.play().catch(() => {});
+              media.currentTime = Math.min(wanted.at, media.duration || wanted.at);
+              if (wanted.play) void media.play().catch(() => {});
             }}
             onError={() => setFailed(true)}
           />

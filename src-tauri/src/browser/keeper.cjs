@@ -1,8 +1,8 @@
 // Starts one run's browser server (`@playwright/mcp`) in this same process, and looks after the
 // hidden Chrome it opens, so that Ruddy can say which are open and close one (`browsers.rs`):
 //
-// - what Ruddy lists is kept in `<ctl>/<pid>.json`: whether Chrome is open, at which page, whether
-//   a step is under way, and when the last one ended;
+// - what Ruddy lists is kept in `<ctl>/<pid>.json`: whether Chrome is open, at which page and with
+//   which others, whether a step is under way, and when the last one ended;
 // - Ruddy asks for a browser to be closed with `<ctl>/<pid>.ask`, which says why. A step under way
 //   is never cut: it closes after it. One that is only unused stays while it downloads, or while a
 //   form on its page holds what the agent typed;
@@ -43,6 +43,8 @@ const AT = /^- (?:Page URL: (\S.*)|\d+: \(current\) \[.*\]\((\S*)\).*)$/m;
 let browser = null;
 let context = null;
 let chrome = null;
+/** The page the agent is on. Its address changes between steps too, e.g. as the page itself goes on to another view. */
+let current = null;
 /** The steps under way, by the id of the agent's request. */
 const steps = new Map();
 let used = Date.now();
@@ -69,10 +71,31 @@ const within = (work, ms) =>
 
 // ---- What Ruddy lists
 
+/** The address of the page the agent is on, as it is now. */
+const live = () => (current && !current.isClosed() ? current.url() : (openPages()[0] ?? url));
+/** A page written out in its address can hold megabytes, and cannot be opened elsewhere: its kind is enough. */
+const short = (at) => (/^(data|blob):/.test(at ?? "") ? at.slice(0, 64) : at);
+
+/** The other pages that could be opened elsewhere, each once. */
+function others(at) {
+  return [...new Set(openPages())].filter((one) => one !== at && /^(https?|file):/.test(one)).slice(0, 20);
+}
+
 let told = "";
 function tell() {
   const open = Boolean(browser);
-  const state = JSON.stringify({ pid: process.pid, open, busy: steps.size > 0, closing: Boolean(asked || closing), url, used, held, chrome: open ? (chrome?.pid ?? null) : null });
+  const at = live();
+  const state = JSON.stringify({
+    pid: process.pid,
+    open,
+    busy: steps.size > 0,
+    closing: Boolean(asked || closing),
+    url: short(at),
+    tabs: open ? others(at) : [],
+    used,
+    held,
+    chrome: open ? (chrome?.pid ?? null) : null,
+  });
   if (state === told) return;
   try {
     fs.mkdirSync(ctl, { recursive: true });
@@ -107,7 +130,7 @@ kind.launch = async function (options) {
   browser = started;
   started.on("disconnected", () => {
     if (browser !== started) return;
-    browser = context = null;
+    browser = context = current = null;
     asked = null;
     downloads = 0;
     typed = false;
@@ -188,6 +211,12 @@ function openPages() {
   const all = (context?.pages() ?? []).map((page) => page.url()).filter((at) => at && !/^(about:blank|chrome-error:)/.test(at));
   const at = all.indexOf(url);
   return at > 0 ? [all[at], ...all.slice(0, at), ...all.slice(at + 1)] : all;
+}
+
+/** The open page with this address. Of several, the one the agent is on already. */
+function pageAt(at) {
+  const there = (context?.pages() ?? []).filter((page) => page.url() === at);
+  return there.includes(current) ? current : (there[0] ?? null);
 }
 
 /** The browser's sign-ins. A page that does not answer, e.g. one with a dialog open, still leaves the cookies. */
@@ -352,8 +381,11 @@ function answer(line) {
   const content = message.result?.content;
   const said = Array.isArray(content) ? content.map((part) => part.text ?? "").join("\n") : "";
   const at = AT.exec(said);
-  url = (at?.[1] ?? at?.[2])?.trim() ?? url;
+  const now = (at?.[1] ?? at?.[2])?.trim();
+  url = now ?? url;
   if (!openPages().includes(url)) url = openPages()[0] ?? url;
+  // An answer that names no page is about the one it was on.
+  current = pageAt(now) ?? (current && !current.isClosed() ? current : pageAt(url));
   ended(message.id);
   if (!note || !Array.isArray(content)) return line;
   content.unshift({ type: "text", text: note });

@@ -25,6 +25,7 @@ fn main() {
             "open_browsers",
             "close_browser",
             "close_browsers_after",
+            "open_pages",
             "add_project",
             "recent_folders",
             "remove_project",

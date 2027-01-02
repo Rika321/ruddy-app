@@ -167,10 +167,17 @@ function RenameField({ name, onDone }: { name: string; onDone(name: string | nul
 function PillStrip({ activeKey, count, children }: { activeKey: string | null; count: number; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
 
-  /** The fade shows only on a side where more is hidden. */
+  /**
+   * The fade shows only on a side where more is hidden. And in a narrow panel the strip stands aside
+   * (data-cramped, m2picker.css) where not even its first pill fits whole: the manager's own list has the
+   * pins at its top. Standing aside gives the strip's gap back to the chip, by a margin that is not room.
+   */
   const fade = useCallback(() => {
     const el = box.current;
     if (!el) return;
+    const first = el.firstElementChild as HTMLElement | null;
+    const room = el.clientWidth + Math.min(0, parseFloat(getComputedStyle(el).marginLeft) || 0);
+    el.toggleAttribute("data-cramped", Boolean(first) && room < (first?.offsetWidth ?? 0));
     el.style.setProperty("--fl", el.scrollLeft > 2 ? "22px" : "0px");
     el.style.setProperty("--fr", el.scrollLeft + el.clientWidth < el.scrollWidth - 2 ? "22px" : "0px");
   }, []);
@@ -186,8 +193,10 @@ function PillStrip({ activeKey, count, children }: { activeKey: string | null; c
         el.scrollLeft = Math.max(0, Math.min(left, el.scrollWidth - el.clientWidth));
       }
     }
-    fade();
-  }, [activeKey, count, fade]);
+  }, [activeKey, count]);
+
+  // After every draw: another first pill may need more room, or less.
+  useLayoutEffect(fade);
 
   useEffect(() => {
     const el = box.current;
@@ -1727,16 +1736,15 @@ export function ModelPicker({ agents, offered, loadingOptions, onRetryOptions, p
 
           <header className="m2-head">
             <div className="m2-seg" role="tablist" aria-label="Solo or swarm">
-              <button type="button" role="tab" aria-selected={!teamMode} tabIndex={teamMode ? -1 : undefined} title="One agent" onClick={() => showMode(false)}>
+              <button type="button" role="tab" aria-label="Solo" aria-selected={!teamMode} tabIndex={teamMode ? -1 : undefined} title="One agent" onClick={() => showMode(false)}>
                 <AgentLogo agent={soloAgent} size={14} />
                 <span>Solo</span>
               </button>
-              <button type="button" role="tab" aria-selected={teamMode} tabIndex={teamMode ? undefined : -1} title="Ruddy leads a swarm" onClick={() => showMode(true)}>
+              <button type="button" role="tab" aria-label="Swarm" aria-selected={teamMode} tabIndex={teamMode ? undefined : -1} title="Ruddy leads a swarm" onClick={() => showMode(true)}>
                 <Logo cell={0.85} />
                 <span>Swarm</span>
               </button>
             </div>
-            <span className="m2-fill" />
             {teamMode && teamBox && (
               <>
                 <span className="m2-head-tools" ref={headSlot} />
@@ -1766,7 +1774,6 @@ export function ModelPicker({ agents, offered, loadingOptions, onRetryOptions, p
                   <>
                     {managerChip}
                     {pillStrip}
-                    {!pillStrip && <span className="m2-fill" />}
                   </>
                 }
                 lead={leading ? { agent, model: modelValue, name: modelLabel, mode: picked.mode } : null}
@@ -1792,24 +1799,24 @@ export function ModelPicker({ agents, offered, loadingOptions, onRetryOptions, p
           <footer className="m2-foot">
             {/* Fast is the manager's on the Team side, the agent's on Solo; shown where the model has a fast output. */}
             {model?.fast && (!teamMode || leading) && (
-              <button type="button" className="m2-ibtn outlined m2-fast" aria-pressed={fast} title={fast ? "Fast output: on" : "Fast output"} onClick={() => change({ speed: fast ? null : "fast" })}>
+              <button type="button" className="m2-ibtn outlined m2-fast" aria-label="Fast" aria-pressed={fast} title={fast ? "Fast output: on" : "Fast output"} onClick={() => change({ speed: fast ? null : "fast" })}>
                 <Glyph name="bolt" size={13} filled={fast} />
-                Fast
+                <span className="m2-fast-word">Fast</span>
               </button>
             )}
             {!teamMode && narrow && levels.length > 0 && (
               <button
                 ref={levelBtn}
                 type="button"
-                className="m2-ibtn outlined"
+                className="m2-ibtn outlined m2-reason"
                 aria-haspopup="menu"
                 aria-expanded={pop === "reasoning"}
                 aria-label={`Reasoning: ${effortText}`}
-                title="Reasoning"
+                title={`Reasoning: ${effortText}`}
                 onClick={() => setPop(pop === "reasoning" ? null : "reasoning")}
               >
                 <Icon name="thought" small />
-                {effortText}
+                <span className="m2-foot-word">{effortText}</span>
                 <Icon name={pop === "reasoning" ? "down" : "up"} small />
               </button>
             )}
@@ -1822,11 +1829,10 @@ export function ModelPicker({ agents, offered, loadingOptions, onRetryOptions, p
                 onClick={() => teamBox.onOnce(false)}
               >
                 <Icon name="clock" small />
-                {working ? "Only this turn" : "Only this message"}
+                <span className="m2-foot-word">{working ? "Only this turn" : "Only this message"}</span>
                 <Icon name="close" small />
               </button>
             )}
-            <span className="m2-fill" />
             {mode && (
               <button
                 ref={accessBtn}
@@ -1834,11 +1840,11 @@ export function ModelPicker({ agents, offered, loadingOptions, onRetryOptions, p
                 className={risky ? "m2-ibtn outlined m2-access risky" : "m2-ibtn outlined m2-access"}
                 aria-haspopup="menu"
                 aria-expanded={pop === "access"}
-                title="What it may do without asking"
+                title={`${mode.name}: what it may do without asking`}
                 onClick={() => setPop(pop === "access" ? null : "access")}
               >
                 <ModeIcon mode={mode} small />
-                {mode.name}
+                <span className="m2-foot-word">{mode.name}</span>
                 <Icon name={pop === "access" ? "down" : "up"} small />
               </button>
             )}

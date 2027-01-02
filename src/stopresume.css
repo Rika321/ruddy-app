@@ -270,18 +270,6 @@ div.composer .round.send.halt.asked {
   font-weight: 600;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sr-check {
-    animation: none;
-  }
-
-  .sr-face,
-  .sr-tip {
-    transition: none;
-  }
-
-  .halt.asked::after {
-    border-color: var(--bad);
-    animation: none;
-  }
+:root[data-motion="reduced"] .halt.asked::after {
+  border-color: var(--bad);
 }

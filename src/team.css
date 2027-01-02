@@ -967,14 +967,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .tp-switch,
-  .tp-switch::after,
-  .who-more .tp-mark {
-    transition: none;
-  }
-}
-
 /* "Set once" A with ready-made teams: Save as usual and what it says once saved, the teams to
    start from, and in Settings a model on each agent and a usual team for this project. */
 
@@ -1878,12 +1870,6 @@
 @keyframes tp-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tp-spin {
-    animation-duration: 2.4s;
   }
 }
 

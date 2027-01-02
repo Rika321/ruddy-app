@@ -1919,6 +1919,7 @@ pub fn run() {
             browser::open::open_browsers,
             browser::open::close_browser,
             browser::open::close_browsers_after,
+            browser::open::open_pages,
             add_project,
             recent::recent_folders,
             remove_project,

@@ -60,11 +60,8 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .cf-spin {
-    animation: none;
-    border-style: dotted;
-  }
+:root[data-motion="reduced"] .cf-spin {
+  border-style: dotted;
 }
 
 /* The next step and, beside it, the rest of git's steps. */

@@ -30,6 +30,121 @@
   }
 }
 
+/* Windows: the window's buttons take the head's right end (styles.css), so what is left for the tabs,
+   which these widths are of, is some 110px less. Beside the conversation the pane's button is not
+   here either (App.tsx), so three tabs keep their size a while longer than the rules above have it:
+   whole from a pane of 452px, smaller down to one of 412px. */
+@container pane-head (min-width: 316px) {
+  :root[data-titlebar="own"] .rv-head:not(:has(> .pane-btn)) > .pane-tabs .pane-tab {
+    padding: 0 11px;
+    font-size: 15px;
+  }
+}
+
+@container pane-head (276px <= width < 316px) {
+  :root[data-titlebar="own"] .rv-head:not(:has(> .pane-btn)) > .pane-tabs:has(> :nth-child(3)) {
+    gap: 2px;
+  }
+
+  :root[data-titlebar="own"] .rv-head:not(:has(> .pane-btn)) > .pane-tabs:has(> :nth-child(3)) .pane-tab {
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 14px;
+  }
+
+  :root[data-titlebar="own"] .rv-head:not(:has(> .pane-btn)) > .pane-tabs:has(> :nth-child(3)) + .sp-tools {
+    gap: 2px;
+  }
+
+  :root[data-titlebar="own"] .rv-head:not(:has(> .pane-btn)) > .pane-tabs:has(> :nth-child(3)) + .sp-tools .mini {
+    width: 28px;
+  }
+}
+
+/* Narrower, and over the conversation, where the pane's button is here too, Side chat goes by "Side"
+   to the eye. */
+@media (max-width: 1099px) {
+  :root[data-titlebar="own"] .pane-tab-more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Two tabs or three: the count stays on Review only while it is the one open. */
+@container pane-head (max-width: 275px) {
+  :root[data-titlebar="own"] .pane-tabs:has(> :nth-child(2)) {
+    gap: 0;
+  }
+
+  :root[data-titlebar="own"] .pane-tabs:has(> :nth-child(2)) .pane-tab {
+    gap: 4px;
+    padding: 0 5px;
+    font-size: 13px;
+  }
+
+  :root[data-titlebar="own"] .pane-tab-more,
+  :root[data-titlebar="own"] .pane-tab:not([aria-selected="true"]) > :is(.pane-count, .pane-tick) {
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  :root[data-titlebar="own"] .pane-tabs:has(> :nth-child(2)) + .sp-tools {
+    gap: 0;
+  }
+
+  :root[data-titlebar="own"] .pane-tabs:has(> :nth-child(2)) + .sp-tools .mini {
+    width: 24px;
+  }
+}
+
+/* The narrowest pane of a maximized window. */
+@container pane-head (max-width: 183px) {
+  :root[data-titlebar="own"] .pane-tabs:has(> :nth-child(2)) .pane-tab {
+    padding: 0 4px;
+  }
+}
+
+/* Three tabs over the conversation in a narrow pane: the tab's own tools go on a row of their
+   own, under the pane's button, only once they no longer fit on the first row (221px for Side
+   chat's two buttons, 200px for Page's single expand button so it never swaps past .pane-btn). */
+@container pane-head (max-width: 221px) {
+  :root[data-titlebar="own"] .rv-head:has(> .pane-btn) > .pane-tabs:has(> :nth-child(3)) .pane-count {
+    display: none;
+  }
+
+  :root[data-titlebar="own"] .rv-head:has(> .pane-btn) > .pane-tabs:has(> :nth-child(3)) ~ .sp-tools {
+    order: 1;
+    margin-left: auto;
+  }
+
+  :root[data-titlebar="own"] .rv-head:has(> .pane-btn):has(> .sp-tools) > .pane-tabs:has(> :nth-child(3)) ~ .pane-btn {
+    margin: 2px 0 2px auto;
+  }
+}
+
+@container pane-head (max-width: 200px) {
+  :root[data-titlebar="own"] .rv-head:has(> .pane-btn) > .pane-tabs:has(> :nth-child(3)) ~ .rv-gap-fill {
+    display: none;
+  }
+
+  :root[data-titlebar="own"] .rv-head:has(> .pane-btn) > .pane-tabs:has(> :nth-child(3)) ~ .mini {
+    order: 1;
+    margin-left: auto;
+  }
+
+  :root[data-titlebar="own"] .rv-head:has(> .pane-btn):has(> .mini) > .pane-tabs:has(> :nth-child(3)) ~ .pane-btn {
+    margin: 2px 0 2px auto;
+  }
+}
+
 .pane-tab .pane-new {
   width: 8px;
   height: 8px;
@@ -164,11 +279,8 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sp-wait span {
-    animation: none;
-    opacity: 0.6;
-  }
+:root[data-motion="reduced"] .sp-wait span {
+  opacity: 0.6;
 }
 
 .sp-box {

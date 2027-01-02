@@ -15,7 +15,7 @@ import { keys } from "../lib/platform";
 interface Props {
   /** The tabs the pane shares with Review and Page. */
   lead: ReactNode;
-  /** Ends the pane's head: the right pane's button, which puts the side chat away. */
+  /** Ends the pane's head: the right pane's button, which puts the side chat away. Null for none, where the card's head has it. */
   tail?: ReactNode;
   thread: { id: string; title: string };
   agentName: string;
@@ -119,7 +119,7 @@ export function SidePane(props: Props) {
             <Icon name="remove" small />
           </button>
         </span>
-        {props.tail ?? (
+        {props.tail === undefined ? (
           <button
             type="button"
             className="mini rv-close"
@@ -130,6 +130,8 @@ export function SidePane(props: Props) {
           >
             <Icon name="close" small />
           </button>
+        ) : (
+          props.tail
         )}
       </div>
       <div className="sp-log" ref={logEdges} role="log" aria-live="polite" aria-label="Side answers">

@@ -39,9 +39,3 @@
 .reply-answer:disabled:not([aria-pressed="true"]) {
   opacity: 0.5;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .reply-answers {
-    animation: none;
-  }
-}

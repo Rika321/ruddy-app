@@ -2,18 +2,20 @@
 // from this computer or from what a sent message carried. Nothing of it runs, and no native view
 // is laid over it.
 
-import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
-import type { CSSProperties } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, RefObject } from "react";
 import { api } from "../lib/api";
 import type { PreviewFile } from "../lib/api";
 import { fromBase64, lines, textSize } from "../lib/attachments";
 import type { Token } from "../lib/diff";
 import { keptOf } from "../lib/kept";
+import { carriedItem, handoffOf, mayBeClear, openLightbox, playbackOf, setHandoff, takeHandoff } from "../lib/lightbox";
+import type { LightboxItem } from "../lib/lightbox";
 import { LinkFolderContext, linkAppOf, openOutside, revealOutside } from "../lib/links";
 import type { LinkApp } from "../lib/links";
 import { MediaScopeContext, describeMedia } from "../lib/media";
 import type { Measured, MediaKind } from "../lib/media";
-import { justAsked, keyOf, sourceOf } from "../lib/pages";
+import { justAsked, keyOf, onShowPage, sourceOf } from "../lib/pages";
 import type { PreviewTarget } from "../lib/pages";
 import { FILES } from "../lib/platform";
 import { codeLines, documentText, previewKind } from "../lib/preview";
@@ -21,9 +23,10 @@ import type { Project } from "../lib/types";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
+import { ZoomStage } from "./MediaLightbox";
 import { CopyPicture } from "./Pictures";
-import { ZoomPill, ZoomWell, useZoom } from "./ZoomPicture";
-import type { Zoom } from "./ZoomPicture";
+import { VideoPlayer } from "./VideoPlayer";
+import { playAlone } from "./reviewBits";
 import "../paste.css";
 
 /** What there is to draw, wherever it came from. */
@@ -72,7 +75,8 @@ export interface Preview {
   /** Why there is nothing to draw. */
   error: string | null;
   app: LinkApp | null;
-  zoom: Zoom;
+  /** The video that is drawn, which Pop out takes the place from. */
+  video: RefObject<HTMLVideoElement | null>;
   measured: Measured;
   onMeasured(found: Measured): void;
   /** The picture, video or sound would not load. */
@@ -92,7 +96,7 @@ export function usePreview(target: PreviewTarget | null, projectId: string): Pre
   const [sources, setSources] = useState<Record<string, boolean>>({});
   const [measured, setMeasured] = useState<{ url: string | null; found: Measured }>({ url: null, found: {} });
   const [broken, setBroken] = useState<string | null>(null);
-  const zoom = useZoom(key);
+  const video = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     if (!target) return;
@@ -156,7 +160,7 @@ export function usePreview(target: PreviewTarget | null, projectId: string): Pre
     shown,
     error: found.key === key ? found.error : null,
     app: path && app?.path === path ? app.app : null,
-    zoom,
+    video,
     measured: shown && measured.url === shown.url ? measured.found : {},
     onMeasured: (next) => setMeasured({ url: shown?.url ?? null, found: next }),
     broken: Boolean(shown?.url && broken === shown.url),
@@ -187,6 +191,20 @@ interface PartProps {
   onError(message: string): void;
 }
 
+/** Opens the picture or the video over the window. The video goes on from where it is, and stops here. */
+function popOut({ target, shown, measured, video }: Preview, pressed: HTMLElement) {
+  if (!target || !shown?.url) return;
+  const item: LightboxItem =
+    target.kind === "attachment" && !shown.file
+      ? carriedItem(target)
+      : { key: keyOf(target), kind: shown.kind === "video" ? "video" : "image", name: shown.name, source: shown.url, mediaType: shown.mediaType, target };
+  if (video.current) {
+    setHandoff(keyOf(target), playbackOf(video.current));
+    video.current.pause();
+  }
+  openLightbox([{ ...item, width: measured.width, height: measured.height }], 0, pressed);
+}
+
 const said = (err: unknown) => (typeof err === "string" ? err : "It could not be opened.");
 
 /** The Page tab's buttons for a file: how it is shown, a copy of it, and the way out of Ruddy. */
@@ -209,6 +227,11 @@ export function PreviewTools({ preview, onError }: PartProps) {
       )}
       {drawn && shown.text !== null && <CopyButton key={keyOf(target)} text={shown.text} label="Copy" />}
       {drawn && shown.kind === "image" && shown.url && <CopyPicture key={shown.url} url={shown.url} />}
+      {drawn && (shown.kind === "image" || shown.kind === "video") && (
+        <button type="button" className="mini" aria-label="Pop out" title="Pop out" onClick={(event) => popOut(preview, event.currentTarget)}>
+          <Icon name="expand" small />
+        </button>
+      )}
       {open && (
         <button type="button" className="mini" aria-label={open} title={open} onClick={() => openOutside(sourceOf(target)).catch((err) => onError(said(err)))}>
           <Icon name="external" small />
@@ -281,18 +304,54 @@ function Code({ text, name }: { text: string; name: string }) {
   );
 }
 
+/** A sound or a video. Opened by a click it plays; found again on coming back to the tab, it waits. */
 function Player({ preview, url, video, name }: { preview: Preview; url: string; video: boolean; name: string }) {
-  // Opened by a click it plays; found again on coming back to the tab, it waits.
   const [plays] = useState(() => Boolean(preview.target && justAsked(preview.target)));
-  const shared = { src: url, controls: true, autoPlay: plays, "aria-label": name, onError: preview.onBroken };
-  return video ? (
-    <video
-      {...shared}
-      playsInline
-      onLoadedMetadata={({ currentTarget: at }) => preview.onMeasured({ width: at.videoWidth, height: at.videoHeight, seconds: at.duration })}
+  if (video) return <Film preview={preview} url={url} name={name} plays={plays} />;
+  return (
+    <audio
+      src={url}
+      controls
+      autoPlay={plays}
+      aria-label={name}
+      onLoadedMetadata={({ currentTarget: at }) => preview.onMeasured({ seconds: at.duration })}
+      onError={preview.onBroken}
     />
-  ) : (
-    <audio {...shared} onLoadedMetadata={({ currentTarget: at }) => preview.onMeasured({ seconds: at.duration })} />
+  );
+}
+
+/** A video. One docked from the viewer over the window goes on here as it was there. */
+function Film({ preview, url, name, plays }: { preview: Preview; url: string; name: string; plays: boolean }) {
+  const { target, video } = preview;
+  const key = target ? keyOf(target) : "";
+  const [start] = useState(() => handoffOf(key));
+  const [pace, setPace] = useState({ rate: start?.rate ?? 1, loop: start?.loop ?? false });
+  useEffect(() => {
+    takeHandoff(key);
+    // Popped out and docked again, the video is still here, and is only told where to go on.
+    return onShowPage((asked) => {
+      const left = keyOf(asked) === key ? takeHandoff(key) : null;
+      if (!left || !video.current) return;
+      setPace({ rate: left.rate, loop: left.loop });
+      video.current.currentTime = left.time;
+      video.current.muted = left.muted;
+      if (left.playing) void video.current.play().catch(() => {});
+    });
+  }, [key, video]);
+  return (
+    <VideoPlayer
+      ref={video}
+      src={url}
+      label={name}
+      autoPlay={start?.playing ?? plays}
+      initialTime={start?.time}
+      initialMuted={start?.muted}
+      playbackRate={pace.rate}
+      loop={pace.loop}
+      onPlay={playAlone}
+      onLoadedMetadata={(at) => preview.onMeasured({ width: at.videoWidth, height: at.videoHeight, seconds: at.duration })}
+      onError={preview.onBroken}
+    />
   );
 }
 
@@ -326,9 +385,12 @@ const BROKEN: Partial<Record<Loaded["kind"], string>> = {
   audio: "This sound could not be played",
 };
 
+/** What a picture that fits takes of the tab. */
+const PICTURE_ROOM = (view: { w: number; h: number }) => ({ w: view.w - 24, h: view.h - 24 });
+
 /** The file itself, in the Page tab's own box. */
 export function PreviewBody({ preview, project, onError }: PartProps & { project: Project }) {
-  const { target, shown, error, zoom } = preview;
+  const { target, shown, error } = preview;
   // Two files may have one name: each starts at its own top.
   const key = target ? keyOf(target) : shown?.name;
   const path = shown?.file?.path;
@@ -357,15 +419,16 @@ export function PreviewBody({ preview, project, onError }: PartProps & { project
   if (shown.kind === "image") {
     return (
       <div className="pg-picture">
-        <ZoomWell
-          key={zoom.key}
-          zoom={zoom}
+        <ZoomStage
+          key={key}
           url={url}
           alt={shown.name}
+          clear={mayBeClear(shown.mediaType, shown.name)}
+          room={PICTURE_ROOM}
+          keys
           onSize={(width, height) => preview.onMeasured({ width, height })}
           onError={preview.onBroken}
         />
-        <ZoomPill scale={zoom.scale} fit={zoom.fit} fitted={zoom.level === "fit"} onZoom={zoom.to} />
       </div>
     );
   }

@@ -1,68 +1,84 @@
 /* The hidden browsers that are open: the line over the projects' foot, the list it opens, and
-   the same list in Settings (components/Browsers.tsx). Soft list: a card, a dot on each
-   face for how it stands, Close only under the pointer. */
+   the same list in Settings (components/Browsers.tsx). Nothing moves as the pointer comes over a
+   row: what shows then stands where something else was, in a cell of one size. */
 
-/* How one stands: in use, waiting for you, or idle. */
-.hb-line .dot,
-.hb-row .dot {
+/* How one stands: in use, waiting for you, or idle. What waits is terracotta, not the red of what failed. */
+.hb-dot {
   display: block;
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   background: color-mix(in srgb, var(--text-2) 55%, var(--line-soft));
   border-radius: 50%;
 }
 
-.hb-line .dot.now,
-.hb-row .dot.now {
+.hb-dot.now {
   background: var(--good);
 }
 
-.hb-line .dot.ask,
-.hb-row .dot.ask {
-  background: var(--bad);
+.hb-dot.ask {
+  background: var(--need-dot);
 }
+
+/* ── The line: two buttons in one frame. The wide one opens the list, the small one the pages. ── */
 
 .hb-line {
   display: flex;
   flex: none;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
   min-height: 36px;
   margin: 4px 10px 0 8px;
-  padding: 0 12px 0 11px;
   color: var(--text);
-  font-size: var(--fs-13);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: left;
-}
-
-.hb-line .i {
-  color: var(--text-2);
 }
 
 .hb-line:hover,
-.hb-line[aria-expanded="true"] {
+.hb-line:has([aria-expanded="true"]) {
   border-color: var(--line);
 }
 
-.hb-line .words {
+.hb-line-list,
+.hb-line-open {
+  background: transparent;
+  border: 0;
+}
+
+.hb-line-list {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 0 12px 0 11px;
+  border-radius: 12px;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: left;
+}
+
+.hb-line-list:not(:only-child) {
+  padding-right: 8px;
+  border-radius: 12px 0 0 12px;
+}
+
+.hb-line-list > .i {
+  color: var(--text-2);
+}
+
+.hb-line .words {
+  flex: none;
   white-space: nowrap;
 }
 
+/* Dots that do not fit wrap out of sight whole, as the faces on Usage do. What waits for you comes first. */
 .hb-line .dots {
-  display: inline-flex;
-  flex: none;
-  gap: 3px;
-}
-
-.hb-line .dot {
-  width: 6px;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 6px 3px;
+  min-width: 6px;
   height: 6px;
+  overflow: hidden;
 }
 
 .hb-line .mem {
@@ -73,82 +89,195 @@
   font-weight: 500;
 }
 
+@container side (max-width: 239px) {
+  .hb-line .mem {
+    display: none;
+  }
+}
+
+.hb-line-open {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+  border-radius: 0 12px 12px 0;
+  color: var(--text-1);
+}
+
+.hb-line-open::before {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: var(--hairline);
+  background: var(--line-soft);
+  content: "";
+}
+
+.hb-line-open:hover:not(:disabled) {
+  background: var(--band3);
+  color: var(--text);
+}
+
+/* ── The list over the window ── */
+
 .hb-pop {
   position: fixed;
   z-index: var(--z-float);
   display: flex;
   flex-direction: column;
-  width: min(432px, calc(100vw - 16px));
+  width: min(446px, calc(100vw - 16px));
   padding: 6px;
   color: var(--text);
+  animation: hb-up 0.14s ease-out;
+}
+
+.hb-pop:focus {
+  outline: none;
+}
+
+@keyframes hb-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 .hb-head {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 7px;
-  padding: 8px 10px 6px 12px;
+  gap: 4px;
+  min-height: 42px;
+  padding: 4px 4px 6px 12px;
 }
 
-.hb-head .ttl {
+.hb-title {
   font-family: var(--display);
   font-size: 16px;
   font-weight: 700;
-}
-
-.hb-head .n {
-  display: grid;
-  place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  background: var(--band2);
-  border-radius: var(--r-full);
-  color: var(--text-1);
-  font-size: 11.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .hb-head .sum {
-  margin-left: auto;
+  margin-left: 5px;
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hb-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Pills. One is filled: what the list is opened for. */
+.hb-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  background: transparent;
+  border: var(--frame) solid transparent;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.hb-btn:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+/* On yellow the icon keeps its light paper in the dark theme too, as Send's does. */
+.hb-btn.go {
+  --icon-fill: #f8e9bf;
+  background: var(--primary);
+  border-color: var(--line);
+  color: var(--on-primary);
+}
+
+.hb-btn.go:hover {
+  background: color-mix(in srgb, var(--primary) 88%, #fff);
+}
+
+.hb-btn.band {
+  background: var(--band2);
+  color: var(--text);
+}
+
+.hb-btn.band:hover {
+  background: var(--active);
+}
+
+/* Words that change keep the width of the widest. */
+.hb-swap {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.hb-btn.go .hb-swap {
+  justify-items: center;
+}
+
+.hb-swap > * {
+  grid-area: 1 / 1;
+}
+
+.hb-swap > .off {
+  visibility: hidden;
+}
+
+/* ── One browser: whose it is, the page it is on, and a cell for what it holds and its keys ── */
+
+.hb-list,
+.hb-tabs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .hb-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* As tall as what is in them also where the list scrolls: a row's least height would be all it got. */
+  grid-auto-rows: max-content;
   gap: 2px;
   min-height: 0;
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
 }
 
-/* One browser: whose it is, the page it is on, what it holds; Close under the pointer. */
+/* The cell at the end holds the memory, three keys, Keep and Close, or "Closing", and is as wide for each. */
 .hb-row {
-  display: flex;
+  --hb-end: 104px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) var(--hb-end);
   align-items: center;
-  gap: 11px;
+  column-gap: 11px;
   min-height: 52px;
   padding: 6px 8px;
   border-radius: 13px;
 }
 
 .hb-row:hover,
-.hb-row:focus-within {
+.hb-row:has(:focus-visible) {
   background: var(--band3);
 }
 
-.hb-row .face {
+.hb-face {
   position: relative;
   display: grid;
-  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -156,12 +285,12 @@
   border-radius: var(--r-10);
 }
 
-.hb-row:hover .face,
-.hb-row:focus-within .face {
+.hb-row:hover .hb-face,
+.hb-row:has(:focus-visible) .hb-face {
   background: var(--surface);
 }
 
-.hb-row .face .dot {
+.hb-face .hb-dot {
   position: absolute;
   right: -2px;
   bottom: -2px;
@@ -170,13 +299,12 @@
   box-shadow: 0 0 0 var(--frame) var(--surface);
 }
 
-.hb-row:hover .face .dot,
-.hb-row:focus-within .face .dot {
+.hb-row:hover .hb-face .hb-dot,
+.hb-row:has(:focus-visible) .hb-face .hb-dot {
   box-shadow: 0 0 0 var(--frame) var(--band3);
 }
 
 .hb-names {
-  flex: 1;
   min-width: 0;
   line-height: 1.3;
 }
@@ -192,76 +320,248 @@
 
 .hb-sub {
   display: flex;
+  align-items: center;
   gap: 6px;
+  height: 17px;
   color: var(--text-2);
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* The page gives way first: how it stands is always whole. */
-.hb-sub .at {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* The address gives way first: how the browser stands is always whole. */
 .hb-sub .how {
   flex: none;
 }
 
-.hb-sub .at + .how::before {
+.hb-sub .how::before {
   margin-right: 6px;
   content: "·";
 }
 
 .hb-sub .ask {
-  color: var(--bad-text);
+  color: var(--need-words);
   font-weight: 600;
 }
 
-.hb-mem {
-  flex: none;
-  min-width: 52px;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+.hb-sub .no {
+  overflow: hidden;
+  color: var(--bad-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
 }
 
-/* Close shows where the memory was, under the pointer or the keyboard. */
-.hb-x {
-  border: var(--frame) solid var(--line-soft);
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-left: -28px;
-  background: var(--surface);
-  border-radius: 50%;
+/* An address: its site whole, then as much of the rest as fits. */
+.hb-at {
+  display: flex;
+  min-width: 0;
+}
+
+.hb-site {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-1);
-  opacity: 0;
+  font-weight: 500;
+  text-overflow: ellipsis;
 }
 
-.hb-x:hover {
-  border-color: var(--line);
+/* All of it gives way before the site does. */
+.hb-path {
+  flex: 0 9999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hb-at .i {
+  align-self: center;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+}
+
+/* More tabs in the same browser: small to look at, 25px to press. */
+.hb-more {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 17px;
+  padding: 0 5px 0 6px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border: 0;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  font-size: var(--fs-11);
+  font-weight: 600;
+}
+
+.hb-more::after {
+  position: absolute;
+  inset: -4px;
+  content: "";
+}
+
+.hb-more:hover {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
   color: var(--text);
 }
 
-.hb-row:hover .hb-x,
-.hb-x:focus-visible {
-  margin-left: 0;
+.hb-more .i {
+  width: 9px;
+  height: 9px;
+  stroke-width: 3;
+  transition: transform 0.15s;
+}
+
+.hb-more[aria-expanded="true"] .i {
+  transform: rotate(180deg);
+}
+
+.hb-tabs {
+  grid-column: 2 / -1;
+  margin-top: 2px;
+}
+
+.hb-tabs li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--hb-end);
+  align-items: center;
+  column-gap: 11px;
+  min-height: 30px;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+/* ── The cell at a row's end ── */
+
+.hb-end {
+  position: relative;
+  height: 28px;
+}
+
+.hb-mem {
+  position: absolute;
+  inset: 0 2px 0 auto;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.1s;
+}
+
+.hb-acts {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 32px);
+  gap: 4px;
+}
+
+.hb-act {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+}
+
+.hb-act:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+.hb-act.done {
+  color: var(--good-text);
+}
+
+.hb-act.open {
+  grid-column: 1;
+}
+
+.hb-act.copy {
+  grid-column: 2;
+}
+
+.hb-act.shut {
+  grid-column: 3;
+}
+
+.hb-act.shut:hover {
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  color: var(--bad-text);
+}
+
+/* Open is always there; Copy and Close come where the memory was, under the pointer or the keyboard.
+   Of one that has closed, Open does too: what it gave back takes the room. */
+.hb-act:is(.copy, .shut),
+.hb-row.gone .hb-act {
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.hb-row:hover > .hb-end .hb-act,
+.hb-row:has(:focus-visible) > .hb-end .hb-act,
+.hb-tabs .hb-act,
+.hb-row .hb-act.done {
   opacity: 1;
 }
 
-.hb-row:hover .hb-mem,
-.hb-row:has(.hb-x:focus-visible) .hb-mem {
-  display: none;
+.hb-row:hover > .hb-end > .hb-mem.gives,
+.hb-row:has(:focus-visible) > .hb-end > .hb-mem.gives,
+.hb-row:has(> .hb-end .copy.done) > .hb-end > .hb-mem.gives,
+.hb-row.gone:has(> .hb-end .done) > .hb-end > .hb-mem.gives {
+  opacity: 0;
+  transition: none;
 }
 
-.hb-row:not(:has(.hb-mem)) .hb-x {
-  margin-left: 0;
+@media (hover: none) {
+  .hb-act:is(.copy, .shut),
+  .hb-row.gone .hb-act {
+    opacity: 1;
+  }
+
+  .hb-mem.gives {
+    display: none;
+  }
+}
+
+/* Closing one that waits for you asks first. */
+.hb-ask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.hb-ask button {
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.hb-ask .keep:hover {
+  background: var(--surface);
+}
+
+.hb-ask .sure {
+  background: var(--badge-bad-bg);
+  color: var(--badge-bad-fg);
 }
 
 .hb-row.asking,
@@ -269,39 +569,15 @@
   background: color-mix(in srgb, var(--bad) 8%, var(--surface));
 }
 
-.hb-keep,
-.hb-sure {
-  border: 0;
-  flex: none;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: var(--r-full);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.hb-keep {
-  background: transparent;
-  color: var(--text-1);
-}
-
-.hb-keep:hover {
-  background: var(--surface);
-}
-
-.hb-sure {
-  background: var(--badge-bad-bg);
-  color: var(--badge-bad-fg);
-  font-weight: 600;
-}
-
-.hb-row.gone {
+.hb-row.gone .hb-names {
   color: var(--text-2);
 }
 
-.hb-row.gone .face {
+.hb-row.gone .hb-face {
   opacity: 0.5;
 }
+
+/* ── The list's foot ── */
 
 .hb-foot {
   display: flex;
@@ -317,18 +593,19 @@
 }
 
 .hb-chip {
-  background: transparent;
-  border: 0;
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 5px;
   height: 28px;
   padding: 0 10px 0 8px;
+  background: transparent;
+  border: 0;
   border-radius: var(--r-full);
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .hb-chip:hover {
@@ -340,47 +617,61 @@
   height: var(--h-28);
   padding: 0 10px;
   font-size: var(--fs-12);
+  white-space: nowrap;
 }
 
-.hb-all {
-  border: 0;
-  flex: none;
-  height: 30px;
-  margin-left: auto;
-  padding: 0 13px;
-  background: var(--band2);
-  border-radius: var(--r-full);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.hb-all:hover {
-  background: var(--active);
-}
-
-.hb-foot .bad,
-.hb-error {
+.hb-said {
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
   color: var(--bad-text);
+  font-weight: 600;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* In Settings */
+/* ── In Settings: the same rows, under a head of their own ── */
+
 .hb-total {
   font-variant-numeric: tabular-nums;
 }
 
 .hb-error {
+  color: var(--bad-text);
   font-size: var(--fs-13);
 }
 
+.hb-set {
+  --rule: 0px;
+}
+
+.hb-set .hb-head {
+  min-height: 50px;
+  padding: 6px 14px 6px 16px;
+}
+
+.hb-set .hb-title {
+  font-family: inherit;
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+
+.hb-set .hb-list {
+  gap: 0;
+}
+
 .hb-set .hb-row {
-  min-height: 60px;
-  padding: 8px 12px 8px 22px;
+  min-height: 56px;
   border-radius: 0;
 }
 
-.hb-set .hb-row .face {
-  width: 30px;
-  height: 30px;
+.hb-set .hb-foot {
+  margin: 0;
+  padding: 7px 14px 7px 16px;
+}
+
+:is(.hb-set, .hb-error) .hb-said {
+  text-align: left;
+  white-space: normal;
 }

@@ -228,6 +228,138 @@ fn open_browsers_are_listed_and_asked_to_close() {
     let _ = fs::remove_dir_all(dir);
 }
 
+#[test]
+fn only_pages_of_the_web_and_files_can_be_opened_and_their_address_stays_whole() {
+    for url in [
+        "http://localhost:5173/",
+        "https://vite.dev/config?a=1&b=2#server",
+        "HTTPS://Example.com/A",
+        "https://ada:secret@staging.acme.dev/checkout",
+        "file:///Users/ada/a%20report.html",
+        "http://localhost:5173/全部",
+    ] {
+        assert_eq!(openable(url).as_deref(), Some(url));
+    }
+    for url in [
+        "", "about:blank", "chrome-error://chromewebdata/", "chrome://settings", "data:text/html,<h1>Here</h1>", "blob:http://localhost:5173/1", "javascript:alert(1)",
+        "view-source:https://vite.dev/", "ftp://example.com/", "mailto:a@example.com", "ruddy://open", "localhost:5173", "/Applications/Calculator.app", "-a Calculator",
+        // What is read as an address here, and could be something else to the program that opens it.
+        " https://vite.dev/", "ht\ntps://vite.dev/", "https://vite.dev/ -a Calculator", "https://vite.dev/\0", "file:///Users/ada/a report.html",
+    ] {
+        assert_eq!(openable(url), None, "{url:?}");
+    }
+    let of = |long: usize| format!("http://localhost/?{}", "a".repeat(long - 18));
+    assert_eq!(openable(&of(LONGEST)).map(|url| url.len()), Some(LONGEST));
+    assert_eq!(openable(&of(LONGEST + 1)), None);
+}
+
+#[test]
+fn an_address_is_shown_short_and_without_its_password() {
+    assert_eq!(shown("http://localhost:5173/scores"), "localhost:5173/scores");
+    assert_eq!(shown("https://ada:secret@staging.acme.dev/"), "staging.acme.dev");
+    assert_eq!(shown("https://token@staging.acme.dev/a?to=b@c.dev"), "staging.acme.dev/a?to=b@c.dev");
+    assert_eq!(shown("http://localhost:5173/@fs/a@b"), "localhost:5173/@fs/a@b");
+    assert_eq!(shown("about:blank"), "about:blank");
+    // Cut first, a long one would show its start with nothing to tell it by.
+    let hidden = shown(&format!("https://{}:{}@acme.dev/{}", "u".repeat(150), "p".repeat(150), "x".repeat(300)));
+    assert!(hidden.starts_with("acme.dev/xxx") && hidden.chars().count() == 201, "{hidden}");
+}
+
+/// Notes how each page would be opened, and opens none.
+fn noted(urls: &[&str], fails: &str) -> (Vec<PageOpened>, Vec<String>) {
+    let mut ways = Vec::new();
+    let opened = open_each(urls.iter().map(|url| url.to_string()).collect(), |way| {
+        ways.push(format!("{way:?}"));
+        if !fails.is_empty() && ways.last().unwrap().contains(fails) { Err("It did not open.".into()) } else { Ok(()) }
+    });
+    (opened, ways)
+}
+
+#[test]
+fn pages_are_opened_in_turn_and_each_has_its_answer() {
+    let urls = ["http://localhost:1/a", "javascript:alert(1)", "http://localhost:2/b", "data:text/html,x", "https://ada:secret@acme.dev/?q=1#c"];
+    let (opened, ways) = noted(&urls, ":2/b");
+    assert_eq!(ways, ["Browser(\"http://localhost:1/a\")", "Browser(\"http://localhost:2/b\")", "Browser(\"https://ada:secret@acme.dev/?q=1#c\")"]);
+    assert_eq!(opened.iter().map(|one| one.url.as_str()).collect::<Vec<_>>(), urls);
+    assert_eq!(opened.iter().map(|one| one.how).collect::<Vec<_>>(), [Some("browser"), None, None, None, Some("browser")]);
+    assert_eq!(opened[2].error.as_deref(), Some("It did not open."));
+    assert!(opened[1].error.is_some() && opened[3].error.is_some() && opened[0].error.is_none());
+    assert_eq!(serde_json::to_value(&opened[2]).unwrap(), json!({ "url": "http://localhost:2/b", "how": null, "error": "It did not open." }));
+
+    // No more than so many, and the rest are told so.
+    let many: Vec<String> = (0..MOST + 3).map(|at| format!("http://localhost:{}/", 5000 + at)).collect();
+    let (opened, ways) = noted(&many.iter().map(String::as_str).collect::<Vec<_>>(), "");
+    assert_eq!((opened.len(), ways.len()), (MOST + 3, MOST));
+    assert!(opened[..MOST].iter().all(|one| one.how == Some("browser")));
+    assert!(opened[MOST..].iter().all(|one| one.how.is_none() && one.error.is_some()));
+}
+
+// Its stand-in is a shell script.
+#[cfg(unix)]
+#[test]
+fn a_page_is_listed_whole_with_the_others_and_only_listed_files_are_opened() {
+    let dir = std::env::temp_dir().join(format!("ruddy-browsers-{}", crate::model::new_id()));
+    let browser = Browser::default();
+    fs::create_dir_all(dir.join("real/site")).unwrap();
+    browser.settle(&dir, Ok(stand_in()));
+    fs::write(dir.join("real/run me.command"), "echo").unwrap();
+    fs::write(dir.join("real/secret.txt"), "x").unwrap();
+    // A page is opened by a path that leads through a link, as macOS's own /var does.
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("linked")).unwrap();
+    let url = |path: &str| tauri::Url::from_file_path(dir.join(path)).unwrap().to_string();
+    let live = |ids: &[String]| ids.iter().map(|id| (id.clone(), owner(true))).collect::<HashMap<_, _>>();
+    let (one, two, three) = (a_server(), a_server(), a_server());
+    let write = |thread: &str, server: &Child, said: serde_json::Value| {
+        let mut all = json!({ "pid": server.id(), "open": true, "used": NOW - 5000 });
+        all.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+        fs::create_dir_all(dir.join(CTL).join(thread)).unwrap();
+        fs::write(dir.join(CTL).join(thread).join(format!("{}.json", server.id())), all.to_string()).unwrap();
+    };
+
+    // Before they are listed, neither the folder nor the file is opened.
+    let (site, script, secret) = (url("linked/site"), url("linked/run me.command"), url("real/secret.txt"));
+    let (opened, ways) = noted(&[&site, &script], "");
+    assert!(ways.is_empty() && opened.iter().all(|one| one.error.as_deref().is_some_and(|error| error.contains("is not open in an agent’s browser"))), "{opened:?}");
+
+    let long = format!("http://localhost:5173/?q={}", "a".repeat(5000));
+    write("a", &one, json!({ "url": long, "tabs": ["https://ada:secret@acme.dev/", "about:blank", script, "data:text/html,x"] }));
+    // As a server that was started by an earlier Ruddy says it: with no word of other pages.
+    write("b", &two, json!({ "url": "about:blank" }));
+    write("c", &three, json!({ "url": site, "tabs": [] }));
+    let list = browser.look(live, NOW);
+    let row = |thread: &str| list.browsers.iter().find(|row| row.thread_id == thread).unwrap();
+    assert_eq!(row("a").url.as_deref(), Some(long.as_str()));
+    assert!(row("a").address.as_ref().is_some_and(|address| address.starts_with("localhost:5173/?q=aaa") && address.chars().count() == 201));
+    assert_eq!(row("a").tabs.iter().map(|tab| tab.url.as_str()).collect::<Vec<_>>(), ["https://ada:secret@acme.dev/", &script]);
+    assert_eq!(row("a").tabs[0].address, "acme.dev");
+    assert_eq!((row("b").url.as_deref(), row("b").address.as_deref(), row("b").tabs.len()), (None, Some("about:blank"), 0));
+    assert_eq!(row("c").url.as_deref(), Some(site.as_str()));
+    let told = serde_json::to_value(&list).unwrap();
+    assert!(told["browsers"].as_array().unwrap().iter().all(|row| row.get("url").is_some() && row["tabs"].is_array()), "{told:#}");
+
+    // Listed, they are: the folder in Finder, and what would run is only shown there. What was not listed stays shut.
+    let (opened, ways) = noted(&[&site, &script, &secret, &url("real/site"), &url("real/gone.html"), "file://elsewhere/share/a.html"], "");
+    assert_eq!(opened.iter().map(|one| one.how).collect::<Vec<_>>(), [Some("app"), Some("finder"), None, Some("app"), None, None], "{opened:?}");
+    let real = dir.join("real").real_path().unwrap();
+    assert_eq!(ways, [format!("App({:?})", real.join("site")), format!("Finder({:?})", real.join("run me.command")), format!("App({:?})", real.join("site"))]);
+    assert_eq!(opened[2].error.as_deref(), Some("secret.txt is not open in an agent’s browser."));
+    assert_eq!(opened[4].error.as_deref(), Some("gone.html is no longer there."));
+    assert_eq!(opened[5].error.as_deref(), Some("Only files on this computer are opened."));
+
+    // Gone since it was listed; and a link that leads elsewhere by now opens nothing else.
+    fs::remove_dir(dir.join("real/site")).unwrap();
+    fs::remove_file(dir.join("linked")).unwrap();
+    fs::create_dir_all(dir.join("other")).unwrap();
+    fs::write(dir.join("other/run me.command"), "echo").unwrap();
+    std::os::unix::fs::symlink(dir.join("other"), dir.join("linked")).unwrap();
+    let (opened, ways) = noted(&[&site, &script], "");
+    assert!(ways.is_empty(), "{ways:?}");
+    assert_eq!(opened[0].error.as_deref(), Some("site is no longer there."));
+    assert_eq!(opened[1].error.as_deref(), Some("run me.command is not open in an agent’s browser."));
+    [one, two, three].into_iter().for_each(end);
+    let _ = fs::remove_dir_all(dir);
+}
+
 // Its stand-in is a shell script.
 #[cfg(unix)]
 #[test]

@@ -1,0 +1,774 @@
+/* A picture or a video over the whole window (MediaLightbox.tsx), the picture that zooms and moves
+   in it and in the Page tab (ZoomStage), and the slim bar on a video (VideoPlayer.tsx). */
+
+.glyph {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- The viewer ---------- */
+
+/* Its inks: light on the dark room, whatever the theme. */
+.lb {
+  --lb-ink: rgb(255 250 242 / 0.92);
+  --lb-quiet: rgb(255 248 232 / 0.62);
+  --lb-hover: rgb(255 255 255 / 0.11);
+  --lb-on: rgb(255 255 255 / 0.18);
+  --lb-pill: rgb(24 19 14 / 0.72);
+  --lb-menu: rgb(32 26 20 / 0.92);
+  --lb-rim: rgb(255 255 255 / 0.1);
+  --lb-check: rgb(255 255 255 / 0.07);
+  --lb-canvas: rgb(26 22 18 / 0.92);
+  --lb-cast: 0 24px 64px rgb(0 0 0 / 0.48), 0 4px 16px rgb(0 0 0 / 0.24);
+
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-over);
+  overflow: hidden;
+  color: var(--lb-ink);
+  font-size: 12px;
+  outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.lb :focus-visible,
+.vid-hud :focus-visible {
+  outline-color: rgb(255 250 242 / 0.92);
+}
+
+@keyframes lb-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Each part fades by itself: under a parent that fades, the room behind would not blur until the end. */
+.lb-scrim,
+.lb > .stage,
+.lb-actions,
+.lb-foot {
+  animation: lb-in 0.18s ease-out;
+}
+
+.lb-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(18 14 10 / 0.84);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
+  backdrop-filter: blur(22px) saturate(1.1);
+}
+
+/* Paper picked as the backdrop: the room turns light with it, and the inks dark. */
+.lb[data-backdrop="paper"] .lb-scrim {
+  background: rgb(250 245 234 / 0.9);
+}
+
+:root[data-theme="dark"] .lb[data-backdrop="paper"] .lb-scrim {
+  background: rgb(38 32 24 / 0.9);
+}
+
+:root:not([data-theme="dark"]) .lb[data-backdrop="paper"] {
+  --lb-ink: rgb(42 32 22 / 0.9);
+  --lb-quiet: rgb(76 61 44 / 0.82);
+  --lb-hover: rgb(51 39 27 / 0.08);
+  --lb-on: #fffdf7;
+  --lb-pill: rgb(255 253 247 / 0.86);
+  --lb-menu: rgb(255 253 247 / 0.94);
+  --lb-rim: rgb(51 39 27 / 0.1);
+  --lb-cast: 0 26px 68px rgb(51 39 27 / 0.2), 0 4px 18px rgb(51 39 27 / 0.09);
+}
+
+:root:not([data-theme="dark"]) .lb[data-backdrop="paper"] :focus-visible {
+  outline-color: var(--lb-ink);
+}
+
+/* Three bare buttons. Left alone they soften, and the pointer brings them back. */
+.lb-actions {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: flex;
+  gap: 4px;
+}
+
+.lb-btn,
+.lb-edge {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  transition: background 0.14s ease, opacity 0.28s ease;
+}
+
+.lb-btn {
+  width: 32px;
+  height: 32px;
+  opacity: 0.82;
+}
+
+.lb[data-idle] .lb-btn {
+  opacity: 0.55;
+}
+
+.lb .lb-btn:is(:hover, :focus-visible, .lit, [aria-expanded="true"]) {
+  background: var(--lb-hover);
+  opacity: 1;
+}
+
+.lb .lb-btn.lit:not(:hover) {
+  background: transparent;
+}
+
+.lb .lb-btn:disabled {
+  background: transparent;
+  opacity: 0.3;
+}
+
+.lb-edge {
+  position: absolute;
+  top: calc(50% - 19px);
+  width: 38px;
+  height: 38px;
+  opacity: 0.42;
+}
+
+.lb-edge.prev {
+  left: 16px;
+}
+
+.lb-edge.next {
+  right: 16px;
+}
+
+.lb[data-idle] .lb-edge {
+  opacity: 0.16;
+}
+
+.lb .lb-edge:is(:hover, :focus-visible) {
+  background: var(--lb-hover);
+  opacity: 1;
+}
+
+/* A zoomed picture runs under them: a little of the room stays behind each, to read on anything. */
+.lb[data-zoomed] :is(.lb-btn, .lb-edge, .lb-caption) {
+  background: var(--lb-pill);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.lb[data-zoomed] .lb-edge {
+  opacity: 0.7;
+}
+
+/* What is used less, behind ···. */
+.lb-menu {
+  position: absolute;
+  top: 38px;
+  right: 36px;
+  width: 224px;
+  padding: 5px;
+  background: var(--lb-menu);
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.42), inset 0 0 0 1px var(--lb-rim);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  transform-origin: 100% 0;
+  animation: lb-pop 0.13s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes lb-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.lb-row:is(:hover, :focus-visible) {
+  background: var(--lb-hover);
+}
+
+.lb-row kbd {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.55;
+}
+
+.lb-tick {
+  width: 15px;
+  height: 15px;
+}
+
+.lb-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--lb-rim);
+}
+
+.lb-label {
+  padding: 4px 9px 3px;
+  color: var(--lb-quiet);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lb-seg {
+  display: grid;
+  grid-auto-columns: minmax(max-content, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  margin: 2px 5px 4px;
+  padding: 2px;
+  background: var(--lb-hover);
+  border-radius: 8px;
+}
+
+.lb-seg button {
+  height: 24px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.lb-seg button:is(:hover, [aria-checked="true"]) {
+  opacity: 1;
+}
+
+.lb-seg button[aria-checked="true"] {
+  background: var(--lb-on);
+  font-weight: 650;
+}
+
+/* One quiet line: its name, its size, which one it is. */
+.lb-foot {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  max-width: calc(100% - 40px);
+  transform: translateX(-50%);
+}
+
+.lb-caption {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--lb-quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: opacity 0.25s ease;
+}
+
+.lb-caption .name {
+  min-width: 0;
+  max-width: 46vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-caption span + span {
+  flex: none;
+}
+
+.lb-caption span + span::before {
+  content: "·";
+  margin: 0 7px;
+  opacity: 0.6;
+}
+
+.lb[data-idle] .lb-caption {
+  opacity: 0.6;
+}
+
+.lb .lb-foot:is(:hover, :focus-within) .lb-caption {
+  opacity: 1;
+}
+
+/* Out of the line until it is pointed at, so the caption stays in the middle. */
+.lb-caption button {
+  position: absolute;
+  left: 100%;
+  padding: 1px 8px;
+  background: var(--lb-hover);
+  border: 0;
+  border-radius: 999px;
+  color: var(--lb-ink);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 18px;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+/* The way from the caption to the button is part of the foot. */
+.lb-foot::after {
+  content: "";
+  position: absolute;
+  inset: -8px -56px -14px;
+  z-index: -1;
+}
+
+.lb-foot:hover .lb-caption button,
+.lb-caption button:focus-visible {
+  opacity: 0.9;
+}
+
+.lb .lb-caption button:hover {
+  opacity: 1;
+}
+
+.lb[data-zoomed] .lb-caption button {
+  background: var(--lb-pill);
+}
+
+.lb-none {
+  color: var(--lb-quiet);
+  font-size: 13px;
+}
+
+/* ---------- A picture that zooms and moves ---------- */
+
+.stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.stage.zoomed {
+  cursor: grab;
+}
+
+.stage.moving {
+  cursor: grabbing;
+}
+
+.stage-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: var(--lb-cast);
+  cursor: zoom-in;
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+  will-change: transform;
+}
+
+.stage-frame.loaded {
+  opacity: 1;
+}
+
+.stage.zoomed .stage-frame {
+  cursor: inherit;
+}
+
+/* A hairline, so a dark picture ends somewhere in the dark. */
+.stage-frame::after,
+.lb-film::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--lb-rim);
+  pointer-events: none;
+}
+
+.stage-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.stage-frame img.crisp {
+  image-rendering: pixelated;
+}
+
+/* Behind what may be see-through, and within its corners. */
+.stage-frame.loaded:is(.clear, .checker) {
+  background: repeating-conic-gradient(var(--lb-check) 0 25%, transparent 0 50%) 0 0 / 16px 16px, var(--lb-canvas);
+}
+
+.stage-frame.loaded.dark {
+  background: #17130e;
+}
+
+.stage-frame.loaded.paper {
+  background: #fffdf7;
+}
+
+/* How close it is, only while it is closer than it fits. */
+.stage-toast {
+  position: absolute;
+  bottom: 44px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 4px 0 11px;
+  background: var(--lb-pill);
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2), inset 0 0 0 0.5px var(--lb-rim);
+  color: var(--lb-ink);
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s 0.18s;
+}
+
+.stage-toast.on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition-delay: 0s;
+}
+
+.stage-toast button {
+  height: 20px;
+  padding: 0 7px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--lb-quiet);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.stage-toast button::before {
+  content: "·";
+  margin-right: 7px;
+}
+
+.stage-toast button:hover {
+  color: var(--lb-ink);
+}
+
+/* ---------- A video ---------- */
+
+/* In the viewer: its own shape, as big as a picture would be. A small one still has room for its bar. */
+.lb-film {
+  position: relative;
+  width: min(86vw, 82vh * var(--w) / var(--h), max(var(--w) * 1px, 640px));
+  aspect-ratio: var(--w) / var(--h);
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: var(--lb-cast);
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+}
+
+.lb-film.loaded {
+  opacity: 1;
+}
+
+.vid {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.vid:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.lb-film > .vid,
+.lb-film .vid-el {
+  width: 100%;
+  height: 100%;
+}
+
+.vid-el {
+  display: block;
+  background: #000;
+}
+
+.vid.still {
+  cursor: none;
+}
+
+/* Filling the screen, wherever it came from. */
+.vid.vid.full {
+  width: 100%;
+  height: 100%;
+  background: #000;
+  border-radius: 0;
+}
+
+.vid.vid.full > .vid-el.vid-el {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  object-fit: contain;
+}
+
+/* What a press just did. */
+.vid-pulse {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: auto;
+  background: rgb(18 14 10 / 0.62);
+  border-radius: 50%;
+  color: #fff;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  animation: vid-pulse 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes vid-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+
+  25% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}
+
+/* The bar floats over the video's foot. Its box tells it how wide it may be: the video's own box
+   cannot, as it takes its width from the video. */
+.vid-foot {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  container: vid / inline-size;
+  pointer-events: none;
+}
+
+.vid-hud {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 580px;
+  height: 40px;
+  margin: 0 auto;
+  padding: 0 8px;
+  background: rgb(22 18 13 / 0.72);
+  border-radius: 12px;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 0.34), inset 0 0 0 0.5px rgb(255 255 255 / 0.14);
+  color: rgb(255 250 242 / 0.94);
+  font-size: 11.5px;
+  cursor: default;
+  pointer-events: auto;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+
+.vid.still .vid-hud:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+}
+
+.vid-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  opacity: 0.9;
+  transition: background 0.12s ease;
+}
+
+.vid-btn:hover {
+  background: rgb(255 255 255 / 0.14);
+  opacity: 1;
+}
+
+.vid-time {
+  flex: none;
+  min-width: 30px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.vid-rate {
+  flex: none;
+  padding: 1px 5px;
+  background: rgb(255 255 255 / 0.14);
+  border-radius: 5px;
+  color: var(--primary);
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.vid-scrub {
+  --at: 0;
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 24px;
+  height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.vid-scrub[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.vid-track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  background: rgb(255 255 255 / 0.22);
+  border-radius: 999px;
+  transition: height 0.14s ease;
+}
+
+.vid-scrub:is(:hover, .drag, :focus-visible) .vid-track {
+  height: 5px;
+}
+
+.vid-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--at) * 100%);
+  background: rgb(255 250 242 / 0.94);
+  border-radius: 999px;
+}
+
+.vid-knob {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--at) * 100%);
+  width: 11px;
+  height: 11px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.14s ease;
+}
+
+.vid-scrub:is(:hover, .drag, :focus-visible) .vid-knob {
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.vid-tip {
+  position: absolute;
+  bottom: 28px;
+  padding: 2px 6px;
+  background: rgb(18 14 10 / 0.88);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+@container vid (max-width: 250px) {
+  .vid-time.end {
+    display: none;
+  }
+
+  .vid-hud {
+    gap: 4px;
+  }
+}
+
+@container vid (max-width: 170px) {
+  .vid-time,
+  .vid-mute {
+    display: none;
+  }
+}
+
+/* Where else a video stands: Review's cards, and its stage for one video, which it fills. */
+.rv-frame > .vid {
+  border-radius: var(--r-6);
+}
+
+.gl-stage.video > .vid {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---------- Keeping still ---------- */
+
+/* Nothing fades in or slides (styles.css), a picture goes where it is sent at once, and a press on
+   a video shows in its bar alone. */
+:root[data-motion="reduced"] .stage-frame {
+  will-change: auto;
+}
+
+:root[data-motion="reduced"] .vid-pulse {
+  display: none;
+}

@@ -169,11 +169,13 @@ p {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation: none !important;
-    transition: none !important;
-  }
+/* Reduced motion, from the system or picked in Settings (motion.ts). What needs another look while
+   it holds still says so beside its own styles. */
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* Layout A: the projects, full height, beside one card holding the head, the
@@ -789,7 +791,8 @@ button.title-btn[aria-expanded="true"] {
 
 /* The sidebar button (App.tsx): one button in one place, whether the projects show or
    not, as Apple asks of a toolbar's leading edge. 12px after the window buttons, at
-   the window's edge in full screen where they go away; its middle is level with them. */
+   the window's edge in full screen where they go away; its middle is level with them.
+   Windows has it elsewhere (below). */
 .side-toggle {
   position: fixed;
   top: 18px;
@@ -847,79 +850,204 @@ button.title-btn[aria-expanded="true"] {
   color: var(--text-2);
 }
 
-/* Windows: Ruddy's own title strip (TitleBar.tsx), 40px over everything, with the
-   sidebar button, the duck and the name at the left and the window buttons in the
-   corner. The projects' own top row gives way to it. chrome.ts sets data-titlebar. */
-.titlebar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 40px;
-  padding-left: 46px;
-  cursor: default;
-  -webkit-user-select: none;
-  user-select: none;
+/* Windows: Ruddy draws the window's buttons itself (TitleBar.tsx), over the top right corner,
+   their middle 34px down, level with the heads. Like macOS it has no bar across the top:
+   whichever head is under them keeps --win-room clear of them (--win-room-tabs where nothing
+   but tabs is beside them), and with the projects hidden it starts --win-clear in, after the
+   sidebar button. chrome.ts sets data-titlebar, and TitleBar.tsx data-maximized. */
+:root[data-titlebar="own"] {
+  --win-clear: 54px;
+  --win-room: 128px;
+  --win-room-tabs: 122px;
 }
 
-.titlebar .side-brand {
-  flex: none;
+:root[data-titlebar="own"][data-maximized="on"] {
+  --win-clear: 56px;
+  --win-room: 140px;
+  --win-room-tabs: 130px;
 }
 
 .winbtns {
-  display: flex;
-  align-self: stretch;
-  margin-left: auto;
+  position: fixed;
+  top: 19px;
+  right: 18px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
-/* As Windows 11 draws its caption buttons: 46px wide, flat, Close red under the pointer. */
+.winbtns-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin-right: 5px;
+  background: var(--line-soft);
+}
+
+/* Round and quiet, as .rb is; Close wears the red of a count that is bad. */
 .winbtn {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 46px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  color: var(--text);
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--r-full);
+  color: var(--text-1);
+  transition:
+    transform 0.12s ease-out,
+    background 0.12s,
+    color 0.12s;
 }
 
 .winbtn:hover {
-  background: color-mix(in srgb, var(--text) 9%, transparent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
 }
 
 .winbtn:active {
-  background: color-mix(in srgb, var(--text) 15%, transparent);
+  transform: scale(0.9);
 }
 
 .winbtn.close:hover {
-  color: #fff;
-  background: #c42b1c;
-}
-
-.winbtn.close:active {
-  color: rgb(255 255 255 / 0.8);
-  background: #c42b1ce6;
+  background: var(--badge-bad-bg);
+  color: var(--badge-bad-fg);
 }
 
 :root[data-focus="off"] .winbtn:not(:hover) {
-  opacity: 0.45;
+  opacity: 0.42;
 }
 
+/* The sidebar button ends the projects' top row, across from the duck. Its name hangs from its
+   right end, so it stays over the projects. */
 :root[data-titlebar="own"] .side-top {
-  display: none;
+  justify-content: space-between;
+  padding: 0 10px 0 14px;
 }
 
-:root[data-titlebar="own"] .side-toggle {
-  top: 4px;
+:root[data-titlebar="own"] .side-brand {
+  flex: 0 1 auto;
 }
 
-:root[data-titlebar="own"] .body {
-  padding-top: 4px;
+.side-top > .side-toggle {
+  position: relative;
+  top: auto;
+  left: auto;
 }
 
-/* The sidebar button is in the strip, so a card's head no longer makes room for it. */
+.side-top > .side-toggle .tip {
+  right: 0;
+  left: auto;
+}
+
+/* With the projects hidden it is in the card's corner, and the card's head starts after it. */
+:root[data-titlebar="own"] .app > .side-toggle {
+  left: 18px;
+}
+
 :root[data-titlebar="own"] .app.no-side .card-head {
-  padding-left: 22px;
+  padding-left: var(--win-clear);
+}
+
+:root[data-titlebar="own"] .card:not(.with-review) > .card-head {
+  padding-right: var(--win-room);
+}
+
+/* Maximized, the card goes to the screen's edges, and keeps a rim only towards the projects. The
+   buttons fill the corner, so the pointer thrown there is on Close; they don't shrink under it,
+   which would take the corner from them between press and release. The row's middle is 26px down. */
+:root[data-titlebar="own"][data-maximized="on"] .body {
+  padding: 0;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .card {
+  border-width: 0 0 0 2px;
+  border-radius: 0;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .app.no-side .card {
+  border-left-width: 0;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .card-head {
+  padding-top: 3px;
+  padding-bottom: 5px;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .app > .side-toggle {
+  top: 10px;
+  left: 10px;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .winbtns {
+  top: 0;
+  right: 0;
+  align-items: stretch;
+  gap: 0;
+  height: 52px;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .winbtns-sep {
+  align-self: center;
+  margin-right: 4px;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .winbtn {
+  width: 40px;
+  height: 100%;
+  border-radius: 0;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .winbtn:active {
+  transform: none;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .winbtn:not(.close):active {
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .edge-strip {
+  top: 54px;
+}
+
+/* The conversation's scrollbar is at the screen's edge now, and 10px wide: the strip stays beside it. */
+:root[data-titlebar="own"][data-maximized="on"] .edge-strip.right {
+  right: 10px;
+}
+
+/* The conversation and the pane as two cards (seam.css): each loses the rim it had at the
+   screen's edge, and keeps the one along the gap between them. */
+@media (min-width: 1100px) {
+  :root[data-titlebar="own"][data-maximized="on"] .card.with-review:not(.review-wide)::before {
+    border-width: 0 2px;
+    border-radius: 0;
+  }
+
+  :root[data-titlebar="own"][data-maximized="on"] .card.with-review:not(.review-wide) > .card-head {
+    margin-top: 0;
+  }
+
+  :root[data-titlebar="own"][data-maximized="on"] .card.with-review:not(.review-wide) > .main {
+    margin-bottom: 0;
+    border-radius: 0;
+  }
+
+  :root[data-titlebar="own"][data-maximized="on"] .card.with-review:not(.review-wide) > .review {
+    clip-path: inset(0 0 0 -12px);
+    border-width: 0 0 0 2px;
+    border-radius: 0;
+  }
+
+  :root[data-titlebar="own"][data-maximized="on"] .app.no-side .card.with-review:not(.review-wide)::before {
+    border-left-width: 0;
+  }
+
+  :root[data-titlebar="own"][data-maximized="on"] .app.no-side .card.with-review:not(.review-wide) > :is(.card-head, .main) {
+    margin-left: 0;
+  }
 }
 
 /* In a background window macOS greys its window buttons; the duck and the sidebar
@@ -1078,22 +1206,33 @@ button.title-btn[aria-expanded="true"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* The row under a project's newest threads: how many more there are, or Tuck away. */
 .side-more {
-  display: inline-flex;
-  align-self: flex-start;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
+  width: 100%;
+  min-height: 31px;
   padding: 0 10px;
   background: transparent;
   border: 0;
   border-radius: var(--r-10);
   color: var(--text-2);
   font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
 }
 
 .side-more:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
+}
+
+.side-more .word {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The column's foot: the agent in one line, then Settings (where the rest is), then light or dark. */
@@ -2652,7 +2791,16 @@ button.title-btn[aria-expanded="true"] {
   }
 
   :root[data-titlebar="own"] .app.no-side .review:not(.wide) > .rv-head {
-    --head-clear: 18px;
+    --head-clear: var(--win-clear);
+  }
+
+  /* Maximized on Windows, the card is the whole window. */
+  :root[data-titlebar="own"][data-maximized="on"] .app.no-side .review:not(.wide) > .rv-head {
+    padding-left: clamp(10px, (var(--pane-w) - (100vw - 199px)) * 9999, var(--head-clear));
+  }
+
+  :root[data-titlebar="own"][data-maximized="on"] .review {
+    border-radius: 0;
   }
 
   :root[data-lights="on"] .app.no-side .review:not(.wide) > .rv-head {

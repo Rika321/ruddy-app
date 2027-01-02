@@ -1,6 +1,7 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
 import { openOutside } from "../lib/links";
+import { carriedItem, openLightbox } from "../lib/lightbox";
 import { publishedIn, sameTarget, showPage, sourceOf, targetOfPage, useShowing } from "../lib/pages";
 import type { PreviewTarget } from "../lib/pages";
 import { addsToPick } from "../lib/platform";
@@ -172,12 +173,21 @@ function Stamp({ at }: { at: number }) {
   );
 }
 
-/** A picture, a PDF or a file sent with a message. It opens in the Page tab; one Ruddy cannot draw, in its app. */
-function SentFile({ messageId, index, file }: { messageId: string; index: number; file: AttachmentRef }) {
+/**
+ * A picture, a PDF or a file sent with a message. A picture opens over the window, with the message's
+ * others beside it; the rest in the Page tab; one Ruddy cannot draw, in its app.
+ */
+function SentFile({ messageId, index, files }: { messageId: string; index: number; files: AttachmentRef[] }) {
   const [gone, setGone] = useState(false);
-  const target: PreviewTarget = { kind: "attachment", messageId, index, name: file.name, type: file.kind };
+  const file = files[index];
+  const targetAt = (at: number) => ({ kind: "attachment", messageId, index: at, name: files[at].name, type: files[at].kind }) satisfies PreviewTarget;
+  const target = targetAt(index);
   const shows = file.kind !== "file" || previewKind(file.name) !== null;
-  function onOpen(event: ReactMouseEvent) {
+  function onOpen(event: ReactMouseEvent<HTMLElement>) {
+    if (file.kind === "image" && !addsToPick(event)) {
+      const pictures = files.flatMap((each, at) => (each.kind === "image" ? [at] : []));
+      return openLightbox(pictures.map((at) => carriedItem(targetAt(at))), pictures.indexOf(index), event.currentTarget);
+    }
     if (shows && !addsToPick(event)) return showPage(target);
     openOutside(sourceOf(target)).then(
       () => setGone(false),
@@ -251,7 +261,7 @@ export function UserMessage({ item, forks, onFork, onOpenFork }: MessageProps) {
             file.kind === "text" ? (
               <SentText key={index} messageId={item.id} index={index} file={file} />
             ) : (
-              <SentFile key={index} messageId={item.id} index={index} file={file} />
+              <SentFile key={index} messageId={item.id} index={index} files={attached} />
             ),
           )}
         </div>

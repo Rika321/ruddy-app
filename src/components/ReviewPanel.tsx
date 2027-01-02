@@ -36,6 +36,7 @@ import { BADGES, Counts, STATUS_WORDS, folderOf, loadPicture, message, nameOf, p
 import { prefs } from "../lib/prefs";
 import { CommitFoot } from "./CommitFoot";
 import type { SendTarget, ToastAct } from "./CommitFoot";
+import { VideoPlayer } from "./VideoPlayer";
 
 interface Props {
   review: Review | null;
@@ -51,7 +52,7 @@ interface Props {
   showing?: Showing;
   /** Shown in place of the panel's title: the tabs it shares the right pane with. */
   lead?: ReactNode;
-  /** Ends the head beside the pane: the right pane's button, in place of a close button. */
+  /** Ends the head beside the pane: the right pane's button, in place of a close button. Null for neither. */
   tail?: ReactNode;
   /** Narrow windows show the panel over the conversation, with a close button. */
   onClose(): void;
@@ -398,8 +399,8 @@ function SoundPlayer({ url, label }: { url: string; label: string }) {
   );
 }
 
-/** A video in its card, with the window's own controls. */
-function VideoPlayer({ url, label }: { url: string; label: string }) {
+/** A video in its card. The file is asked for once its card comes near the screen. */
+function VideoCard({ url, label }: { url: string; label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const seen = useSeen(box);
   const [failed, setFailed] = useState(false);
@@ -408,17 +409,7 @@ function VideoPlayer({ url, label }: { url: string; label: string }) {
       {failed ? (
         <span>Can't play</span>
       ) : (
-        seen && (
-          <video
-            src={url}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label={label}
-            onPlay={(event) => playAlone(event.currentTarget)}
-            onError={() => setFailed(true)}
-          />
-        )
+        seen && <VideoPlayer src={url} label={label} onPlay={playAlone} onError={() => setFailed(true)} />
       )}
     </div>
   );
@@ -444,7 +435,7 @@ function Players({ file, projectId, kind }: { file: ChangedFile; projectId: stri
         return (
           <div key={side.label ?? "now"} className={file.status === "deleted" ? "rv-pic gone" : "rv-pic"}>
             {side.label && <span className="rv-pic-label">{side.label}</span>}
-            {kind === "audio" ? <SoundPlayer url={url} label={name} /> : <VideoPlayer url={url} label={name} />}
+            {kind === "audio" ? <SoundPlayer url={url} label={name} /> : <VideoCard url={url} label={name} />}
           </div>
         );
       })}
@@ -1540,6 +1531,7 @@ export function ReviewPanel(props: Props) {
     </button>
   );
 
+  const ownTitlebar = document.documentElement.dataset.titlebar === "own";
   const closeButton = (
     <button type="button" className="mini rv-close" aria-label="Close review" title="Close" onClick={onClose}>
       <Icon name="close" small />
@@ -2031,7 +2023,8 @@ export function ReviewPanel(props: Props) {
             >
               <Icon name="shrink" small />
             </button>
-            {closeButton}
+            {/* On Windows the window's own Close is right beside it: the two ways back are enough there. */}
+            {!ownTitlebar && closeButton}
           </span>
         </div>
         <div className="rv-main">
@@ -2062,7 +2055,7 @@ export function ReviewPanel(props: Props) {
       <ResizeHandle panel={REVIEW} edge="left" label="Resize review" showing={props.showing} />
       <div className="rv-head" data-tauri-drag-region="deep">
         {props.lead ?? <h2>Review</h2>}
-        {props.tail ?? closeButton}
+        {props.tail === undefined ? closeButton : props.tail}
       </div>
       {shelvesShown && (
         <div className="rv-sub">

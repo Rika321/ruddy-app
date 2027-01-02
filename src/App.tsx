@@ -6,6 +6,7 @@ import type { OpenThread } from "./components/CardHead";
 import { Home } from "./components/Home";
 import { Start } from "./components/Start";
 import { Icon } from "./components/Icon";
+import { MediaLightboxHost } from "./components/MediaLightbox";
 import { ModelPicker } from "./components/ModelPicker";
 import { ModeButton } from "./components/ModeButton";
 import { PagePane } from "./components/PagePane";
@@ -54,6 +55,7 @@ import {
   storedOptions,
   storedRuddy,
 } from "./lib/options";
+import { useMotion } from "./lib/motion";
 import { isNative, isPreview, newestPublished, onShowPage, pagesOf, setShowing, showPage, withPreview } from "./lib/pages";
 import type { PageTarget } from "./lib/pages";
 import { NARROW, REVIEW as REVIEW_PANEL, SIDEBAR as SIDEBAR_PANEL } from "./lib/panels";
@@ -170,6 +172,8 @@ function without<T>(agent: string): (all: Record<string, T>) => Record<string, T
 }
 
 export default function App() {
+  /** Windows, where Ruddy draws the window's buttons itself (TitleBar.tsx). chrome.ts marks it before the first render. */
+  const ownTitlebar = document.documentElement.dataset.titlebar === "own";
   const [projects, setProjects] = useState<Project[]>([]);
   const [summaries, setSummaries] = useState<Record<string, ThreadSummary>>({});
   const [agents, setAgents] = useState<AgentStatus[] | null>(null);
@@ -234,6 +238,7 @@ export default function App() {
     attachments: Attachment[];
   } | null>(null);
   const [theme, toggleTheme, themeChoice, chooseTheme] = useTheme();
+  const [, motionChoice, chooseMotion, systemMotion] = useMotion();
   const [loaded, setLoaded] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
   /** The open thread, or null for the project's home. */
@@ -244,11 +249,31 @@ export default function App() {
   const [reviewOpen, setReviewOpen] = useState(
     () => !window.matchMedia(NARROW).matches && rememberedSwitch(REVIEW, true),
   );
+  /** The window is narrow: the right pane lies over the conversation instead of beside it. */
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const query = window.matchMedia(NARROW);
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   /** While a drag takes the right pane away or brings it back: whether it shows. Null otherwise. */
   const [reviewDrag, setReviewDrag] = useState<boolean | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => rememberedSwitch(SIDEBAR, true));
   /** While a drag takes the sidebar away or brings it back: whether it shows. Null otherwise. */
   const [sidebarDrag, setSidebarDrag] = useState<boolean | null>(null);
+  /**
+   * The sidebar button takes the keys with it where it moves between the sidebar and the card (Windows).
+   * After a click it does not: the focus would hold its tooltip open.
+   */
+  const sideToggleHeld = useRef(false);
+  const sideToggleRef = useCallback((button: HTMLButtonElement | null) => {
+    if (sideToggleHeld.current) button?.focus();
+    return () => {
+      sideToggleHeld.current = button !== null && button.matches(":focus-visible");
+    };
+  }, []);
   /** The review covers the whole card, with the files beside the changes. */
   const [reviewWide, setReviewWide] = useState(false);
   /** Where Page is selected. Elsewhere the pane shows Review (or the thread's side chat). */
@@ -2137,6 +2162,8 @@ export default function App() {
         running={runningByAgent}
         models={modelsByAgent}
         theme={themeChoice}
+        motion={motionChoice}
+        systemMotion={systemMotion}
         team={team}
         onTeam={(next) => void saveTeam(next).catch(fail)}
         offered={offered}
@@ -2150,6 +2177,7 @@ export default function App() {
         }}
         onToggle={toggleAgent}
         onTheme={chooseTheme}
+        onMotion={chooseMotion}
         onCheck={(fresh) => {
           refreshAgents(fresh);
           for (const a of agents ?? []) if (a.supported && a.signedIn !== false) refreshOptions(a.id, fresh);
@@ -2344,7 +2372,14 @@ export default function App() {
           title={threadAgent ? sideTip(threadAgent, AGENT_NAMES[threadAgent] ?? threadAgent) : undefined}
           onClick={() => openSide(false)}
         >
-          Side chat
+          {ownTitlebar ? (
+            // A tight pane keeps "Side" (side.css).
+            <span>
+              Side<span className="pane-tab-more"> chat</span>
+            </span>
+          ) : (
+            "Side chat"
+          )}
           {hereFresh && !showSideTab && (
             <>
               <span className="pane-new" aria-hidden="true" />
@@ -2358,18 +2393,49 @@ export default function App() {
   const paneButton = (
     <PaneButton open={reviewShown} changes={changed} fresh={Boolean(sideHere && hereFresh && !showSideTab)} onClick={togglePane} />
   );
+  // On Windows the window's buttons lie over the pane's head, so beside the conversation the pane
+  // leaves its button in the card's head, where there is room for it.
+  const paneBeside = ownTitlebar && reviewShown && !rightWide && !narrow;
+  const paneTail = paneBeside ? null : paneButton;
 
   // Layout A: the projects (with the open project's threads) beside one card holding
   // the head, the conversation and the right pane. There is no bar across the top:
   // the projects' top row and the card's head are what you drag the window by.
-  // The sidebar button sits beside the window buttons, in the same place whether the
+  // On macOS the sidebar button sits beside the window buttons, in the same place whether the
   // projects show or not (Apple puts it at the toolbar's leading edge).
   // While a drag takes the projects away or brings them back, the window follows it.
   const sidebarShown = sidebarDrag ?? sidebarOpen;
   const sidebarShowing: Showing = { onDrag: setSidebarDrag, onEnd: settleSidebar };
+  const sideToggle = (
+    <button
+      ref={sideToggleRef}
+      type="button"
+      className="rb side-toggle"
+      aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+      aria-expanded={sidebarOpen}
+      aria-controls={sidebarOpen ? "sidebar" : undefined}
+      aria-keyshortcuts={isMac ? "Meta+B" : "Control+B"}
+      onClick={toggleSidebar}
+    >
+      <Icon name="sidebar" />
+      {!sidebarOpen && <UpdateDot />}
+      <span className="tip" aria-hidden="true">
+        {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+        <kbd>{keys("⌘B")}</kbd>
+      </span>
+    </button>
+  );
+  // On Windows the button ends the projects' top row, across from the duck, and takes the
+  // card's corner while they are hidden.
+  const toggleInSidebar = ownTitlebar && sidebarShown;
   return (
     <div className={sidebarShown ? "app" : "app no-side"}>
-      {document.documentElement.dataset.titlebar === "own" && <TitleBar sideShown={sidebarShown} />}
+      {ownTitlebar && (
+        <TitleBar
+          // Beside the pane's tabs alone there is nothing to part the window's buttons from.
+          divider={settingsOpen || Boolean(project && (!paneBeside || showPageTab || (showSideTab && hereSide?.length)))}
+        />
+      )}
       {confirming && (
         <ThreadConfirmDialog
           {...confirming}
@@ -2378,6 +2444,7 @@ export default function App() {
           onCancel={() => setConfirming(null)}
         />
       )}
+      <MediaLightboxHost />
       {undo && (
         <div className="undo-toast" role="status">
           <span>{undo.text}</span>
@@ -2406,22 +2473,7 @@ export default function App() {
           }}
         />
       )}
-      <button
-        type="button"
-        className="rb side-toggle"
-        aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-        aria-expanded={sidebarOpen}
-        aria-controls={sidebarOpen ? "sidebar" : undefined}
-        aria-keyshortcuts="Meta+B"
-        onClick={toggleSidebar}
-      >
-        <Icon name="sidebar" />
-        {!sidebarOpen && <UpdateDot />}
-        <span className="tip" aria-hidden="true">
-          {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-          <kbd>{keys("⌘B")}</kbd>
-        </span>
-      </button>
+      {!toggleInSidebar && sideToggle}
       <div className="body" data-tauri-drag-region>
         {/* With the projects hidden, the window's left edge drags them back out, as in Claude. */}
         {!sidebarOpen && (
@@ -2460,6 +2512,7 @@ export default function App() {
             onUsage={() => setUsageOpen((was) => !was)}
             sideMarks={sideMarks}
             showing={sidebarShowing}
+            toggleButton={toggleInSidebar ? sideToggle : undefined}
           />
         )}
         <div
@@ -2481,7 +2534,7 @@ export default function App() {
               setSettingsPage("apps");
               setSettingsOpen(true);
             }}
-            paneButton={reviewShown ? null : paneButton}
+            paneButton={reviewShown && !paneBeside ? null : paneButton}
           />
           {main}
           {/* With the right pane closed, the card's right edge drags it back out. */}
@@ -2497,7 +2550,7 @@ export default function App() {
               target={page}
               reloadKey={pageReload}
               lead={tabs}
-              tail={paneButton}
+              tail={paneTail}
               wide={pageWide}
               onWide={setPageWide}
               showing={reviewShowing}
@@ -2509,7 +2562,7 @@ export default function App() {
           {project && showSideTab && threadId && threadAgent && (
             <SidePane
               lead={tabs}
-              tail={paneButton}
+              tail={paneTail}
               thread={{ id: threadId, title: openThread?.title ?? "" }}
               agent={threadAgent}
               agentName={AGENT_NAMES[threadAgent] ?? threadAgent}
@@ -2530,7 +2583,7 @@ export default function App() {
               <ReviewPanel
                 key={project.id}
                 lead={reviewFront ? tabs : null}
-                tail={reviewFront ? paneButton : null}
+                tail={reviewFront ? paneTail : undefined}
                 review={review}
                 projectId={project.id}
                 projectPath={project.path}

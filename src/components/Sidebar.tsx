@@ -77,11 +77,13 @@ interface Props {
   onUsage?(): void;
   /** Threads whose side chat is answering, or has an answer that was not seen yet. */
   sideMarks?: Record<string, SideMark>;
+  /** Windows: the sidebar's own button ends its top row. On macOS App.tsx keeps it beside the window buttons. */
+  toggleButton?: ReactNode;
 }
 
 export type SideMark = "answering" | "new";
 
-/** How many of a project's threads show before "Show all". */
+/** How many of a project's threads show before the row that holds the rest. */
 const SHOWN = 5;
 
 /** The projects folded away, remembered between runs, as Claude Code remembers its folded groups. */
@@ -770,7 +772,7 @@ function NewDraftRow({ project, draft, current, onOpen, onDiscard }: NewDraftRow
 /**
  * One project, as a section like Claude Code's folder groups (candidate B of the
  * fold mocks): a header with an arrow that folds and opens it, + and ⋯ beside it
- * under the pointer, then its newest threads and "Show all N".
+ * under the pointer, then its newest threads and a row for the rest: "N more", or "Tuck away".
  */
 function Section({ project, rows, threadId, settingsOpen, drafting, home, folded, all, forksFolded, homeDraft, threadDrafts, menuOpen, rowOf, ...props }: SectionProps) {
   const line = useRef<HTMLDivElement>(null);
@@ -797,7 +799,11 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
   const draftsInside = folded ? threadDrafts + (homeDraft && !homeHere ? 1 : 0) : 0;
   // The open thread always shows, even when it is older than the newest few.
   const shown = all ? rows : rows.filter((row, index) => index < SHOWN || holds(row, threadId) || holds(row, drafting));
-  const hidden = rows.length - shown.length;
+  const shownSet = all ? null : new Set(shown);
+  const tucked = shownSet ? rows.filter((row) => !shownSet.has(row)) : [];
+  const hidden = tucked.length;
+  /** How many of those out of sight wait on you: with the badges in sight they come to the header's count. */
+  const hiddenNeeds = tucked.flatMap((row) => [row.thread, ...under(row)]).filter(needsYou).length;
   const isCurrent = (id: string) => id === threadId && !settingsOpen && drafting === null;
   // Folded, the section still shows the thread on screen (or the fork being written), so you never lose your place.
   const kept = folded && !settingsOpen ? (drafting !== null ? null : own.find((thread) => thread.id === threadId)) : undefined;
@@ -896,9 +902,27 @@ function Section({ project, rows, threadId, settingsOpen, drafting, home, folded
               rowOf={rowOf}
             />
             {(hidden > 0 || all) && rows.length > SHOWN && (
-              <button type="button" className="side-more" aria-expanded={all} onClick={props.onToggleAll}>
-                {all ? "Show fewer" : `Show all ${rows.length}`}
-                <Icon name={all ? "up" : "down"} small />
+              <button
+                type="button"
+                className="side-more"
+                aria-expanded={all}
+                title={all ? `Show the newest ${SHOWN}` : `Show all ${rows.length}`}
+                onClick={props.onToggleAll}
+              >
+                <Icon name="stack" small />
+                <span className="word">
+                  {all ? "Tuck away" : `${hidden} more`}
+                  <span className="sr-only">
+                    {all ? " the older threads" : hidden === 1 ? " thread" : " threads"}
+                    {hiddenNeeds > 0 && ","}
+                  </span>
+                </span>
+                {hiddenNeeds > 0 && (
+                  <span className="side-badge" title={`${hiddenNeeds} more waiting on you`}>
+                    {hiddenNeeds}
+                    <span className="sr-only"> waiting on you</span>
+                  </span>
+                )}
               </button>
             )}
           </div>
@@ -1145,6 +1169,7 @@ export function Sidebar({ projects, threads, activeId, threadId, agents, off, th
           <Logo />
           <span className="word">ruddy</span>
         </span>
+        {props.toggleButton}
       </div>
 
       {settingsHere && props.onSettingsPage && (

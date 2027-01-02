@@ -220,9 +220,43 @@
   padding-left: 12px;
 }
 
+/* The 14px cards stand on the dots' middle (12px and half of 7px), and the words start where a title does, 28px in. */
 .side-sec .side-more {
-  gap: 5px;
-  padding: 0 10px 0 12px;
+  gap: 5.5px;
+  padding-left: 8.5px;
+}
+
+/* It is the last row, and what lies over 3px past it is clipped: the ring sits close. */
+.side-sec .side-more:focus-visible {
+  outline-offset: 0;
+}
+
+/* The cards fan out under the pointer and square up while the older threads show. */
+.side-more .i {
+  overflow: visible;
+}
+
+.stack-icon .card-back,
+.stack-icon .card-front {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.24s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+.side-more:is(:hover, :focus-visible) .card-back {
+  transform: translate(-1.2px, -0.6px) rotate(-8deg);
+}
+
+.side-more:is(:hover, :focus-visible) .card-front {
+  transform: translate(1.2px, 0.4px) rotate(7deg);
+}
+
+.side-more[aria-expanded="true"] .card-back {
+  transform: translate(0.8px, 0) rotate(9deg);
+}
+
+.side-more[aria-expanded="true"] .card-front {
+  transform: translate(-0.8px, 0) rotate(-7deg);
 }
 
 /* A thread with forks: under the pointer, or with the arrow focused, its dot gives way to an
@@ -406,15 +440,15 @@
   opacity: 1;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .side-thread .when,
-  .side-thread .row-phone,
-  .side-thread .row-bg,
-  .side-thread .row-side,
-  .side-thread .side-fork-count,
-  .side-folder,
-  .side-fold .caret,
-  .side-sec-head .caret {
-    transition: none;
-  }
+:root[data-motion="reduced"] .side-thread .when,
+:root[data-motion="reduced"] .side-thread .row-phone,
+:root[data-motion="reduced"] .side-thread .row-bg,
+:root[data-motion="reduced"] .side-thread .row-side,
+:root[data-motion="reduced"] .side-thread .side-fork-count,
+:root[data-motion="reduced"] .side-folder,
+:root[data-motion="reduced"] .side-fold .caret,
+:root[data-motion="reduced"] .side-sec-head .caret,
+:root[data-motion="reduced"] .stack-icon .card-back,
+:root[data-motion="reduced"] .stack-icon .card-front {
+  transition: none;
 }

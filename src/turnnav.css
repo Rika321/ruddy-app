@@ -470,9 +470,7 @@
   animation: tn-land 1.5s ease-out;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mine.tn-landed .bubble,
-  .mine.tn-landed:not(:has(.bubble)) :is(.sent-image, .sent-file, .sent-paste) {
-    border-color: var(--text);
-  }
+:root[data-motion="reduced"] .mine.tn-landed .bubble,
+:root[data-motion="reduced"] .mine.tn-landed:not(:has(.bubble)) :is(.sent-image, .sent-file, .sent-paste) {
+  border-color: var(--text);
 }

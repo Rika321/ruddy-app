@@ -101,6 +101,16 @@
   color: var(--text);
 }
 
+/* Windows: with the window's buttons in the same row, it keeps its arrow alone sooner than it
+   lets the row wrap. */
+@container pane-head (max-width: 465px) {
+  :root[data-titlebar="own"] .pg-back {
+    gap: 0;
+    padding: 0 6px;
+    font-size: 0;
+  }
+}
+
 /* Toolbar */
 
 .pg-bar {
@@ -401,45 +411,23 @@
   tab-size: 4;
 }
 
-/* A picture, fitted, with its zoom floating under it. */
+/* A picture, fitted, that zooms and moves in the tab (ZoomStage, lightbox.css), on the tab's own paper. */
 .pg-picture {
+  --lb-ink: var(--text);
+  --lb-quiet: var(--text-2);
+  --lb-pill: color-mix(in srgb, var(--surface) 86%, transparent);
+  --lb-rim: color-mix(in srgb, var(--text) 14%, transparent);
+  --lb-check: color-mix(in srgb, var(--text) 7%, transparent);
+  --lb-canvas: var(--inset);
+  --lb-cast: 0 4px 18px rgb(51 39 27 / 0.1);
+
   position: relative;
-  display: grid;
   flex: 1;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
   min-width: 0;
-  container-type: size;
-  overflow: hidden;
 }
 
-.pg-picture .zoom-well > img {
-  display: block;
-  width: auto;
-  max-width: calc(100cqw - 24px);
-  height: auto;
-  max-height: calc(100cqh - 88px);
-  border-radius: 8px;
-}
-
-.pg-picture .zoom-port {
-  max-width: 100cqw;
-  max-height: 100cqh;
-}
-
-/* The little map keeps clear of the pill. */
-.pg-picture .zoom-map {
-  top: 10px;
-  bottom: auto;
-}
-
-.pg-picture > .zoom-pill {
-  position: absolute;
+.pg-picture .stage-toast {
   bottom: 14px;
-  left: 50%;
-  background: var(--surface);
-  box-shadow: 0 0 0 2px var(--line-soft);
-  transform: translateX(-50%);
 }
 
 .pg-player {
@@ -448,14 +436,16 @@
   place-items: center;
   min-width: 0;
   padding: 14px;
+  container-type: size;
 }
 
-.pg-player video {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  background: #000;
+.pg-player .vid {
   border-radius: 10px;
+}
+
+.pg-player .vid-el {
+  max-width: 100cqw;
+  max-height: 100cqh;
 }
 
 .pg-player audio {

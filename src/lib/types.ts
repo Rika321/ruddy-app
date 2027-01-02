@@ -955,8 +955,12 @@ export interface OpenBrowser {
   /** The thread's title, or what Ruddy called it when it asked for it. */
   name: string;
   agent: string;
-  /** The page it is on, without what every address has. */
+  /** The page it is on, as it is shown: without what every address has, and cut. */
   address: string | null;
+  /** The same whole, to open or copy. Null where it does not open in the user's own browser. */
+  url: string | null;
+  /** The other pages it has open, those that open in the user's own browser. */
+  tabs: BrowserTab[];
   /** What closing it gives back, in MB. Null where the system does not say. */
   mb: number | null;
   /** In the middle of a step, between two, waiting for the user's yes to one, or not used. */
@@ -966,6 +970,20 @@ export interface OpenBrowser {
   used: number;
   /** Why it stays open though nobody uses it: the agent typed on its page, or it downloads. */
   held: "text" | "download" | null;
+}
+
+/** One more page in a hidden browser. */
+export interface BrowserTab {
+  url: string;
+  address: string;
+}
+
+/** What came of opening one page for the user (browser/open.rs). */
+export interface PageOpened {
+  url: string;
+  /** In the browser; for a file in its app, or only shown in Finder where opening it would run it. Null if it failed. */
+  how: "browser" | "app" | "finder" | null;
+  error: string | null;
 }
 
 export interface OpenBrowsers {

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef } from "react";
 import { FollowContext } from "../lib/follow";
+import { isReducedMotion } from "../lib/motion";
 import { nextStop, SETTLE_MS, stepEvery } from "../lib/pace";
 import type { Fresh } from "../lib/pace";
 import { Markdown } from "./Markdown";
@@ -48,13 +49,10 @@ function forget(added: string) {
 
 const NOTHING: readonly Fresh[] = [];
 
-const still = typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)");
-const calm = () => Boolean(still?.matches);
-
 function progressOf(id: string, text: string, opened: Opened | null): Progress {
   let known = progress.get(id);
   // Something said before the thread was opened again is shown whole, wherever its words had got to.
-  const whole = opened === null || opened.ids.has(id) || calm();
+  const whole = opened === null || opened.ids.has(id) || isReducedMotion();
   if (!known || (whole && known.opened !== opened)) {
     known = { shown: whole ? text.length : 0, fresh: NOTHING, opened };
     progress.set(id, known);
@@ -70,7 +68,7 @@ export function shownBefore(id: string): boolean {
 
 /** The words of each step settle from yellow to ink. A word drawn anew goes on from where it was. */
 function settle(id: string) {
-  if (calm()) return;
+  if (isReducedMotion()) return;
   const root = document.querySelector<HTMLElement>(`[data-said="${CSS.escape(id)}"]`);
   if (!root) return;
   const now = performance.now();
@@ -117,7 +115,7 @@ export function Said({ id, text }: { id: string; text: string }) {
       const words = latest.current;
       const known = progress.get(id) ?? progressOf(id, words, null);
       if (known.shown > words.length) known.shown = words.length;
-      if (document.hidden || calm()) {
+      if (document.hidden || isReducedMotion()) {
         progress.set(id, { ...known, shown: words.length, fresh: NOTHING });
         redraw();
         return;

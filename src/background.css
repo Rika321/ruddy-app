@@ -92,11 +92,8 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bg-spin {
-    animation: none;
-    border-color: var(--text-2);
-  }
+:root[data-motion="reduced"] .bg-spin {
+  border-color: var(--text-2);
 }
 
 .bg-stop {

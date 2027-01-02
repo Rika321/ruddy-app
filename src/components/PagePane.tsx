@@ -355,10 +355,12 @@ export function PagePane(props: Props) {
         >
           <Icon name={wide ? "shrink" : "expand"} small />
         </button>
-        {props.tail ?? (
+        {props.tail === undefined ? (
           <button type="button" className="mini rv-close" aria-label="Close the page" title="Close" onClick={props.onClose}>
             <Icon name="close" small />
           </button>
+        ) : (
+          props.tail
         )}
       </div>
 

@@ -2,10 +2,13 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { api } from "../lib/api";
 import { FollowContext } from "../lib/follow";
+import { openLightbox } from "../lib/lightbox";
+import type { LightboxItem } from "../lib/lightbox";
 import { openOutside } from "../lib/links";
-import { KIND_WORD, MediaLinksContext, MediaScopeContext, baseName, clockOf, useReplyMedia } from "../lib/media";
+import { KIND_WORD, MediaLinksContext, MediaScopeContext, baseName, clockOf, linkName, useReplyMedia } from "../lib/media";
 import type { MediaFile, MediaLinks, MediaScope } from "../lib/media";
-import { relativePath, showPage } from "../lib/pages";
+import { keyOf, relativePath, showPage } from "../lib/pages";
+import type { PreviewTarget } from "../lib/pages";
 import { FILES, addsToPick } from "../lib/platform";
 import { targetOfFile } from "../lib/preview";
 import { Icon } from "./Icon";
@@ -18,9 +21,27 @@ const NO_PATHS: readonly string[] = [];
 const urlOf = (scope: MediaScope, file: MediaFile) => api.mediaUrl(scope.projectId, file);
 const wholePath = (scope: MediaScope, file: MediaFile) => `${scope.root.replace(/[\\/]+$/, "")}/${file.path}`;
 
+/**
+ * Opens a file a reply names: a picture or a video over the window, with the others of the reply
+ * beside it, and a sound in the Page tab.
+ */
+function openMedia(scope: MediaScope, files: MediaFile[], file: MediaFile, pressed: HTMLElement | null) {
+  const targetOf = (each: MediaFile): PreviewTarget => ({ kind: "preview", path: wholePath(scope, each) });
+  if (file.kind === "audio") return showPage(targetOf(file));
+  const items = files.flatMap((each): LightboxItem[] => {
+    if (each.kind === "audio") return [];
+    const target = targetOf(each);
+    return [{ key: keyOf(target), kind: each.kind, name: baseName(each.path), source: urlOf(scope, each), mediaType: each.mediaType, target }];
+  });
+  const key = keyOf(targetOf(file));
+  openLightbox(items, items.findIndex((item) => item.key === key), pressed);
+}
+
 interface TileProps {
   scope: MediaScope;
   file: MediaFile;
+  /** Every file of the strip, which the viewer steps through. */
+  files: MediaFile[];
   sentPath?: string;
 }
 
@@ -47,8 +68,8 @@ function SentFileTile({ path }: { path: string }) {
   );
 }
 
-/** One file under a reply: the picture itself, a video's first frame, or a sound's name. Pressed, it opens in the Page tab. */
-function Tile({ scope, file, sentPath }: TileProps) {
+/** One file under a reply: the picture itself, a video's first frame, or a sound's name. Pressed, it opens. */
+function Tile({ scope, file, files, sentPath }: TileProps) {
   const [gone, setGone] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(null);
   if (gone) return sentPath ? <SentFileTile path={sentPath} /> : null;
@@ -57,10 +78,9 @@ function Tile({ scope, file, sentPath }: TileProps) {
   const name = baseName(file.path);
   const length = clockOf(seconds);
   const label = `${KIND_WORD[file.kind]}: ${file.path}`;
-  const onOpen = (event: MouseEvent) => {
-    const path = wholePath(scope, file);
-    if (addsToPick(event)) void openOutside({ kind: "path", path }).catch(() => {});
-    else showPage({ kind: "preview", path });
+  const onOpen = (event: MouseEvent<HTMLElement>) => {
+    if (addsToPick(event)) void openOutside({ kind: "path", path: wholePath(scope, file) }).catch(() => {});
+    else openMedia(scope, files, file, event.currentTarget);
   };
 
   if (file.kind === "audio") {
@@ -129,10 +149,24 @@ export function WithMedia({
   const scope = useContext(MediaScopeContext);
   const { files, byName } = useReplyMedia(scope, text, sentPaths);
   const [all, setAll] = useState(false);
+  /** The name in the text that was pressed last, which the viewer gives the focus back to. */
+  const pressed = useRef<HTMLElement | null>(null);
   const links = useMemo<MediaLinks>(
-    () => ({ byName, open: (file) => scope && showPage({ kind: "preview", path: wholePath(scope, file) }) }),
-    [byName, scope],
+    () => ({ byName, open: (file) => scope && openMedia(scope, files, file, pressed.current) }),
+    [byName, files, scope],
   );
+  // A link to a file shows it in the Page tab (FileLink.tsx). One to a picture or a video of the
+  // reply is met here on the press's way down, and opens over the window as its tile does.
+  const onPress = (event: MouseEvent) => {
+    const name = (event.target as Element).closest<HTMLElement>("a[href], button");
+    pressed.current = name;
+    const wanted = name instanceof HTMLAnchorElement && !addsToPick(event) ? linkName(name.getAttribute("href") ?? "") : null;
+    const file = wanted ? byName.get(wanted) : undefined;
+    if (!scope || !file || file.kind === "audio") return;
+    event.preventDefault();
+    event.stopPropagation();
+    openMedia(scope, files, file, name);
+  };
   const strip = useRef<HTMLDivElement>(null);
   const sent = new Map<string, string>();
   const withoutPreview: string[] = [];
@@ -160,11 +194,16 @@ export function WithMedia({
   const more = files.length - shown.length;
   return (
     <MediaLinksContext.Provider value={links}>
-      {children}
+      {/* No box of its own: the text is laid out as if it were not there. */}
+      {children && (
+        <div style={{ display: "contents" }} onClickCapture={onPress}>
+          {children}
+        </div>
+      )}
       {scope && !quiet && (files.length > 0 || withoutPreview.length > 0) && (
         <div className="media-strip" ref={strip} role="group" aria-label={sentPaths.length ? "Files sent in this turn" : "Files this reply names"}>
           {shown.map((file) => (
-            <Tile key={`${file.path}@${file.modified}`} scope={scope} file={file} sentPath={sent.get(file.path)} />
+            <Tile key={`${file.path}@${file.modified}`} scope={scope} file={file} files={files} sentPath={sent.get(file.path)} />
           ))}
           {withoutPreview.map((path) => <SentFileTile key={path} path={path} />)}
           {more > 0 && (

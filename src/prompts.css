@@ -954,9 +954,3 @@ button.sp-pill:hover {
     grid-template-columns: 44px minmax(0, 1fr) 132px;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .sp-spin {
-    animation: pulse 1.4s ease-in-out infinite;
-  }
-}

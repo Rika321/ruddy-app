@@ -6,6 +6,7 @@ import { useAlwaysApps, useCodexComputerUse } from "../lib/apps";
 import { useBrowserStatus } from "../lib/browser";
 import { useBrowsers } from "../lib/browsers";
 import { ago } from "../lib/format";
+import type { Motion } from "../lib/motion";
 import { closePiProviders, openPiProviders, usePi } from "../lib/pi";
 import { cancelSignIn, dismissSignIn, replySignIn, startSignIn, useSignIns } from "../lib/signin";
 import type { SignIn } from "../lib/signin";
@@ -54,6 +55,9 @@ interface Props {
   models?: Record<string, string[]>;
   /** The user's own theme, or null while Ruddy follows the system. */
   theme: Theme | null;
+  /** The user's own motion, or null while Ruddy follows the system, and what the system asks for now. */
+  motion: Motion | null;
+  systemMotion: Motion;
   /** The usual team: who Ruddy may ask, and for what. Null until it has loaded. */
   team?: Team | null;
   /** Keeps a change to the usual team. */
@@ -72,6 +76,7 @@ interface Props {
   onProjectTeam?(team: Team | null): void;
   onToggle(agentId: string): void;
   onTheme(choice: Theme | null): void;
+  onMotion(choice: Motion | null): void;
   /** Asks the agents again; `fresh` asks the login shell for its PATH again too. */
   onCheck(fresh?: boolean): void;
   /** The page on show: one at a time, picked from the list in the sidebar. */
@@ -1213,6 +1218,19 @@ const THEMES: { value: Theme | null; name: string }[] = [
   { value: "dark", name: "Dark" },
 ];
 
+const MOTIONS: { value: Motion | null; name: string }[] = [
+  { value: null, name: "System" },
+  { value: "full", name: "Full" },
+  { value: "reduced", name: "Reduced" },
+];
+
+/** What the picked motion does; System says what it comes to now. */
+function motionWords(choice: Motion | null, system: Motion): string {
+  if (choice === "full") return "Always plays animations, even if your system reduces motion";
+  if (choice === "reduced") return "Turns off pulsing dots, bouncing icons, and live reply streaming";
+  return `Matches your system setting (currently ${system === "reduced" ? "Reduced" : "Full"})`;
+}
+
 /** A small window in a theme's colours, to pick it by. System is both, split. */
 function ThemePicture({ value }: { value: Theme | null }) {
   const win = (look: string) => (
@@ -1246,6 +1264,8 @@ export function Settings({
   running,
   models,
   theme,
+  motion,
+  systemMotion,
   team,
   onTeam,
   offered,
@@ -1257,6 +1277,7 @@ export function Settings({
   onProjectTeam,
   onToggle,
   onTheme,
+  onMotion,
   onCheck,
   page,
   onPage,
@@ -1548,9 +1569,9 @@ export function Settings({
                 <h2>General</h2>
               </section>
               <section className="set-sec" aria-labelledby="set-look">
-                <h2 id="set-look">Theme</h2>
+                <h2 id="set-look">Appearance</h2>
                 <div className="set-box">
-                  <div className="set-themes" role="radiogroup" aria-labelledby="set-look" data-find="theme">
+                  <div className="set-themes" role="radiogroup" aria-label="Theme" data-find="theme">
                     {THEMES.map((option) => (
                       <button
                         key={option.name}
@@ -1564,6 +1585,25 @@ export function Settings({
                         {option.name}
                       </button>
                     ))}
+                  </div>
+                  <div className="set-row slim" data-find="motion">
+                    <div className="set-two">
+                      <strong id="set-motion">Motion</strong>
+                      <span>{motionWords(motion, systemMotion)}</span>
+                    </div>
+                    <div className="set-seg" role="radiogroup" aria-labelledby="set-motion">
+                      {MOTIONS.map((option) => (
+                        <button
+                          key={option.name}
+                          type="button"
+                          role="radio"
+                          aria-checked={motion === option.value}
+                          onClick={() => onMotion(option.value)}
+                        >
+                          {option.name}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </section>

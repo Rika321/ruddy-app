@@ -141,7 +141,50 @@
 }
 
 :root[data-titlebar="own"] .app.no-side .card.review-wide .rv-head {
-  padding-left: 18px;
+  padding-left: var(--win-clear);
+}
+
+/* Windows: this head ends before the window's buttons (styles.css), and is level with them. */
+:root[data-titlebar="own"] .card.review-wide > .review > .rv-head {
+  align-content: stretch;
+  padding-right: var(--win-room);
+  padding-bottom: 9px;
+}
+
+/* In the narrowest window the way back at the head's start does for both: the button that does the
+   same at its end leaves its room to Media | Code. */
+@container pane-head (max-width: 380px) {
+  :root[data-titlebar="own"] .rv-head-tools > .mini:last-child {
+    display: none;
+  }
+}
+
+/* Tabs and tools that still don't fit (side.css tightens them first) go on to a second line, never
+   under the window's buttons. */
+:root[data-titlebar="own"] .card.with-review:not(.review-wide) > .review > .rv-head {
+  flex-wrap: wrap;
+  align-content: stretch;
+  padding-right: var(--win-room-tabs);
+  padding-bottom: 11px;
+}
+
+/* Over the conversation the pane's own button ends the head. */
+@media (max-width: 1099px) {
+  :root[data-titlebar="own"] .card.with-review:not(.review-wide) > .review > .rv-head {
+    padding-right: var(--win-room);
+  }
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .card.with-review > .review > .rv-head {
+  padding-top: 7px;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .card.review-wide > .review > .rv-head {
+  padding-bottom: 7px;
+}
+
+:root[data-titlebar="own"][data-maximized="on"] .card.with-review:not(.review-wide) > .review > .rv-head {
+  padding-bottom: 9px;
 }
 
 :root[data-lights="on"] .app.no-side .card.review-wide .rv-head {

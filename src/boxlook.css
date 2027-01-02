@@ -369,13 +369,6 @@ div.composer .rec-toggle[data-face="continue"]:hover:not(:disabled) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  div.composer .round.plain.mic,
-  div.composer .recorder {
-    animation: none;
-  }
-}
-
 /* While a turn runs, Queue is no button of its own but a ⌄ joined to Send (2 of the Queue mocks):
    it opens Send now ↩ and Queue ⌘↩. */
 div.composer .round.send:has(+ .send-more) {

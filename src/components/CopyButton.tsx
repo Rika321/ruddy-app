@@ -8,6 +8,7 @@ export async function copy(text: string): Promise<boolean> {
     return true;
   } catch {
     // Some web views refuse the clipboard API; the older command still works there.
+    const back = document.activeElement;
     const box = document.createElement("textarea");
     box.value = text;
     box.setAttribute("readonly", "");
@@ -17,6 +18,8 @@ export async function copy(text: string): Promise<boolean> {
     box.select();
     const done = document.execCommand("copy");
     box.remove();
+    // The keyboard goes back to the button that was pressed.
+    if (back instanceof HTMLElement) back.focus({ preventScroll: true });
     return done;
   }
 }

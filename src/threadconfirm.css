@@ -239,10 +239,3 @@
     grid-template-columns: 1fr;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .tcd,
-  .tcd-card {
-    animation: none;
-  }
-}

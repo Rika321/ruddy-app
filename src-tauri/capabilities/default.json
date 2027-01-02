@@ -30,6 +30,7 @@
     "allow-open-browsers",
     "allow-close-browser",
     "allow-close-browsers-after",
+    "allow-open-pages",
     "allow-add-project",
     "allow-recent-folders",
     "allow-remove-project",

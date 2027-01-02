@@ -59,6 +59,7 @@ export const SETTINGS_FIND: SettingsHit[] = [
   { page: "voice", find: "siliconflow", name: "SiliconFlow voice", words: "sensevoice api key speech dictation" },
   { page: "voice", find: "custom", name: "OpenAI-compatible voice", words: "custom endpoint server base url api key speech dictation" },
   { page: "general", find: "theme", name: "Theme", words: "dark light appearance system" },
+  { page: "general", find: "motion", name: "Motion", words: "reduce reduced motion animation animations streaming replies accessibility appearance system full" },
   { page: "general", find: "storage", name: "Storage", words: "disk space size bytes threads outputs pictures attachments" },
   { page: "general", find: "auto-archive", name: "Auto-archive", words: "inactive threads storage idle old archive retention" },
   { page: "general", find: "clean-up", name: "Clean up storage", words: "clean up free space disk storage outputs details pictures attachments files pasted archived all threads logs clear delete cache" },

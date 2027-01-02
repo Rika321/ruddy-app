@@ -82,8 +82,9 @@ pub struct Opened {
     pub app: Option<String>,
 }
 
-/// Every path a link was found to stand for since Ruddy started, and every file the Page tab was
-/// let show (`preview.rs`): the only ones it opens or shows.
+/// Every path a link was found to stand for since Ruddy started, every file the Page tab was let
+/// show (`preview.rs`), and every file an agent's browser was at (`browser/open.rs`): the only
+/// ones it opens or shows.
 static KNOWN: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 /// Who opens each file, when it was last asked.
 static APPS: Mutex<Option<HashMap<PathBuf, (Instant, LinkApp)>>> = Mutex::new(None);
@@ -378,7 +379,7 @@ fn app_name(bundle: &str) -> Option<String> {
 }
 
 /// Who opens a file Ruddy knows of, asked again only after a while.
-fn app_for(path: &Path) -> Result<(LinkApp, fs::Metadata), String> {
+pub(crate) fn app_for(path: &Path) -> Result<(LinkApp, fs::Metadata), String> {
     if !is_known(path) {
         return Err("Ruddy opens only the files that replies link to.".into());
     }
@@ -403,7 +404,7 @@ fn app_for(path: &Path) -> Result<(LinkApp, fs::Metadata), String> {
     Ok((app, meta))
 }
 
-fn name_of(path: &Path) -> String {
+pub(crate) fn name_of(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "That file".into())
 }
 

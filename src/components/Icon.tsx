@@ -395,6 +395,18 @@ const SHAPES = {
       <path d="M8.9 15.8 12 12.7l3.1 3.1" strokeWidth="2.3" />
     </>
   ),
+  // Two cards in a loose pile, at rest as drawn. Their groups fan and square up in the projects column (sections.css).
+  stack: (
+    <g className="stack-icon">
+      <g className="card-back">
+        <rect className="f" x="3.6" y="4.5" width="12.5" height="14.5" rx="3.3" transform="rotate(-9 9.85 11.75)" strokeWidth="2.35" />
+      </g>
+      <g className="card-front">
+        <rect className="f" x="8.2" y="5" width="12.5" height="14.5" rx="3.3" transform="rotate(7 14.45 12.25)" strokeWidth="2.35" />
+        <path d="M11.8 10.3h5.2M11.8 14.1h3.4" transform="rotate(7 14.45 12.25)" strokeWidth="2.1" />
+      </g>
+    </g>
+  ),
   export: (
     <>
       <path className="f" d="M3.6 14.3v2.3q0 4.2 4.3 4.2h8.2q4.3 0 4.3-4.2v-2.3" />

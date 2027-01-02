@@ -456,16 +456,3 @@
   color: var(--text-2);
   font: 600 11px/15px var(--sans);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .us-pop,
-  .us-refresh .spin,
-  .us-agent.busy .us-meter > i,
-  .us-agent.busy .us-pc {
-    animation: none;
-  }
-
-  .us-meter > i {
-    transition: none;
-  }
-}

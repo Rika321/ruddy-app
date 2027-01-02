@@ -482,11 +482,3 @@
 .sent-file .i {
   color: var(--text-2);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner,
-  .rec-dot,
-  .composer .live .cursor {
-    animation: none;
-  }
-}

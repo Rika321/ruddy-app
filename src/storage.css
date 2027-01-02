@@ -336,15 +336,3 @@
 .sto-expired .set-btn:disabled {
   opacity: 0.5;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .sto-toast,
-  .sto-gone,
-  .sto-expired {
-    animation: none;
-  }
-
-  .sto-bar span {
-    transition: none;
-  }
-}

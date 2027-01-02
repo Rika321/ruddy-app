@@ -26,6 +26,7 @@ import type {
   BrowserSwitches,
   CommandOption,
   OpenBrowsers,
+  PageOpened,
   CodexComputerUseStatus,
   ComputerApp,
   DictationEvent,
@@ -167,6 +168,11 @@ export interface Api {
   /** Closes one: now, or after the step it is taking. The agent's next step opens it again. */
   closeBrowser(id: string): Promise<void>;
   closeBrowsersAfter(seconds: number): Promise<void>;
+  /**
+   * Opens pages the agents have open in the user's own browser, in turn, and says for each what came of
+   * it. Only for those pages: a link from a reply goes through `openExternal`, which opens no file.
+   */
+  openPages(urls: string[]): Promise<PageOpened[]>;
   onBrowsers(handler: (list: OpenBrowsers) => void): () => void;
   /** The apps on the computer every thread may use without asking. */
   alwaysApps(): Promise<ComputerApp[]>;
@@ -489,6 +495,7 @@ const tauriApi: Api = {
   openBrowsers: () => invoke<OpenBrowsers>("open_browsers").catch(() => null),
   closeBrowser: (id) => invoke("close_browser", { id }),
   closeBrowsersAfter: (seconds) => invoke("close_browsers_after", { seconds }),
+  openPages: (urls) => invoke<PageOpened[]>("open_pages", { urls }),
   onBrowsers: (handler) => subscribe("ruddy:browsers", handler),
   alwaysApps: () => invoke<ComputerApp[]>("always_apps").catch(() => []),
   forgetApp: (threadId, id) => invoke("forget_app", { threadId, id }),

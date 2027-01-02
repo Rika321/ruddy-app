@@ -18,7 +18,8 @@
 
 use super::{address, cut, is_ours, setting, Browser};
 use crate::model::{now_ms, ApprovalState, BackgroundState, Item, Status, Thread};
-use crate::{strays, AppState};
+use crate::sys::{self, RealPath};
+use crate::{links, strays, AppState};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
@@ -56,6 +57,11 @@ const OVER: u64 = 10_000;
 /// How long a form the agent typed into keeps a browser open.
 const FORM: u64 = 3_600_000;
 
+/// How many pages are opened at once, whatever is asked.
+const MOST: usize = 50;
+/// A longer address is listed, but not opened: it is a page written out, or somebody's trick.
+const LONGEST: usize = 16 * 1024;
+
 /// What a run's server says of its browser (`keeper.cjs`).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -67,6 +73,8 @@ struct Told {
     closing: bool,
     /// The page the agent is on.
     url: Option<String>,
+    /// The other pages it has open.
+    tabs: Vec<String>,
     /// When the last step ended, in ms.
     used: u64,
     /// Why it stayed open when it was last asked to close for not being used: "text" or "download".
@@ -95,13 +103,34 @@ pub struct Row {
     /// The thread's title, or what Ruddy called it when it asked for it.
     pub name: String,
     pub agent: String,
+    /// The page it is on, as it is shown.
     pub address: Option<String>,
+    /// The same whole, to open or copy. Only where it opens in the user's own browser.
+    pub url: Option<String>,
+    /// The other pages it has open, those that open in the user's own browser.
+    pub tabs: Vec<Tab>,
     /// What closing it gives back, where the system says.
     pub mb: Option<u64>,
     pub doing: Doing,
     pub closing: bool,
     pub used: u64,
     pub held: Option<String>,
+}
+
+/// One more page in the same browser.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Tab {
+    pub url: String,
+    pub address: String,
+}
+
+/// What came of opening one page for the user.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PageOpened {
+    pub url: String,
+    /// "browser"; for a file "app", or "finder" where opening it would run it.
+    pub how: Option<&'static str>,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -215,6 +244,33 @@ fn doing(told: &Told, owner: Option<&Owner>, now: u64) -> Doing {
     }
 }
 
+/// The address, if it is one the user's own browser can open: of the web, or of a file. Whole or
+/// not at all, as an address that is cut opens another page.
+fn openable(url: &str) -> Option<String> {
+    // The system is handed the text, not what is read from it here: the two must not differ.
+    let plain = url.len() <= LONGEST && !url.contains(|c: char| c.is_whitespace() || c.is_control());
+    let read = tauri::Url::parse(url).ok().filter(|_| plain)?;
+    matches!(read.scheme(), "http" | "https" | "file").then(|| url.to_string())
+}
+
+/// How an address is shown: shortly, and without the name and password one may have in it.
+fn shown(url: &str) -> String {
+    let bare = tauri::Url::parse(url).ok().filter(|read| !read.username().is_empty() || read.password().is_some());
+    let bare = bare.and_then(|mut read| {
+        read.set_username("").ok()?;
+        read.set_password(None).ok()?;
+        Some(read.to_string())
+    });
+    cut(&address(bare.as_deref().unwrap_or(url)), 200)
+}
+
+/// The path of a `file:` address, links followed or not. None for a file on another computer:
+/// on Windows only looking for it there would sign the user in to that computer.
+fn path_of(url: &str) -> Option<PathBuf> {
+    let read = tauri::Url::parse(url).ok().filter(|read| read.scheme() == "file" && !read.has_host())?;
+    read.to_file_path().ok()
+}
+
 /// What every server in `ctl` says of its browser, with the thread it belongs to.
 fn told(ctl: &Path) -> Vec<(String, Told)> {
     let folders = fs::read_dir(ctl).into_iter().flatten().flatten();
@@ -309,10 +365,13 @@ impl Browser {
         let open: Vec<_> = there.into_iter().filter(|(_, told)| told.open).collect();
         let threads: Vec<String> = open.iter().map(|(thread, _)| thread.clone()).collect();
         let owners = if open.is_empty() { HashMap::new() } else { owner(&threads) };
+        // The files among the pages, looked up before the book is taken: a disk can be slow.
+        let files = |told: &Told| -> Vec<PathBuf> { told.url.iter().chain(&told.tabs).filter_map(|url| path_of(url)?.real_path().ok()).collect() };
+        let open: Vec<_> = open.into_iter().map(|(thread, told)| (thread, files(&told), told)).collect();
 
         let mut book = self.open.book.lock().unwrap();
         let mut rows = Vec::new();
-        for (thread, told) in open {
+        for (thread, files, told) in open {
             let id = format!("{thread}/{}", told.pid);
             let weighed = book.weighed.get(&id).filter(|(at, _)| at.elapsed() < WEIGH).copied();
             let weighed = weighed.unwrap_or_else(|| (Instant::now(), strays::weigh_below(told.pid)));
@@ -327,10 +386,14 @@ impl Browser {
                     book.asked.insert(id.clone(), (Instant::now(), false));
                 }
             }
+            // Only a file that was listed is opened (`open_page`).
+            files.iter().for_each(|file| links::remember(file));
             rows.push(Row {
                 name: owner.map_or_else(|| "A thread that is gone".into(), |owner| owner.name.clone()),
                 agent: owner.map(|owner| owner.agent.clone()).unwrap_or_default(),
-                address: told.url.as_deref().map(|url| cut(&address(url), 200)),
+                address: told.url.as_deref().map(shown),
+                url: told.url.as_deref().and_then(openable),
+                tabs: told.tabs.iter().filter_map(|url| Some(Tab { url: openable(url)?, address: shown(url) })).collect(),
                 mb: (bytes > 0).then_some(bytes / (1024 * 1024)),
                 doing: doing(&told, owner, now),
                 closing: told.closing || by_user,
@@ -394,6 +457,62 @@ pub fn close_browser(state: tauri::State<AppState>, id: String) -> Result<(), St
 #[tauri::command]
 pub fn close_browsers_after(state: tauri::State<AppState>, seconds: u64) -> Result<(), String> {
     state.browser.close_after(seconds)
+}
+
+/// How one page is opened.
+#[derive(Debug, PartialEq)]
+enum Way<'a> {
+    /// In the user's own browser.
+    Browser(&'a str),
+    /// A file, in the app that opens it.
+    App(&'a Path),
+    /// A file that would run, or that no app opens: only shown in its folder.
+    Finder(&'a Path),
+}
+
+/// Opens one page, if it is of the web or a file that was listed. Says how it was opened.
+fn open_page(url: &str, open: &mut impl FnMut(Way) -> Result<(), String>) -> Result<&'static str, String> {
+    let url = openable(url).ok_or("Only web pages and files open in your browser.")?;
+    if !url.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:")) {
+        return open(Way::Browser(&url)).map(|()| "browser");
+    }
+    let path = path_of(&url).ok_or("Only files on this computer are opened.")?;
+    let path = path.real_path().map_err(|_| format!("{} is no longer there.", links::name_of(&path)))?;
+    if !links::is_known(&path) {
+        return Err(format!("{} is not open in an agent’s browser.", links::name_of(&path)));
+    }
+    if links::app_for(&path)?.0.opens {
+        open(Way::App(&path)).map(|()| "app")
+    } else {
+        open(Way::Finder(&path)).map(|()| "finder")
+    }
+}
+
+/// Opens the pages one after the other. One that fails does not stop the rest, and each has its answer.
+fn open_each(urls: Vec<String>, mut open: impl FnMut(Way) -> Result<(), String>) -> Vec<PageOpened> {
+    let one = |(at, url): (usize, String)| {
+        let opened = if at < MOST { open_page(&url, &mut open) } else { Err(format!("Only {MOST} pages are opened at once.")) };
+        let (how, error) = match opened {
+            Ok(how) => (Some(how), None),
+            Err(error) => (None, Some(error)),
+        };
+        PageOpened { url, how, error }
+    };
+    urls.into_iter().enumerate().map(one).collect()
+}
+
+/// Opens pages the agents have open in the user's own browser, and says for each what came of it.
+/// They come as addresses, not as which browsers: the user opens the page they saw, even where the
+/// agent has gone on to another since. In one call for all: Ruddy is behind the browser once the
+/// first is open, and a window that is not seen runs its timers late.
+#[tauri::command(async)]
+pub fn open_pages<R: Runtime>(app: AppHandle<R>, urls: Vec<String>) -> Vec<PageOpened> {
+    use tauri_plugin_opener::OpenerExt;
+    open_each(urls, |way| match way {
+        Way::Browser(url) => sys::open_url(url).map_err(|_| "Could not open it in your browser.".into()),
+        Way::App(path) => app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|err| format!("Could not open {}: {err}", links::name_of(path))),
+        Way::Finder(path) => app.opener().reveal_item_in_dir(path).map_err(|err| format!("Could not show {} in {}: {err}", links::name_of(path), sys::FILES)),
+    })
 }
 
 #[cfg(test)]

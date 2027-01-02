@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { floatStyle, useFloatPlace } from "../lib/floatMenu";
@@ -58,8 +58,13 @@ export function PickerFloat({ id, anchor, prefer = "down", align = "left", class
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place === null, id]);
 
+  // Where the chip is, as the pull-down was last placed by it: a pick in it can move the chip, and it goes along.
+  const chipAt = useRef<DOMRect | undefined>(undefined);
+  useLayoutEffect(() => {
+    chipAt.current = anchor()?.getBoundingClientRect();
+  });
+
   useEffect(() => {
-    const at = anchor()?.getBoundingClientRect();
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
       if (box.current?.contains(target) || anchor()?.contains(target)) return;
@@ -69,6 +74,7 @@ export function PickerFloat({ id, anchor, prefer = "down", align = "left", class
     };
     const onScroll = (event: Event) => {
       if (box.current?.contains(event.target as Node)) return;
+      const at = chipAt.current;
       const now = anchor()?.getBoundingClientRect();
       if (!at || !now || Math.abs(now.top - at.top) > 1 || Math.abs(now.left - at.left) > 1) closeRef.current(false);
     };
