@@ -43,7 +43,7 @@
 
 use crate::model::{now_ms, new_id, ApprovalState, Ask, Attachment, BackgroundState, Goal, GoalState, Item, Marks, Page, Question, Ran, RunOptions, Status, Thread, Todo, TodoState, Tokens, ToolState, STOPPED};
 use crate::store::expire_approvals;
-use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, outputs, pane, pi, pictures, retention, sent_files, update_thread, AppState};
+use crate::{agents, agy, attach, browser, chrome, codex, context, details, dsh, grok, outputs, pane, pi, pictures, retention, sent_files, update_thread, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -279,7 +279,7 @@ pub(crate) fn show_thought(thread: &mut Thread, id: String, text: String, ms: Op
 }
 
 /// How long the agent thought, when that was not timed as it streamed: from the item before to now.
-fn thought_ms(thread: &Thread) -> Option<u64> {
+pub(crate) fn thought_ms(thread: &Thread) -> Option<u64> {
     let before = thread.items.last().and_then(|item| serde_json::to_value(item).ok()).and_then(|item| item["at"].as_u64());
     before.map(|before| now_ms().saturating_sub(before)).filter(|ms| *ms > 0)
 }
@@ -430,6 +430,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, args: StartArgs) -> Result<(), Stri
     }
     if agy::runs(app, &args.thread_id) {
         return agy::start(app, args);
+    }
+    if grok::runs(app, &args.thread_id) {
+        return grok::start(app, args);
     }
     if dsh::runs(app, &args.thread_id) {
         return dsh::start(app, args);
@@ -789,6 +792,10 @@ pub fn follow_up<R: Runtime>(app: &AppHandle<R>, thread_id: &str, message: &Mess
     }
     // Antigravity takes a message in the middle of a turn, and steers the turn by it.
     if let Some(taken) = agy::follow_up(thread_id, message) {
+        return taken;
+    }
+    // So does Grok Build.
+    if let Some(taken) = grok::follow_up(thread_id, message) {
         return taken;
     }
     // DeepSeek Harness takes nothing in the middle of an ordinary turn: the message waits in the
@@ -2750,6 +2757,10 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str
     if agy::has_run(thread_id) || agy::plan_waits(thread_id) {
         return agy::answer(app, thread_id, approval_id, answer);
     }
+    // And one on Grok Build, where it could not ask about its plan in the turn (`grok.rs`).
+    if grok::has_run(thread_id) || grok::plan_waits(thread_id) {
+        return grok::answer(app, thread_id, approval_id, answer);
+    }
     if dsh::has_run(thread_id) {
         return dsh::answer(app, thread_id, approval_id, answer);
     }
@@ -2838,9 +2849,12 @@ fn with_answers(input: &Value, ask: &Ask, answers: &[String]) -> Value {
 
 /// The user answered the questions on a card: one answer per question, in order.
 pub fn answer_questions<R: Runtime>(app: &AppHandle<R>, thread_id: &str, approval_id: &str, answers: Vec<String>) -> Result<(), String> {
-    // Codex and DeepSeek Harness ask questions of their own, and take the answers in their own form.
+    // Codex, Grok Build and DeepSeek Harness ask questions of their own, and take the answers in their own form.
     if codex::has_run(thread_id) {
         return codex::answer_questions(app, thread_id, approval_id, answers);
+    }
+    if grok::has_run(thread_id) {
+        return grok::answer_questions(app, thread_id, approval_id, answers);
     }
     if dsh::has_run(thread_id) {
         return dsh::answer_questions(app, thread_id, approval_id, answers);
@@ -2936,6 +2950,7 @@ pub(crate) fn lives<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> bool {
 fn listed<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> bool {
     codex::has_run(thread_id)
         || agy::has_run(thread_id)
+        || grok::has_run(thread_id)
         || dsh::has_run(thread_id)
         || pi::has_run(thread_id)
         || app.state::<AppState>().runs.lock().unwrap().contains_key(thread_id)
@@ -2967,6 +2982,7 @@ fn stop_run<R: Runtime>(app: &AppHandle<R>, thread_id: &str) {
     }
     codex::stop(app, thread_id);
     agy::stop(app, thread_id);
+    grok::stop(app, thread_id);
     dsh::stop(thread_id);
     pi::stop(thread_id);
     let state = app.state::<AppState>();
@@ -3019,6 +3035,7 @@ fn gone_within<R: Runtime>(app: &AppHandle<R>, thread_id: &str, pid: u32, patien
 pub fn stop_all<R: Runtime>(app: &AppHandle<R>) {
     codex::stop_all();
     agy::stop_all();
+    grok::stop_all();
     dsh::stop_all();
     pi::stop_all();
     let state = app.state::<AppState>();
@@ -3047,6 +3064,9 @@ fn end_run(run: &mut Run) {
 /// Stops one thing the agent left running in the background. Claude Code says when it has, and
 /// the card says so. With no process left to ask, it went with the process.
 pub fn stop_background<R: Runtime>(app: &AppHandle<R>, thread_id: &str, task: &str) -> Result<(), String> {
+    if grok::runs(app, thread_id) {
+        return grok::stop_background(app, thread_id, task);
+    }
     let asked = {
         let state = app.state::<AppState>();
         let mut runs = state.runs.lock().unwrap();

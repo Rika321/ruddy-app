@@ -198,6 +198,8 @@ fn ask_agent(ask: &Ask, dir: &Path) -> Result<Value, String> {
         crate::agy::ID => {
             crate::agy::once(dir, ask.model.as_deref(), ask.effort.as_deref(), &shape.to_string(), &format!("{RULES}\n\n{text}"), PATIENCE)
         }
+        // Told the shape in words: this Grok goes on without end when it is given `--json-schema`.
+        crate::grok::ID => crate::grok::once(dir, ask.model.as_deref(), ask.effort.as_deref(), &format!("{}\n\n{text}", rules_with_shape(&shape)), PATIENCE),
         crate::dsh::ID => {
             let said = crate::dsh::once(ask.model.as_deref(), ask.effort.as_deref(), &format!("{}\n\n{text}", rules_with_shape(&shape)), PATIENCE)?;
             json_in(&said).ok_or_else(|| "DeepSeek Harness’s answer could not be read.".into())

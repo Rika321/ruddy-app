@@ -15,7 +15,7 @@
 
 use crate::model::{GoalState, Status, Thread, Tokens};
 use crate::runner::tokens;
-use crate::{agents, agy, codex, context, dsh, pi, runner, update_thread, update_threads, AppState};
+use crate::{agents, agy, codex, context, dsh, grok, pi, runner, update_thread, update_threads, AppState};
 use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -409,6 +409,57 @@ fn agy_usage(quotas: &[agy::Quota], thread: Option<&Thread>) -> Vec<Section> {
         if let Some(left) = quota.week {
             rows.push(Row::used(format!("{} · This week", quota.name), f64::from(100 - left.min(100)), quota.week_resets_at));
         }
+    }
+    sections.push(Section { title: "Plan limits".into(), rows });
+    sections
+}
+
+const GROK_NO_COUNT: &str = "Grok Build says how full the context is after each turn. This thread has had none since Ruddy began keeping count.";
+
+/// What Grok Build is, the plan it is signed in with, its MCP servers, and where the thread stands.
+fn grok_status(about: &agents::AgentStatus, servers: &[McpServer], thread: Option<&Thread>) -> Vec<Section> {
+    let mut rows = Vec::new();
+    if let Some(version) = &about.version {
+        rows.push(Row::new("Version", version.clone()));
+    }
+    match (about.signed_in, &about.plan) {
+        (Some(true), Some(plan)) if plan == grok::BY_KEY => rows.push(Row::new("Signed in with", "an API key")),
+        (Some(true), Some(plan)) => rows.push(Row::new("Plan", plan.clone())),
+        (Some(false), _) => rows.push(Row::new("Signed in", "No. Sign in under Settings › Grok Build.")),
+        _ => {}
+    }
+    if let Some(session) = thread.and_then(|thread| thread.session_id.as_deref()) {
+        rows.push(Row::new("Session ID", session));
+    }
+    if let Some(model) = thread.and_then(|thread| thread.model.as_deref()) {
+        rows.push(Row::new("Model", model));
+    }
+    rows.extend(mcp_summary(servers));
+    let mut sections = Vec::new();
+    if !rows.is_empty() {
+        sections.push(Section { title: grok::NAME.into(), rows });
+    }
+    if let Some(thread) = thread {
+        sections.push(Section { title: "Context".into(), rows: vec![context_row(thread.tokens.as_ref(), GROK_NO_COUNT)] });
+    }
+    sections
+}
+
+/// How full a Grok thread is, and how much of the plan is used, as `grok usage` says.
+fn grok_usage(said: &grok::Usage, thread: Option<&Thread>) -> Vec<Section> {
+    let mut sections = Vec::new();
+    if let Some(thread) = thread {
+        sections.push(Section { title: "This thread".into(), rows: vec![context_row(thread.tokens.as_ref(), GROK_NO_COUNT)] });
+    }
+    let mut rows = Vec::new();
+    if let Some(plan) = &said.plan {
+        rows.push(Row::new("Plan", words(plan)));
+    }
+    if let Some(used) = said.used {
+        rows.push(Row::used("This period".into(), used, said.resets_at));
+    }
+    if let Some(mode) = &said.beyond {
+        rows.push(Row::new("Past the plan", if mode == "disabled" { "Off".to_string() } else { words(mode) }));
     }
     sections.push(Section { title: "Plan limits".into(), rows });
     sections
@@ -847,6 +898,7 @@ fn mcp_of<R: Runtime>(app: &AppHandle<R>, agent: &str, thread: Option<&Thread>, 
         }
         "codex" => vec![mcp_section("Codex", &codex::mcp_servers(cwd, Duration::from_secs(20))?)],
         agy::ID => vec![mcp_section(agy::NAME, &agy::mcp_servers(cwd)?)],
+        grok::ID => vec![mcp_section(grok::NAME, &grok::mcp_servers(cwd)?)],
         pi::ID => pi_mcp(&pi::mcp_servers(cwd)?),
         // The harness has no way to say. The window does not offer the card there.
         _ => vec![Section { title: "MCP".into(), rows: vec![Row::said("This agent does not say which MCP servers it has.")] }],
@@ -942,6 +994,21 @@ pub fn report<R: Runtime>(
         }
         agy::ID if usage => agy_usage(&agy::agy_usage()?, thread.as_ref()),
         agy::ID => agy_status(&agy::status(), thread.as_ref()),
+        // Someone on an API key has no plan to ask about: how full the thread is says what there is.
+        grok::ID if usage => match grok::usage() {
+            Ok(said) => grok_usage(&said, thread.as_ref()),
+            Err(why) => match (&thread, grok::status().plan.as_deref()) {
+                (Some(_), Some(grok::BY_KEY)) => grok_usage(&grok::Usage::default(), thread.as_ref()).into_iter().filter(|section| !section.rows.is_empty()).collect(),
+                _ => return Err(why),
+            },
+        },
+        grok::ID => {
+            // Status names the MCP servers too, asked meanwhile. Without them the rest is shown all the same.
+            let folder = cwd.clone();
+            let servers = thread::spawn(move || grok::mcp_servers(&folder));
+            let about = grok::status();
+            grok_status(&about, &servers.join().ok().and_then(Result::ok).unwrap_or_default(), thread.as_ref())
+        }
         // The harness has no plan limits to ask for: only Status says something of it.
         dsh::ID if !usage => dsh_status(&dsh::status(), thread.as_ref()),
         pi::ID if usage => pi_usage(thread.as_ref()),
@@ -975,7 +1042,15 @@ fn context_of<R: Runtime>(app: &AppHandle<R>, thread: Option<&Thread>, cwd: &str
             return Ok(Report { context: Some(figures), ..Default::default() });
         }
     }
-    // Codex and Pi: where each compacts in the model's window, and the points the card offers.
+    // Codex, Grok Build and Pi: where each compacts in the model's window, and the points the card offers.
+    if thread.agent == grok::ID {
+        let saved = app.state::<AppState>().store.lock().unwrap().data.grok_auto_compact.clone();
+        let used = thread.tokens.as_ref().map(|count| count.context);
+        let filled = thread.session_id.as_deref().and_then(|session| grok::context_now(&thread.id, cwd, session, used)).unwrap_or_default();
+        if let Some(figures) = grok_context(thread, &filled, &saved, context::grok_config_percent(thread.model.as_deref())) {
+            return Ok(Report { context: Some(figures), ..Default::default() });
+        }
+    }
     if thread.agent == "codex" {
         let saved = app.state::<AppState>().store.lock().unwrap().data.codex_auto_compact.clone();
         if let Some(figures) = context::codex_figures(thread, &saved, context::codex_config_compact_limit()) {
@@ -988,6 +1063,13 @@ fn context_of<R: Runtime>(app: &AppHandle<R>, thread: Option<&Thread>, cwd: &str
         }
     }
     Ok(Report { context: thread.tokens.as_ref().map(context::Figures::of), ..Default::default() })
+}
+
+/// How full a Grok thread is and what fills it, where Grok said so (`filled`), and where it compacts.
+fn grok_context(thread: &Thread, filled: &Value, saved: &BTreeMap<String, u64>, percent: Option<u64>) -> Option<context::Figures> {
+    let tokens = context::grok_counted(thread.tokens.clone(), filled).or_else(|| thread.tokens.clone());
+    let figures = context::grok_figures(&Thread { tokens, ..thread.clone() }, saved, percent)?;
+    Some(context::Figures { parts: context::grok_parts(filled), ..figures })
 }
 
 /// Whether the thread is at work, or waits on the user: where it compacts waits for its turn to end.
@@ -1106,6 +1188,60 @@ pub fn set_pi_auto_compact<R: Runtime>(app: AppHandle<R>, thread_id: String, val
     update_threads(&app, &ids, |thread| {
         let Some(cwd) = places.get(&thread.id) else { return };
         if let Some(now) = context::pi_figures(thread, cwd, Some(&home)).filter(|now| !matches!(now.source.as_deref(), Some("project" | "disabled"))) {
+            if let Some(count) = thread.tokens.as_mut() {
+                count.compacts_at = now.compacts_at;
+            }
+        }
+    });
+    Ok(figures)
+}
+
+/// A point the user picked on the Context card for Grok Build to compact at, checked against the
+/// thread. Gives the model the pick is for.
+fn grok_pick_for(thread: &Thread, value: Option<u64>) -> Result<String, String> {
+    if thread.agent != grok::ID {
+        return Err("Only a Grok Build thread takes this point.".into());
+    }
+    if at_work(thread) {
+        return Err("Grok Build is at work in this thread. Pick a point once its turn is over.".into());
+    }
+    let model = thread.model.clone().ok_or("Grok Build has not said which model this thread is on yet.")?;
+    let window = thread.tokens.as_ref().and_then(|count| count.window).filter(|window| *window > 0).ok_or("Grok Build has not said how big this model's window is yet.")?;
+    if let Some(value) = value {
+        context::grok_pick_ok(value, window, thread.tokens.as_ref().map_or(0, |count| count.context))?;
+    }
+    Ok(model)
+}
+
+/// Has Grok Build compact at `value` tokens on the thread's model from its next turn, or where it
+/// does by itself (`None`). Kept per model: the model's other threads that are not at work show it at once.
+#[tauri::command]
+pub fn set_grok_auto_compact<R: Runtime>(app: AppHandle<R>, thread_id: String, value: Option<u64>) -> Result<context::Figures, String> {
+    let (figures, ids, saved, percent) = {
+        let state = app.state::<AppState>();
+        let mut store = state.store.lock().unwrap();
+        let thread = store.data.threads.iter().find(|thread| thread.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
+        let model = grok_pick_for(&thread, value)?;
+        let percent = context::grok_config_percent(Some(&model));
+        match value {
+            Some(value) => store.data.grok_auto_compact.insert(model.clone(), value),
+            None => store.data.grok_auto_compact.remove(&model),
+        };
+        store.save_index();
+        let saved = store.data.grok_auto_compact.clone();
+        let figures = context::grok_figures(&thread, &saved, percent).unwrap_or_default();
+        let ids: Vec<String> = store
+            .data
+            .threads
+            .iter()
+            .filter(|other| other.agent == grok::ID && other.model.as_deref() == Some(model.as_str()) && other.tokens.is_some())
+            .filter(|other| other.id == thread_id || !at_work(other))
+            .map(|other| other.id.clone())
+            .collect();
+        (figures, ids, saved, percent)
+    };
+    update_threads(&app, &ids, |thread| {
+        if let Some(now) = context::grok_figures(thread, &saved, percent) {
             if let Some(count) = thread.tokens.as_mut() {
                 count.compacts_at = now.compacts_at;
             }
@@ -1352,6 +1488,87 @@ mod tests {
         let mut no_model = a_thread_of("codex", "gpt-6.3-astra", "idle", count(30_000));
         no_model.model = None;
         assert!(codex_pick_for(&no_model, Some(200_000)).is_err());
+    }
+
+    #[test]
+    fn grok_says_what_it_is_and_where_a_thread_stands() {
+        let said = |label: &str, value: &str| (label.to_string(), value.to_string());
+        let about = |signed_in, plan: Option<&str>| agents::AgentStatus { version: Some("2.0.31".into()), signed_in, plan: plan.map(str::to_string), ..Default::default() };
+        let servers = [McpServer { name: "linear".into(), state: McpState::On, tools: None, why: None }];
+        let thread = a_thread_of(grok::ID, "grok-4.7", "idle", Some(Tokens { context: 11_500, window: Some(256_000), ..Default::default() }));
+        let sections = grok_status(&about(Some(true), Some("SuperGrok")), &servers, Some(&thread));
+        assert_eq!((sections.len(), sections[0].title.as_str(), sections[1].title.as_str()), (2, "Grok Build", "Context"));
+        assert_eq!(labels(&sections[0])[..4], [said("Version", "2.0.31"), said("Plan", "SuperGrok"), said("Session ID", "s"), said("Model", "grok-4.7")]);
+        assert!(labels(&sections[0]).len() == 5, "its servers in a row: {:?}", labels(&sections[0]));
+        assert_eq!(labels(&sections[1]), [said("In use", "11.5k of 256k tokens")]);
+        // At a project's home there is no thread to speak of.
+        assert_eq!(labels(&grok_status(&about(Some(true), Some(grok::BY_KEY)), &[], None)[0]), [said("Version", "2.0.31"), said("Signed in with", "an API key")]);
+        assert_eq!(labels(&grok_status(&about(Some(false), None), &[], None)[0])[1].0, "Signed in");
+        let bare = a_thread_of(grok::ID, "grok-4.7", "idle", None);
+        assert_eq!(grok_status(&about(None, None), &[], Some(&bare))[1].rows, [Row::said(GROK_NO_COUNT)]);
+    }
+
+    /// The card shows what fills the session where Grok said so, and the thread's own count where not.
+    #[test]
+    fn grok_s_context_card_has_what_fills_it() {
+        let thread = a_thread_of(grok::ID, "grok-4.7", "idle", Some(Tokens { context: 11_500, window: Some(256_000), ..Default::default() }));
+        let filled = json!({ "used": 12_000, "total": 200_000, "systemPromptTokens": 400, "toolDefinitionsTokens": 3_300, "messageTokens": 8_300 });
+        let figures = grok_context(&thread, &filled, &BTreeMap::new(), None).unwrap();
+        assert_eq!((figures.used, figures.window, figures.compacts_at), (12_000, Some(200_000), Some(170_000)));
+        assert_eq!(figures.parts.iter().map(|part| (part.name.as_str(), part.tokens)).collect::<Vec<_>>(), [("Messages", 8_300), ("Tools", 3_300), ("System prompt", 400)]);
+        let saved = BTreeMap::from([("grok-4.7".to_string(), 150_000)]);
+        assert_eq!(grok_context(&thread, &filled, &saved, None).unwrap().compacts_at, Some(150_000));
+        let unsaid = grok_context(&thread, &Value::Null, &BTreeMap::new(), None).unwrap();
+        assert_eq!((unsaid.used, unsaid.window, unsaid.parts.len()), (11_500, Some(256_000), 0));
+        // A thread Ruddy has no count of yet has Grok's.
+        let bare = a_thread_of(grok::ID, "grok-4.7", "idle", None);
+        assert_eq!(grok_context(&bare, &filled, &BTreeMap::new(), None).map(|figures| figures.used), Some(12_000));
+        assert!(grok_context(&bare, &Value::Null, &BTreeMap::new(), None).is_none());
+    }
+
+    #[test]
+    fn grok_s_usage_is_the_thread_and_the_plan() {
+        let said = |label: &str, value: &str| (label.to_string(), value.to_string());
+        let usage = grok::Usage { plan: Some("Free".into()), used: Some(58.5), resets_at: Some(5), beyond: Some("disabled".into()) };
+        let home = grok_usage(&usage, None);
+        assert_eq!((home.len(), home[0].title.as_str()), (1, "Plan limits"));
+        let rows = labels(&home[0]);
+        assert_eq!((rows[0].clone(), rows[1].0.as_str(), rows[2].clone()), (said("Plan", "Free"), "This period", said("Past the plan", "Off")));
+        assert!(home[0].rows[1].percent.is_some());
+        let thread = a_thread_of(grok::ID, "grok-4.7", "idle", Some(Tokens { context: 11_500, window: Some(256_000), ..Default::default() }));
+        let both = grok_usage(&usage, Some(&thread));
+        assert_eq!((both[0].title.as_str(), labels(&both[0]), both.len()), ("This thread", vec![said("In use", "11.5k of 256k tokens")], 2));
+    }
+
+    #[test]
+    fn a_point_for_grok_is_kept_for_its_model_and_shown_in_its_threads_at_once() {
+        let count = |context| Some(Tokens { context, window: Some(256_000), compacts_at: Some(217_600), ..Default::default() });
+        let of = |status: &str, count: Option<Tokens>| a_thread_of(grok::ID, "grok-4.7", status, count);
+        assert_eq!(grok_pick_for(&of("idle", count(30_000)), Some(200_000)), Ok("grok-4.7".into()));
+        assert!(grok_pick_for(&of("idle", count(30_000)), Some(220_000)).is_err(), "past its own 85%");
+        assert!(grok_pick_for(&of("idle", count(160_000)), Some(200_000)).is_err(), "no room");
+        assert!(grok_pick_for(&of("working", count(30_000)), Some(200_000)).is_err());
+        assert!(grok_pick_for(&of("idle", None), Some(200_000)).is_err());
+        assert!(grok_pick_for(&a_thread_of("codex", "grok-4.7", "idle", count(30_000)), Some(200_000)).is_err());
+
+        let (app, root) = crate::e2e::app_with_a_project();
+        let named = |id: &str, model: &str, status: &str| Thread { id: id.into(), ..a_thread_of(grok::ID, model, status, count(30_000)) };
+        let threads = [named("one", "grok-4.7", "idle"), named("two", "grok-4.7", "idle"), named("busy", "grok-4.7", "working"), named("other", "grok-4.6", "idle")];
+        app.state::<AppState>().store.lock().unwrap().data.threads.extend(threads);
+        let points = || ["one", "two", "busy", "other"].map(|id| crate::e2e::current(&app, id).tokens.unwrap().compacts_at.unwrap());
+        let figures = set_grok_auto_compact(app.clone(), "one".into(), Some(150_000)).unwrap();
+        assert_eq!((figures.compacts_at, figures.source.as_deref(), figures.sizes), (Some(150_000), Some("settings"), vec![200_000, 150_000, 100_000]));
+        assert_eq!(points(), [150_000, 150_000, 217_600, 217_600], "the one at work has it from its next turn");
+        assert_eq!(app.state::<AppState>().store.lock().unwrap().data.grok_auto_compact.get("grok-4.7"), Some(&150_000));
+        assert!(set_grok_auto_compact(app.clone(), "one".into(), Some(90_000)).is_err());
+        assert!(set_grok_auto_compact(app.clone(), "busy".into(), Some(150_000)).is_err());
+        assert!(set_grok_auto_compact(app.clone(), "gone".into(), None).is_err());
+        // Back to where it does by itself, or where the user's own settings for Grok say.
+        let own = context::grok_resolve(256_000, None, context::grok_config_percent(Some("grok-4.7"))).0;
+        assert_eq!(set_grok_auto_compact(app.clone(), "one".into(), None).unwrap().compacts_at, own);
+        assert_eq!(points()[..2], [own.unwrap(), own.unwrap()]);
+        assert!(app.state::<AppState>().store.lock().unwrap().data.grok_auto_compact.is_empty());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

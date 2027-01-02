@@ -176,7 +176,7 @@ function compactLabel(busy: boolean, queued: boolean): string {
 
 /**
  * Where the agent compacts by itself, as Claude's app offers it in its Context card: a window for
- * Claude Code and Antigravity, a point in the model's window for Codex and Pi.
+ * Claude Code and Antigravity, a point in the model's window for Codex, Grok Build and Pi.
  */
 export interface AutoWindow {
   /** What it is on now: the agent's own pick for the model, or a size the user set. */
@@ -205,8 +205,8 @@ const NOT_PICKED_HERE = new Set(["env", "project", "disabled", "unknown-model"])
 /**
  * What to offer from what came with the card, or null where none is offered: chosen where Ruddy
  * leaves it alone (`NOT_PICKED_HERE`), or nothing to pick from. Claude Code and Antigravity offer
- * a window (not one of 200k and less that the user did not set); Codex and Pi a point in the
- * model's window, from the sizes that fit it.
+ * a window (not one of 200k and less that the user did not set); Codex, Grok Build and Pi a point
+ * in the model's window, from the sizes that fit it.
  */
 export function autoWindowOf(
   figures: ContextFigures | null | undefined,
@@ -219,7 +219,7 @@ export function autoWindowOf(
   const source = figures?.source;
   if (!source || !window || NOT_PICKED_HERE.has(source)) return null;
   const set = source === "settings";
-  if (agent === "codex" || agent === "pi") {
+  if (agent === "codex" || agent === "grok" || agent === "pi") {
     const at = figures?.compactsAt ?? 0;
     if (!at) return null;
     const offered = figures?.sizes ?? [];

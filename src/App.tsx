@@ -99,9 +99,11 @@ const LAST_PROJECT = "ruddy:last-project";
 const SIDEBAR = "ruddy:sidebar";
 const REVIEW = "ruddy:review";
 
-/** How Ruddy sets where a thread's agent compacts by itself: Codex, Pi, or Antigravity. */
+/** How Ruddy sets where a thread's agent compacts by itself: Codex, Pi, Grok Build, or Antigravity. */
 function setPointOf(agent: string | null) {
-  return agent === "codex" ? api.setCodexAutoCompact : agent === "pi" ? api.setPiAutoCompact : api.setAgyAutoCompact;
+  if (agent === "codex") return api.setCodexAutoCompact;
+  if (agent === "pi") return api.setPiAutoCompact;
+  return agent === "grok" ? api.setGrokAutoCompact : api.setAgyAutoCompact;
 }
 
 function remembered(): string | null {
@@ -1943,8 +1945,8 @@ export default function App() {
 
   const openStatus = openSummary?.status ?? openLoaded?.status;
   const openBusy = openStatus === "working" || openStatus === "waiting";
-  // Codex and Antigravity have finished their run while they wait for their plan to be approved.
-  const waitsForPlan = (threadAgent === "codex" || threadAgent === "agy") && openStatus === "waiting"
+  // Codex, Antigravity and Grok Build have finished their run while they wait for their plan to be approved.
+  const waitsForPlan = (threadAgent === "codex" || threadAgent === "agy" || threadAgent === "grok") && openStatus === "waiting"
     && openLoaded?.items.some((item) => item.kind === "approval" && item.plan && item.state === "pending");
   const hasActiveRun = openBusy && !waitsForPlan;
 
@@ -2033,7 +2035,7 @@ export default function App() {
   };
   // The auto-compact window, offered in the card as Claude's app offers it: Claude Code takes
   // /autocompact; Antigravity's is kept by Ruddy per model and passed to its next run.
-  // Antigravity, Codex and Pi: Ruddy keeps the pick (or writes it into Pi's settings), and the open card shows it.
+  // Antigravity, Grok Build, Codex and Pi: Ruddy keeps the pick (or writes it into Pi's settings), and the open card shows it.
   const pickAutoCompact = (value: "auto" | number) => {
     if (!threadId || card?.kind !== "context") return;
     const id = card.id;
@@ -2044,7 +2046,7 @@ export default function App() {
       .catch((err) => setCard((was) => (was?.id === id ? { ...was, error: String(err) } : was)));
   };
   const autoWindow =
-    card?.kind === "context" && counted && threadAgent && ["claude", "agy", "codex", "pi"].includes(threadAgent)
+    card?.kind === "context" && counted && threadAgent && ["claude", "agy", "grok", "codex", "pi"].includes(threadAgent)
       ? autoWindowOf(
           card.report?.context ?? null,
           counted.used,

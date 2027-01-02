@@ -2,7 +2,7 @@
 //! own record that is written, so every agent's threads export the same way.
 
 use crate::model::{Item, Thread};
-use crate::{agents, agy, dsh, loops, pi, AppState};
+use crate::{agents, agy, dsh, grok, loops, pi, AppState};
 use serde::Serialize;
 use std::fs;
 use std::io::Read;
@@ -18,6 +18,7 @@ fn agent_name(agent: &str) -> &str {
         "claude" => "Claude Code",
         "codex" => "Codex",
         agy::ID => agy::NAME,
+        grok::ID => grok::NAME,
         dsh::ID => dsh::NAME,
         pi::ID => pi::NAME,
         other => other,

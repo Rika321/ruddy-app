@@ -18,8 +18,8 @@ export function usePhone(): PhoneView | null {
 }
 
 /**
- * Whether the phone is asked along with Ruddy in a thread on this agent. Not with Antigravity:
- * whole turns hand over there, and one of Ruddy's is Ruddy's to answer.
+ * Whether the phone is asked along with Ruddy in a thread on this agent. Not with Antigravity or
+ * Grok Build: whole turns hand over there, and one of Ruddy's is Ruddy's to answer.
  */
 export function phoneAsks(view: PhoneView | null, agent: string | undefined): boolean {
   if (!view) return false;
@@ -58,6 +58,26 @@ export function agyWords(view: PhoneView): { words: string; good: boolean } {
       return { words: "Connecting", good: false };
     case "noAgy":
       return { words: "Antigravity not found", good: false };
+    case "errored":
+      return { words: "Can’t connect", good: false };
+    default:
+      return { words: "Off", good: false };
+  }
+}
+
+/** How Grok Build's remote control stands, in the same way. */
+export function grokWords(view: PhoneView): { words: string; good: boolean } {
+  switch (view.grokState) {
+    case "connected":
+      return { words: "Connected", good: true };
+    case "starting":
+      return { words: "Connecting", good: false };
+    case "elsewhere":
+      return { words: "In another window", good: false };
+    case "otherAccount":
+      return { words: "Another account", good: false };
+    case "noGrok":
+      return { words: "Grok Build not found", good: false };
     case "errored":
       return { words: "Can’t connect", good: false };
     default:

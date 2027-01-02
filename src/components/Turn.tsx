@@ -74,7 +74,7 @@ interface Props {
   alsoOnPhone?: boolean;
   /** Buttons that answer the question the turn's reply ends on. */
   answers?: ReactNode;
-  /** A plan's answer is over the box (Antigravity's): its card in the turn is short, with no buttons. */
+  /** A plan's answer is over the box (Antigravity's, Grok Build's): its card in the turn is short, with no buttons. */
   planOverBox?: boolean;
   /** The turn's checklist is over the box while the turn is under way. */
   checklistOverBox?: boolean;

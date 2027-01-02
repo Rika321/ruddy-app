@@ -51,7 +51,7 @@ const SAMPLES: Record<string, () => OpenBrowser[]> = {
   ],
   many: () =>
     ["Header", "Sidebar", "Composer", "Settings", "Usage", "Review", "Picker", "Gallery", "Storage", "Voice", "Phone", "Updates"].map((name, at) =>
-      one(`m-${name}/${at}`, `${name} worker`, ["claude", "codex", "agy", "dsh", "pi"][at % 5], `http://localhost:${5173 + at}/${name.toLowerCase()}`, 180 + ((at * 47) % 190), at < 7 ? 0 : at * 180, at < 3 ? "step" : at < 7 ? "used" : "unused"),
+      one(`m-${name}/${at}`, `${name} worker`, ["claude", "codex", "agy", "grok", "dsh", "pi"][at % 6], `http://localhost:${5173 + at}/${name.toLowerCase()}`, 180 + ((at * 47) % 190), at < 7 ? 0 : at * 180, at < 3 ? "step" : at < 7 ? "used" : "unused"),
     ),
   fail: () => [
     one("t-away-scores/4", "scores", "claude", "http://localhost:5173/scores", 214, 0, "step"),

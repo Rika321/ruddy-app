@@ -18,7 +18,7 @@ export const FULL_AT = 90;
 export const STALE_AFTER = 5 * MIN;
 
 /** The agents that have a plan to ask about. */
-const PLAN_AGENTS = ["claude", "codex", "agy"];
+const PLAN_AGENTS = ["claude", "codex", "agy", "grok"];
 
 export const NO_USAGE: UsageView = { seq: 0, agents: [], asking: [] };
 
@@ -57,7 +57,7 @@ export interface UsageRow {
 function paysAsItGoes(agent: AgentStatus): boolean {
   if (!PLAN_AGENTS.includes(agent.id)) return true;
   if (agent.id === "claude") return !!agent.plan && !agent.plan.startsWith("Claude ");
-  return agent.id === "codex" && agent.plan === "API key";
+  return (agent.id === "codex" || agent.id === "grok") && agent.plan === "API key";
 }
 
 function stateOf(agent: AgentStatus | undefined, usage: AgentUsage | undefined): UsageState {

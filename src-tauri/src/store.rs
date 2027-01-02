@@ -37,6 +37,10 @@ pub struct Data {
     /// it on the Context card. A model not named here compacts where Antigravity says.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agy_auto_compact: BTreeMap<String, u64>,
+    /// Where Grok Build compacts, by model (`grok-4.7`), where the user picked it on the Context
+    /// card. A model not named here compacts at Grok's own share of its window.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub grok_auto_compact: BTreeMap<String, u64>,
     /// Where Codex compacts, by model (`gpt-6.3-astra`), where the user picked it on the Context
     /// card. Passed to Codex as `model_auto_compact_token_limit` when a thread is opened.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -92,6 +96,8 @@ struct Index {
     fresh_starts: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     agy_auto_compact: BTreeMap<String, u64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    grok_auto_compact: BTreeMap<String, u64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     codex_auto_compact: BTreeMap<String, u64>,
     /// Every thread, in the order Ruddy keeps them. Only a thread listed here is read back.
@@ -253,6 +259,7 @@ impl Store {
             retention: index.retention,
             fresh_starts: index.fresh_starts,
             agy_auto_compact: index.agy_auto_compact,
+            grok_auto_compact: index.grok_auto_compact,
             codex_auto_compact: index.codex_auto_compact,
         };
     }
@@ -469,6 +476,7 @@ impl Store {
             retention: data.retention.clone(),
             fresh_starts: data.fresh_starts.clone(),
             agy_auto_compact: data.agy_auto_compact.clone(),
+            grok_auto_compact: data.grok_auto_compact.clone(),
             codex_auto_compact: data.codex_auto_compact.clone(),
             threads: data.threads.iter().filter(|t| plain(&t.id)).map(ThreadMeta::of).collect(),
         };
@@ -583,6 +591,25 @@ mod tests {
         store.save_index();
         assert!(index().get("agyAutoCompact").is_none());
         assert!(Store::load(file).data.agy_auto_compact.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn grok_compaction_picks_are_kept_in_the_index_only_when_there_are_some() {
+        let dir = root();
+        let file = old_file(&dir);
+        let mut store = Store::load(file.clone());
+        store.save();
+        let index = || serde_json::from_slice::<serde_json::Value>(&fs::read(dir.join("index.json")).unwrap()).unwrap();
+        assert!(index().get("grokAutoCompact").is_none(), "none picked, nothing written");
+        store.data.grok_auto_compact.insert("grok-4.7".into(), 200_000);
+        store.save_index();
+        assert_eq!(index()["grokAutoCompact"], serde_json::json!({ "grok-4.7": 200_000 }));
+        assert_eq!(Store::load(file.clone()).data.grok_auto_compact.get("grok-4.7"), Some(&200_000));
+        store.data.grok_auto_compact.clear();
+        store.save_index();
+        assert!(index().get("grokAutoCompact").is_none());
+        assert!(Store::load(file).data.grok_auto_compact.is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 

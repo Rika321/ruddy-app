@@ -224,29 +224,50 @@
 
 /* However long the counts, the tools stay whole. The line totals and the packages link give
    way first, each dropping out whole (the link before the totals): they wrap onto a hidden
-   second line. The empty first item lets even the first of them wrap. */
+   second line. The empty first item lets even the first of them wrap. The group has only the
+   room the others leave, so the switch beside it never shrinks for its sake; empty, it takes
+   none, as its margin makes up for the row's gap. */
 .rv-extra {
   display: flex;
-  flex: 0 100 auto;
+  flex: 1 1 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
   height: 32px;
+  margin-left: -8px;
   overflow: hidden;
 }
 
 .rv-extra::before {
   content: "";
   height: 100%;
-  margin-right: -8px;
 }
 
-/* With counts longer still, the Media | Code switch gives way last, clipped inside its own pill. */
+/* With counts longer still, the Media | Code switch gives way last: the side not shown drops its
+   count whole, in the same way, and keeps its icon (the count is in its tooltip). */
 .review :is(.rv-sub, .rv-head) > .gl-switch {
   flex: 0 1 auto;
   min-width: 0;
+}
+
+.review :is(.rv-sub, .rv-head) > .gl-switch button {
+  flex: none;
+}
+
+.review :is(.rv-sub, .rv-head) > .gl-switch button[aria-pressed="false"] {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  min-width: 32px;
   overflow: hidden;
+}
+
+.review :is(.rv-sub, .rv-head) > .gl-switch button[aria-pressed="false"]::before {
+  content: "";
+  height: 100%;
+  margin-right: -6px;
 }
 
 .rv-chip-word {
@@ -278,6 +299,26 @@
   /* Beside Media | Code the chip only goes to a file: its icon says enough. */
   .rv-sub .gl-switch ~ .rv-chip > .i:last-child {
     display: none;
+  }
+}
+
+/* At the pane's narrowest the row sits closer, so both counts of Media | Code fit up to
+   three figures each. */
+@container (max-width: 320px) {
+  .rv-sub.code .gl-switch button {
+    padding: 0 4px 0 5px;
+  }
+
+  .rv-sub.code .gl-switch button .i {
+    margin-right: -2px;
+  }
+
+  .rv-sub.code .gl-switch .gl-n {
+    padding: 0 5px;
+  }
+
+  .rv-sub.code .gl-switch ~ .rv-chip {
+    margin: 0 -2px;
   }
 }
 
@@ -598,13 +639,31 @@
   white-space: nowrap;
 }
 
-/* The folder trims from the left, so the part nearest the file stays. */
+/* The folder trims from the left, so the part nearest the file stays. With no room for a readable
+   part of it (44px, or all of a shorter one) it drops out whole, on to a hidden second line,
+   rather than leave a lone dot; the name's tooltip has the whole path. */
 .rv-dir {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
   min-width: 0;
+  height: 20px;
   overflow: hidden;
   color: var(--text-2);
   font-size: 12.5px;
+  line-height: 20px;
+}
+
+.rv-dir::before {
+  content: "";
+  height: 100%;
+}
+
+.rv-dir-path {
+  flex: 1 1 44px;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
   direction: rtl;
   text-align: left;
   text-overflow: ellipsis;

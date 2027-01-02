@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-grok-take-over"
+description = "Enables the phone_grok_take_over command without any pre-configured scope."
+commands.allow = ["phone_grok_take_over"]
+
+[[permission]]
+identifier = "deny-phone-grok-take-over"
+description = "Denies the phone_grok_take_over command without any pre-configured scope."
+commands.deny = ["phone_grok_take_over"]

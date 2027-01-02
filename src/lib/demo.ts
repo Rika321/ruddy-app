@@ -4,8 +4,10 @@
 import type { Api, KeptDraft, Loaded, PreviewFile } from "./api";
 import { fromFile, isPaste, lines, previewOf } from "./attachments";
 import { asksUser } from "./answers";
+import { AGENT_NAMES } from "./format";
 import { demoPiAgent, demoPiApi, piOffered } from "./demoPi";
 import { agyCarryOut, agyOffered, agyPlanThreads, demoAgyAgent, demoAgyApi } from "./demoAgy";
+import { demoGrokAgent, grokCarryOut, grokOffered, grokThreads } from "./demoGrok";
 import { hasSample, sample, sampleUrl } from "./demoPictures";
 import { duckProject, duckThreads, teamFields, teamSample } from "./demoTeam";
 import type { PageEvent } from "./pages";
@@ -68,11 +70,16 @@ const demoBrowserStatus = (): BrowserStatus =>
   demoSwitches.hidden
     ? { ready: true, hint: null, detail: "Agents can open pages and take screenshots. Each run gets a hidden browser of its own." }
     : { ready: false, hint: "off", detail: "Turned off in Settings." };
-/** The phone, as Settings shows it: Codex's remote on with one iPhone, and Claude Code's and Antigravity's on (`phone.rs`). */
+/**
+ * The phone, as Settings shows it: Codex's and Grok Build's remotes on with one iPhone each, and
+ * Claude Code's and Antigravity's on (`phone.rs`). `?grokphone=asks` shows a phone asking to pair
+ * with Grok Build, `elsewhere`, `account` and `errored` what stands in its way.
+ */
 let demoPhone: PhoneView = {
   codex: true,
   claude: true,
   agy: true,
+  grok: true,
   keepGoing: false,
   agyKeepGoing: false,
   codexState: "connected",
@@ -91,9 +98,29 @@ let demoPhone: PhoneView = {
   agyAccount: "you@gmail.com",
   agyVersion: "1.6.4",
   agyActiveTurns: 0,
+  grokState: "connected",
+  grokError: null,
+  grokName: "MacBook-Pro.local",
+  grokDevices: [{ thumbprint: "grok-iphone-1", label: "iPhone", lastSeen: Date.now() - 4 * 60_000 }],
+  grokApprovals: [],
+  grokTakeOverAs: null,
 };
+const grokPhoneAt = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("grokphone");
+if (grokPhoneAt === "asks") demoPhone.grokApprovals = [{ challengeId: "grok-ask-1", label: "Pixel 11", code: "482 913" }];
+if (grokPhoneAt === "elsewhere") demoPhone.grokState = "elsewhere";
+if (grokPhoneAt === "account") Object.assign(demoPhone, { grokState: "otherAccount", grokTakeOverAs: "you@example.com" });
+if (grokPhoneAt === "errored") Object.assign(demoPhone, { grokState: "errored", grokError: "Grok Build’s remote control did not start." });
 const phoneListeners = new Set<(view: PhoneView) => void>();
 const phoneChanged = () => phoneListeners.forEach((listener) => listener(structuredClone(demoPhone)));
+/** Grok Build's remote control takes a moment to come up, as Antigravity's daemon does. */
+function grokPhoneStarts() {
+  demoPhone = { ...demoPhone, grok: true, grokState: "starting", grokError: null, grokTakeOverAs: null };
+  window.setTimeout(() => {
+    if (demoPhone.grokState !== "starting") return;
+    demoPhone = { ...demoPhone, grokState: "connected" };
+    phoneChanged();
+  }, 1200);
+}
 /** Each thread's side chat, kept while the preview is open, as the app keeps them on disk. */
 const sideChats = new Map<string, SideExchange[]>();
 const sideListeners = new Set<(chat: SideChat) => void>();
@@ -1374,6 +1401,8 @@ projects.unshift(duckProject(now));
 threads.push(...duckThreads(now, id).map(thread));
 // Antigravity's plans, checklists and walkthroughs, in the same project (demoAgy.ts).
 threads.push(...agyPlanThreads(now, id).map(thread));
+// Grok Build's, one with a plan that waits (demoGrok.ts).
+threads.push(...grokThreads(now, id).map(thread));
 
 // A film folder with no git: Review shows its media by when each file changed (git.rs folder_review).
 // `?nogit=old` moves every file two days back, so Review opens on the latest day that has files.
@@ -1977,13 +2006,17 @@ function agyDefaultAt(model: string): number | null {
   return model.startsWith("gemini-") ? 512_000 : model.startsWith("claude-") ? 400_000 : null;
 }
 
-/** Where Codex and Pi compact on a model, picked on the Context card (the app keeps Codex's per model, and writes Pi's into its settings). */
-const codexSaved = new Map<string, number>();
-const piSaved = new Map<string, number>();
+/** The agents whose point in the model's window Ruddy sets. */
+type Pointed = "codex" | "grok" | "pi";
+const isPointed = (agent: string): agent is Pointed => agent === "codex" || agent === "grok" || agent === "pi";
 
-/** Where Codex (90% of the model's window, of the 95% it says) or Pi (16,384 below it) compacts by itself. */
-function ownAt(agent: "codex" | "pi", window: number): number {
-  return agent === "codex" ? Math.round((window / 0.95) * 0.9) : window - 16_384;
+/** Where they compact on a model, picked on the Context card (the app keeps Codex's and Grok Build's per model, and writes Pi's into its settings). */
+const pointSaved: Record<Pointed, Map<string, number>> = { codex: new Map(), grok: new Map(), pi: new Map() };
+
+/** Where Codex (90% of the model's window, of the 95% it says), Grok Build (85% of it) or Pi (16,384 below it) compacts by itself. */
+function ownAt(agent: Pointed, window: number): number {
+  if (agent === "codex") return Math.round((window / 0.95) * 0.9);
+  return agent === "grok" ? Math.round(window * 0.85) : window - 16_384;
 }
 
 /** The points the card offers, as the app works them out (`context::compact_sizes`): below where the agent compacts by itself. */
@@ -1997,10 +2030,10 @@ function compactSizes(window: number, own: number): number[] {
   return sizes;
 }
 
-/** As the app's set_codex_auto_compact and set_pi_auto_compact. */
-function setPoint(threadId: string, agent: "codex" | "pi", value: number | null) {
+/** As the app's set_codex_auto_compact, set_grok_auto_compact and set_pi_auto_compact. */
+function setPoint(threadId: string, agent: Pointed, value: number | null) {
   const target = find(threadId);
-  const name = agent === "codex" ? "Codex" : "Pi";
+  const name = AGENT_NAMES[agent];
   if (target.agent !== agent) throw `Only a ${name} thread takes this point.`;
   if (target.status === "working" || target.status === "waiting") throw `${name} is at work in this thread. Pick a point once its turn is over.`;
   const window = target.tokens?.window;
@@ -2011,7 +2044,7 @@ function setPoint(threadId: string, agent: "codex" | "pi", value: number | null)
   const room = window < 150_000 ? 32_000 : 50_000;
   if (value !== null && (value < smallest || value > own)) throw "Pick a point the model's window allows.";
   if (value !== null && used > 0 && used >= value - room) throw "That much is in use already: pick a larger point, or compact first.";
-  const saved = agent === "codex" ? codexSaved : piSaved;
+  const saved = pointSaved[agent];
   if (value === null) saved.delete(target.model);
   else saved.set(target.model, value);
   for (const other of threads) {
@@ -2021,6 +2054,25 @@ function setPoint(threadId: string, agent: "codex" | "pi", value: number | null)
     changed(other);
   }
   return { used, window, compactsAt: value ?? own, parts: [], source: value === null ? "model-default" : "settings", sizes: compactSizes(window, own) };
+}
+
+/** As the app's undo, on Codex and Grok Build: the turn is found as `Thread::last_turn` in model.rs finds it. */
+function undoLast(target: Thread) {
+  if (target.agent !== "codex" && target.agent !== "grok") throw "Only a Codex or Grok Build thread can undo its last turn.";
+  if (target.status === "working" || target.status === "waiting") throw "The agent is at work in this thread. Stop it first, then undo.";
+  const read = target.items.flatMap((item) => (item.kind === "user" && !item.followUp ? [item] : []));
+  let first = read.length - 1;
+  if (first < 0) throw "There is no turn to undo.";
+  // Messages that joined a turn, or started it together, are one turn.
+  for (; first > 0; first -= 1) {
+    const [prior, item] = [read[first - 1], read[first]];
+    const together = prior.turnId || item.turnId ? prior.turnId === item.turnId : !!item.after && prior.after === item.after;
+    if (!item.steered && !together) break;
+  }
+  const gone = target.items.splice(target.items.indexOf(read[first]));
+  target.items.push(...gone.filter((item) => item.kind === "user" && item.followUp));
+  if (gone.some((item) => item.kind === "user" && !item.followUp && /^\/goal\s/.test(item.text))) target.goal = null;
+  target.status = "idle";
 }
 
 function find(threadId: string): Thread {
@@ -2160,9 +2212,9 @@ function workAgain(target: Thread, text: string) {
   );
 }
 
-/** The plan a thread on Codex or Antigravity waits on. Its turn is over by then, so no run is behind the card. */
+/** The plan a thread on Codex, Antigravity or Grok Build waits on. Its turn is over by then, so no run is behind the card. */
 function waitingCodexPlan(target: Thread) {
-  if ((target.agent !== "codex" && target.agent !== "agy") || target.status !== "waiting") return null;
+  if (!["codex", "agy", "grok"].includes(target.agent) || target.status !== "waiting") return null;
   const item = target.items.find((i) => i.kind === "approval" && i.plan && i.state === "pending");
   return item?.kind === "approval" ? item : null;
 }
@@ -2417,7 +2469,7 @@ const dshOffered: AgentOptions = {
   count("t-flaky-tests", { input: 0, output: 0, context: 61_200, window: 1_000_000 });
 }
 
-const offeredBy: Record<string, AgentOptions> = { claude: offered, codex: codexOffered, agy: agyOffered, dsh: dshOffered };
+const offeredBy: Record<string, AgentOptions> = { claude: offered, codex: codexOffered, agy: agyOffered, grok: grokOffered, dsh: dshOffered };
 // Pi's models are those of the providers connected just now, so they are asked for each time.
 Object.defineProperty(offeredBy, "pi", { get: piOffered, enumerable: true });
 
@@ -2431,6 +2483,7 @@ const SIGNED_IN: Record<string, Partial<AgentStatus>> = {
   codex: { signedIn: true, email: null, plan: "ChatGPT", hint: null },
   dsh: { signedIn: true, email: null, plan: "DeepSeek account", hint: null },
   agy: { signedIn: true, email: "you@gmail.com", plan: "Google AI Ultra", hint: null },
+  grok: { signedIn: true, email: "you@example.com", plan: "SuperGrok", hint: null },
 };
 const SIGNED_OUT: Partial<AgentStatus> = { signedIn: false, email: null, plan: null, hint: "sign in" };
 const demoAgents: AgentStatus[] = [
@@ -2448,6 +2501,7 @@ const demoAgents: AgentStatus[] = [
     ...SIGNED_IN.codex,
   },
   demoAgyAgent,
+  demoGrokAgent,
   {
     id: "dsh",
     name: "DeepSeek Harness",
@@ -2558,6 +2612,7 @@ function demoUsage(id: string, fetchedAt: number): AgentUsage {
       { used: near ? 41.6 : 4.2, limit: 50, currency: "USD" },
     );
   if (id === "codex") return said("Pro", near ? [limit(false, 64, 95), limit(true, 88, 3024)] : [limit(false, 21, 190), limit(true, 48, 5520)], { balance: near ? 120 : 1240 });
+  if (id === "grok") return said("SuperGrok", [limit(true, near ? 71 : 33, 5040)]);
   return said(null, [
     limit(false, near ? 8 : 12, 170, "Gemini"),
     limit(true, near ? 19 : 26, 3830, "Gemini"),
@@ -2568,7 +2623,7 @@ function demoUsage(id: string, fetchedAt: number): AgentUsage {
 
 let usageNow: UsageView = {
   seq: 1,
-  agents: usageAt === "first" ? [] : ["claude", "codex", "agy"].map((id) => demoUsage(id, Date.now() - 12 * MIN)),
+  agents: usageAt === "first" ? [] : ["claude", "codex", "agy", "grok"].map((id) => demoUsage(id, Date.now() - 12 * MIN)),
   asking: [],
 };
 
@@ -2587,7 +2642,7 @@ const demoUsageApi: Pick<Api, "usageCached" | "usageRefresh" | "onUsage"> = {
       if (usageNow.asking.includes(id) || (!force && Date.now() - (usageAsked.get(id) ?? 0) < 90_000)) continue;
       usageAsked.set(id, Date.now());
       usageBecomes({ asking: [...usageNow.asking, id] });
-      const takes = { claude: 800, codex: 1700, agy: 2900 }[id] ?? 1000;
+      const takes = { claude: 800, codex: 1700, agy: 2900, grok: 1300 }[id] ?? 1000;
       window.setTimeout(() => {
         const before = usageNow.agents.find((one) => one.agentId === id);
         const failed = id === "agy" && usageFails-- > 0;
@@ -2637,13 +2692,14 @@ function endDemoSignIn(agent: string, how: "ok" | "wrong" | "cancelled") {
 }
 
 // The preview's agent commands: three have a newer version out. Claude Code and Codex can be
-// updated from Settings, DeepSeek Harness is left to its app, and Antigravity is up to date.
+// updated from Settings, DeepSeek Harness is left to its app, and Antigravity and Grok Build are up to date.
 // `?cliupdate=fail` makes Codex's update fail, `?cliupdate=none` has every agent up to date.
 const cliAt = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("cliupdate");
 const DEMO_CLI: Record<string, Omit<CliUpdate, "agent" | "current" | "newer" | "checkedAt">> = {
   claude: { latest: "2.1.354", kind: "native", canUpdate: true, command: "claude update", via: "its own installer", app: null },
   codex: { latest: "0.179.0", kind: "npm", canUpdate: true, command: "npm install -g @openai/codex@latest", via: "npm", app: null },
   agy: { latest: "1.5.31", kind: "native", canUpdate: true, command: "agy update", via: "its own installer", app: null },
+  grok: { latest: "2.0.31", kind: "native", canUpdate: true, command: "grok update", via: "its own installer", app: null },
   dsh: { latest: "0.3.0-rc.4", kind: "app", canUpdate: false, command: null, via: "the DeepSeek Harness app", app: "DeepSeek Harness" },
   pi: { latest: "1.5.2", kind: "native", canUpdate: true, command: "pi update --self", via: "its own installer", app: null },
 };
@@ -2709,6 +2765,7 @@ let demoTeam: import("./types").Team = {
     claude: { on: true, tags: ["writes code", "reviews code"] },
     codex: { on: true, tags: ["writes code", "makes pictures"] },
     agy: { on: true, tags: ["writes code", "writes articles", "writes docs", "searches the web", "reads long files", "makes pictures"] },
+    grok: { on: true, tags: ["writes code", "explores codebases", "searches the web"] },
     dsh: { on: true, tags: ["writes code", "writes tests"] },
     pi: { on: false, tags: [] },
   },
@@ -2735,6 +2792,8 @@ const demoTeamWords: import("./types").TeamWords = {
     codex:
       "Keep to the files named in the brief.\nEnd with the list of files you made or changed.",
     agy:
+      "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
+    grok:
       "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
     dsh:
       "Keep to the files named in the brief.\nEnd with what you changed and what you did not check.",
@@ -2859,6 +2918,10 @@ export const demoApi: Api = {
           phoneChanged();
         }, 1200);
     }
+    if (agent === "grok") {
+      if (on) grokPhoneStarts();
+      else demoPhone = { ...demoPhone, grok: false, grokState: "off", grokError: null, grokApprovals: [], grokTakeOverAs: null };
+    }
     phoneChanged();
     return structuredClone(demoPhone);
   },
@@ -2877,6 +2940,33 @@ export const demoApi: Api = {
     return { url: demoPhone.agyUrl, code: null, pairingRequired: false };
   },
   async phoneAgySync() {
+    await pause(900);
+    return 0;
+  },
+  async phoneGrokAnswer(challengeId, _code, approve) {
+    const asked = demoPhone.grokApprovals.find((one) => one.challengeId === challengeId);
+    demoPhone = {
+      ...demoPhone,
+      grokApprovals: demoPhone.grokApprovals.filter((one) => one !== asked),
+      grokDevices:
+        asked && approve
+          ? [...demoPhone.grokDevices, { thumbprint: `grok-${challengeId}`, label: asked.label, lastSeen: Date.now() }]
+          : demoPhone.grokDevices,
+    };
+    phoneChanged();
+    return structuredClone(demoPhone);
+  },
+  async phoneGrokUnpair(thumbprint) {
+    demoPhone = { ...demoPhone, grokDevices: demoPhone.grokDevices.filter((one) => one.thumbprint !== thumbprint) };
+    phoneChanged();
+    return structuredClone(demoPhone);
+  },
+  async phoneGrokTakeOver() {
+    grokPhoneStarts();
+    phoneChanged();
+    return structuredClone(demoPhone);
+  },
+  async phoneGrokSync() {
     await pause(900);
     return 0;
   },
@@ -3146,6 +3236,12 @@ export const demoApi: Api = {
       changed(target);
       return;
     }
+    // As in the app: the last turn goes out of the conversation, and what was never sent stays.
+    if (action === "undo") {
+      undoLast(target);
+      changed(target);
+      return;
+    }
     // As in the app: the strip ends, holds or carries on the thread's loop and goal.
     if (action === "loop-stop") target.repeat = null;
     else if (action === "loop-resume" && target.repeat) target.repeat = { ...target.repeat, held: null, nextAt: Date.now() + target.repeat.every * 1000 };
@@ -3190,13 +3286,13 @@ export const demoApi: Api = {
             ? agySaved.has(target.model)
               ? "settings"
               : "model-default"
-            : (who === "codex" || who === "pi") && target?.model
-              ? (who === "codex" ? codexSaved : piSaved).has(target.model)
+            : isPointed(who) && target?.model
+              ? pointSaved[who].has(target.model)
                 ? "settings"
                 : "model-default"
               : undefined;
-      // Codex and Pi offer points that fit the model's window.
-      const sizes = who === "codex" || who === "pi" ? compactSizes(count.window, ownAt(who, count.window)) : undefined;
+      // Codex, Grok Build and Pi offer points that fit the model's window.
+      const sizes = isPointed(who) ? compactSizes(count.window, ownAt(who, count.window)) : undefined;
       return { sections: [], context: { used, window: count.window, compactsAt: count.compactsAt ?? null, parts, source, sizes } };
     }
     // As in the app: DeepSeek Harness says what it is and how full the thread is, and has no limits to report.
@@ -3296,6 +3392,9 @@ export const demoApi: Api = {
   },
   async setCodexAutoCompact(threadId, value) {
     return setPoint(threadId, "codex", value);
+  },
+  async setGrokAutoCompact(threadId, value) {
+    return setPoint(threadId, "grok", value);
   },
   async setPiAutoCompact(threadId, value) {
     return setPoint(threadId, "pi", value);
@@ -3450,7 +3549,7 @@ export const demoApi: Api = {
     if (options.agent && options.agent !== target.agent) {
       return demoApi.send(target.projectId, text, options, attachments, how);
     }
-    // As in the app: a message sent while a plan of Codex's or Antigravity's waits is the plan's answer, not yet.
+    // As in the app: a message sent while a plan of Codex's, Antigravity's or Grok Build's waits is the plan's answer, not yet.
     const plan = waitingCodexPlan(target);
     if (plan) {
       plan.state = "denied";
@@ -3527,6 +3626,7 @@ export const demoApi: Api = {
         target.status = "idle";
         changed(target);
       } else if (target.agent === "agy") agyCarryOut(target, id, changed);
+      else if (target.agent === "grok") grokCarryOut(target, id, changed);
       else carryOut(target);
       return;
     }

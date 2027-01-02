@@ -19,6 +19,12 @@
 //! through it, so a thread is not followed live: whole turns hand over, one side at a time
 //! (`agy/phone.rs`). With the phone on, a second watcher here keeps the daemon up.
 //!
+//! Grok Build's remote control belongs to a `grok` process, and lasts as long as that does. With the
+//! phone on, a third watcher here keeps one (`GrokLink`), which works in no project. It tells at once
+//! when a phone asks to pair, and goes with Ruddy. One process at a time holds the link, for one
+//! account: another's is not taken unless the user says so. Turns hand over as Antigravity's do
+//! (`grok/phone.rs`).
+//!
 //! One Codex on a Mac holds the phone link at a time: the server is refused (409) while another,
 //! such as the ChatGPT app's own, has it. Ruddy then stands down rather than take the link from
 //! that one each time it reconnects, says who has it, and runs its threads as before.
@@ -27,16 +33,17 @@
 //! object each way, and an answer to the server's pings (`ws`).
 //!
 //! Checked against Codex 0.171.0, its server 0.163.0-alpha.10.2, Claude Code 2.1.326, and agy 1.6.4.
+//! What Grok Build's remote control says is from grok 2.0.31, on a computer that was not enrolled.
 
-use crate::{agy, codex, runner, AppState};
+use crate::{agy, codex, grok, runner, AppState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Condvar, LazyLock, Mutex};
+use std::sync::{mpsc, Arc, Condvar, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -54,6 +61,9 @@ pub struct Prefs {
     /// Antigravity's remote control runs, and turns made through it come into Ruddy's threads.
     #[serde(default)]
     pub agy: bool,
+    /// Grok Build's remote control runs, and turns made through it come into Ruddy's threads.
+    #[serde(default)]
+    pub grok: bool,
     /// When Ruddy quits, Codex's turns go on in its server and the phone can still reach it.
     #[serde(default)]
     pub keep_going: bool,
@@ -98,6 +108,10 @@ pub fn agy_on() -> bool {
     PREFS.lock().unwrap().prefs.agy
 }
 
+pub fn grok_on() -> bool {
+    PREFS.lock().unwrap().prefs.grok
+}
+
 fn change_prefs(change: impl FnOnce(&mut Prefs)) {
     let mut saved = PREFS.lock().unwrap();
     change(&mut saved.prefs);
@@ -137,8 +151,8 @@ pub struct Kept {
     /// the phone keeps one conversation for the thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// Codex: turns that began before this (ms) are in the thread as Ruddy has them. Antigravity:
-    /// the thread has its conversation as it was last written at this time.
+    /// Codex: turns that began before this (ms) are in the thread as Ruddy has them. Antigravity and
+    /// Grok Build: the thread has its conversation as it was last written at this time.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub seen: u64,
     /// Codex turns in the thread that Ruddy did not start, so none comes in twice.
@@ -183,6 +197,24 @@ pub struct Device {
     pub last_seen: Option<u64>,
 }
 
+/// A phone paired with Grok Build's remote control, known by its key.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrokDevice {
+    pub thumbprint: String,
+    pub label: String,
+    pub last_seen: Option<u64>,
+}
+
+/// A phone that asks to be paired with Grok Build's remote control, and the code it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrokApproval {
+    pub challenge_id: String,
+    pub label: String,
+    pub code: String,
+}
+
 /// What the Phone section shows.
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -220,9 +252,22 @@ pub struct View {
     pub agy_version: Option<String>,
     /// Turns it knows to be under way, those of other Antigravity processes (Ruddy's) among them.
     pub agy_active_turns: usize,
+    pub grok: bool,
+    /// Grok Build's remote control: `off`, `starting`, `connected`, `errored`, `noGrok`, `elsewhere`
+    /// (another Grok Build on this computer has it), or `otherAccount` (this computer is enrolled
+    /// under another account).
+    pub grok_state: String,
+    pub grok_error: Option<String>,
+    /// The name the phone shows this computer by.
+    pub grok_name: Option<String>,
+    pub grok_devices: Vec<GrokDevice>,
+    /// Phones that wait for the user to let them in.
+    pub grok_approvals: Vec<GrokApproval>,
+    /// The account this computer would be enrolled under, should the user take it over.
+    pub grok_take_over_as: Option<String>,
 }
 
-/// What the watchers know of Codex's server and of Antigravity's remote control.
+/// What the watchers know of Codex's server and of Antigravity's and Grok Build's remote controls.
 #[derive(Default)]
 struct Live {
     state: String,
@@ -237,6 +282,7 @@ struct Live {
     /// Ruddy turned the server's remote control off for another Codex that has the link.
     stood_down: bool,
     agy: AgyLive,
+    grok: GrokLive,
 }
 
 /// Antigravity's remote control, as last looked at.
@@ -254,12 +300,30 @@ struct AgyLive {
     linked: bool,
 }
 
+/// Grok Build's remote control, as Grok last said.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct GrokLive {
+    /// Empty before it has said anything.
+    state: String,
+    error: Option<String>,
+    name: Option<String>,
+    devices: Vec<GrokDevice>,
+    approvals: Vec<GrokApproval>,
+    take_over_as: Option<String>,
+}
+
 static LIVE: LazyLock<Mutex<Live>> = LazyLock::new(|| Mutex::new(Live { state: "off".into(), ..Default::default() }));
 
 pub fn view<R: Runtime>(app: &AppHandle<R>) -> View {
     let prefs = prefs();
-    let live = LIVE.lock().unwrap();
+    let claude_threads = if prefs.claude { runner::phone_reached(app) } else { 0 };
+    seen(&prefs, &LIVE.lock().unwrap(), claude_threads)
+}
+
+/// What the window shows with these settings, by what the watchers know.
+fn seen(prefs: &Prefs, live: &Live, claude_threads: usize) -> View {
     let agy = if prefs.agy { live.agy.clone() } else { AgyLive::default() };
+    let grok = if prefs.grok { live.grok.clone() } else { GrokLive::default() };
     View {
         codex: prefs.codex,
         claude: prefs.claude,
@@ -273,7 +337,7 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> View {
         cli_version: live.cli_version.clone(),
         devices: live.devices.clone(),
         updating: live.updating,
-        claude_threads: if prefs.claude { runner::phone_reached(app) } else { 0 },
+        claude_threads,
         claude_error: live.claude_error.clone().filter(|_| prefs.claude),
         agy_state: match agy.state.as_str() {
             _ if !prefs.agy => "off".into(),
@@ -286,6 +350,17 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> View {
         agy_account: agy.account,
         agy_version: agy.version,
         agy_active_turns: agy.active_turns,
+        grok: prefs.grok,
+        grok_state: match grok.state.as_str() {
+            _ if !prefs.grok => "off".into(),
+            "" => "starting".into(),
+            state => state.into(),
+        },
+        grok_error: grok.error,
+        grok_name: grok.name,
+        grok_devices: grok.devices,
+        grok_approvals: grok.approvals,
+        grok_take_over_as: grok.take_over_as,
     }
 }
 
@@ -683,7 +758,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
         saved.file = Some(file);
         saved.prefs = prefs;
     }
-    let agy_app = app.clone();
+    let (agy_app, grok_app) = (app.clone(), app.clone());
     thread::spawn(move || loop {
         if !codex_on() {
             set_state("off", None);
@@ -702,6 +777,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, data: &Path) {
         wait_for_change(Duration::from_secs(5));
     });
     thread::spawn(move || watch_agy(&agy_app));
+    thread::spawn(move || watch_grok(&grok_app));
 }
 
 /// Watches Codex's server until the connection ends: the state that leaves, and why.
@@ -1045,6 +1121,7 @@ pub fn set<R: Runtime>(app: &AppHandle<R>, agent: &str, on: bool) -> Result<(), 
             }
         }
         "agy" => set_agy(on)?,
+        "grok" => set_grok(on),
         other => return Err(format!("“{other}” has no phone.")),
     }
     tell(app);
@@ -1500,6 +1577,652 @@ fn leave_agy() {
     }
 }
 
+/// How the watcher of Grok Build's remote control spaces what it does.
+#[derive(Clone, Copy)]
+struct GrokPace {
+    /// How often it asks Grok how things are. Grok tells of most changes itself.
+    looks: Duration,
+    /// How often it looks for turns made on the phone: at the dates of a few files.
+    catches_up: Duration,
+    /// How long until it tries again after something went wrong, the first time, and at most. In
+    /// between it is twice as long each time.
+    tries_again: (Duration, Duration),
+    /// How long the link has to come up, a few seconds at a time. News is not answered sooner either.
+    ready_in: (u32, Duration),
+}
+
+const GROK_PACE: GrokPace = GrokPace {
+    looks: Duration::from_secs(60),
+    catches_up: Duration::from_secs(15),
+    tries_again: (Duration::from_secs(10), Duration::from_secs(300)),
+    ready_in: (10, Duration::from_secs(3)),
+};
+
+/// How long Grok may take to answer. It answers what it need not ask its server at once.
+const GROK_ANSWERS_WITHIN: Duration = Duration::from_secs(30);
+/// How long it may take to let its phones go, when it is turned off and as Ruddy quits. As long
+/// again for its process to end.
+const GROK_PAUSES_WITHIN: Duration = Duration::from_secs(5);
+const GROK_QUITS_WITHIN: Duration = Duration::from_secs(2);
+
+/// What is asked of Grok about its remote control, and what it says of it unasked.
+const GROK_REMOTE: &str = "_x.ai/remote";
+const GROK_SAYS: [&str; 2] = ["x.ai/remote/status", "_x.ai/remote/status"];
+
+const GROK_NO_ACCOUNT: &str = "Sign in to Grok Build under Settings › Grok Build to use your phone.";
+const GROK_NOT_ON: &str = "Grok Build’s remote control is not on.";
+const GROK_CLOSED: &str = "Grok Build’s remote control closed.";
+const GROK_SILENT: &str = "Grok Build did not answer.";
+const GROK_NOT_UP: &str = "Grok Build’s remote control did not connect.";
+
+/// What Grok says of its remote control. It leaves out what it has nothing to say about.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct GrokSaid {
+    name: Option<String>,
+    /// This computer is enrolled: phones know it.
+    enrolled: bool,
+    connection: Option<String>,
+    /// Why Grok does not go on by itself.
+    stopped: Option<String>,
+    /// `None` while the phones have not been listed.
+    devices: Option<Vec<GrokDevice>>,
+    /// Why they could not be.
+    unread: Option<String>,
+    paused: bool,
+    other_account: bool,
+    take_over_as: Option<String>,
+    taking_over: bool,
+    /// Another process of Grok's on this computer has the link, or took it from this one.
+    elsewhere: bool,
+    handed_over: bool,
+    reconnectable: bool,
+    approvals: Vec<GrokApproval>,
+}
+
+/// Reads what Grok says of its remote control. `None` for an answer that says nothing of it.
+fn parse_grok_remote(said: &Value) -> Option<GrokSaid> {
+    let said = grok::unwrapped(said);
+    let text = |of: &Value, key: &str| of[key].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
+    let computer = text(said, "computerName");
+    if computer.is_none() && !said["connection"].is_string() && !said["pairedDevices"].is_array() {
+        return None;
+    }
+    let yes = |key: &str| said[key] == true;
+    let each = |key: &str| said[key].as_array().into_iter().flatten();
+    let devices: Vec<GrokDevice> = each("pairedDevices")
+        .filter_map(|device| {
+            let thumbprint = text(device, "thumbprint")?;
+            let last_seen = device["lastUsedAtUnix"].as_f64().filter(|secs| *secs > 0.0).map(|secs| (secs * 1000.0) as u64);
+            Some(GrokDevice { label: text(device, "label").unwrap_or_default(), thumbprint, last_seen })
+        })
+        .collect();
+    let approvals = each("pendingApprovals")
+        .filter_map(|approval| {
+            Some(GrokApproval {
+                challenge_id: text(approval, "challengeId")?,
+                label: text(approval, "label").unwrap_or_default(),
+                code: text(approval, "code").unwrap_or_default(),
+            })
+        })
+        .collect();
+    let take_over_as = text(said, "takeOverAs");
+    Some(GrokSaid {
+        name: text(said, "displayName").or(computer),
+        enrolled: text(said, "targetId").is_some(),
+        connection: text(said, "connection"),
+        stopped: text(said, "stoppedBecause"),
+        devices: (yes("pairedDevicesListed") || !devices.is_empty()).then_some(devices),
+        unread: text(said, "devicesUnread"),
+        paused: yes("paused"),
+        other_account: yes("ownerOnly") || text(said, "ownerOnly").is_some() || take_over_as.is_some(),
+        take_over_as,
+        taking_over: yes("takingOver"),
+        elsewhere: yes("runningElsewhere"),
+        handed_over: yes("handedOver"),
+        reconnectable: yes("reconnectable"),
+        approvals,
+    })
+}
+
+impl GrokSaid {
+    /// How the window names the state it is in, and what is wrong.
+    fn state(&self) -> (&'static str, Option<String>) {
+        match self.connection.as_deref() {
+            // Being taken over, it is on its way to this process.
+            _ if self.taking_over => ("starting", None),
+            _ if self.other_account => ("otherAccount", None),
+            _ if self.elsewhere || self.handed_over => ("elsewhere", None),
+            Some("connected") => ("connected", self.unread.clone()),
+            // Paused, it only waits to go on.
+            _ if self.paused => ("starting", None),
+            _ => self.stopped.clone().map_or(("starting", None), |why| ("errored", Some(why))),
+        }
+    }
+
+    /// Nothing is to be done about it, for now or unless the user says so.
+    fn settled(&self) -> bool {
+        matches!(self.state().0, "connected" | "elsewhere" | "otherAccount")
+    }
+
+    /// What Grok is to be asked for, so that the phone gets here. Never to take the link from
+    /// another process or account: that is the user's to say. One who tries `again` has it tried
+    /// where Grok had stopped, too.
+    fn next(&self, again: bool) -> Option<&'static str> {
+        let up = matches!(self.connection.as_deref(), Some("connected" | "connecting"));
+        if self.taking_over || self.other_account || self.elsewhere || (self.handed_over && !again) {
+            None
+        } else if !self.enrolled {
+            (self.stopped.is_none() || again).then_some("enroll")
+        } else if self.paused {
+            Some("resume")
+        } else {
+            ((self.reconnectable || again) && !up).then_some("reconnect")
+        }
+    }
+
+    /// This process has the link, so far as that is known.
+    fn here(&self) -> bool {
+        self.enrolled && !self.paused && !self.other_account && !self.elsewhere && !self.handed_over
+    }
+}
+
+impl GrokLive {
+    fn starting(&mut self) {
+        self.state = "starting".into();
+        self.error = None;
+    }
+
+    /// Takes in what Grok says. Trying again by itself, the watcher goes on saying what is wrong
+    /// until that has gone well.
+    fn hears(&mut self, said: &GrokSaid) {
+        let (state, error) = said.state();
+        if state != "starting" || self.state != "errored" {
+            (self.state, self.error) = (state.into(), error);
+        }
+        self.name = said.name.clone().or(self.name.take());
+        self.devices = said.devices.clone().unwrap_or(std::mem::take(&mut self.devices));
+        self.approvals = said.approvals.clone();
+        self.take_over_as = said.take_over_as.clone();
+    }
+
+    fn wrong(&mut self, why: String) {
+        (self.state, self.error) = ("errored".into(), Some(why));
+        // There is no one to give the answer to.
+        self.approvals.clear();
+    }
+}
+
+/// Changes what the window shows of Grok's remote control.
+type GrokShows = Arc<dyn Fn(&dyn Fn(&mut GrokLive)) + Send + Sync>;
+
+/// A `grok` process that holds this computer's remote control, or waits for it. What it says is
+/// heard as it comes, whether or not anything was asked.
+struct GrokLink {
+    /// Empty once it has ended.
+    child: Mutex<Option<Child>>,
+    /// Ruddy's end. Once it is closed, the process goes.
+    input: Mutex<Option<ChildStdin>>,
+    asked: Mutex<GrokAsked>,
+    said: Mutex<GrokSaid>,
+    /// It was asked for the link, whether or not it has said so yet.
+    took: AtomicBool,
+    /// Ruddy lets it go: what it still says is no news.
+    leaving: AtomicBool,
+}
+
+/// What a link was asked and has not answered yet.
+#[derive(Default)]
+struct GrokAsked {
+    last: u64,
+    waiting: HashMap<u64, mpsc::Sender<Result<Value, String>>>,
+    /// Nothing more comes from the process.
+    over: bool,
+}
+
+impl GrokLink {
+    /// Starts the process, in a folder that is no project: nothing of the user's is opened there.
+    /// `heard` is called with each thing it says of its remote control, and with `None` once it
+    /// says no more.
+    fn open(bin: &Path, heard: impl Fn(Option<&GrokSaid>) + Send + 'static) -> Result<Arc<Self>, String> {
+        let mut command = crate::sys::command(bin);
+        command.args(["agent", "--no-leader", "stdio"]).current_dir(std::env::temp_dir()).env("PATH", crate::agents::child_path());
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut child = command.spawn().map_err(|err| format!("Could not start Grok Build: {err}"))?;
+        crate::strays::started(&child, command.get_program());
+        let (input, output) = (child.stdin.take(), child.stdout.take());
+        let link = Arc::new(Self {
+            child: Mutex::new(Some(child)),
+            input: Mutex::new(input),
+            asked: Mutex::default(),
+            said: Mutex::default(),
+            took: AtomicBool::new(false),
+            leaving: AtomicBool::new(false),
+        });
+        let Some(output) = output else {
+            link.end(Duration::ZERO);
+            return Err("Could not connect to Grok Build.".into());
+        };
+        let listens = link.clone();
+        thread::spawn(move || {
+            for line in BufReader::new(output).lines() {
+                let Ok(line) = line else { break };
+                if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                    listens.on_message(&message, &heard);
+                }
+            }
+            let mut asked = listens.asked.lock().unwrap();
+            asked.over = true;
+            // Whoever waits for an answer is told by that.
+            asked.waiting.clear();
+            drop(asked);
+            heard(None);
+        });
+        Ok(link)
+    }
+
+    fn on_message(&self, message: &Value, heard: &dyn Fn(Option<&GrokSaid>)) {
+        let hears = |about: &Value| {
+            let Some(said) = parse_grok_remote(about) else { return };
+            *self.said.lock().unwrap() = said.clone();
+            if !self.leaving.load(Ordering::Relaxed) {
+                heard(Some(&said));
+            }
+        };
+        match message["method"].as_str() {
+            // No run of Ruddy's is here to ask the user. Unanswered, Grok would wait.
+            Some(_) if !message["id"].is_null() => {
+                let error = json!({ "code": -32601, "message": "Not supported by Ruddy." });
+                let _ = self.send(&json!({ "jsonrpc": "2.0", "id": message["id"], "error": error }));
+            }
+            Some(method) if GROK_SAYS.contains(&method) => hears(&message["params"]),
+            Some(_) => {}
+            None => {
+                // Here, and not where it was asked: what is said after the answer is then newer.
+                hears(&message["result"]);
+                let waits = message["id"].as_u64().and_then(|id| self.asked.lock().unwrap().waiting.remove(&id));
+                let Some(waits) = waits else { return };
+                // Grok wraps what its own methods answer, and may say there that it could not.
+                let wrong = [&message["error"], &message["result"]["error"]].into_iter().find(|error| !error.is_null());
+                let _ = waits.send(match wrong {
+                    Some(Value::String(why)) => Err(grok::why(why)),
+                    Some(error) => Err(grok::why(&grok::error_text(error))),
+                    None => Ok(message["result"].clone()),
+                });
+            }
+        }
+    }
+
+    fn send(&self, message: &Value) -> Result<(), String> {
+        let mut input = self.input.lock().unwrap();
+        let input = input.as_mut().ok_or(GROK_CLOSED)?;
+        writeln!(input, "{message}").and_then(|()| input.flush()).map_err(|_| GROK_CLOSED.to_string())
+    }
+
+    fn ask(&self, method: &str, params: Value, patience: Duration) -> Result<Value, String> {
+        let (answers, answer) = mpsc::channel();
+        let id = {
+            let mut asked = self.asked.lock().unwrap();
+            if asked.over {
+                return Err(GROK_CLOSED.into());
+            }
+            asked.last += 1;
+            let id = asked.last;
+            asked.waiting.insert(id, answers);
+            id
+        };
+        let sent = self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        let said = sent.and_then(|()| match answer.recv_timeout(patience) {
+            Ok(said) => said,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(GROK_SILENT.into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(GROK_CLOSED.into()),
+        });
+        self.asked.lock().unwrap().waiting.remove(&id);
+        said
+    }
+
+    /// Says hello. The remote control is the user's account's, so someone has to be signed in.
+    fn greet(&self) -> Result<(), String> {
+        let greeting = self.ask("initialize", grok::hello(), GROK_ANSWERS_WITHIN)?;
+        if grok::no_account(&greeting) { Err(GROK_NO_ACCOUNT.into()) } else { Ok(()) }
+    }
+
+    /// Has Grok do something about its remote control, and returns how that is now.
+    fn remote(&self, action: Value, patience: Duration) -> Result<GrokSaid, String> {
+        let asks = action != "status";
+        if ["enroll", "resume", "reconnect", "take_over", "take_over_account"].iter().any(|takes| action == *takes) {
+            self.took.store(true, Ordering::Relaxed);
+        }
+        let answer = self.ask(GROK_REMOTE, json!({ "action": action }), patience)?;
+        match parse_grok_remote(&answer) {
+            Some(said) => Ok(said),
+            None if asks => self.remote(json!("status"), patience),
+            None => Err("Grok Build did not say how its remote control is.".into()),
+        }
+    }
+
+    /// It has gone, or is going. What it leaves behind can hold its output open, so that alone does
+    /// not tell.
+    fn over(&self) -> bool {
+        if self.leaving.load(Ordering::Relaxed) || self.asked.lock().unwrap().over {
+            return true;
+        }
+        self.child.lock().unwrap().as_mut().is_none_or(|child| matches!(child.try_wait(), Ok(Some(_))))
+    }
+
+    /// Lets the phones go, and ends the process. They stay paired, and are back once it goes on:
+    /// it is paused, not taken out of the account.
+    fn leave(&self, patience: Duration) {
+        self.leaving.store(true, Ordering::Relaxed);
+        let here = {
+            let said = self.said.lock().unwrap();
+            said.here() || (self.took.load(Ordering::Relaxed) && !said.enrolled)
+        };
+        if here {
+            let _ = self.ask(GROK_REMOTE, json!({ "action": "pause" }), patience);
+        }
+        self.end(patience);
+    }
+
+    /// Closes Ruddy's end, which ends the process, and makes sure of it after `patience`.
+    fn end(&self, patience: Duration) {
+        self.leaving.store(true, Ordering::Relaxed);
+        *self.input.lock().unwrap() = None;
+        // Held until it is over: whoever else ends it waits for that.
+        let mut child = self.child.lock().unwrap();
+        let Some(mut child) = child.take() else { return };
+        let until = Instant::now() + patience;
+        while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        if matches!(child.try_wait(), Ok(None)) {
+            let below = crate::strays::Below::of(&[child.id()]);
+            let _ = child.kill();
+            below.end();
+        }
+        let _ = child.wait();
+        crate::strays::ended(child.id());
+    }
+}
+
+/// What the watcher of Grok's remote control and the window share.
+#[derive(Default)]
+struct GrokRemote {
+    /// The process, while there is one. Held by whoever ends it until it has ended.
+    link: Mutex<Option<Arc<GrokLink>>>,
+    calls: Mutex<GrokCalls>,
+    called: Condvar,
+}
+
+/// What the watcher is called for.
+#[derive(Clone, Copy, Default)]
+struct GrokCalls {
+    /// Counts each call, so that none is missed.
+    times: u64,
+    /// The user wants it tried again, now.
+    again: bool,
+}
+
+/// What the watcher works with.
+struct GrokHands<'a> {
+    bin: &'a dyn Fn() -> Option<PathBuf>,
+    wanted: &'a dyn Fn() -> bool,
+    shows: GrokShows,
+    /// Brings in what was done on the phone.
+    catch_up: &'a dyn Fn(),
+    pace: GrokPace,
+}
+
+/// What a look at Grok's remote control found.
+#[derive(Debug, PartialEq, Eq)]
+enum GrokLooked {
+    Settled,
+    Starting,
+    NoGrok,
+    /// It is not wanted any more.
+    Off,
+}
+
+static GROK: LazyLock<Arc<GrokRemote>> = LazyLock::new(Default::default);
+
+impl GrokRemote {
+    fn call(&self, again: bool) {
+        let mut calls = self.calls.lock().unwrap();
+        calls.times += 1;
+        calls.again |= again;
+        self.called.notify_all();
+    }
+
+    fn calls(&self) -> GrokCalls {
+        *self.calls.lock().unwrap()
+    }
+
+    /// Waits until it has been called since there were `times` calls, or `most` is over.
+    fn wait_since(&self, times: u64, most: Duration) {
+        let _ = self.called.wait_timeout_while(self.calls.lock().unwrap(), most, |calls| calls.times == times);
+    }
+
+    fn link(&self) -> Option<Arc<GrokLink>> {
+        self.link.lock().unwrap().clone()
+    }
+
+    /// Ends the process, if there is one, as `ends` does. Returns once it has ended, whoever ends it.
+    fn let_go(&self, ends: impl FnOnce(&GrokLink)) {
+        let mut link = self.link.lock().unwrap();
+        if let Some(link) = link.take() {
+            ends(&link);
+        }
+    }
+
+    /// Has Grok do what the user said in the window.
+    fn act(&self, action: Value) -> Result<(), String> {
+        let done = self.link().ok_or(GROK_NOT_ON)?.remote(action, GROK_ANSWERS_WITHIN);
+        self.call(false);
+        done.map(drop)
+    }
+
+    /// Starts Grok where it is not running, and greets it.
+    fn linked(self: &Arc<Self>, hands: &GrokHands) -> Result<Result<Arc<GrokLink>, GrokLooked>, String> {
+        if let Some(link) = self.link() {
+            if !link.over() {
+                return Ok(Ok(link));
+            }
+            self.let_go(|link| link.end(GROK_QUITS_WITHIN));
+            return Err(GROK_CLOSED.into());
+        }
+        let Some(bin) = (hands.bin)() else { return Ok(Err(GrokLooked::NoGrok)) };
+        let (remote, shows) = (Arc::downgrade(self), hands.shows.clone());
+        let link = {
+            let mut link = self.link.lock().unwrap();
+            // Whoever turns it off says so first, and then ends what is here.
+            if !(hands.wanted)() {
+                return Ok(Err(GrokLooked::Off));
+            }
+            let new = GrokLink::open(&bin, move |said| {
+                if let Some(said) = said {
+                    shows(&|live| live.hears(said));
+                }
+                // The watcher sees to what does not go on by itself.
+                if let Some(remote) = remote.upgrade().filter(|_| said.is_none_or(|said| !said.settled())) {
+                    remote.call(false);
+                }
+            })?;
+            *link = Some(new.clone());
+            new
+        };
+        link.greet().inspect_err(|_| self.let_go(|link| link.end(GROK_QUITS_WITHIN)))?;
+        Ok(Ok(link))
+    }
+
+    /// Looks how the remote control is doing, and has Grok do what is missing, each thing once.
+    fn look(self: &Arc<Self>, hands: &GrokHands, again: bool) -> Result<GrokLooked, String> {
+        let link = match self.linked(hands)? {
+            Ok(link) => link,
+            Err(looked) => return Ok(looked),
+        };
+        let status = || link.remote(json!("status"), GROK_ANSWERS_WITHIN);
+        // One that no longer answers this is no use: the next look starts another.
+        let mut said = status().inspect_err(|_| self.let_go(|link| link.end(GROK_QUITS_WITHIN)))?;
+        let mut did = Vec::new();
+        while let Some(action) = said.next(again).filter(|action| !did.contains(action)) {
+            if !(hands.wanted)() {
+                return Ok(GrokLooked::Off);
+            }
+            did.push(action);
+            said = match link.remote(json!(action), GROK_ANSWERS_WITHIN) {
+                Ok(said) => said,
+                // It may have refused because the link went elsewhere meanwhile, or is up already.
+                Err(why) => status().ok().filter(GrokSaid::settled).ok_or(why)?,
+            };
+        }
+        // What came since is newer.
+        let said = link.said.lock().unwrap().clone();
+        match said.state() {
+            ("starting", _) => Ok(GrokLooked::Starting),
+            ("errored", why) => Err(why.unwrap_or_else(|| GROK_NOT_UP.into())),
+            _ => Ok(GrokLooked::Settled),
+        }
+    }
+
+    /// Keeps the remote control up for as long as it is wanted. Whoever turns it off ends the
+    /// process (`let_go`).
+    fn keep(self: &Arc<Self>, hands: &GrokHands) {
+        // How many looks in a row found something wrong, and how many that it was not up yet.
+        let (mut failed, mut starting) = (0u32, 0u32);
+        while (hands.wanted)() {
+            let GrokCalls { mut times, again } = {
+                let mut calls = self.calls.lock().unwrap();
+                GrokCalls { again: std::mem::take(&mut calls.again), ..*calls }
+            };
+            if again {
+                (failed, starting) = (0, 0);
+            }
+            if failed == 0 && self.link().is_none() && (hands.bin)().is_some() {
+                (hands.shows)(&GrokLive::starting);
+            }
+            let (ready_looks, soon) = hands.pace.ready_in;
+            let looked = self.look(hands, again).and_then(|looked| {
+                starting = if looked == GrokLooked::Starting { starting + 1 } else { 0 };
+                if starting > ready_looks { Err(GROK_NOT_UP.to_string()) } else { Ok(looked) }
+            });
+            let at = Instant::now();
+            let settled = looked == Ok(GrokLooked::Settled);
+            let mut wait = match looked {
+                Ok(GrokLooked::Off) => continue,
+                Ok(GrokLooked::Settled) => {
+                    failed = 0;
+                    hands.pace.looks
+                }
+                Ok(GrokLooked::Starting) => soon,
+                Ok(GrokLooked::NoGrok) => {
+                    (hands.shows)(&|live| *live = GrokLive { state: "noGrok".into(), ..Default::default() });
+                    hands.pace.catches_up
+                }
+                Err(why) => {
+                    if (hands.wanted)() {
+                        (hands.shows)(&|live| live.wrong(why.clone()));
+                    }
+                    starting = 0;
+                    failed += 1;
+                    hands.pace.after(failed)
+                }
+            };
+            while (hands.wanted)() {
+                let calls = self.calls();
+                // News only hurries it where it was well: otherwise it is on it already.
+                if calls.times != times && settled {
+                    wait = wait.min(soon);
+                }
+                times = calls.times;
+                if calls.again || (settled && self.link().is_some_and(|link| link.over())) {
+                    break;
+                }
+                (hands.catch_up)();
+                let left = wait.saturating_sub(at.elapsed());
+                if left.is_zero() {
+                    break;
+                }
+                self.wait_since(times, left.min(hands.pace.catches_up));
+            }
+        }
+    }
+}
+
+impl GrokPace {
+    /// How long the watcher waits after so many looks in a row that found something wrong.
+    fn after(&self, failed: u32) -> Duration {
+        let (first, most) = self.tries_again;
+        (first * 2u32.pow(failed.saturating_sub(1).min(8))).min(most)
+    }
+}
+
+/// Changes what is known of Grok's remote control, and tells the window if it is news.
+fn grok_is<R: Runtime>(app: &AppHandle<R>, change: &dyn Fn(&mut GrokLive)) {
+    let news = {
+        let live = &mut LIVE.lock().unwrap().grok;
+        let before = live.clone();
+        change(live);
+        *live != before
+    };
+    if news {
+        tell(app);
+    }
+}
+
+/// Keeps Grok's remote control up for as long as the phone is on for it, and brings the turns made
+/// through it into Ruddy's threads.
+fn watch_grok<R: Runtime>(app: &AppHandle<R>) {
+    let wanted = || grok_on() && !QUITTING.load(Ordering::Relaxed);
+    let shows: GrokShows = {
+        let app = app.clone();
+        Arc::new(move |change| grok_is(&app, change))
+    };
+    let catch_up = || drop(grok::catch_up_all(app, false));
+    let hands = GrokHands { bin: &grok::find, wanted: &wanted, shows, catch_up: &catch_up, pace: GROK_PACE };
+    loop {
+        let GrokCalls { times, .. } = GROK.calls();
+        GROK.keep(&hands);
+        if !wanted() {
+            GROK.wait_since(times, Duration::from_secs(3600));
+        }
+    }
+}
+
+fn set_grok(on: bool) {
+    if on {
+        // On again: tries once more.
+        {
+            let live = &mut LIVE.lock().unwrap().grok;
+            if live.state != "connected" {
+                live.starting();
+            }
+        }
+        change_prefs(|prefs| prefs.grok = true);
+        GROK.call(true);
+        return;
+    }
+    if !grok_on() {
+        return;
+    }
+    // Off first, so that the watcher starts nothing more.
+    change_prefs(|prefs| prefs.grok = false);
+    GROK.let_go(|link| link.leave(GROK_PAUSES_WITHIN));
+    LIVE.lock().unwrap().grok = GrokLive::default();
+    GROK.call(false);
+}
+
+/// Someone is signed in to Grok. If that is what its remote control waits for, it is tried now.
+pub fn grok_signed_in() {
+    if grok_on() && LIVE.lock().unwrap().grok.error.as_deref() == Some(GROK_NO_ACCOUNT) {
+        GROK.call(true);
+    }
+}
+
+/// Has Grok do what the user said in the window, and returns how things are then.
+async fn grok_does<R: Runtime>(app: AppHandle<R>, action: Value) -> Result<View, String> {
+    tauri::async_runtime::spawn_blocking(move || GROK.act(action)).await.map_err(|err| err.to_string())??;
+    Ok(view(&app))
+}
+
 /// A code to pair a phone with, and when it runs out.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1557,14 +2280,23 @@ pub fn update_server<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     }
 }
 
-/// As Ruddy quits: unless an agent is to keep going, its remote control goes off with Ruddy.
+/// As Ruddy quits: unless an agent is to keep going, its remote control goes off with Ruddy. Grok
+/// Build's always does, as it belongs to a process of Ruddy's.
 pub fn quit() {
     let prefs = prefs();
+    // Beside the others: each may take a moment.
+    let grok = prefs.grok.then(|| {
+        QUITTING.store(true, Ordering::Relaxed);
+        thread::spawn(|| GROK.let_go(|link| link.leave(GROK_QUITS_WITHIN)))
+    });
     if prefs.codex && !prefs.keep_going {
         let _ = call("remoteControl/disable", json!({}), Duration::from_secs(2));
     }
     if prefs.agy && !prefs.agy_keep_going {
         leave_agy();
+    }
+    if let Some(grok) = grok {
+        let _ = grok.join();
     }
 }
 
@@ -1603,6 +2335,35 @@ pub async fn phone_agy_sync<R: Runtime>(app: AppHandle<R>, thread_id: Option<Str
     let sync = move || match thread_id {
         Some(id) => agy::catch_up_thread(&app, &id).map(usize::from),
         None => agy::catch_up_all(&app, true),
+    };
+    tauri::async_runtime::spawn_blocking(sync).await.map_err(|err| err.to_string())?
+}
+
+/// Lets a phone that asked to be paired in, or turns it away.
+#[tauri::command]
+pub async fn phone_grok_answer<R: Runtime>(app: AppHandle<R>, challenge_id: String, code: String, approve: bool) -> Result<View, String> {
+    let answer = if approve { "approve" } else { "reject" };
+    grok_does(app, json!({ "answer": { "challengeId": challenge_id, "code": code, "answer": answer } })).await
+}
+
+#[tauri::command]
+pub async fn phone_grok_unpair<R: Runtime>(app: AppHandle<R>, thumbprint: String) -> Result<View, String> {
+    grok_does(app, json!({ "unpair": { "thumbprint": thumbprint } })).await
+}
+
+/// Takes the link from the other Grok Build on this computer that has it, or enrols the computer
+/// under the `account` that is signed in now.
+#[tauri::command]
+pub async fn phone_grok_take_over<R: Runtime>(app: AppHandle<R>, account: bool) -> Result<View, String> {
+    grok_does(app, json!(if account { "take_over_account" } else { "take_over" })).await
+}
+
+/// Brings in what was done on the phone now, in one thread or in all. Returns how many threads had any.
+#[tauri::command]
+pub async fn phone_grok_sync<R: Runtime>(app: AppHandle<R>, thread_id: Option<String>) -> Result<usize, String> {
+    let sync = move || match thread_id {
+        Some(id) => grok::catch_up_thread(&app, &id).map(usize::from),
+        None => grok::catch_up_all(&app, true),
     };
     tauri::async_runtime::spawn_blocking(sync).await.map_err(|err| err.to_string())?
 }
@@ -1906,5 +2667,479 @@ esac
         agy.put("up", "");
         agy.put("stays", "");
         assert!(agy_down(&agy.bin).is_err_and(|why| why.contains("still on")));
+    }
+
+    /// What Grok says of a computer whose phone gets through, but for `but`.
+    fn grok_says(but: Value) -> Value {
+        let mut said = json!({
+            "displayName": "My Mac", "targetId": "t1", "computerName": "my-mac.local", "connection": "connected",
+            "pairedDevices": [{ "thumbprint": "aa:bb", "label": "iPhone", "lastUsedAtUnix": 1_798_848_000 }, { "thumbprint": "cc:dd", "label": "Tablet" }],
+            "pairedDevicesListed": true, "devicesReading": false, "paused": false, "ownerOnly": false, "takingOver": false,
+            "handedOver": false, "reconnectable": false, "runningElsewhere": false, "pendingApprovals": [],
+        });
+        for (key, value) in but.as_object().unwrap() {
+            said[key] = value.clone();
+        }
+        said
+    }
+
+    fn grok_said(but: Value) -> GrokSaid {
+        parse_grok_remote(&grok_says(but)).unwrap()
+    }
+
+    #[test]
+    fn what_grok_says_of_its_remote_control_is_read() {
+        let said = grok_said(json!({ "pendingApprovals": [{ "challengeId": "c1", "label": "Pixel", "code": "1234" }, { "label": "no id" }] }));
+        let phone = |thumbprint: &str, label: &str, last_seen| GrokDevice { thumbprint: thumbprint.into(), label: label.into(), last_seen };
+        assert_eq!(said.devices, Some(vec![phone("aa:bb", "iPhone", Some(1_798_848_000_000)), phone("cc:dd", "Tablet", None)]));
+        assert_eq!(said.approvals, [GrokApproval { challenge_id: "c1".into(), label: "Pixel".into(), code: "1234".into() }]);
+        assert_eq!((said.name.as_deref(), said.enrolled, said.state()), (Some("My Mac"), true, ("connected", None)));
+        // Its answers come wrapped, and leave out what there is nothing to say about.
+        let new = parse_grok_remote(&json!({ "result": { "displayName": null, "targetId": null, "computerName": "my-mac.local" } })).unwrap();
+        assert_eq!(new, GrokSaid { name: Some("my-mac.local".into()), ..Default::default() });
+        for other in [json!({}), json!({ "ok": true }), json!(null), json!({ "result": null }), json!({ "protocolVersion": 1 })] {
+            assert_eq!(parse_grok_remote(&other), None, "{other}");
+        }
+    }
+
+    /// Each state by what the window shows for it, and what Grok is asked for: by itself, and when
+    /// the user tries again.
+    #[test]
+    fn grok_s_remote_control_is_never_taken_from_another() {
+        let new = json!({ "targetId": null, "connection": null });
+        let down = json!({ "connection": "disconnected", "reconnectable": true });
+        let and = |one: &Value, more: Value| {
+            let mut both = one.clone();
+            both.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            both
+        };
+        let all = [
+            (json!({}), "connected", None, None, None),
+            (json!({ "connection": "connecting" }), "starting", None, None, None),
+            (new.clone(), "starting", None, Some("enroll"), Some("enroll")),
+            (json!({ "connection": "disconnected", "paused": true }), "starting", None, Some("resume"), Some("resume")),
+            (json!({ "connection": null, "paused": true, "stoppedBecause": "Paused." }), "starting", None, Some("resume"), Some("resume")),
+            (down.clone(), "starting", None, Some("reconnect"), Some("reconnect")),
+            (and(&down, json!({ "stoppedBecause": "No network." })), "errored", Some("No network."), Some("reconnect"), Some("reconnect")),
+            // Stopped for good, it waits for the user.
+            (json!({ "connection": "disconnected", "stoppedBecause": "Revoked." }), "errored", Some("Revoked."), None, Some("reconnect")),
+            (and(&new, json!({ "stoppedBecause": "Not allowed." })), "errored", Some("Not allowed."), None, Some("enroll")),
+            (json!({ "pairedDevices": [], "pairedDevicesListed": false, "devicesUnread": "Could not list." }), "connected", Some("Could not list."), None, None),
+            (json!({ "connection": "disconnected", "runningElsewhere": true, "reconnectable": true }), "elsewhere", None, None, None),
+            (json!({ "connection": "disconnected", "runningElsewhere": true, "paused": true }), "elsewhere", None, None, None),
+            (and(&new, json!({ "runningElsewhere": true })), "elsewhere", None, None, None),
+            (json!({ "connection": "disconnected", "handedOver": true, "reconnectable": true }), "elsewhere", None, None, Some("reconnect")),
+            (json!({ "connection": "disconnected", "ownerOnly": true, "reconnectable": true, "stoppedBecause": "Other." }), "otherAccount", None, None, None),
+            (json!({ "connection": null, "ownerOnly": "me@example.com" }), "otherAccount", None, None, None),
+            (and(&new, json!({ "takeOverAs": "me@example.com" })), "otherAccount", None, None, None),
+            (json!({ "connection": "disconnected", "takingOver": true, "runningElsewhere": true }), "starting", None, None, None),
+        ];
+        for (but, state, error, next, again) in all {
+            let said = grok_said(but.clone());
+            assert_eq!(said.state(), (state, error.map(str::to_string)), "{but}");
+            assert_eq!((said.next(false), said.next(true)), (next, again), "{but}");
+        }
+        assert!(!grok_said(json!({ "ownerOnly": "" })).other_account);
+    }
+
+    #[test]
+    fn the_window_goes_on_with_what_it_knows_of_grok() {
+        let mut live = GrokLive::default();
+        live.hears(&grok_said(json!({ "pendingApprovals": [{ "challengeId": "c1", "label": "Pixel", "code": "1234" }] })));
+        assert_eq!((live.state.as_str(), live.devices.len(), live.approvals.len()), ("connected", 2, 1));
+        // Phones that are not listed now are not gone.
+        live.hears(&grok_said(json!({ "pairedDevices": [], "pairedDevicesListed": false, "connection": "connecting" })));
+        assert_eq!((live.state.as_str(), live.devices.len(), live.approvals.len()), ("starting", 2, 0));
+        live.hears(&grok_said(json!({ "pairedDevices": [] })));
+        assert!(live.devices.is_empty());
+        // Trying again by itself, it says what is wrong until it is not.
+        live.wrong("No network.".into());
+        live.hears(&grok_said(json!({ "connection": "connecting" })));
+        assert_eq!((live.state.as_str(), live.error.as_deref()), ("errored", Some("No network.")));
+        live.hears(&grok_said(json!({})));
+        assert_eq!((live.state.as_str(), live.error), ("connected", None));
+    }
+
+    #[test]
+    fn the_window_is_told_of_grok_s_phone() {
+        // What was saved before there was one leaves it off.
+        let mut prefs: Prefs = serde_json::from_str(r#"{ "codex": false, "agy": true, "keepGoing": true }"#).unwrap();
+        assert!(!prefs.grok && prefs.agy && prefs.keep_going);
+        let mut live = Live::default();
+        live.grok.hears(&grok_said(json!({ "takeOverAs": "me@example.com", "pendingApprovals": [{ "challengeId": "c1", "label": "Pixel", "code": "1234" }] })));
+        let off = serde_json::to_value(seen(&prefs, &live, 0)).unwrap();
+        assert_eq!((&off["grok"], &off["grokState"], &off["grokDevices"], &off["grokName"]), (&json!(false), &json!("off"), &json!([]), &Value::Null));
+        prefs.grok = true;
+        let on = serde_json::to_value(seen(&prefs, &live, 0)).unwrap();
+        let grok: serde_json::Map<String, Value> = on.as_object().unwrap().clone().into_iter().filter(|(key, _)| key.starts_with("grok")).collect();
+        let shown = json!({
+            "grok": true, "grokState": "otherAccount", "grokError": null, "grokName": "My Mac", "grokTakeOverAs": "me@example.com",
+            "grokDevices": [{ "thumbprint": "aa:bb", "label": "iPhone", "lastSeen": 1_798_848_000_000u64 }, { "thumbprint": "cc:dd", "label": "Tablet", "lastSeen": null }],
+            "grokApprovals": [{ "challengeId": "c1", "label": "Pixel", "code": "1234" }],
+        });
+        assert_eq!(Value::Object(grok), shown);
+        assert_eq!(seen(&prefs, &Live::default(), 0).grok_state, "starting");
+        assert_eq!(serde_json::to_value(&prefs).unwrap()["grok"], true);
+    }
+
+    #[test]
+    fn grok_is_tried_less_and_less() {
+        let waits: Vec<u64> = (1..=8).map(|failed| GROK_PACE.after(failed).as_secs()).collect();
+        assert_eq!(waits, [10, 20, 40, 80, 160, 300, 300, 300]);
+        assert_eq!(GROK_PACE.after(u32::MAX).as_secs(), 300);
+    }
+
+    /// Plays the `grok` that has the remote control. How that is, is in the file `status` beside it,
+    /// and in `after.enroll` how it is once it was asked to enrol. What is put in `push` it says at
+    /// once. It writes down what it was asked.
+    #[cfg(unix)]
+    const GROK_STAND_IN: &str = r##"#!/bin/sh
+note() { printf '%s\n' "$1" >> "$0.log"; }
+[ "$1" = ready ] && exit
+note "begun in $(pwd -P)"
+echo $$ > "$0.pid"
+( while kill -0 $$ 2>/dev/null; do
+    if [ -f "$0.push" ]; then mv "$0.push" "$0.pushed"; cat "$0.pushed"; fi
+    if [ -f "$0.die" ]; then
+      how=$(cat "$0.die"); rm "$0.die"; kill -9 $$
+      # Or else this goes on, and holds the output.
+      [ "$how" = alone ] && exit
+    fi
+    sleep 0.03
+  done ) &
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"initialize"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$(cat "$0.greeting")}" ;;
+    *'"_x.ai/remote"'*)
+      asked=$(printf '%s' "$line" | sed -n 's/.*"action":\(.*\)}}$/\1/p')
+      name=$(printf '%s' "$asked" | sed 's/^{*"\([a-z_]*\)".*/\1/')
+      note "$asked"
+      [ -f "$0.silent.$name" ] && continue
+      if [ -f "$0.refuses.$name" ]; then echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32603,\"message\":\"$(cat "$0.refuses.$name")\"}}"; continue; fi
+      if [ -f "$0.curt.$name" ]; then echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"result\":{\"ok\":true}}}"; continue; fi
+      [ -f "$0.after.$name" ] && cp "$0.after.$name" "$0.status"
+      echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"result\":$(cat "$0.status")}}" ;;
+    *) note "$line" ;;
+  esac
+done
+note closed
+"##;
+
+    /// The stand-in, and the watcher's side of it.
+    #[cfg(unix)]
+    struct Linked {
+        root: PathBuf,
+        bin: PathBuf,
+        remote: Arc<GrokRemote>,
+        live: Arc<Mutex<GrokLive>>,
+        /// Each state the window was shown, as it changed.
+        states: Arc<Mutex<Vec<String>>>,
+        on: AtomicBool,
+    }
+
+    #[cfg(unix)]
+    impl Linked {
+        fn new(status: Value) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = crate::agents::child_path();
+            let root = std::env::temp_dir().join(format!("ruddy-grok-remote-{}", crate::model::new_id()));
+            std::fs::create_dir_all(&root).unwrap();
+            let bin = root.join("grok.sh");
+            std::fs::write(&bin, GROK_STAND_IN).unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // A new script is slow to start the first time: that is not what is timed.
+            Command::new(&bin).arg("ready").status().unwrap();
+            let it = Self { root, bin, remote: Arc::default(), live: Arc::default(), states: Arc::default(), on: AtomicBool::new(true) };
+            it.put("greeting", json!({ "protocolVersion": 1, "authMethods": [{ "id": "cached_token" }, { "id": "grok.com" }] }));
+            it.put("status", grok_says(status));
+            it
+        }
+
+        fn beside(&self, name: &str) -> PathBuf {
+            PathBuf::from(format!("{}.{name}", self.bin.display()))
+        }
+
+        /// Written whole at once: the stand-in may be reading.
+        fn put(&self, name: &str, text: impl std::fmt::Display) {
+            std::fs::write(self.beside("new"), format!("{text}\n")).unwrap();
+            std::fs::rename(self.beside("new"), self.beside(name)).unwrap();
+        }
+
+        fn says(&self, but: Value) {
+            self.put("push", json!({ "jsonrpc": "2.0", "method": "x.ai/remote/status", "params": grok_says(but) }));
+        }
+
+        /// What it was asked since the last time.
+        fn asked(&self) -> Vec<String> {
+            let log = std::fs::read_to_string(self.beside("log")).unwrap_or_default();
+            let _ = std::fs::remove_file(self.beside("log"));
+            log.lines().filter(|line| !line.starts_with("begun")).map(|line| line.replace('"', "")).collect()
+        }
+
+        fn hands<R>(&self, pace: GrokPace, catch_up: &dyn Fn(), does: impl FnOnce(&GrokHands) -> R) -> R {
+            let (live, states) = (self.live.clone(), self.states.clone());
+            let shows: GrokShows = Arc::new(move |change| {
+                let mut live = live.lock().unwrap();
+                change(&mut live);
+                let mut states = states.lock().unwrap();
+                if states.last() != Some(&live.state) {
+                    states.push(live.state.clone());
+                }
+            });
+            let (bin, wanted) = (|| self.bin.exists().then(|| self.bin.clone()), || self.on.load(Ordering::Relaxed));
+            does(&GrokHands { bin: &bin, wanted: &wanted, shows, catch_up, pace })
+        }
+
+        fn look(&self, again: bool) -> Result<GrokLooked, String> {
+            self.hands(GROK_PACE, &|| (), |hands| self.remote.look(hands, again))
+        }
+
+        fn live(&self) -> GrokLive {
+            self.live.lock().unwrap().clone()
+        }
+
+        fn pid(&self) -> u32 {
+            std::fs::read_to_string(self.beside("pid")).unwrap().trim().parse().unwrap()
+        }
+
+        fn until(&self, what: &str, test: impl Fn() -> bool) {
+            let until = Instant::now() + Duration::from_secs(15);
+            while !test() {
+                assert!(Instant::now() < until, "never: {what}: {:?} {:?}", self.live(), self.states.lock().unwrap());
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for Linked {
+        fn drop(&mut self) {
+            self.on.store(false, Ordering::Relaxed);
+            self.remote.let_go(|link| link.end(Duration::from_secs(1)));
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grok_is_asked_for_what_the_phone_needs_and_no_more() {
+        // A computer that no phone knows yet.
+        let it = Linked::new(json!({ "targetId": null, "connection": null, "pairedDevices": [] }));
+        it.put("after.enroll", grok_says(json!({ "connection": "connecting", "pairedDevices": [] })));
+        assert_eq!(it.look(false), Ok(GrokLooked::Starting));
+        let begun = std::fs::read_to_string(it.beside("log")).unwrap();
+        let temp = std::env::temp_dir().canonicalize().unwrap();
+        assert!(begun.starts_with(&format!("begun in {}\n", temp.display())), "in no project: {begun}");
+        assert_eq!(it.asked(), ["status", "enroll"]);
+        // It has all it needs: it is only asked how it is.
+        it.put("status", grok_says(json!({})));
+        assert_eq!((it.look(false), it.look(true)), (Ok(GrokLooked::Settled), Ok(GrokLooked::Settled)));
+        assert_eq!(it.asked(), ["status", "status"], "in the same process");
+        assert_eq!((it.live().state.as_str(), it.live().name.as_deref(), it.live().devices.len()), ("connected", Some("My Mac"), 2));
+
+        // Paused when Ruddy quit, its phones are let in again. What does not help is not asked twice.
+        it.put("status", grok_says(json!({ "connection": "disconnected", "paused": true, "reconnectable": true })));
+        it.put("after.resume", grok_says(json!({ "connection": "disconnected", "reconnectable": true })));
+        assert_eq!(it.look(false), Ok(GrokLooked::Starting));
+        assert_eq!(it.asked(), ["status", "resume", "reconnect"]);
+        it.put("after.reconnect", grok_says(json!({})));
+        assert_eq!(it.look(false), Ok(GrokLooked::Settled));
+        assert_eq!(it.asked(), ["status", "reconnect"]);
+
+        // Stopped for good, it is left at that until the user tries again.
+        it.put("status", grok_says(json!({ "connection": "disconnected", "stoppedBecause": "Revoked." })));
+        assert_eq!(it.look(false), Err("Revoked.".into()));
+        assert_eq!(it.asked(), ["status"]);
+        assert_eq!(it.look(true), Ok(GrokLooked::Settled));
+        assert_eq!(it.asked(), ["status", "reconnect"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grok_s_link_is_taken_over_only_when_the_user_says_so() {
+        let it = Linked::new(json!({ "connection": "disconnected", "runningElsewhere": true, "reconnectable": true }));
+        assert_eq!(it.remote.act(json!("take_over")), Err(GROK_NOT_ON.into()));
+        assert_eq!((it.look(false), it.look(true)), (Ok(GrokLooked::Settled), Ok(GrokLooked::Settled)));
+        it.put("status", grok_says(json!({ "connection": "disconnected", "ownerOnly": true, "takeOverAs": "me@example.com" })));
+        assert_eq!(it.look(true), Ok(GrokLooked::Settled));
+        assert_eq!(it.asked(), ["status", "status", "status"]);
+        let live = it.live();
+        assert_eq!((live.state.as_str(), live.error, live.take_over_as.as_deref()), ("otherAccount", None, Some("me@example.com")));
+        assert_eq!(*it.states.lock().unwrap(), ["elsewhere", "otherAccount"]);
+
+        // What is not this process's to pause is not paused.
+        it.remote.let_go(|link| link.leave(Duration::from_secs(5)));
+        assert_eq!(it.asked(), ["closed"]);
+        it.look(false).unwrap();
+        it.put("after.take_over_account", grok_says(json!({})));
+        let calls = it.remote.calls().times;
+        assert_eq!(it.remote.act(json!("take_over_account")), Ok(()));
+        assert_eq!((it.asked(), it.live().state.as_str()), (vec!["status".to_string(), "take_over_account".into()], "connected"));
+        assert!(it.remote.calls().times > calls, "the watcher looks how that went");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_phone_is_let_in_or_taken_out_through_the_same_process() {
+        let it = Linked::new(json!({ "pendingApprovals": [{ "challengeId": "c1", "label": "Pixel", "code": "1234" }] }));
+        it.look(false).unwrap();
+        assert_eq!(it.live().approvals.len(), 1);
+        it.put("after.answer", grok_says(json!({})));
+        it.remote.act(json!({ "answer": { "challengeId": "c1", "code": "1234", "answer": "approve" } })).unwrap();
+        assert!(it.live().approvals.is_empty());
+        // One that only says it is done is asked how things are.
+        it.put("curt.unpair", "");
+        it.put("status", grok_says(json!({ "pairedDevices": [] })));
+        it.remote.act(json!({ "unpair": { "thumbprint": "aa:bb" } })).unwrap();
+        assert!(it.live().devices.is_empty());
+        let asked = it.asked();
+        assert_eq!((asked.len(), asked[2].as_str(), asked[3].as_str()), (4, "{unpair:{thumbprint:aa:bb}}", "status"));
+        for part in ["{answer:{", "challengeId:c1", "code:1234", "answer:approve"] {
+            assert!(asked[1].contains(part), "{}", asked[1]);
+        }
+        it.put("refuses.answer", "That code has run out.");
+        assert_eq!(it.remote.act(json!({ "answer": {} })), Err("That code has run out.".into()));
+        assert_eq!(it.live().state, "connected", "the remote control is none the worse");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_grok_says_unasked_shows_at_once() {
+        let it = Linked::new(json!({}));
+        it.look(false).unwrap();
+        let (calls, began) = (it.remote.calls().times, Instant::now());
+        it.says(json!({ "pendingApprovals": [{ "challengeId": "c1", "label": "Pixel", "code": "1234" }] }));
+        it.until("the phone that asks", || it.live().approvals.iter().any(|approval| approval.code == "1234"));
+        assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+        assert_eq!(it.remote.calls().times, calls, "there is nothing for the watcher in it");
+        it.says(json!({ "connection": "disconnected", "reconnectable": true }));
+        it.until("the watcher is called", || it.remote.calls().times > calls);
+        assert_eq!(it.live().state, "starting");
+        // What the phone's turns ask of this side has an answer, so that none waits for it.
+        it.asked();
+        it.put("push", json!({ "jsonrpc": "2.0", "id": 900, "method": "session/request_permission", "params": {} }));
+        it.until("it is answered", || std::fs::read_to_string(it.beside("log")).is_ok_and(|log| log.contains("-32601") && log.contains("900")));
+        it.look(false).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn turned_off_grok_lets_the_phone_go_and_ends() {
+        let it = Linked::new(json!({}));
+        it.look(false).unwrap();
+        let pid = it.pid();
+        it.put("after.pause", grok_says(json!({ "connection": "disconnected", "paused": true })));
+        it.remote.let_go(|link| link.leave(Duration::from_secs(5)));
+        assert_eq!(it.asked(), ["status", "pause", "closed"], "its phones stay paired");
+        assert!(!crate::strays::alive(pid));
+        assert_eq!(it.live().state, "connected", "what it says as it goes is no news");
+        assert!(it.remote.link().is_none());
+
+        // Paused already, or turned off before it had answered.
+        it.look(false).unwrap();
+        it.remote.let_go(|link| link.leave(Duration::from_secs(5)));
+        assert_eq!(it.asked(), ["status", "resume", "closed"].map(String::from).to_vec().as_slice());
+        it.put("status", grok_says(json!({ "targetId": null, "connection": null })));
+        it.put("silent.enroll", "");
+        thread::scope(|scope| {
+            let look = scope.spawn(|| it.look(false));
+            it.until("it is asked", || std::fs::read_to_string(it.beside("log")).is_ok_and(|log| log.contains("enroll")));
+            it.on.store(false, Ordering::Relaxed);
+            it.remote.let_go(|link| link.leave(Duration::from_secs(5)));
+            assert!(look.join().unwrap().is_err());
+        });
+        assert_eq!(it.asked(), ["status", "enroll", "pause", "closed"]);
+        // Not wanted any more, none is started.
+        assert_eq!((it.look(false), it.asked().len()), (Ok(GrokLooked::Off), 0));
+
+        // One that does not answer holds nothing up for longer than it is given.
+        it.on.store(true, Ordering::Relaxed);
+        it.put("status", grok_says(json!({})));
+        it.put("silent.pause", "");
+        it.look(false).unwrap();
+        let began = Instant::now();
+        it.remote.let_go(|link| link.leave(Duration::from_millis(300)));
+        assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+        assert!(!crate::strays::alive(it.pid()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grok_s_remote_control_needs_someone_signed_in() {
+        let it = Linked::new(json!({}));
+        for ways in [json!([{ "id": "xai.api_key" }, { "id": "grok.com" }]), json!([{ "id": "grok.com" }])] {
+            it.put("greeting", json!({ "protocolVersion": 1, "authMethods": ways }));
+            assert_eq!(it.look(false), Err(GROK_NO_ACCOUNT.into()));
+            assert_eq!(it.asked(), ["closed"], "it is not asked for anything, and not kept");
+            assert!(it.remote.link().is_none());
+        }
+        it.put("greeting", json!({ "protocolVersion": 1, "authMethods": [{ "id": "xai.api_key" }, { "id": "cached_token" }] }));
+        assert_eq!(it.look(false), Ok(GrokLooked::Settled));
+        // Refused, it says why, unless the link has gone elsewhere by then.
+        it.put("status", grok_says(json!({ "targetId": null, "connection": null })));
+        it.put("refuses.enroll", "Your plan has no remote control.");
+        assert_eq!(it.look(false), Err("Your plan has no remote control.".into()));
+        assert!(it.remote.link().is_some());
+    }
+
+    /// The watcher from start to end: what goes wrong is said, tried again less and less, and at
+    /// once when the user says so.
+    #[cfg(unix)]
+    #[test]
+    fn the_watcher_keeps_grok_s_remote_control_up() {
+        let it = Linked::new(json!({}));
+        let ms = Duration::from_millis;
+        let pace = GrokPace { looks: Duration::from_secs(60), catches_up: ms(50), tries_again: (ms(400), ms(1600)), ready_in: (3, ms(40)) };
+        let caught_up = AtomicBool::new(false);
+        thread::scope(|scope| {
+            // A test that fails does not wait for the watcher.
+            struct Ends<'a>(&'a Linked);
+            impl Drop for Ends<'_> {
+                fn drop(&mut self) {
+                    self.0.on.store(false, Ordering::Relaxed);
+                    self.0.remote.call(false);
+                }
+            }
+            let ends = Ends(&it);
+            let watcher = scope.spawn(|| it.hands(pace, &|| caught_up.store(true, Ordering::Relaxed), |hands| it.remote.keep(hands)));
+            it.until("it is up", || it.live().state == "connected");
+            it.until("it looks for what was done", || caught_up.load(Ordering::Relaxed));
+
+            // It goes by itself: that is said, and another is started after a while.
+            let first = it.pid();
+            let began = Instant::now();
+            it.put("die", "");
+            it.until("it is missed", || it.live().error.as_deref() == Some(GROK_CLOSED));
+            it.until("it is up again", || it.live().state == "connected");
+            assert!(it.pid() != first && began.elapsed() >= ms(400), "{:?}", began.elapsed());
+            assert_eq!(*it.states.lock().unwrap(), ["starting", "connected", "errored", "connected"]);
+
+            // The link drops: it is asked for again, soon.
+            it.asked();
+            it.put("status", grok_says(json!({ "connection": "disconnected", "reconnectable": true })));
+            it.put("after.reconnect", grok_says(json!({})));
+            it.says(json!({ "connection": "disconnected", "reconnectable": true }));
+            it.until("the link is back", || it.live().state == "connected" && std::fs::read_to_string(it.beside("log")).is_ok_and(|log| log.contains("reconnect")));
+
+            // One that never comes up is given up on for a while. The user does not have to wait.
+            std::fs::remove_file(it.beside("after.reconnect")).unwrap();
+            it.put("status", grok_says(json!({ "connection": "connecting" })));
+            it.says(json!({ "connection": "connecting" }));
+            it.until("it does not come up", || it.live().error.as_deref() == Some(GROK_NOT_UP));
+            it.put("status", grok_says(json!({})));
+            it.remote.call(true);
+            let began = Instant::now();
+            it.until("it is tried at once", || it.live().state == "connected");
+            assert!(began.elapsed() < ms(390), "{:?}", began.elapsed());
+
+            // With Grok gone from the computer, there is nothing to start.
+            std::fs::rename(&it.bin, it.beside("away")).unwrap();
+            it.put("die", "alone");
+            it.until("it is not there", || it.live().state == "noGrok");
+
+            drop(ends);
+            watcher.join().unwrap();
+        });
     }
 }

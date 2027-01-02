@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// The agents whose command can be chosen in Settings, by the name of their command.
-pub const AGENTS: [&str; 5] = ["claude", "codex", "agy", "dsh", "pi"];
+pub const AGENTS: [&str; 6] = ["claude", "codex", "agy", "grok", "dsh", "pi"];
 /// The longest the shell may take to say its PATH. It took 4.3 s on a Mac with nvm and conda.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 const SHELL_OUTPUT_LIMIT: usize = 64 * 1024;
@@ -174,7 +174,7 @@ fn home() -> Option<PathBuf> {
 fn folders() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = home() {
-        for extra in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".cargo/bin"] {
+        for extra in [".local/bin", ".claude/local", ".grok/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin"] {
             dirs.push(home.join(extra));
         }
     }
@@ -182,14 +182,14 @@ fn folders() -> Vec<PathBuf> {
     dirs
 }
 
-/// The folders the agents' installers use on Windows: Claude Code's and Pi's own, WinGet's
+/// The folders the agents' installers use on Windows: Claude Code's, Grok Build's and Pi's own, WinGet's
 /// links, npm's, pnpm's and Bun's, Codex's own, Scoop's, and Node's for the npm launchers.
 #[cfg(windows)]
 fn folders() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let var = |name: &str| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     if let Some(home) = home() {
-        for extra in [r".local\bin", r".pi\agent\bin", r".bun\bin", r"scoop\shims", r".cargo\bin"] {
+        for extra in [r".local\bin", r".grok\bin", r".pi\agent\bin", r".bun\bin", r"scoop\shims", r".cargo\bin"] {
             dirs.push(home.join(extra));
         }
     }
@@ -685,6 +685,15 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn the_agents_own_installers_folders_are_looked_in() {
+        assert_eq!(AGENTS, ["claude", "codex", "agy", "grok", "dsh", "pi"]);
+        let home = home().unwrap();
+        for own in [".local/bin", ".grok/bin"] {
+            assert!(super::folders().contains(&home.join(own)), "{own}");
+        }
     }
 
     #[test]

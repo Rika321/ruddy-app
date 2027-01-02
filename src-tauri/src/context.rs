@@ -3,8 +3,8 @@
 //! Each agent says it as it works, and its runner keeps the last count with the thread
 //! (`Thread::tokens`), measured the way the agent's own window measures it: Claude Code in
 //! each reply's usage and the turn's result (`runner.rs`), Codex after every reply
-//! (`codex.rs`), DeepSeek Harness after every reply (`dsh.rs`), Pi at each reply and at the
-//! end of a turn (`pi.rs`).
+//! (`codex.rs`), Grok Build with the end of each turn (`grok.rs`), DeepSeek Harness after every
+//! reply (`dsh.rs`), Pi at each reply and at the end of a turn (`pi.rs`).
 //!
 //! A thread from before Ruddy kept count gets one from the agent's own record of the session
 //! when Ruddy starts (`backfill`): Claude Code's and Pi's session files, Codex's rollout.
@@ -12,8 +12,9 @@
 //! Status asks it, which costs nothing either. The harness's record is read at the end of
 //! each of its turns (`dsh/record.rs`), for where it compacts and whether it did.
 //!
-//! Each agent compacts the conversation by itself; Ruddy never does. It shows where, and says
-//! in the thread when it happened.
+//! Each agent compacts the conversation by itself. Ruddy shows where, and says in the thread when
+//! it happened. Ruddy asks for it in one case only: the user had Grok Build compact sooner than it
+//! does by itself, and a process that is signed in takes no such point (`grok::Run::makes_room`).
 //!
 //! Where Claude Code compacts is Claude Code's to say, and it can move: a window set with
 //! `/autocompact` (saved per model in its settings), or a smaller one it picks for the model on
@@ -304,7 +305,100 @@ pub fn codex_resolve(window: u64, saved: Option<u64>, config_limit: Option<u64>)
     (Some(own), "model-default")
 }
 
-/// The smallest point the card lets the user have Codex or Pi compact at, on a window: 100k,
+/// The share of a model's window, in percent, that Grok compacts at by itself.
+pub const GROK_SHARE: u64 = 85;
+
+/// The environment variable Grok reads that share from. It goes before its settings, and is the one
+/// way to say it for a single process: what `GROK_CONFIG` holds for it is not read (2.0.31).
+pub const GROK_PERCENT_ENV: &str = "GROK_AUTO_COMPACT_THRESHOLD_PERCENT";
+
+fn a_percent(said: &str) -> Option<u64> {
+    said.trim().parse::<u64>().ok().filter(|percent| (1..=100).contains(percent))
+}
+
+/// The share the user had Grok compact at on a model, outside Ruddy: the environment Ruddy was
+/// started with, or Grok's `config.toml`. None where neither says.
+pub fn grok_config_percent(model: Option<&str>) -> Option<u64> {
+    if let Some(percent) = std::env::var(GROK_PERCENT_ENV).ok().as_deref().and_then(a_percent) {
+        return Some(percent);
+    }
+    let folder = std::env::var_os("GROK_HOME").filter(|dir| !dir.is_empty()).map(PathBuf::from).or_else(|| home().map(|home| home.join(".grok")))?;
+    grok_config_percent_in(&folder.join("config.toml"), model)
+}
+
+/// `auto_compact_threshold_percent` in Grok's settings: the model's own (`[model."grok-4.7"]`), or
+/// the one for every session (`[session]`). Only these lines are read.
+pub fn grok_config_percent_in(path: &Path, model: Option<&str>) -> Option<u64> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let plain = |word: &str| word.trim().trim_matches(['"', '\'']).to_string();
+    let (mut own, mut every, mut table) = (None, None, (String::new(), String::new()));
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            // A model's name has dots of its own, so only the first one parts the two.
+            let (first, rest) = name.split_once('.').unwrap_or((name, ""));
+            table = (plain(first), plain(rest));
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if plain(key) != "auto_compact_threshold_percent" {
+            continue;
+        }
+        match (table.0.as_str(), table.1.as_str()) {
+            ("session", "") => every = a_percent(value),
+            ("model", name) if model == Some(name) => own = a_percent(value),
+            _ => {}
+        }
+    }
+    own.or(every)
+}
+
+/// The share of a window a point to compact at is, for Grok, which takes only a share: never more
+/// than the point.
+pub fn grok_percent(pick: u64, window: u64) -> Option<u64> {
+    (window > 0 && pick > 0).then(|| (u128::from(pick) * 100 / u128::from(window)).clamp(1, 100) as u64)
+}
+
+/// Where Grok compacts by itself in a window.
+fn grok_compacts_at(window: u64) -> u64 {
+    (u128::from(window) * u128::from(GROK_SHARE) / 100) as u64
+}
+
+/// Where Grok compacts in a window it said, and who chose that: the user on the Context card
+/// (`settings`, never past Grok's own share), the user's settings for Grok (`env`, which Ruddy
+/// leaves alone), or Grok itself (`model-default`).
+pub fn grok_resolve(window: u64, saved: Option<u64>, percent: Option<u64>) -> (Option<u64>, &'static str) {
+    if window == 0 {
+        return (None, "unknown-model");
+    }
+    let own = grok_compacts_at(window);
+    if let Some(saved) = saved.filter(|saved| *saved > 0) {
+        return (Some(saved.min(own)), "settings");
+    }
+    if let Some(percent) = percent {
+        return (Some((u128::from(window) * u128::from(percent.min(100)) / 100) as u64), "env");
+    }
+    (Some(own), "model-default")
+}
+
+/// A Grok thread's count with where Grok compacts in it, who chose that, and the points the card
+/// offers. `percent` is the share the user's own settings for Grok say, if they do.
+pub fn grok_figures(thread: &Thread, saved: &BTreeMap<String, u64>, percent: Option<u64>) -> Option<Figures> {
+    let count = thread.tokens.as_ref()?;
+    let window = count.window.filter(|window| *window > 0)?;
+    let (compacts_at, source) = grok_resolve(window, thread.model.as_deref().and_then(|model| saved.get(model)).copied(), percent);
+    let source = if thread.model.is_none() && source != "env" { "unknown-model" } else { source };
+    let sizes = compact_sizes(window, grok_compacts_at(window));
+    Some(Figures { compacts_at, source: Some(source.into()), sizes, ..Figures::of(count) })
+}
+
+/// Whether the user may have Grok compact at `value` in a window it said, with `used` of it in
+/// use: no later than Grok compacts by itself.
+pub fn grok_pick_ok(value: u64, window: u64, used: u64) -> Result<(), String> {
+    compact_pick_ok(value, smallest_compact(window), grok_compacts_at(window), used, compact_room(window))
+}
+
+/// The smallest point the card lets the user have Codex, Grok or Pi compact at, on a window: 100k,
 /// or 64k on a model whose window is under 200k.
 pub fn smallest_compact(window: u64) -> u64 {
     if window >= 200_000 { 100_000 } else { 64_000 }
@@ -342,11 +436,11 @@ pub fn pi_pick_ok(value: u64, window: u64, used: u64) -> Result<(), String> {
     compact_pick_ok(value, smallest_compact(window), largest, used, compact_room(window))
 }
 
-/// Round sizes the card may offer for Codex and Pi; the second kind go first when there are too many.
+/// Round sizes the card may offer for Codex, Grok and Pi; the second kind go first when there are too many.
 const COMPACT_SIZES: [u64; 8] = [800_000, 600_000, 400_000, 300_000, 200_000, 150_000, 100_000, 64_000];
 const IN_BETWEEN: [u64; 3] = [300_000, 150_000, 64_000];
 
-/// The sizes the card offers for where Codex or Pi compacts, below where it does by itself
+/// The sizes the card offers for where Codex, Grok or Pi compacts, below where it does by itself
 /// (`own`): at most four, not below the smallest the window allows.
 pub fn compact_sizes(window: u64, own: u64) -> Vec<u64> {
     let smallest = smallest_compact(window);
@@ -601,7 +695,7 @@ pub struct Figures {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Where the user may have the agent compact, the largest first, where the card offers
-    /// sizes of the model's own (Codex, Pi): their windows differ from model to model.
+    /// sizes of the model's own (Codex, Grok, Pi): their windows differ from model to model.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sizes: Vec<u64>,
 }
@@ -634,6 +728,36 @@ pub fn claude_parts(body: &Value) -> Vec<Part> {
     used.sort_by(|a, b| b.tokens.cmp(&a.tokens));
     used.extend(buffer);
     used
+}
+
+/// What fills Grok's context, the largest first, from the `context` of `_x.ai/session/info`: the
+/// instructions, the tools and the messages in fields of their own, and whatever else it counts
+/// (`{"usageCategories": [{"label": "Skills", "tokens": 1120}]}`), which is in none of those.
+pub fn grok_parts(context: &Value) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    let mut add = |name: &str, tokens: Option<u64>| {
+        // The free space is the card's own to draw.
+        let known = name.is_empty() || name.to_lowercase().starts_with("free") || parts.iter().any(|part| part.name.eq_ignore_ascii_case(name));
+        if let Some(tokens) = tokens.filter(|tokens| *tokens > 0 && !known) {
+            parts.push(Part { name: name.to_string(), tokens, kind: "used".into() });
+        }
+    };
+    for (name, field) in [("System prompt", "systemPromptTokens"), ("Tools", "toolDefinitionsTokens"), ("Messages", "messageTokens")] {
+        add(name, context[field].as_u64());
+    }
+    for other in context["usageCategories"].as_array().into_iter().flatten() {
+        add(other["label"].as_str().unwrap_or_default().trim(), other["tokens"].as_u64());
+    }
+    parts.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+    parts
+}
+
+/// A Grok thread's count, brought to what the `context` of `_x.ai/session/info` says. None where
+/// that has no count: the conversation is empty, or the next turn says how long it is.
+pub fn grok_counted(count: Option<Tokens>, context: &Value) -> Option<Tokens> {
+    let some = |key: &str| context[key].as_u64().filter(|tokens| *tokens > 0);
+    let count = count.unwrap_or_default();
+    some("used").map(|used| Tokens { context: used, window: some("total").or(count.window), ..count })
 }
 
 /// Calls `each` with the file's lines from the last to the first, until it returns true. A
@@ -919,6 +1043,10 @@ pub fn backfill<R: Runtime>(app: AppHandle<R>) {
                         "claude" => claude_compacts_at(window),
                         "codex" => codex_resolve(window, thread.model.as_ref().and_then(|model| data.codex_auto_compact.get(model)).copied(), codex_limit_now).0,
                         "pi" => pi_compacts_at(window, PI_RESERVE),
+                        crate::grok::ID => {
+                            let saved = thread.model.as_ref().and_then(|model| data.grok_auto_compact.get(model)).copied();
+                            grok_resolve(window, saved, grok_config_percent(thread.model.as_deref())).0
+                        }
                         _ => None,
                     }?;
                     Some((thread.id.clone(), Tokens { context: count.context, window: Some(window), compacts_at: Some(at), ..Default::default() }))
@@ -1254,6 +1382,89 @@ mod tests {
         assert!(pi_pick_ok(200_000, 272_000, 150_000).is_err());
         assert!(pi_pick_ok(64_000, 10_000, 0).is_err());
         assert!(pi_pick_ok(64_000, 70_000, 0).is_err(), "too small to offer anything");
+    }
+
+    #[test]
+    fn grok_s_own_share_is_read_from_its_settings_for_the_model_or_for_all() {
+        let dir = a_place();
+        let file = dir.join("config.toml");
+        let read = |text: &str, model: Option<&str>| {
+            std::fs::write(&file, text).unwrap();
+            grok_config_percent_in(&file, model)
+        };
+        let both = "[cli]\nauto_compact_threshold_percent = 1\n\n[session]\nauto_compact_threshold_percent = 70 # sooner\n\n[model.\"grok-4.7\"]\nname = \"x\"\nauto_compact_threshold_percent = 60\n";
+        assert_eq!(read(both, Some("grok-4.7")), Some(60), "the model's own goes first, dots and all");
+        assert_eq!((read(both, Some("grok-4.6")), read(both, None)), (Some(70), Some(70)));
+        assert_eq!(read("[model.grok-build]\nauto_compact_threshold_percent=55\n", Some("grok-build")), Some(55));
+        for bad in ["", "auto_compact_threshold_percent = 70", "[session]\nauto_compact_threshold_percent = 0", "[session]\nauto_compact_threshold_percent = 101", "[session]\n# auto_compact_threshold_percent = 70", "[session]\nauto_compact_threshold_percent = \"70\""] {
+            assert_eq!(read(bad, Some("grok-4.7")), None, "{bad:?}");
+        }
+        assert_eq!(grok_config_percent_in(&dir.join("missing.toml"), None), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn grok_compacts_where_the_user_picked_its_settings_say_or_at_its_own_85_percent() {
+        assert_eq!(grok_resolve(256_000, None, None), (Some(217_600), "model-default"));
+        assert_eq!(grok_resolve(256_000, Some(200_000), Some(50)), (Some(200_000), "settings"));
+        assert_eq!(grok_resolve(256_000, Some(250_000), None), (Some(217_600), "settings"), "never past its own");
+        assert_eq!(grok_resolve(256_000, None, Some(50)), (Some(128_000), "env"));
+        assert_eq!(grok_resolve(256_000, None, Some(95)), (Some(243_200), "env"));
+        assert_eq!(grok_resolve(256_000, Some(0), None), (Some(217_600), "model-default"));
+        assert_eq!(grok_resolve(0, Some(200_000), Some(50)), (None, "unknown-model"));
+        // It takes only a share: one that never goes past the point.
+        assert_eq!((grok_percent(200_000, 256_000), grok_percent(100_000, 256_000), grok_percent(217_600, 256_000)), (Some(78), Some(39), Some(85)));
+        assert_eq!((grok_percent(1, 256_000), grok_percent(900_000, 256_000), grok_percent(1, 0), grok_percent(0, 1)), (Some(1), Some(100), None, None));
+
+        assert_eq!(grok_pick_ok(200_000, 256_000, 30_000), Ok(()));
+        assert_eq!(grok_pick_ok(217_600, 256_000, 0), Ok(()));
+        assert!(grok_pick_ok(217_601, 256_000, 0).is_err(), "later than it does by itself");
+        assert!(grok_pick_ok(99_999, 256_000, 0).is_err());
+        assert!(grok_pick_ok(100_000, 256_000, 50_000).is_err(), "no room");
+        assert_eq!(grok_pick_ok(64_000, 128_000, 31_999), Ok(()));
+    }
+
+    /// As `_x.ai/session/info` has it in Grok 2.0.31.
+    #[test]
+    fn what_fills_a_grok_session_is_in_parts() {
+        let part = |name: &str, tokens: u64| Part { name: name.into(), tokens, kind: "used".into() };
+        let context = json!({
+            "used": 5_193, "total": 256_000, "systemPromptTokens": 378, "toolDefinitionsTokens": 3_327, "messageTokens": 200,
+            "usageCategories": [{ "label": "Skills", "tokens": 1_120 }, { "label": "MCP tools", "tokens": 0 }, { "label": "Messages", "tokens": 200 }, { "label": "Free space", "tokens": 250_807 }, { "label": " ", "tokens": 4 }, { "tokens": 5 }, { "label": "Memory" }],
+        });
+        assert_eq!(grok_parts(&context), [part("Tools", 3_327), part("Skills", 1_120), part("System prompt", 378), part("Messages", 200)]);
+        for none in [Value::Null, json!({}), json!({ "used": 5, "usageCategories": "many", "messageTokens": "two" })] {
+            assert!(grok_parts(&none).is_empty(), "{none}");
+        }
+    }
+
+    #[test]
+    fn a_grok_thread_s_count_is_what_the_session_says_now() {
+        let count = Tokens { context: 10, window: Some(200_000), compacts_at: Some(150_000), ..Default::default() };
+        let now = grok_counted(Some(count.clone()), &json!({ "used": 5_193, "total": 256_000 })).unwrap();
+        assert_eq!((now.context, now.window, now.compacts_at), (5_193, Some(256_000), Some(150_000)));
+        assert_eq!(grok_counted(Some(count.clone()), &json!({ "used": 7 })).unwrap().window, Some(200_000));
+        assert_eq!(grok_counted(None, &json!({ "used": 7 })).map(|now| (now.context, now.window)), Some((7, None)));
+        for none in [json!({ "used": 0, "total": 256_000 }), json!({}), Value::Null] {
+            assert_eq!(grok_counted(Some(count.clone()), &none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_grok_thread_shows_where_it_compacts() {
+        let mut grok = an_agy_thread(Some("grok-4.7"), Some(Tokens { context: 10, window: Some(256_000), ..Default::default() }));
+        grok.agent = crate::grok::ID.into();
+        let shown = |thread: &Thread, saved: &BTreeMap<String, u64>, percent| grok_figures(thread, saved, percent).map(|f| (f.window, f.compacts_at, f.source, f.sizes));
+        let none = BTreeMap::new();
+        let sizes = vec![200_000, 150_000, 100_000];
+        assert_eq!(shown(&grok, &none, None), Some((Some(256_000), Some(217_600), Some("model-default".into()), sizes.clone())));
+        assert_eq!(shown(&grok, &none, Some(50)), Some((Some(256_000), Some(128_000), Some("env".into()), sizes.clone())));
+        let saved = BTreeMap::from([("grok-4.7".to_string(), 150_000)]);
+        assert_eq!(shown(&grok, &saved, Some(50)), Some((Some(256_000), Some(150_000), Some("settings".into()), sizes)));
+        grok.model = None;
+        assert_eq!(shown(&grok, &saved, None).and_then(|f| f.2), Some("unknown-model".into()));
+        grok.tokens = None;
+        assert_eq!(shown(&grok, &saved, None), None);
     }
 
     #[test]

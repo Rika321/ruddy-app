@@ -833,7 +833,7 @@ const FileCard = memo(function FileCard(props: FileProps) {
         </span>
         <span className="rv-dir" title={file.status === "renamed" ? `Renamed from ${file.oldPath}` : file.path}>
           {/* The bidi marks keep the path's own order, trailing slash included, while the box trims it from the left. */}
-          &lrm;{where}&lrm;
+          <span className="rv-dir-path">&lrm;{where}&lrm;</span>
         </span>
         {commentCount > 0 && (
           <span className="rv-count" title={plural(commentCount, "comment")}>

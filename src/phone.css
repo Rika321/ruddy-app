@@ -20,6 +20,22 @@
   gap: 8px;
 }
 
+/* In a narrow card a row with a button too: its words take the line, the rest goes under them,
+   the switch still at the right. As the agents' rows do (settings.css). */
+@container (max-width: 560px) {
+  .phone-stack:has(> .set-btn) > .set-names {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .phone-stack:has(> .set-btn) > .set-pill {
+    margin-left: 48px;
+  }
+
+  .phone-stack:has(> .set-btn) > .set-switch {
+    margin-left: auto;
+  }
+}
+
 /* A link on one line; its whole is in the title, and in Copy. */
 .set-two > .phone-link {
   overflow: hidden;

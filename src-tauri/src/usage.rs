@@ -1,7 +1,7 @@
 //! How much of each agent's plan is used, for the Usage line at the projects' foot and what it opens.
 //!
 //! Only the agents' own commands are asked, as `/usage` asks them (`report.rs`): Claude Code's
-//! `get_usage`, Codex's `account/rateLimits/read` and `agy usage`. Ruddy reads no sign-in file, no
+//! `get_usage`, Codex's `account/rateLimits/read`, `agy usage` and `grok usage`. Ruddy reads no sign-in file, no
 //! keychain and no address of its own for it, no model is called, and none of the plan is used.
 //! DeepSeek Harness and Pi have no plan limits to ask for: the window says so from their status.
 //!
@@ -9,7 +9,7 @@
 //! at once while the agents are asked again. Each agent is asked on a thread of its own and told of
 //! as it answers (`ruddy:usage`), one question at a time, and by itself no more often than `COOLDOWN`.
 
-use crate::{agy, codex, model::now_ms, report, runner, AppState};
+use crate::{agy, codex, grok, model::now_ms, report, runner, AppState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -21,7 +21,7 @@ use std::thread;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// The agents that have a plan to ask about. No other agent is ever asked here.
-const PLANS: [&str; 3] = ["claude", "codex", agy::ID];
+const PLANS: [&str; 4] = ["claude", "codex", agy::ID, grok::ID];
 
 /// How long an agent is left alone after it was asked, in ms, unless the user asks: also when it
 /// did not answer, so one that fails is not asked at every turn.
@@ -426,6 +426,27 @@ fn agy_usage(quotas: &[agy::Quota]) -> AgentUsage {
     AgentUsage { windows, ..Default::default() }
 }
 
+/// What `grok usage` says: one share of the plan, and when it starts again. It does not say how
+/// long that is, so the window goes by the plan. Someone on an API key has no plan.
+fn grok_usage(said: &grok::Usage) -> Result<AgentUsage, String> {
+    let plan_label = said.plan.as_deref().map(report::words);
+    let Some(used) = said.used else {
+        if said.beyond.as_deref().is_some_and(|mode| mode != "disabled") {
+            return Ok(AgentUsage { status: Standing::NoPlan, plan_label, ..Default::default() });
+        }
+        return Err("Grok Build did not say how much is used.".into());
+    };
+    let window = Window {
+        label: "Plan".into(),
+        name: "This period".into(),
+        group: None,
+        used_percent: used.round().clamp(0.0, 100.0) as u8,
+        window_mins: None,
+        resets_at: said.resets_at,
+    };
+    Ok(AgentUsage { plan_label, windows: vec![window], ..Default::default() })
+}
+
 /// A Claude Code at work, which can be asked without starting another.
 fn claude_at_work<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     let ids: Vec<String> = lock(&app.state::<AppState>().runs).keys().cloned().collect();
@@ -449,6 +470,7 @@ fn ask<R: Runtime>(app: &AppHandle<R>, agent: &str) -> Result<AgentUsage, String
             codex_usage(&account, &limits)
         }
         agy::ID => Ok(agy_usage(&agy::agy_usage()?)),
+        grok::ID => grok_usage(&grok::usage()?),
         _ => Err(UNSAID.into()),
     }
 }
@@ -618,6 +640,18 @@ mod tests {
             ("Other 7d", 100, Some(10_080), None),
         ]);
         assert_eq!((usage.windows[2].name.as_str(), usage.windows[2].group.as_deref()), ("Claude and GPT · This week", Some("Claude and GPT")));
+    }
+
+    #[test]
+    fn grok_s_one_share_of_the_plan_is_one_window() {
+        let said = grok::Usage { plan: Some("SuperGrok".into()), used: Some(58.5), resets_at: Some(9), beyond: Some("disabled".into()) };
+        let usage = grok_usage(&said).unwrap();
+        assert_eq!((usage.status, usage.plan_label.as_deref()), (Standing::Ok, Some("SuperGrok")));
+        assert_eq!(rows(&usage), [("Plan", 59, None, Some(9))]);
+        assert_eq!(grok_usage(&grok::Usage { used: Some(130.0), ..said.clone() }).unwrap().windows[0].used_percent, 100);
+        // Paid for as it is used, or nothing said at all.
+        assert_eq!(grok_usage(&grok::Usage { used: None, beyond: Some("enabled".into()), ..said.clone() }).unwrap().status, Standing::NoPlan);
+        assert!(grok_usage(&grok::Usage { used: None, ..said }).is_err());
     }
 
     #[test]

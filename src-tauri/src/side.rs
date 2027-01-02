@@ -9,7 +9,7 @@
 //! that Ruddy can reach, so Ruddy makes the copy: in a process apart from the
 //! thread's run, which may be at work, it copies the conversation, asks there with
 //! every step refused or taken away, and deletes the copy (`agy/side.rs`,
-//! `dsh/side.rs`, `pi/side.rs`).
+//! `grok/side.rs`, `dsh/side.rs`, `pi/side.rs`).
 //!
 //! Each thread keeps its side chat (candidate A of the side chat mocks): the questions
 //! and answers stay when you go to another thread, and are still there after Ruddy
@@ -341,7 +341,7 @@ fn target<R: Runtime>(app: &AppHandle<R>, thread_id: &str) -> Result<(crate::mod
     let state = app.state::<AppState>();
     let store = state.store.lock().unwrap();
     let thread = store.data.threads.iter().find(|t| t.id == thread_id).cloned().ok_or("That thread is no longer there.")?;
-    if !matches!(thread.agent.as_str(), "claude" | "codex" | "agy" | "dsh" | "pi") {
+    if !matches!(thread.agent.as_str(), "claude" | "codex" | "agy" | "grok" | "dsh" | "pi") {
         return Err("This agent cannot answer on the side yet.".into());
     }
     let cwd = store.data.projects.iter().find(|p| p.id == thread.project_id).map(|p| p.path.clone()).ok_or("That project is no longer in Ruddy.")?;
@@ -356,6 +356,7 @@ fn answer<R: Runtime>(app: &AppHandle<R>, thread_id: &str, question: &str, earli
         "claude" => runner::side(app, &thread.id, &cwd, &session, thread.model.as_deref(), question, earlier),
         "codex" => codex::side(&thread.id, &cwd, &session, &with_earlier(question, earlier)),
         "agy" => crate::agy::side::ask(&cwd, &session, thread.model.as_deref(), &with_earlier(question, earlier)),
+        "grok" => crate::grok::side::ask(&cwd, &session, thread.model.as_deref(), &with_earlier(question, earlier)),
         "dsh" => crate::dsh::side::ask(&cwd, &session, thread.model.as_deref(), &with_earlier(question, earlier)),
         "pi" => crate::pi::side::ask(&cwd, &session, thread.model.as_deref(), &with_earlier(question, earlier)),
         _ => Err("This agent cannot answer on the side yet.".into()),

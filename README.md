@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  An ADE (agent development environment) made for craft: <b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b> in one app for Mac and Windows.
+  Run all your agents in one pond. A tiny <b>ADE</b> where <b>Claude Code · Codex · Antigravity · Grok Build · DeepSeek Harness · Pi</b> team up on apps, movies, games, and more—for Mac and Windows.
 </p>
 
 ## How it works
@@ -34,12 +34,16 @@ Make a 60-second dev movie about how Ruddy works.
 
 <img src="docs/images/agents.png" alt="No MCP. No skills. Just your CLIs: claude, codex, agy, dsh, pi" />
 
-Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP servers, skills, plugins or API keys to set up.
+### Featherweight, fully customizable orchestration
+
+Ruddy is a 6 MB desktop app that orchestrates with plain text and `ruddy-cli` shell commands, running the agent CLIs you already have—Claude Code, Codex, Antigravity, Grok Build, DeepSeek Harness, and Pi—with their own sign-ins: no MCP servers, skills, hooks, plugins, or Ruddy account needed.
+
+Every piece of the swarm is yours to shape: pick who leads (any agent and model, with pinned favorites or starred setups), choose workers, models, reasoning levels, and capabilities, and start from 12 built-in swarm presets, let **Assemble** suggest a team, or build your own. You can also edit the manager and worker system prompts—for every project, one project, or a kind of work—right in the app, in your own editor, or by drafting changes with an agent and reviewing the diff before applying. In Settings, you can read the full assembled prompt; the swarm commands themselves stay locked, and are shown in full.
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> Get started
 
 1. **[Download the DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)** (Apple Silicon) and drag **ruddy** into Applications, or run the **[Windows installer](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_x64-setup.exe)** (x64; SmartScreen: More info › Run anyway). It updates itself.
-2. **Sign in to an agent:** `claude auth login`, `codex login`, `agy login`, the DeepSeek Harness app, or a provider in `pi`.
+2. **Sign in to an agent:** `claude auth login`, `codex login`, `agy login`, `grok login`, the DeepSeek Harness app, or a provider in `pi`.
 3. **Add a project** with **+**, type a task, press **↩**.
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> Screenshots
@@ -64,7 +68,7 @@ Ruddy runs the agent CLIs you already have, with their own sign-in. No MCP serve
   </tr>
 </table>
 
-Also: forks, follow-ups while the agent works, attachments, dictation, a page pane, side chat and a phone remote.
+Also: a custom system prompt editor with agent-assisted drafts, swarm presets & Assemble, a browsers panel, a multi-agent plan usage popover, voice dictation (with BYOK cloud providers in Settings › Voice), Antigravity phone handoff, a media lightbox, passage quoting, forks, follow-ups while working, attachments, a page pane, and side chat.
 </details>
 
 ## <img src="docs/images/icons/key.png" height="32" align="top" alt="" /> Shortcuts

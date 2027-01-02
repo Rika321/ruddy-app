@@ -16,7 +16,7 @@ beforeEach(() => store.clear());
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
 
-const agent = (id, more = {}) => ({ id, name: { claude: "Claude Code", codex: "Codex", agy: "Antigravity" }[id] ?? id, supported: true, installed: true, signedIn: true, plan: null, email: null, keySource: null, ...more });
+const agent = (id, more = {}) => ({ id, name: { claude: "Claude Code", codex: "Codex", agy: "Antigravity", grok: "Grok Build" }[id] ?? id, supported: true, installed: true, signedIn: true, plan: null, email: null, keySource: null, ...more });
 const limit = (more = {}) => ({ label: "5h", name: "5-hour window", group: null, usedPercent: 38, windowMins: 300, resetsAt: NOW + 134 * MIN, ...more });
 const said = (agentId, more = {}) => ({ agentId, status: "ok", planLabel: null, windows: [limit()], credits: null, fetchedAt: NOW - 2 * MIN, error: null, ...more });
 const view = (agents, asking = []) => ({ seq: 1, agents, asking });
@@ -41,15 +41,16 @@ test("a signed-in plan agent shows its plan and what it said", () => {
 });
 
 test("a key or a cloud has no plan limits, and no numbers left from before", () => {
-  const agents = [agent("claude", { plan: "API key", keySource: "ANTHROPIC_API_KEY" }), agent("codex", { plan: "API key" }), agent("dsh", { plan: "DeepSeek account" }), agent("pi")];
-  const rows = u.usageRows(agents, [], view([said("claude", { planLabel: "Max" }), said("codex", { planLabel: "Pro" })], ["claude"]));
-  for (const id of ["claude", "codex", "dsh", "pi"]) {
+  const agents = [agent("claude", { plan: "API key", keySource: "ANTHROPIC_API_KEY" }), agent("codex", { plan: "API key" }), agent("grok", { plan: "API key" }), agent("dsh", { plan: "DeepSeek account" }), agent("pi")];
+  const rows = u.usageRows(agents, [], view([said("claude", { planLabel: "Max" }), said("codex", { planLabel: "Pro" }), said("grok", { planLabel: "SuperGrok" })], ["claude"]));
+  for (const id of ["claude", "codex", "grok", "dsh", "pi"]) {
     assert.equal(row(rows, id).state, "no_plan", id);
     assert.equal(row(rows, id).usage, null, id);
     assert.equal(row(rows, id).asking, false, id);
   }
   assert.equal(row(rows, "claude").badge, "API key");
   assert.equal(row(rows, "codex").badge, "API key");
+  assert.equal(row(rows, "grok").badge, "API key");
   assert.equal(row(rows, "dsh").badge, "DeepSeek account");
   assert.equal(row(u.usageRows([agent("claude", { plan: "Amazon Bedrock" })], [], u.NO_USAGE), "claude").badge, "Amazon Bedrock");
   assert.deepEqual(u.toAsk(agents, []), []);
@@ -84,8 +85,8 @@ test("what was kept shows before the agents were checked", () => {
 });
 
 test("only agents known to be signed in to a plan are asked", () => {
-  const agents = [agent("claude", { signedIn: null }), agent("codex", { signedIn: false }), agent("agy"), agent("pi")];
-  assert.deepEqual(u.toAsk(agents, []), ["agy"]);
+  const agents = [agent("claude", { signedIn: null }), agent("codex", { signedIn: false }), agent("agy"), agent("grok", { plan: "SuperGrok" }), agent("pi")];
+  assert.deepEqual(u.toAsk(agents, []), ["agy", "grok"]);
   assert.deepEqual(u.toAsk(null, []), []);
 });
 
@@ -168,9 +169,9 @@ test("credits: extra usage, a balance, or no end", () => {
 
 test("the summary has what is shown, and no email", () => {
   const rows = u.usageRows(
-    [agent("claude", { email: "someone@example.com", plan: "Claude Max" }), agent("codex", { signedIn: false }), agent("agy"), agent("dsh", { plan: "API key" })],
+    [agent("claude", { email: "someone@example.com", plan: "Claude Max" }), agent("codex", { signedIn: false }), agent("agy"), agent("grok", { plan: "SuperGrok" }), agent("dsh", { plan: "API key" })],
     ["pi"],
-    view([said("claude", { credits: { used: 4.2, limit: 50, currency: "USD", balance: null, unlimited: false } }), said("agy", { status: "error", error: "Timed out.", fetchedAt: NOW - 20 * MIN })]),
+    view([said("claude", { credits: { used: 4.2, limit: 50, currency: "USD", balance: null, unlimited: false } }), said("agy", { status: "error", error: "Timed out.", fetchedAt: NOW - 20 * MIN }), said("grok", { planLabel: "SuperGrok" })]),
   );
   assert.equal(
     u.usageSummary(rows, "left", NOW),
@@ -179,6 +180,7 @@ test("the summary has what is shown, and no email", () => {
       "Claude Code (Max): 5h 62% left (resets in 2h 14m), extra usage $45.80 left of $50.00",
       "Codex: signed out",
       "Antigravity: 5h 62% left (resets in 2h 14m); 20m ago",
+      "Grok Build (SuperGrok): 5h 62% left (resets in 2h 14m)",
       `${row(rows, "dsh").name} (API key): no plan limits`,
     ].join("\n"),
   );

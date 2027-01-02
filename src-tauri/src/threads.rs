@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 /// The agents whose own command carries on one of their sessions in a terminal.
 /// DeepSeek Harness has `dsh tui --resume`, but only with a `tui` profile, which it does not ship.
-const IN_TERMINAL: [&str; 4] = ["claude", "codex", crate::agy::ID, pi::ID];
+const IN_TERMINAL: [&str; 5] = ["claude", "codex", crate::agy::ID, crate::grok::ID, pi::ID];
 
 /// Whether the thread can be carried on in Terminal: the agent has a command for it, and the session is known.
 pub fn in_terminal(thread: &Thread) -> bool {
@@ -229,6 +229,7 @@ fn resume_command(agent: &str, session: &str) -> Result<(PathBuf, Vec<String>), 
         "codex" => (found(agents::find_bin("codex"), "Codex")?, vec!["resume".into(), session.into()]),
         pi::ID => (found(pi::find(), "Pi")?, vec!["--session".into(), session.into()]),
         crate::agy::ID => (found(crate::agy::find(), crate::agy::NAME)?, vec!["--conversation".into(), session.into()]),
+        crate::grok::ID => (found(crate::grok::find(), crate::grok::NAME)?, vec!["--resume".into(), session.into()]),
         _ => return Err("This agent cannot carry on a thread in a terminal.".into()),
     })
 }
@@ -463,6 +464,10 @@ mod tests {
         if let Ok((_, args)) = resume_command(pi::ID, "s1") {
             assert_eq!(args, ["--session", "s1"]);
         }
+        if let Ok((_, args)) = resume_command(crate::grok::ID, "s1") {
+            assert_eq!(args, ["--resume", "s1"]);
+        }
+        assert!(IN_TERMINAL.contains(&crate::grok::ID));
         assert!(resume_command(crate::dsh::ID, "s1").is_err());
     }
 

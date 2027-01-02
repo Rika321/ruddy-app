@@ -987,7 +987,7 @@ export function TeamChange({ item }: { item: UserItem }) {
         {note.groups.map((group) => (
           <span key={group.id} className="team-change-pill" title={`${group.name}: ${group.changes.map((one) => one.said).join(", ")}`}>
             <NoteMark id={group.id} />
-            {changeWords(group)}
+            <span className="team-change-words">{changeWords(group)}</span>
           </span>
         ))}
         <span className="team-change-state" data-read={!item.followUp || undefined}>

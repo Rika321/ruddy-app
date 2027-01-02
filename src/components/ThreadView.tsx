@@ -335,9 +335,9 @@ export function ThreadView(props: Props) {
   const asks = useMemo(() => (draft ? undefined : openAsks(thread.items)), [draft, thread.items]);
   // What is queued for the end of the turn, or was never sent, waits over the composer.
   const waiting = draft ? [] : thread.items.filter(isWaiting);
-  // Antigravity's plan waits for its answer over the box, once its turn is over, and the
+  // Antigravity's and Grok Build's plan waits for its answer over the box, once the turn is over, and the
   // checklist of the turn under way stays in sight there.
-  const overBox = thread.agent === "agy";
+  const overBox = thread.agent === "agy" || thread.agent === "grok";
   const plan = !draft && overBox && thread.status === "waiting" ? planWaiting(thread.items) : null;
   const checklist = busy && !plan ? liveChecklist(turns) : undefined;
   /** DeepSeek Harness reads nothing while an ordinary turn runs: there a message can only be left to wait. */

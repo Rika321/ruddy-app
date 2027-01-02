@@ -1087,12 +1087,8 @@ function AgentRow({ agent, update, run, models, offered, on, open, signIn, runni
             </div>
           </div>
         )}
-        {agent.id === "agy" && (
-          <>
-            <Detail title="Models">{models?.length ? grouped(models) : "Not listed yet"}</Detail>
-            <AgyUsage />
-          </>
-        )}
+        {(agent.id === "agy" || agent.id === "grok") && <Detail title="Models">{models?.length ? grouped(models) : "Not listed yet"}</Detail>}
+        {agent.id === "agy" && <AgyUsage />}
         {agent.keySource && (
           <Detail title="An API key is set too">
             <code>{agent.keySource}</code> comes from your environment, outside Ruddy. {agent.name} may use it instead of the

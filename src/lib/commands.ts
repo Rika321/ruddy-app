@@ -196,6 +196,99 @@ const LEFT_OUT: Record<string, string[]> = {
   pi: ["compact"],
   // Its goal is the Goal row, and its compaction the Compact row. Plan, Usage and Schedule it does not list.
   agy: ["goal", "compact"],
+  // Its goal, compaction, side question, loop and MCP servers are rows of Ruddy's, and so is all it says
+  // of itself. The rest are its terminal's own: sessions, panels, keys and how it looks.
+  grok: [
+    "agents-dashboard",
+    "always-approve",
+    "auto",
+    "auto-review",
+    "btw",
+    "changelog",
+    "clear",
+    "compact",
+    "compact-mode",
+    "config-agents",
+    "connectors",
+    "context",
+    "context-window",
+    "copy",
+    "cost",
+    "dashboard",
+    "delete",
+    "density",
+    "docs",
+    "doctor",
+    "edit-prompt",
+    "effort",
+    "exit",
+    "expand",
+    "export",
+    "feedback",
+    "find",
+    "fork",
+    "full",
+    "fullscreen",
+    "goal",
+    "history",
+    "home",
+    "hooks",
+    "hooks-add",
+    "hooks-list",
+    "hooks-remove",
+    "hooks-trust",
+    "hooks-untrust",
+    "import-claude",
+    "info",
+    "jump",
+    "login",
+    "logout",
+    "loop",
+    "marketplace",
+    "mcp",
+    "mcps",
+    "minimal",
+    "ml",
+    "model",
+    "models",
+    "multiline",
+    "new",
+    "personas",
+    "pin",
+    "plan",
+    "plan-view",
+    "plugins",
+    "privacy",
+    "quit",
+    "rc",
+    "release-notes",
+    "remote",
+    "remote-control",
+    "rename",
+    "resume",
+    "rewind",
+    "session-info",
+    "sessions",
+    "settings",
+    "show-plan",
+    "side",
+    "skills",
+    "status",
+    "team",
+    "theme",
+    "timeline",
+    "timestamps",
+    "title",
+    "tree",
+    "tutorial",
+    "undo",
+    "unpin",
+    "usage",
+    "view-plan",
+    "vim-mode",
+    "welcome",
+    "workflows",
+  ],
 };
 
 /** The word each agent that answers on the side has for it (`side.ts`). */
@@ -203,22 +296,22 @@ const SIDE_WORD: Record<string, string> = { claude: "/btw", codex: "/side" };
 const SIDE_WORDS = ["btw", "side", "aside"];
 
 /** Agents that say what a thread has used and how much of the plan is. */
-const SAYS_USAGE = new Set(["claude", "codex", "agy", "pi"]);
+const SAYS_USAGE = new Set(["claude", "codex", "agy", "grok", "pi"]);
 
 /** The ones of them that know of no plan: Pi runs on the user's own providers. */
 const NO_PLAN = new Set(["pi"]);
 
-/** Agents that can take a thread's last turn back. Codex does, in its own record; files stay as they are. */
-const UNDOES = new Set(["codex"]);
+/** Agents that can take a thread's last turn back. Codex and Grok Build do, each in its own record; files stay as they are. */
+const UNDOES = new Set(["codex", "grok"]);
 
 /** Agents that say which MCP servers they have. */
-const SAYS_MCP = new Set(["claude", "codex", "agy", "pi"]);
+const SAYS_MCP = new Set(["claude", "codex", "agy", "grok", "pi"]);
 
 /** Agents whose auto-compact point Ruddy sets itself. Claude Code has a command of its own for it. */
-const POINT_BY_RUDDY = new Set(["codex", "agy", "pi"]);
+const POINT_BY_RUDDY = new Set(["codex", "agy", "grok", "pi"]);
 
 /** Commands an agent takes only between turns, though it takes messages in the middle of one. */
-const BETWEEN_TURNS: Record<string, string[]> = { codex: ["/compact", "/review", "/init"], dsh: ["/compact"], pi: ["/compact"] };
+const BETWEEN_TURNS: Record<string, string[]> = { codex: ["/compact", "/review", "/init"], grok: ["/compact"], dsh: ["/compact"], pi: ["/compact"] };
 
 /** Agents on which a goal is worked towards and cannot be planned: there Plan and a goal do not go together. */
 const NO_GOAL_IN_PLAN = new Set(["dsh"]);
@@ -288,14 +381,14 @@ function loopNote(rest: string): string {
 }
 
 /** Agents that take a command only as a turn's first message. A follow-up reaches them as plain words, or waits for the turn to end. */
-const FIRST_MESSAGE_ONLY = new Set(["claude", "agy"]);
+const FIRST_MESSAGE_ONLY = new Set(["claude", "agy", "grok"]);
 
 function listed(offered: AgentOptions | null): CommandOption[] {
   return offered?.commands ?? [];
 }
 
 /** Agents whose list for a project is all they have there, and not only what the project adds. */
-const WHOLE_IN_PROJECT = new Set(["agy"]);
+const WHOLE_IN_PROJECT = new Set(["agy", "grok"]);
 
 /** What an agent offers in a project: what it lists anywhere, and the project's own commands after it. */
 export function withProjectCommands(agent: string, offered: AgentOptions | null, theirs: CommandOption[] | undefined): AgentOptions | null {

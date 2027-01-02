@@ -67,7 +67,7 @@ pub fn status(fresh: bool, heard: impl Fn(&AgentStatus) + Sync) -> Vec<AgentStat
     if fresh {
         find::ask_shell_again();
     }
-    as_they_come([claude_status, codex_status, crate::agy::status, crate::dsh::status, crate::pi::status], |agent| {
+    as_they_come([claude_status, codex_status, crate::agy::status, crate::grok::status, crate::dsh::status, crate::pi::status], |agent| {
         where_from(agent);
         heard(agent);
     })

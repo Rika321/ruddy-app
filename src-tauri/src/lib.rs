@@ -21,6 +21,7 @@ mod find;
 mod kept;
 mod pi;
 mod git;
+mod grok;
 mod loops;
 mod links;
 mod media;
@@ -381,6 +382,7 @@ fn dispatch_as<R: Runtime>(
             None | Some("claude") => "claude",
             Some("codex") => "codex",
             Some(agy::ID) => agy::ID,
+            Some(grok::ID) => grok::ID,
             Some(dsh::ID) => dsh::ID,
             Some(pi::ID) => pi::ID,
             Some(other) => return Err(format!("Ruddy cannot run “{other}”.")),
@@ -423,6 +425,9 @@ fn dispatch_as<R: Runtime>(
         }
         if agent == agy::ID {
             agy::check(&attachments)?;
+        }
+        if agent == grok::ID {
+            grok::check(&attachments)?;
         }
         if agent == dsh::ID {
             dsh::check(&attachments)?;
@@ -603,6 +608,7 @@ fn dispatch_as<R: Runtime>(
             // A plan the thread was waiting on has its answer in this message: not yet.
             codex::set_plan_aside(thread);
             agy::set_plan_aside(thread);
+            grok::set_plan_aside(thread);
             thread.status = Status::Working;
             if let Some(asked) = thread.asked.as_mut() {
                 asked.since = now;
@@ -716,9 +722,10 @@ fn dispatch_as<R: Runtime>(
 }
 
 /// What a fork of `parent` takes along, cut before the message `at` or after everything.
-/// Whether the thread waits on a plan with no run going: Codex and Antigravity end their turn on one.
+/// Whether the thread waits on a plan, which a message for it answers. Codex and Antigravity end
+/// their turn on one, and have no run going then; Grok Build waits in its turn.
 fn plan_waits(thread_id: &str) -> bool {
-    codex::plan_waits(thread_id) || agy::plan_waits(thread_id)
+    codex::plan_waits(thread_id) || agy::plan_waits(thread_id) || grok::plan_waits(thread_id)
 }
 
 /// `cwd` is the project's folder.
@@ -820,6 +827,7 @@ fn agent_options(
     match agent.as_deref() {
         Some("codex") => codex::options(),
         Some(agy::ID) => agy::options(fresh),
+        Some(grok::ID) => grok::options(fresh),
         Some(dsh::ID) => dsh::options_with_refresh(fresh),
         Some(pi::ID) => pi::options(fresh),
         _ => agents::options(fresh),
@@ -831,6 +839,7 @@ fn project_commands(agent: Option<&str>, cwd: &str) -> Result<Vec<agents::Comman
     match agent {
         Some("codex") => codex::project_commands(cwd),
         Some(agy::ID) => Ok(agy::project_commands(cwd)),
+        Some(grok::ID) => Ok(grok::project_commands(cwd)),
         Some(pi::ID) => pi::project_commands(cwd),
         // The harness runs two of its own commands for a thread, in any project.
         Some(dsh::ID) => Ok(Vec::new()),
@@ -904,13 +913,15 @@ fn remove_project<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, 
     drafts::forget(&drafts::dir(&state), &format!("new:{project_id}"));
 }
 
-/// A thread as the window opens it. What was done on the phone in one of Antigravity's comes in
-/// after, by itself.
+/// A thread as the window opens it. What was done on the phone in one of Antigravity's or Grok
+/// Build's comes in after, by itself.
 #[tauri::command]
 fn get_thread<R: Runtime>(app: AppHandle<R>, state: tauri::State<AppState>, thread_id: String) -> Result<Thread, String> {
     let thread = thread_of(&state, &thread_id)?;
     if thread.agent == agy::ID && thread.session_id.is_some() {
         agy::maybe_catch_up_on_open(app, thread_id);
+    } else if thread.agent == grok::ID && thread.session_id.is_some() {
+        grok::maybe_catch_up_on_open(app, thread_id);
     }
     Ok(thread)
 }
@@ -1441,10 +1452,12 @@ fn thread_do<R: Runtime>(app: AppHandle<R>, thread_id: String, action: String, o
         }
         "goal-clear" | "goal-resume" | "goal-dismiss" if dsh::runs(&app, &thread_id) => dsh::goal_do(&app, &thread_id, &action),
         "goal-clear" | "goal-resume" | "goal-dismiss" if agy::runs(&app, &thread_id) => agy::goal_do(&app, &thread_id, &action),
+        "goal-clear" | "goal-resume" | "goal-dismiss" if grok::runs(&app, &thread_id) => grok::goal_do(&app, &thread_id, &action),
         "goal-clear" | "goal-resume" | "goal-dismiss" if agent_of(&app, &thread_id).as_deref() == Some("claude") => runner::goal_do(&app, &thread_id, &action),
         "goal-clear" | "goal-resume" | "goal-dismiss" => codex::goal_do(&app, &thread_id, &action),
         "undo" => match agent_of(&app, &thread_id).as_deref() {
             Some("codex") => codex::undo(&app, &thread_id),
+            Some(grok::ID) => grok::undo(&app, &thread_id),
             Some(_) => Err("Only a Codex thread can undo its last turn.".into()),
             None => Err("That thread is no longer there.".into()),
         },
@@ -1495,6 +1508,7 @@ fn rename_thread<R: Runtime>(app: AppHandle<R>, thread_id: String, title: String
             "claude" => runner::rename(&app, &thread_id, &cwd, &session, &title),
             "codex" => codex::rename(&thread_id, &cwd, &session, &title),
             pi::ID => pi::rename(&thread_id, &cwd, &session, &title),
+            grok::ID => grok::rename(&thread_id, &cwd, &session, &title),
             _ => Ok(()),
         };
     }
@@ -1849,6 +1863,7 @@ pub fn run() {
             // Where the little Ruddy writes for DeepSeek Harness goes.
             dsh::settle(&data.join("dsh"));
             agy::settle(&data.join("agy"));
+            grok::settle(&data.join("grok"));
             // And for Pi: the extension each run loads, and the script that reads its providers.
             pi::settle(&data.join("pi"));
             // Runs started before the browser is ready go without it.
@@ -1944,6 +1959,7 @@ pub fn run() {
             side::side_clear,
             report::report,
             report::set_agy_auto_compact,
+            report::set_grok_auto_compact,
             report::set_codex_auto_compact,
             report::set_pi_auto_compact,
             rename_thread,
@@ -2028,6 +2044,10 @@ pub fn run() {
             phone::phone_agy_keep_going,
             phone::phone_agy_pair,
             phone::phone_agy_sync,
+            phone::phone_grok_answer,
+            phone::phone_grok_unpair,
+            phone::phone_grok_take_over,
+            phone::phone_grok_sync,
             phone::phone_pair,
             phone::phone_paired,
             phone::phone_revoke,
@@ -2081,7 +2101,15 @@ mod tests {
         assert!(super::desktop_lock(&data).unwrap().is_none());
         let other = super::desktop_lock(&data.join("other")).unwrap().unwrap();
         drop(first);
-        assert!(super::desktop_lock(&data).unwrap().is_some());
+        // Another test may be starting a process just now, which has a copy of the lock until it runs.
+        let freed = (0..200).any(|_| {
+            let free = super::desktop_lock(&data).unwrap().is_some();
+            if !free {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            free
+        });
+        assert!(freed);
         drop(other);
         std::fs::remove_dir_all(data).unwrap();
     }

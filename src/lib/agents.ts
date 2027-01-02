@@ -66,12 +66,14 @@ export const INSTALL: Record<string, string> = isMac
       claude: "curl -fsSL https://claude.ai/install.sh | bash",
       codex: "npm install -g @openai/codex",
       agy: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      grok: "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
       dsh: "brew install --cask deepseek-harness",
       pi: "curl -fsSL https://pi.dev/install.sh | sh",
     }
   : {
       claude: "irm https://claude.ai/install.ps1 | iex",
       codex: "npm install -g @openai/codex",
+      grok: "irm https://x.ai/cli/unified/install.ps1 | iex",
       dsh: "irm https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe -OutFile $env:TEMP\\dsh-setup.exe; & $env:TEMP\\dsh-setup.exe",
       pi: "irm https://pi.dev/install.ps1 | iex",
     };

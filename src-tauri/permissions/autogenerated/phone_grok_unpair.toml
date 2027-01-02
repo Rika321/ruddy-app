@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-grok-unpair"
+description = "Enables the phone_grok_unpair command without any pre-configured scope."
+commands.allow = ["phone_grok_unpair"]
+
+[[permission]]
+identifier = "deny-phone-grok-unpair"
+description = "Denies the phone_grok_unpair command without any pre-configured scope."
+commands.deny = ["phone_grok_unpair"]

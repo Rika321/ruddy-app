@@ -183,7 +183,7 @@ export interface Api {
   codexComputerUseStatus(): Promise<CodexComputerUseStatus | null>;
   /** The phone: what is on, how Codex's remote stands, the phones that reach it. */
   phoneStatus(): Promise<PhoneView>;
-  /** Turns the phone on or off for an agent: `codex`, `claude` or `agy`. */
+  /** Turns the phone on or off for an agent: `codex`, `claude`, `agy` or `grok`. */
   phoneSet(agent: string, on: boolean): Promise<PhoneView>;
   /** Whether Codex goes on in its server when Ruddy quits. */
   phoneKeepGoing(keep: boolean): Promise<PhoneView>;
@@ -193,6 +193,13 @@ export interface Api {
   phoneAgyPair(): Promise<AgyPairing>;
   /** Brings in what was done on the phone, in one thread or in all. Answers how many had something new. */
   phoneAgySync(threadId?: string): Promise<number>;
+  /** Lets a phone that asks to pair with Grok Build in, or turns it away. The code is its request’s own. */
+  phoneGrokAnswer(challengeId: string, code: string, approve: boolean): Promise<PhoneView>;
+  phoneGrokUnpair(thumbprint: string): Promise<PhoneView>;
+  /** Takes Grok Build's remote control over: from another Grok window, or with `account` from another account. */
+  phoneGrokTakeOver(account: boolean): Promise<PhoneView>;
+  /** As `phoneAgySync`, for Grok Build. */
+  phoneGrokSync(threadId?: string): Promise<number>;
   /** A code to type in the ChatGPT app on a phone. */
   phonePair(): Promise<Pairing>;
   /** Whether the phone took the code. */
@@ -259,6 +266,8 @@ export interface Api {
    * it compacts by itself. Kept per model; the thread's window changes at once.
    */
   setAgyAutoCompact(threadId: string, value: number | null): Promise<ContextFigures>;
+  /** Where Grok Build compacts on the thread's model, kept per model: tokens, or null for Grok Build's own. */
+  setGrokAutoCompact(threadId: string, value: number | null): Promise<ContextFigures>;
   /** Where Codex compacts on the thread's model, kept per model and sent when a thread is opened: tokens, or null for Codex's own. */
   setCodexAutoCompact(threadId: string, value: number | null): Promise<ContextFigures>;
   /** Where Pi compacts on the thread's model, written into Pi's own settings: tokens, or null for Pi's own. */
@@ -507,6 +516,10 @@ const tauriApi: Api = {
   phoneAgyKeepGoing: (keep) => invoke("phone_agy_keep_going", { keep }),
   phoneAgyPair: () => invoke("phone_agy_pair"),
   phoneAgySync: (threadId) => invoke("phone_agy_sync", { threadId: threadId ?? null }),
+  phoneGrokAnswer: (challengeId, code, approve) => invoke("phone_grok_answer", { challengeId, code, approve }),
+  phoneGrokUnpair: (thumbprint) => invoke("phone_grok_unpair", { thumbprint }),
+  phoneGrokTakeOver: (account) => invoke("phone_grok_take_over", { account }),
+  phoneGrokSync: (threadId) => invoke("phone_grok_sync", { threadId: threadId ?? null }),
   phonePair: () => invoke("phone_pair"),
   phonePaired: (code) => invoke("phone_paired", { code }),
   phoneRevoke: (device) => invoke("phone_revoke", { device }),
@@ -551,6 +564,7 @@ const tauriApi: Api = {
   draftPrompts: (ask) => invoke("team_draft_prompts", { ask }),
   report: (kind, projectId, agent, threadId, model) => invoke("report", { kind, projectId, agent, threadId, model }),
   setAgyAutoCompact: (threadId, value) => invoke("set_agy_auto_compact", { threadId, value }),
+  setGrokAutoCompact: (threadId, value) => invoke("set_grok_auto_compact", { threadId, value }),
   setCodexAutoCompact: (threadId, value) => invoke("set_codex_auto_compact", { threadId, value }),
   setPiAutoCompact: (threadId, value) => invoke("set_pi_auto_compact", { threadId, value }),
   renameThread: (threadId, title) => invoke("rename_thread", { threadId, title }),

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { api, openExternal } from "../lib/api";
 import { ago } from "../lib/format";
 import { isMac } from "../lib/platform";
-import { agyWords, codexWords, countdown, usePhone } from "../lib/phone";
+import { agyWords, codexWords, countdown, grokWords, usePhone } from "../lib/phone";
 import type { AgyPairing, Pairing, PhoneView } from "../lib/types";
 import "../phone.css";
 import { AgentLogo } from "./AgentLogo";
@@ -134,6 +134,38 @@ function PairDialog({ onClose }: { onClose(): void }) {
   );
 }
 
+/** The turns made on a phone, brought in on a press. What goes wrong is said by the section it is in. */
+function PhoneTurns({ agent, sync, onError }: { agent: string; sync(): Promise<number>; onError(why: string | null): void }) {
+  const [syncing, setSyncing] = useState(false);
+  const [synced, setSynced] = useState<string | null>(null);
+
+  async function bring() {
+    setSyncing(true);
+    setSynced(null);
+    onError(null);
+    try {
+      const threads = await sync();
+      setSynced(threads === 0 ? "Up to date" : threads === 1 ? "1 thread updated" : `${threads} threads updated`);
+    } catch (why) {
+      onError(message(why));
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <div className="set-row slim" data-find={`phone-${agent}-sync`}>
+      <div className="set-two phone-grow">
+        <strong id={`phone-${agent}-turns`}>Phone turns</strong>
+        <span role="status">{synced}</span>
+      </div>
+      <button type="button" className="set-btn" aria-describedby={`phone-${agent}-turns`} disabled={syncing} onClick={() => void bring()}>
+        {syncing ? "Syncing" : "Sync"}
+      </button>
+    </div>
+  );
+}
+
 /**
  * Antigravity's remote control while it is on: the link that opens this computer on a phone, the
  * turns made there, and what becomes of it when Ruddy quits. What goes wrong is said here, by the
@@ -142,8 +174,6 @@ function PairDialog({ onClose }: { onClose(): void }) {
 function AgyRemote({ phone, onKeepGoing }: { phone: PhoneView; onKeepGoing(keep: boolean): void }) {
   const [pairing, setPairing] = useState<AgyPairing | null>(null);
   const [asking, setAsking] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [synced, setSynced] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const connected = phone.agyState === "connected";
   const url = pairing?.url ?? phone.agyUrl;
@@ -163,20 +193,6 @@ function AgyRemote({ phone, onKeepGoing }: { phone: PhoneView; onKeepGoing(keep:
       setError(message(why));
     } finally {
       setAsking(false);
-    }
-  }
-
-  async function sync() {
-    setSyncing(true);
-    setSynced(null);
-    setError(null);
-    try {
-      const threads = await api.phoneAgySync();
-      setSynced(threads === 0 ? "Up to date" : threads === 1 ? "1 thread updated" : `${threads} threads updated`);
-    } catch (why) {
-      setError(message(why));
-    } finally {
-      setSyncing(false);
     }
   }
 
@@ -220,15 +236,7 @@ function AgyRemote({ phone, onKeepGoing }: { phone: PhoneView; onKeepGoing(keep:
             <CopyButton text={pairing.code} label="Copy code" />
           </div>
         )}
-        <div className="set-row slim" data-find="phone-agy-sync">
-          <div className="set-two phone-grow">
-            <strong id="phone-agy-turns">Phone turns</strong>
-            <span role="status">{synced}</span>
-          </div>
-          <button type="button" className="set-btn" aria-describedby="phone-agy-turns" disabled={syncing} onClick={() => void sync()}>
-            {syncing ? "Syncing" : "Sync"}
-          </button>
-        </div>
+        <PhoneTurns agent="agy" sync={() => api.phoneAgySync()} onError={setError} />
         <div className="set-row slim" data-find="phone-agy-quits">
           <span className="set-label" id="phone-agy-quit">
             When Ruddy quits
@@ -265,8 +273,84 @@ function AgyRemote({ phone, onKeepGoing }: { phone: PhoneView; onKeepGoing(keep:
 }
 
 /**
+ * Grok Build's remote control while it is on: the phones that ask to pair, to let in or turn away,
+ * the ones that are paired, and the turns made there.
+ */
+function GrokRemote({ phone, onAct }: { phone: PhoneView; onAct(work: Promise<PhoneView>): void }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section className="set-sec" aria-labelledby="set-grok">
+      <h2 id="set-grok">Grok Build Remote Control</h2>
+      <div className="set-box">
+        {phone.grokApprovals.map((approval) => (
+          <div key={approval.challengeId} className="set-row">
+            <span className="set-logo" aria-hidden="true">
+              <Icon name="phone" />
+            </span>
+            <div className="set-two phone-grow">
+              <strong id={`phone-grok-${approval.challengeId}`}>{approval.label || "Phone"}</strong>
+              <span>Asking to pair</span>
+            </div>
+            <span className="phone-confirm">
+              <output className="phone-code slim" aria-label="Code">
+                {approval.code}
+              </output>
+              <button
+                type="button"
+                className="set-btn primary"
+                aria-describedby={`phone-grok-${approval.challengeId}`}
+                onClick={() => onAct(api.phoneGrokAnswer(approval.challengeId, approval.code, true))}
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                className="set-btn quiet bad"
+                aria-describedby={`phone-grok-${approval.challengeId}`}
+                onClick={() => onAct(api.phoneGrokAnswer(approval.challengeId, approval.code, false))}
+              >
+                Reject
+              </button>
+            </span>
+          </div>
+        ))}
+        {phone.grokDevices.map((device) => (
+          <div key={device.thumbprint} className="set-row">
+            <span className="set-logo" aria-hidden="true">
+              <Icon name="phone" />
+            </span>
+            <div className="set-two phone-grow">
+              <strong>{device.label || "Phone"}</strong>
+              {device.lastSeen && <span>Seen {ago(device.lastSeen)}</span>}
+            </div>
+            <button type="button" className="set-btn quiet bad" onClick={() => onAct(api.phoneGrokUnpair(device.thumbprint))}>
+              Revoke
+            </button>
+          </div>
+        ))}
+        {phone.grokState === "connected" && phone.grokDevices.length === 0 && phone.grokApprovals.length === 0 && (
+          <div className="set-row slim">
+            <div className="set-two phone-grow">
+              <strong>No phone yet</strong>
+              <span>Open Grok Build on your phone and select {phone.grokName ?? "this computer"} to pair</span>
+            </div>
+          </div>
+        )}
+        <PhoneTurns agent="grok" sync={() => api.phoneGrokSync()} onError={setError} />
+      </div>
+      {error && (
+        <p className="phone-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
  * Settings › Phone: Codex threads carried on from the ChatGPT app, Claude Code threads from the
- * Claude app, Antigravity threads from its own, through each agent's own remote (`phone.rs`).
+ * Claude app, Antigravity and Grok Build threads from their own, through each agent's own remote
+ * (`phone.rs`).
  */
 export function PhoneSettings() {
   const view = usePhone();
@@ -295,6 +379,14 @@ export function PhoneSettings() {
   const claudeWords = phone.claudeError ? "Can’t connect" : phone.claudeThreads > 0 ? `${phone.claudeThreads} reachable` : "On";
   const agy = agyWords(phone);
   const agyShows = [phone.agyInstance && `Shows as ${phone.agyInstance}`, phone.agyAccount].filter(Boolean).join(" · ");
+  const grok = grokWords(phone);
+  const grokShows =
+    phone.grokError ??
+    (phone.grokState === "elsewhere"
+      ? "Remote Control is open in another Grok window"
+      : phone.grokState === "otherAccount"
+        ? "Enrolled under another account"
+        : phone.grokName && `Shows as ${phone.grokName}`);
 
   return (
     <>
@@ -383,6 +475,44 @@ export function PhoneSettings() {
               </button>
             )}
             <Switch on={phone.agy} label="Antigravity in its mobile app" onChange={() => act(api.phoneSet("agy", !phone.agy))} />
+          </div>
+
+          <div className="set-row phone-stack" data-find="phone-grok">
+            <span className="set-logo" aria-hidden="true">
+              <AgentLogo agent="grok" size={20} />
+            </span>
+            <div className="set-names">
+              <div className="set-name">
+                <h3>Grok Build in its mobile app</h3>
+              </div>
+              {phone.grok && grokShows && (
+                <span className="set-sub" title={phone.grokError ?? undefined}>
+                  {grokShows}
+                </span>
+              )}
+            </div>
+            {phone.grok && (
+              <span className="set-pill" title={phone.grokError ?? undefined}>
+                <span className={grok.good ? "dot good" : phone.grokState === "starting" ? "dot busy" : "dot off"} aria-hidden="true" />
+                {grok.words}
+              </span>
+            )}
+            {phone.grok && (phone.grokState === "elsewhere" || phone.grokState === "otherAccount") && (
+              <button
+                type="button"
+                className="set-btn quiet"
+                title={phone.grokTakeOverAs ? `As ${phone.grokTakeOverAs}` : undefined}
+                onClick={() => act(api.phoneGrokTakeOver(phone.grokState === "otherAccount"))}
+              >
+                Take over
+              </button>
+            )}
+            {phone.grok && phone.grokState === "errored" && (
+              <button type="button" className="set-btn quiet" onClick={() => act(api.phoneSet("grok", true))}>
+                Try again
+              </button>
+            )}
+            <Switch on={phone.grok} label="Grok Build in its mobile app" onChange={() => act(api.phoneSet("grok", !phone.grok))} />
           </div>
         </div>
         {error && (
@@ -499,6 +629,7 @@ export function PhoneSettings() {
       )}
 
       {phone.agy && <AgyRemote phone={phone} onKeepGoing={(keep) => act(api.phoneAgyKeepGoing(keep))} />}
+      {phone.grok && <GrokRemote phone={phone} onAct={act} />}
     </>
   );
 }

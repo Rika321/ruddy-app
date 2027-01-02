@@ -36,7 +36,7 @@ export const SETTINGS_FIND: SettingsHit[] = [
   { page: "prompts", find: "prompt:assembleSystem", name: "Worker picker prompt", words: "system prompt assemble swarm pick" },
   { page: "prompts", find: "prompt:forkNote", name: "Fork handoff note", words: "system prompt fork thread" },
   { page: "prompts", find: "prompt:protocol", name: "Built-in commands", words: "system prompt locked protocol swarm spawn wait" },
-  ...[["claude", "Claude Code"], ["codex", "Codex"], ["agy", "Antigravity"], ["dsh", "DeepSeek Harness"], ["pi", "Pi"]].flatMap(([id, name]) => [
+  ...[["claude", "Claude Code"], ["codex", "Codex"], ["agy", "Antigravity"], ["grok", "Grok Build"], ["dsh", "DeepSeek Harness"], ["pi", "Pi"]].flatMap(([id, name]) => [
     { page: "prompts" as const, find: `prompt:${id}-brief`, name: `${name} brief prefix`, words: "system prompt worker start of every brief" },
     { page: "prompts" as const, find: `prompt:${id}-reads`, name: `${name} role description`, words: "system prompt worker reads line" },
   ]),
@@ -51,6 +51,8 @@ export const SETTINGS_FIND: SettingsHit[] = [
   { page: "phone", find: "phone-agy-link", name: "Antigravity link", words: "google agy remote control pair code phone device iphone url" },
   { page: "phone", find: "phone-agy-sync", name: "Antigravity phone turns", words: "google agy remote control sync" },
   { page: "phone", find: "phone-agy-quits", name: "Antigravity when Ruddy quits", words: "google agy remote control background server keep going stops" },
+  { page: "phone", find: "phone-grok", name: "Grok Build in its mobile app", words: "xai grok remote control mobile phone pair device" },
+  { page: "phone", find: "phone-grok-sync", name: "Grok Build phone turns", words: "xai grok remote control sync" },
   ...(isMac ? [{ page: "voice" as const, find: "system", name: "Voice language", words: "dictation speech apple chinese english microphone" }] : []),
   { page: "voice", find: "now", name: "Test the voice", words: "dictation microphone speech try" },
   { page: "voice", find: "openai", name: "OpenAI voice", words: "gpt transcribe api key speech dictation" },

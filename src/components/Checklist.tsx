@@ -7,7 +7,7 @@ import "../checklist.css";
 
 // What an agent sets out and writes for the user besides its reply: its checklist, the
 // plan that waits for an answer over the box, and the documents that open in the Page tab.
-// Antigravity's, so far (agy.rs).
+// Antigravity's and Grok Build's, so far.
 
 function Mark({ step }: { step: Todo }) {
   if (step.status === "done") {

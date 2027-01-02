@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-grok-auto-compact"
+description = "Enables the set_grok_auto_compact command without any pre-configured scope."
+commands.allow = ["set_grok_auto_compact"]
+
+[[permission]]
+identifier = "deny-set-grok-auto-compact"
+description = "Denies the set_grok_auto_compact command without any pre-configured scope."
+commands.deny = ["set_grok_auto_compact"]

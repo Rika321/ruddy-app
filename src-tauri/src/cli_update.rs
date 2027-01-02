@@ -2,7 +2,8 @@
 //! Ruddy runs was installed, and its update, run the way that install expects.
 //!
 //! What is newest is asked of the place the install itself updates from (npm, Homebrew's API,
-//! Claude Code's and Antigravity's release manifests, pi.dev) on a thread of its own, and kept
+//! Claude Code's and Antigravity's release manifests, pi.dev, or Grok Build's own `grok update
+//! --check`, which only looks) on a thread of its own, and kept
 //! for six hours, so the agents' status is never held up by it. A check that fails says nothing.
 //!
 //! Only an install whose owner is known is updated: the agent's own updater for its own
@@ -44,7 +45,7 @@ const MAX_LINE: usize = 600;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
-    /// The agent's own installer: it updates itself (`claude update`, `agy update`, `pi update --self`).
+    /// The agent's own installer: it updates itself (`claude update`, `agy update`, `grok update`, `pi update --self`).
     Native,
     BrewCask,
     BrewFormula,
@@ -74,11 +75,15 @@ pub enum Feed {
     Agy(String),
     /// Pi's installer releases.
     Pi,
+    /// Grok Build's own command at this path, which asks for its channel's newest (`update --check`).
+    Grok(PathBuf),
 }
 
 impl Feed {
+    /// Where the version is asked for. For Grok Build it is its command, asked by `ask_grok`.
     fn url(&self) -> String {
         match self {
+            Feed::Grok(bin) => bin.to_string_lossy().into_owned(),
             Feed::Npm { package, tag } => format!("https://registry.npmjs.org/{package}/{tag}"),
             Feed::Cask(token) => format!("https://formulae.brew.sh/api/cask/{token}.json"),
             Feed::Formula(name) => format!("https://formulae.brew.sh/api/formula/{name}.json"),
@@ -95,6 +100,7 @@ impl Feed {
             Feed::Formula(_) => serde_json::from_str::<Value>(said).ok()?["versions"]["stable"].as_str()?.to_string(),
             // A cask's version can carry a build after a comma: `2.42.0,6194469217894400`.
             Feed::Cask(_) => serde_json::from_str::<Value>(said).ok()?["version"].as_str()?.split(',').next()?.to_string(),
+            Feed::Grok(_) => serde_json::from_str::<Value>(said.trim()).ok()?["latestVersion"].as_str()?.to_string(),
             Feed::Npm { .. } | Feed::Agy(_) | Feed::Pi => serde_json::from_str::<Value>(said).ok()?["version"].as_str()?.to_string(),
         };
         parse(&version).is_some().then_some(version)
@@ -234,13 +240,14 @@ pub fn plan(agent: &str, found: &Path, real: &Path, source: Source, home: Option
         run: None,
         via: "the command chosen in Settings".into(),
         app: None,
-        feed: detected.feed.or_else(|| usual_feed(agent)),
+        feed: detected.feed.or_else(|| usual_feed(agent, found)),
     }
 }
 
 /// Where the newest version of an agent is asked for, when its install does not say.
-fn usual_feed(agent: &str) -> Option<Feed> {
+fn usual_feed(agent: &str, found: &Path) -> Option<Feed> {
     match agent {
+        crate::grok::ID => Some(Feed::Grok(found.to_path_buf())),
         "claude" => Some(Feed::Claude(claude_channel())),
         "agy" => Some(Feed::Agy(agy_platform())),
         "pi" => Some(Feed::Pi),
@@ -257,7 +264,7 @@ fn detect(agent: &str, found: &Path, real: &Path, source: Source, home: Option<&
     let either = |marker: &str| resolved.contains(marker) || shown.contains(marker);
     let npm_feed = || package.map(|package| Feed::Npm { package: package.into(), tag: "latest".into() });
     let program = shown.clone();
-    let nothing = |kind, via: &str| Plan { kind, run: None, hint: None, via: via.into(), app: None, feed: usual_feed(agent) };
+    let nothing = |kind, via: &str| Plan { kind, run: None, hint: None, via: via.into(), app: None, feed: usual_feed(agent, found) };
 
     // Inside the agent's app (ChatGPT's Codex, DeepSeek Harness's own): the app updates it.
     if source == Source::App {
@@ -360,13 +367,17 @@ fn detect(agent: &str, found: &Path, real: &Path, source: Source, home: Option<&
         "agy" if home.as_ref().is_some_and(|home| resolved.starts_with(&format!("{home}/"))) && !resolved.contains(".app/Contents/") => {
             return native(&["update"], Some(Feed::Agy(agy_platform())));
         }
+        // Grok Build's installer keeps its programs in ~/.grok, and links them from there or from ~/.local/bin.
+        crate::grok::ID if under(&resolved, ".grok/") || under(&shown, ".grok/") || (in_local_bin && under(&shown, ".local/bin/")) => {
+            return native(&["update"], usual_feed(agent, found));
+        }
         _ => {}
     }
 
     // Some other app carries it.
     if let Some(at) = resolved.find(".app/Contents/") {
         let name = resolved[..at].rsplit('/').next().unwrap_or("its app").to_string();
-        return Plan { kind: Kind::App, run: None, hint: None, via: format!("the {name} app"), app: Some(name), feed: usual_feed(agent) };
+        return Plan { kind: Kind::App, run: None, hint: None, via: format!("the {name} app"), app: Some(name), feed: usual_feed(agent, found) };
     }
     nothing(Kind::Unknown, "an install Ruddy does not know")
 }
@@ -450,6 +461,17 @@ fn ask(url: &str) -> Option<String> {
     ended.success().then(|| String::from_utf8_lossy(&said).into_owned())
 }
 
+/// What Grok Build's own command says of its newest version: `{"currentVersion", "latestVersion",
+/// "updateAvailable"}`. `--check` installs nothing.
+fn ask_grok(bin: &Path) -> Option<String> {
+    let mut command = crate::sys::command(bin);
+    command.args(GROK_CHECK).env("PATH", agents::child_path());
+    let (ended, said) = find::run(&mut command, ASK_TIMEOUT, ASK_LIMIT).ok()?;
+    ended.success().then(|| String::from_utf8_lossy(&said).into_owned())
+}
+
+const GROK_CHECK: [&str; 3] = ["update", "--check", "--json"];
+
 /// The newest version `feed` says, and when it was asked: kept for six hours, or (`fresh`) asked again.
 fn latest(feed: &Feed, fresh: bool) -> (Option<String>, Option<u64>) {
     let url = feed.url();
@@ -459,7 +481,11 @@ fn latest(feed: &Feed, fresh: bool) -> (Option<String>, Option<u64>) {
     {
         return (version.clone(), version.as_ref().map(|_| *when));
     }
-    let version = ask(&url).and_then(|said| feed.read(&said));
+    let said = match feed {
+        Feed::Grok(bin) => ask_grok(bin),
+        _ => ask(&url),
+    };
+    let version = said.and_then(|said| feed.read(&said));
     let mut known = LATEST.lock().unwrap_or_else(|p| p.into_inner());
     // A failed check keeps what an earlier one found: offline is no news.
     let kept = match (&version, known.get(&url)) {
@@ -821,6 +847,11 @@ mod tests {
         assert_eq!(Feed::Claude("latest".into()).url(), "https://downloads.claude.ai/claude-code-releases/latest");
         assert_eq!(Feed::Agy("darwin_arm64".into()).read(r#"{"version":"1.6.1","url":"https://x"}"#).as_deref(), Some("1.6.1"));
         assert_eq!(Feed::Pi.read(r#"{"schemaVersion":1,"version":"1.10.0"}"#).as_deref(), Some("1.10.0"));
+        // As grok 2.0.31 answers `update --check --json`.
+        let grok = Feed::Grok("/Users/me/.grok/bin/grok".into());
+        assert_eq!(grok.read(r#"{"currentVersion":"2.0.31","installedVersion":"2.0.31","latestVersion":"2.0.32","updateAvailable":true}"#).as_deref(), Some("2.0.32"));
+        assert_eq!(grok.read(r#"{"error":"offline"}"#), None);
+        assert!(GROK_CHECK.contains(&"--check"), "asking never installs");
         // An error page or nonsense is no version.
         assert_eq!(Feed::Claude("latest".into()).read("<html>Not found</html>"), None);
         assert_eq!(npm.read("{}"), None);
@@ -858,6 +889,17 @@ mod tests {
         let pi = mac("pi", "/Users/me/.local/bin/pi", "/Users/me/.pi/agent/bin/pi", Source::Shell, &[]);
         assert_eq!((pi.kind, words(pi.run.as_deref().unwrap())), (Kind::Native, "pi update --self".to_string()));
         assert_eq!(pi.feed, Some(Feed::Pi));
+
+        for at in ["/Users/me/.grok/bin/grok", "/Users/me/.local/bin/grok"] {
+            let grok = mac("grok", at, "/Users/me/.grok/downloads/agent-host-2.0.31-macos-aarch64", Source::Shell, &[]);
+            assert_eq!((grok.kind, grok.run.clone()), (Kind::Native, Some(vec![at.to_string(), "update".into()])));
+            assert_eq!((words(grok.run.as_deref().unwrap()).as_str(), grok.via.as_str(), grok.feed), ("grok update", "its own installer", Some(Feed::Grok(p(at)))));
+        }
+        let windows = plan("grok", &p(r"C:\Users\me\.grok\bin\grok.exe"), &p(r"C:\Users\me\.grok\bin\grok.exe"), Source::Folder, Some(Path::new(r"C:\Users\me")), &|_: &Path| false);
+        assert_eq!((windows.kind, words(windows.run.as_deref().unwrap())), (Kind::Native, "grok update".to_string()));
+        // A copy put somewhere by hand is never written over, and still says whether a newer one is out.
+        let odd = mac("grok", "/srv/bin/grok", "/srv/bin/grok", Source::Shell, &[]);
+        assert_eq!((odd.kind, odd.run, odd.feed), (Kind::Unknown, None, Some(Feed::Grok(p("/srv/bin/grok")))));
 
         let codex = mac("codex", "/Users/me/.local/bin/codex", "/Users/me/.codex/packages/standalone/current/codex", Source::Shell, &[]);
         assert_eq!((codex.kind, words(codex.run.as_deref().unwrap())), (Kind::Native, "codex update".to_string()));

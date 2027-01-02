@@ -11,11 +11,11 @@
   &nbsp;
   <a href="https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_x64-setup.exe"><img src="docs/images/zh-CN/download-windows.png" height="58" alt="下载 Windows 版" /></a>
   &nbsp;
-  <a href="https://ruddy-ai.com"><img src="docs/images/website.png" height="58" alt="ruddy-ai.com" /></a>
+  <a href="https://ruddy-ai.com/zh/"><img src="docs/images/website.png" height="58" alt="ruddy-ai.com" /></a>
 </p>
 
 <p align="center">
-  为创作而生的 ADE（Agent 开发环境）：<b>Claude Code · Codex · Antigravity · DeepSeek Harness · Pi</b>，装进一个 Mac 和 Windows 都能用的应用。
+  在一个小池塘里，调动你所有的 Agent。小巧的 <b>ADE</b>，让 <b>Claude Code · Codex · Antigravity · Grok Build · DeepSeek Harness · Pi</b> 组队帮你做应用、电影、游戏、PPT——支持 Mac 和 Windows。
 </p>
 
 ## 工作原理
@@ -34,12 +34,16 @@
 
 <img src="docs/images/zh-CN/agents.png" alt="不用 MCP，不用 Skills，只要你的 CLI：claude、codex、agy、dsh、pi" />
 
-Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。不用配置 MCP 服务器、Skills、插件或 API 密钥。
+### 轻量，且完全可定制的编排
+
+Ruddy 只有 6 MB，只用纯文本和 `ruddy-cli` 命令行就能完成多 Agent 编排。它直接调用你本地已安装的 Agent CLI（Claude Code、Codex、Antigravity、Grok Build、DeepSeek Harness 和 Pi），沿用它们各自的登录——不用配置 MCP、Skills、Hooks、插件，也不需要注册 Ruddy 账号。
+
+Swarm 的每一环都由你定制：任选主导（任意 Agent 和模型，可置顶常用或收藏搭配），自由挑选帮手、模型、推理强度和能力标签；可以从 12 套内置 Swarm 预设起步、让 **Assemble** 自动推荐阵容，或自己配一套。你还能修改主导与帮手的系统提示词——按全部项目、单个项目或某类工作分别生效，既能在应用内直接改、用你自己的编辑器打开，也能让 Agent 帮你起草改动、先看 diff 再决定是否应用。在「设置」里可以查看最终拼装出的完整提示词；底层的 Swarm 调度命令保持锁定，但同样全文可见。
 
 ## <img src="docs/images/icons/download.png" height="32" align="top" alt="" /> 快速开始
 
 1. **[下载 DMG](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_aarch64.dmg)**（Apple 芯片），把 **ruddy** 拖进“应用程序”；或运行 **[Windows 安装程序](https://github.com/Rika321/ruddy-app/releases/latest/download/ruddy_x64-setup.exe)**（x64；SmartScreen 提示时点“更多信息 › 仍要运行”）。之后它会自动更新。
-2. **登录一个 Agent：** `claude auth login`、`codex login`、`agy login`、DeepSeek Harness 应用，或在 `pi` 里选一个模型提供商。
+2. **登录一个 Agent：** `claude auth login`、`codex login`、`agy login`、`grok login`、DeepSeek Harness 应用，或在 `pi` 里选一个模型提供商。
 3. 点 **+** **添加项目**，输入任务，按 **↩**。
 
 ## <img src="docs/images/icons/photo.png" height="32" align="top" alt="" /> 截图
@@ -64,7 +68,7 @@ Ruddy 直接运行你已经装好的 Agent CLI，沿用它们各自的登录。�
   </tr>
 </table>
 
-还有：分叉对话、Agent 工作时追加消息、附件、语音输入、页面面板、侧边聊天和手机遥控。
+还有：支持 Agent 辅助起草的自定义系统提示词编辑器、Swarm 预设与自动组队（Assemble）、浏览器面板、多 Agent 套餐用量浮窗、语音听写（支持在「设置 › 语音」中自带云端 API 密钥）、Antigravity 手机接力、媒体灯箱、段落引用、分叉对话、工作时追加消息、附件、页面面板和侧边聊天。
 </details>
 
 ## <img src="docs/images/icons/key.png" height="32" align="top" alt="" /> 快捷键

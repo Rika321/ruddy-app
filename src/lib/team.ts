@@ -74,6 +74,7 @@ export interface Preset {
 /** What the ready-made teams run each agent on, the one to take first. */
 const CODEX_TOP = ["gpt-6.3-astra", "gpt-6.2-astra"];
 const AGY_TOP = ["gemini-4-neon", "gemini-4-carbon"];
+const GROK_TOP = ["grok-4.7", "grok-4.6"];
 const DSH_PRO = ["deepseek-account/deepseek-v4-pro", "deepseek-account/deepseek-flash"];
 const DSH_FLASH = ["deepseek-account/deepseek-flash", "deepseek-account/deepseek-v4-pro"];
 
@@ -91,6 +92,7 @@ export const PRESETS: Preset[] = [
       claude: { tags: ["writes code", "designs systems", "reviews code"], model: "opus", effort: "xhigh" },
       codex: { tags: ["writes code", "fixes bugs", "refactors"], model: CODEX_TOP, effort: "high" },
       agy: { tags: ["writes code", "explores codebases", "reviews code"], model: AGY_TOP, effort: "high" },
+      grok: { tags: ["explores codebases", "fixes bugs", "fast"], model: GROK_TOP, effort: "high" },
       dsh: { tags: ["writes tests", "fast"], model: DSH_PRO, effort: "high" },
     },
   },
@@ -176,6 +178,7 @@ export const PRESETS: Preset[] = [
     members: {
       claude: { tags: ["searches the web", "reads long files", "fact-checks"], model: "opus", effort: "high" },
       agy: { tags: ["searches the web", "reads long files", "writes articles"], model: AGY_TOP, effort: "xhigh" },
+      grok: { tags: ["searches the web", "fact-checks", "fast"], model: GROK_TOP, effort: "high" },
       dsh: { tags: ["analyses data", "makes charts"], model: DSH_PRO, effort: "max" },
     },
   },
@@ -196,6 +199,7 @@ export const PRESETS: Preset[] = [
     members: {
       codex: { tags: ["fixes bugs", "uses a browser", "tests the app", "takes screenshots"], model: CODEX_TOP, effort: "xhigh" },
       claude: { tags: ["explores codebases", "fixes bugs", "audits security"], model: "opus", effort: "xhigh" },
+      grok: { tags: ["explores codebases", "fixes bugs", "fast"], model: GROK_TOP, effort: "high" },
       dsh: { tags: ["writes tests", "fast"], model: DSH_PRO, effort: "high" },
     },
   },
@@ -207,6 +211,7 @@ export const PRESETS: Preset[] = [
       claude: { tags: ["reviews code", "audits security", "careful"], model: "opus", effort: "xhigh" },
       codex: { tags: ["reviews code", "fixes bugs", "trims bloat"], model: CODEX_TOP, effort: "xhigh" },
       agy: { tags: ["reviews code", "reviews visuals", "fact-checks"], model: AGY_TOP, effort: "high" },
+      grok: { tags: ["reviews code", "fact-checks", "fast"], model: GROK_TOP, effort: "high" },
     },
   },
 ];
@@ -282,12 +287,13 @@ const MODE_LEVELS: Record<string, Record<string, number>> = {
   claude: { default: 0, acceptEdits: 1, auto: 2, bypassPermissions: 3 },
   codex: { "read-only": 0, auto: 2, "full-access": 3 },
   agy: { default: 0, "accept-edits": 1, auto: 2, "full-access": 3 },
+  grok: { default: 0, acceptEdits: 1, auto: 2, bypassPermissions: 3 },
   dsh: { "read-only": 0, "workspace-write": 2, "danger-full-access": 3 },
   pi: { read: 0, ask: 0, full: 3 },
 };
 
 /** The mode an agent's run takes when given none, as team.rs `usual_mode`. Claude Code's is taken as Ask first. */
-const USUAL_MODES: Record<string, string> = { claude: "default", codex: "auto", agy: "default", dsh: "workspace-write", pi: "ask" };
+const USUAL_MODES: Record<string, string> = { claude: "default", codex: "auto", agy: "default", grok: "default", dsh: "workspace-write", pi: "ask" };
 
 /**
  * The mode a worker works in, as team.rs `mode_of` decides it: with full control, its freest; else, on

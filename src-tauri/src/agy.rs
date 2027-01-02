@@ -1953,7 +1953,7 @@ pub(crate) fn acp_diffs(content: &Value, cwd: &str) -> Option<(details::Detail, 
 }
 
 /// A change from one text to another as unified diff hunks, line by line. Empty when they are the same.
-fn line_diff(old: &str, new: &str) -> String {
+pub(crate) fn line_diff(old: &str, new: &str) -> String {
     let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
     // The lines both start and end with are the same; only those between are weighed.
     let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();

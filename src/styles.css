@@ -541,22 +541,25 @@ button.title-btn[aria-expanded="true"] {
 }
 
 /* The count of changed files sits on the button's rim, above its icon, so a long count never
-   covers it; a dot opposite it when a side answer waits. */
+   covers it; a dot opposite it when a side answer waits. It is mustard, as the count on the pane's
+   open tab is (.pane-count, pane.css). 13px tall and no further out: taller, its halo cuts the
+   icon; further out, the card's round corner cuts it. */
 .pane-btn .count {
   position: absolute;
-  top: -9px;
-  right: -9px;
+  top: -7px;
+  right: -5px;
   display: grid;
   place-items: center;
-  min-width: 18px;
-  height: 17px;
-  padding: 0 4px;
-  background: var(--text);
-  border: 2px solid var(--surface);
+  min-width: 15px;
+  height: 13px;
+  padding: 0 3.5px;
+  background: var(--primary);
   border-radius: var(--r-full);
-  color: var(--surface);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: var(--on-primary);
   font-size: 10px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -1304,6 +1307,15 @@ button.title-btn[aria-expanded="true"] {
   border-radius: 50%;
 }
 
+/* Six of them fit the line at its usual width only rim over rim. */
+.side-agents .marks:has(> .mark:nth-child(6)) {
+  column-gap: 0;
+}
+
+.side-agents .marks:has(> .mark:nth-child(6)) > .mark + .mark {
+  margin-left: -1px;
+}
+
 /* The marks drawn in squares fill their box edge to edge: a little smaller sits as large as the others. */
 .side-agents .mark.pi .agent-logo,
 .side-agents .mark.agy .agent-logo {
@@ -1351,6 +1363,7 @@ button.title-btn[aria-expanded="true"] {
 /* What is in a thread is placed from its top, and only the reader and follow.ts move its view. */
 .conversation .scroll {
   position: relative;
+  overflow-x: hidden;
   overflow-anchor: none;
 }
 

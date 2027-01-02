@@ -10,6 +10,7 @@ export const NOTHING_PICKED: RunOptions = { model: null, effort: null, mode: nul
 
 export const EFFORT_NAMES: Record<string, string> = {
   off: "Off",
+  none: "None",
   minimal: "Minimal",
   low: "Low",
   medium: "Medium",
@@ -285,7 +286,7 @@ export function defaultEffortName(pick: { model?: string | null }, offered: Agen
 }
 
 /** An agent's name where there is little room, as in "Claude picks". */
-const SHORT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "Antigravity", dsh: "DeepSeek", pi: "Pi" };
+const SHORT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "Antigravity", grok: "Grok", dsh: "DeepSeek", pi: "Pi" };
 
 /**
  * Reasoning's Default in words: "Auto · Claude picks" where the agent has no level set and picks one

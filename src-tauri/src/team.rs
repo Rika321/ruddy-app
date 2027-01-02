@@ -52,7 +52,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
 
 /// The agents Ruddy can ask, by id and name.
-pub const AGENTS: [(&str, &str); 5] = [("claude", "Claude Code"), ("codex", "Codex"), (crate::agy::ID, "Antigravity"), (crate::dsh::ID, "DeepSeek Harness"), (crate::pi::ID, "Pi")];
+pub const AGENTS: [(&str, &str); 6] =
+    [("claude", "Claude Code"), ("codex", "Codex"), (crate::agy::ID, "Antigravity"), (crate::grok::ID, crate::grok::NAME), (crate::dsh::ID, "DeepSeek Harness"), (crate::pi::ID, "Pi")];
 
 /// What Ruddy is told about handing work off, unless the user wrote their own.
 pub const INSTRUCTIONS: &str = "Do the work yourself unless the swarm list gives a part to another agent, or the user names one.\nHand a part off with the command below and a brief that names its files.\nWhen two agents fit for a part, ask the user about that part only.\nYou can also help workers finish the work when needed.";
@@ -191,7 +192,8 @@ pub fn words() -> Words {
 }
 
 /// The team before the user has set one: the agents that write code, Codex for pictures, and
-/// Antigravity for words, look-ups and pictures as well as code.
+/// Antigravity for words, look-ups and pictures as well as code, and Grok Build for finding its way
+/// around code.
 pub fn starter() -> Team {
     let member = |tags: &[&str]| Member { on: true, tags: tags.iter().map(|t| t.to_string()).collect(), ..Default::default() };
     let mut members = BTreeMap::new();
@@ -201,6 +203,7 @@ pub fn starter() -> Team {
         crate::agy::ID.to_string(),
         member(&["writes code", "writes articles", "writes docs", "searches the web", "reads long files", "makes pictures"]),
     );
+    members.insert(crate::grok::ID.to_string(), member(&["writes code", "explores codebases", "searches the web"]));
     members.insert(crate::dsh::ID.to_string(), member(&["writes code"]));
     members.insert(crate::pi::ID.to_string(), Member::default());
     Team { members, ..Default::default() }
@@ -355,9 +358,10 @@ fn at_work(thread: &Thread) -> bool {
 }
 
 /// Whether a leading thread's agent is in a turn that a change can reach. One that waits on a plan
-/// of Codex's or Antigravity's has no run: a change there is the thread's for its next turn.
+/// has no run (Codex's and Antigravity's), or takes a message as the plan's answer (Grok Build's): a
+/// change there is the thread's for its next turn.
 fn in_a_turn(thread: &Thread) -> bool {
-    busy(thread) && !crate::codex::plan_waits(&thread.id) && !crate::agy::plan_waits(&thread.id)
+    busy(thread) && !crate::codex::plan_waits(&thread.id) && !crate::agy::plan_waits(&thread.id) && !crate::grok::plan_waits(&thread.id)
 }
 
 /// The most tags a member keeps: every capability the window lists (25), and some of the user's own.
@@ -2111,6 +2115,7 @@ fn modes(agent: &str) -> Vec<&'static str> {
         "claude" => crate::agents::MODES.iter().map(|mode| mode.0).collect(),
         "codex" => crate::codex::MODES.iter().map(|mode| mode.0).collect(),
         crate::agy::ID => crate::agy::MODES.iter().map(|mode| mode.0).collect(),
+        crate::grok::ID => crate::grok::MODES.iter().map(|mode| mode.0).collect(),
         crate::dsh::ID => crate::dsh::MODES.iter().map(|mode| mode.0).collect(),
         crate::pi::ID => crate::pi::MODES.iter().map(|mode| mode.0).collect(),
         _ => Vec::new(),
@@ -2123,6 +2128,7 @@ fn usual_mode(agent: &str) -> Option<&'static str> {
         "claude" => Some("default"),
         "codex" => Some(crate::codex::USUAL_MODE),
         crate::agy::ID => Some(crate::agy::USUAL_MODE),
+        crate::grok::ID => Some(crate::grok::USUAL_MODE),
         crate::dsh::ID => Some(crate::dsh::USUAL_MODE),
         crate::pi::ID => Some(crate::pi::USUAL_MODE),
         _ => None,
@@ -2132,10 +2138,10 @@ fn usual_mode(agent: &str) -> Option<&'static str> {
 /// The level of one of an agent's modes. Plan has none: it is a way of working, not of asking.
 fn level(agent: &str, mode: &str) -> Option<Level> {
     match (agent, mode) {
-        ("claude", "default") | ("codex", "read-only") | ("agy", "default") | ("dsh", "read-only") | ("pi", "read" | "ask") => Some(Level::Asks),
-        ("claude", "acceptEdits") | ("agy", "accept-edits") => Some(Level::Edits),
-        ("claude", "auto") | ("codex", "auto") | ("agy", "auto") | ("dsh", "workspace-write") => Some(Level::Auto),
-        ("claude", "bypassPermissions") | ("codex", "full-access") | ("agy", "full-access") | ("dsh", "danger-full-access") | ("pi", "full") => Some(Level::Full),
+        ("claude", "default") | ("codex", "read-only") | ("agy", "default") | ("grok", "default") | ("dsh", "read-only") | ("pi", "read" | "ask") => Some(Level::Asks),
+        ("claude", "acceptEdits") | ("agy", "accept-edits") | ("grok", "acceptEdits") => Some(Level::Edits),
+        ("claude", "auto") | ("codex", "auto") | ("agy", "auto") | ("grok", "auto") | ("dsh", "workspace-write") => Some(Level::Auto),
+        ("claude", "bypassPermissions") | ("codex", "full-access") | ("agy", "full-access") | ("grok", "bypassPermissions") | ("dsh", "danger-full-access") | ("pi", "full") => Some(Level::Full),
         _ => None,
     }
 }
@@ -2862,6 +2868,16 @@ mod tests {
         assert_eq!(of(crate::agy::ID, Some("auto"), crate::dsh::ID), None);
         assert_eq!(of(crate::agy::ID, Some("auto"), crate::pi::ID), None);
         assert_eq!(of(crate::agy::ID, Some("auto"), crate::agy::ID).as_deref(), Some("auto"));
+        // Grok Build has every level Claude Code has, under the same names.
+        assert_eq!(of("claude", Some("bypassPermissions"), crate::grok::ID).as_deref(), Some("bypassPermissions"));
+        assert_eq!(of("claude", Some("acceptEdits"), crate::grok::ID).as_deref(), Some("acceptEdits"));
+        assert_eq!(of(crate::agy::ID, Some("auto"), crate::grok::ID).as_deref(), Some("auto"));
+        assert_eq!(of(crate::grok::ID, Some("auto"), crate::agy::ID).as_deref(), Some("auto"));
+        assert_eq!(of(crate::grok::ID, Some("acceptEdits"), crate::agy::ID).as_deref(), Some("accept-edits"));
+        assert_eq!(of(crate::grok::ID, Some("bypassPermissions"), "codex").as_deref(), Some("full-access"));
+        assert_eq!(of(crate::grok::ID, Some("plan"), "claude"), None);
+        assert_eq!(of(crate::grok::ID, Some("plan"), crate::grok::ID).as_deref(), Some("plan"));
+        assert_eq!(mode_of("claude", None, crate::grok::ID, true, &yes).as_deref(), Some("bypassPermissions"));
         // A Claude model without Auto works in Accept edits.
         assert_eq!(mode_for(crate::agy::ID, Some("auto"), "claude", &no).as_deref(), Some("acceptEdits"));
         assert_eq!(mode_for("claude", Some("auto"), "claude", &no).as_deref(), Some("acceptEdits"));
@@ -2870,7 +2886,7 @@ mod tests {
         assert_eq!(of("claude", Some("acceptEdits"), crate::agy::ID).as_deref(), Some("accept-edits"));
         assert_eq!(of("claude", Some("acceptEdits"), "codex"), None);
         // Ask first leaves every one in its usual mode, as before.
-        for agent in ["claude", "codex", crate::agy::ID, crate::dsh::ID, crate::pi::ID] {
+        for agent in ["claude", "codex", crate::agy::ID, crate::grok::ID, crate::dsh::ID, crate::pi::ID] {
             assert_eq!(of(crate::agy::ID, Some("default"), agent).filter(|_| agent != crate::agy::ID), None, "{agent}");
             assert_eq!(of(crate::agy::ID, None, agent), None, "{agent}");
             assert_eq!(of("claude", None, agent).filter(|_| agent != "claude"), None, "{agent}");
@@ -2895,7 +2911,7 @@ mod tests {
     /// Every mode of every agent but Plan has a level, so a mode added later is not passed over unseen.
     #[test]
     fn every_mode_has_a_level() {
-        for agent in ["claude", "codex", crate::agy::ID, crate::dsh::ID, crate::pi::ID] {
+        for agent in ["claude", "codex", crate::agy::ID, crate::grok::ID, crate::dsh::ID, crate::pi::ID] {
             let all = modes(agent);
             assert!(!all.is_empty(), "{agent}");
             for mode in all {

@@ -58,6 +58,7 @@ const AGENTS = [
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },
   { id: "agy", name: "Antigravity" },
+  { id: "grok", name: "Grok Build" },
   { id: "dsh", name: "DeepSeek Harness" },
   { id: "pi", name: "Pi" },
 ] as const;

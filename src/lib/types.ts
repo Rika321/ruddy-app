@@ -222,7 +222,7 @@ export type Item =
     }
   /** The agent began a turn of its own, with no message: work it left in the background had ended. */
   | { kind: "woke"; id: string; at: number }
-  /** The steps the agent set out for its work, as it last ticked them off: one a turn (Antigravity's). */
+  /** The steps the agent set out for its work, as it last ticked them off: one a turn (Antigravity's, Grok Build's). */
   | { kind: "checklist"; id: string; at: number; steps: Todo[] };
 
 /** What a stop cut off: the thread is a checkpoint to go on from there (model.rs). */
@@ -384,7 +384,7 @@ export interface TeamMember {
 
 /** Who Ruddy may ask and for what: the usual team (Settings), or one set for a thread or a turn. */
 export interface Team {
-  /** By agent: `claude`, `codex`, `dsh`, `pi`. */
+  /** By agent: `claude`, `codex`, `agy`, `grok`, `dsh`, `pi`. */
   members: Record<string, TeamMember>;
   /** What Ruddy is told about handing work off, when the user changed it. */
   instructions?: string | null;
@@ -519,11 +519,26 @@ export interface PhoneDevice {
   lastSeen: number | null;
 }
 
+/** A phone paired with Grok Build's remote control, known by its key. */
+export interface GrokPhoneDevice {
+  thumbprint: string;
+  label: string;
+  lastSeen: number | null;
+}
+
+/** A phone asking to pair with Grok Build, and the code of its request. */
+export interface GrokPhoneApproval {
+  challengeId: string;
+  label: string;
+  code: string;
+}
+
 /** The phone, as Settings shows it (`phone.rs`). */
 export interface PhoneView {
   codex: boolean;
   claude: boolean;
   agy: boolean;
+  grok: boolean;
   keepGoing: boolean;
   agyKeepGoing: boolean;
   /** Codex's remote control: off, starting, connecting, connected, errored, noServer, noCodex. */
@@ -549,6 +564,16 @@ export interface PhoneView {
   agyVersion: string | null;
   /** Turns it knows to be under way, those of other Antigravity processes (Ruddy's) among them. */
   agyActiveTurns: number;
+  /** Grok Build's remote control: off, starting, connected, elsewhere, otherAccount, errored, noGrok. */
+  grokState: string;
+  grokError: string | null;
+  /** The name the phone shows this computer by. */
+  grokName: string | null;
+  grokDevices: GrokPhoneDevice[];
+  /** Phones asking to pair, for the user to let in or turn away. */
+  grokApprovals: GrokPhoneApproval[];
+  /** The account a take-over would enrol this computer under, when it is under another. */
+  grokTakeOverAs: string | null;
 }
 
 /** A code to pair a phone with. */
@@ -617,7 +642,7 @@ export interface ContextFigures {
   parts: ContextPart[];
   /** Who chose the window, where the agent says: Claude Code's `autocompactSource` (`settings` is the user, with /autocompact). */
   source?: string | null;
-  /** Points the card offers to compact at, the largest first, where they depend on the model's window (Codex, Pi). */
+  /** Points the card offers to compact at, the largest first, where they depend on the model's window (Codex, Grok Build, Pi). */
   sizes?: number[];
 }
 

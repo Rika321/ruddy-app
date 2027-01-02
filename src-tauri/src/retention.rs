@@ -828,6 +828,10 @@ pub fn session_is_gone(said: &str) -> bool {
     let said = said.to_lowercase();
     // Claude Code, Codex, Antigravity and Pi, as each worded it when asked for a session it never had.
     ["no conversation found with session id", "no rollout found", "failed to read session", "no session found matching"].iter().any(|words| said.contains(words))
+        // Grok Build: the folder it keeps the session in is gone, or it knows no such session.
+        || said.contains("path not found")
+        || said.contains("fs_not_found")
+        || said.contains("grok build could not copy the conversation: resource not found")
         // DeepSeek Harness.
         || said.contains("session cwd does not match")
         || (said.contains("session") && said.contains("not found"))
@@ -1653,10 +1657,11 @@ mod tests {
             "session \"c-3\" not found",
             "session cwd does not match",
             "No session found matching 'gone'",
+            "Grok Build could not carry on this conversation: Path not found.",
         ] {
             assert!(session_is_gone(lost), "{lost}");
         }
-        for not in ["You've hit your usage limit.", "model not found", "Internal error: user is not signed in", "session s1 is archived. Run `codex unarchive s1` first.", ""] {
+        for not in ["You've hit your usage limit.", "model not found", "Internal error: user is not signed in", "session 's1' is open in another grok process (pid 7)", "session s1 is archived. Run `codex unarchive s1` first.", ""] {
             assert!(!session_is_gone(not), "{not}");
         }
     }
@@ -1664,7 +1669,7 @@ mod tests {
     /// Whichever agent lost its session, the thread goes on in a new one, with a summary or without.
     #[test]
     fn a_lost_session_is_let_go_with_every_agent() {
-        for agent in ["claude", "codex", crate::agy::ID, crate::dsh::ID, crate::pi::ID] {
+        for agent in ["claude", "codex", crate::agy::ID, crate::grok::ID, crate::dsh::ID, crate::pi::ID] {
             let mut t = thread("t", 0);
             t.agent = agent.into();
             t.status = Status::Failed;
